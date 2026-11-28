@@ -112,7 +112,7 @@ letters are ignored while you type in a text field.
 
 | Keys | Command |
 | --- | --- |
-| <kbd>Ctrl+K V</kbd> | **TeXglass: Open Preview to the Side** (in a `.tex` file). |
+| <kbd>Ctrl+K V</kbd> | **TeXglass: Open Preview to the Side** (in a `.tex` file), scrolled to the cursor; press it again to bring the preview back to where you are typing. |
 | <kbd>Ctrl+K J</kbd> | **TeXglass: Jump Preview to Cursor**. |
 | <kbd>Ctrl+F</kbd> | **TeXglass: Find in Preview** (preview focused). |
 | <kbd>Ctrl+G</kbd> | **TeXglass: Go to Theorem, Equation or Section…** |
@@ -1021,7 +1021,7 @@ editor.
 Install **TeXglass** from the
 [Marketplace](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)
 or Open VSX (`ext install klepo1.texglass`), open a `.tex` file and press
-<kbd>Ctrl+K V</kbd>. It also works in github.dev and vscode.dev: press `.` on
+<kbd>Ctrl+K V</kbd>; the preview opens at the cursor's spot. It also works in github.dev and vscode.dev: press `.` on
 any GitHub repository, preview, edit, commit. Prefer a file? Every
 [release](https://github.com/klepo0/TeXglass/releases) has a `.vsix`
 (**Extensions: Install from VSIX…**).
@@ -1030,7 +1030,8 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
   saving; also in the Explorer's right-click menu.
 - **Scroll sync** both ways (title-bar link button, `texglass.scrollSync`).
 - **Jump to source**: Ctrl+click or double-click in the preview;
-  <kbd>Ctrl+K J</kbd> brings the cursor's spot to the preview, highlighted.
+  <kbd>Ctrl+K V</kbd> or <kbd>Ctrl+K J</kbd> brings the cursor's spot to the preview,
+  highlighted (<kbd>Ctrl+K V</kbd> opens the preview first if it is closed).
 - **Multi-file documents**: `\input`, `\include`, `\subfile`, `\import`,
   `\includeonly`, live across files; previewing a chapter shows the whole
   document (`% !TEX root`, subfiles, or the file that includes it).
@@ -1068,7 +1069,7 @@ All in the Command Palette under **TeXglass:**.
 
 | Command | What it does |
 | --- | --- |
-| Open Preview to the Side | Preview beside the editor (<kbd>Ctrl+K V</kbd>). |
+| Open Preview to the Side | Preview beside the editor, at the cursor's spot (<kbd>Ctrl+K V</kbd>). |
 | Open Preview | Preview in the current editor group. |
 | Jump Preview to Cursor | Show the cursor's spot in the preview (<kbd>Ctrl+K J</kbd>). |
 | Stop Scrolling with the Editor | Turn scroll sync off. |
