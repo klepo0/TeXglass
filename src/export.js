@@ -275,7 +275,7 @@ ${bodyStart ? bodyStart + '\n' : ''}<header class="toolbar tg-reader-bar">
 <button id="theme-toggle" class="icon-button" type="button" title="Switch between light and dark" aria-label="Switch between light and dark">${MOON}${SUN}</button>
 </header>
 <main class="panes">
-<nav class="toc-pane" id="toc-pane" aria-label="Table of contents" hidden><div class="toc-pane-head"><div class="toc-pane-title">Contents</div></div><ol id="toc-list" class="toc-list"></ol></nav>
+<nav class="toc-pane" id="toc-pane" aria-label="Table of contents" hidden><div class="toc-pane-head"><div class="toc-pane-title">Contents</div><button id="toc-close" class="toc-close" type="button" aria-label="Close the side panel" title="Close the side panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><ol id="toc-list" class="toc-list"></ol></nav>
 <section class="pane preview-pane" id="preview-pane"><article id="preview" class="document">
 ${body}
 </article></section>

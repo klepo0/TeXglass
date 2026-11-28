@@ -286,7 +286,9 @@ screen doesn't count.
 opens the side panel. Drag its edge, or use <kbd>←</kbd> <kbd>→</kbd> on it, to
 resize; the width and tab are remembered, and on a narrow panel the tabs stack.
 The button at its top moves it to the other side (VS Code: **TeXglass: Move
-Contents to the Other Side**, `texglass.contentsPosition`).
+Contents to the Other Side**, `texglass.contentsPosition`). The **×** at its top right
+closes it (on a phone too); **Contents** opens it again (on a phone, from the
+**…** menu or a swipe in from the edge).
 
 - **Contents**: the sections, highlighting the one you are reading, plus the
   reading progress summary. A small count by a section says how many things
@@ -1249,7 +1251,7 @@ are drawers over the text, so the text keeps the whole width (a text width set
 on a computer does not apply on a phone):
 
 - Swipe in from the left edge to open the side panel (from the right edge if you
-  moved it to the right). **Contents** in the **…** menu opens it too.
+  moved it to the right). **Contents** in the **…** menu opens it too, and the **×** at its top, a tap outside it, or a swipe back closes it.
 - Swipe in from the right edge to open the margin. Its small arrow button, or a
   tap on a note's dot at the right edge of the text, opens it too.
 - Swipe a drawer back toward its edge, tap outside it, or press <kbd>Esc</kbd>

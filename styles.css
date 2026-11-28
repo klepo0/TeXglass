@@ -511,8 +511,9 @@ img.graphic { max-width: 100%; height: auto; }
 .pane { flex: 1; min-width: 0; overflow: auto; position: relative; }
 
 /* Table of contents sidebar (Preview and Edit) */
+/* 300px by default: room for the four tabs and the head's two buttons on one row */
 .toc-pane {
-  flex: 0 0 var(--side-width, 280px);
+  flex: 0 0 var(--side-width, 300px);
   position: relative;
   overflow: auto;
   padding: 20px 10px 32px 16px;
@@ -566,7 +567,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 body.side-resizing iframe { pointer-events: none; }
 .toc-pane-title { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .toc-pane-head .toc-pane-title { margin: 0; }
-.toc-side {
+.toc-side, .toc-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -579,8 +580,11 @@ body.side-resizing iframe { pointer-events: none; }
   color: var(--muted);
   cursor: pointer;
 }
-.toc-side:hover { color: var(--ink); border-color: var(--rule); background: var(--paper); }
-.toc-side svg { width: 15px; height: 15px; }
+.toc-side:hover, .toc-close:hover { color: var(--ink); border-color: var(--rule); background: var(--paper); }
+.toc-side svg, .toc-close svg { width: 15px; height: 15px; }
+/* the side panel's close button: the last thing in its head row */
+.toc-close { margin-left: -6px; }
+.toc-side, .toc-close { flex: none; width: 22px; }
 body.toc-right .toc-side svg { transform: scaleX(-1); }
 
 /* Zoom: − 100% + in the toolbar, and a small floating one in the VS Code preview. */

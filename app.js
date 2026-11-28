@@ -630,6 +630,13 @@
     showToc();
     spyToc();
   });
+  // The X in the panel's head closes it, like the toolbar button; that button opens it again.
+  $('toc-close').addEventListener('click', () => {
+    tocWanted = false;
+    if (!narrow.matches) store.set('texglass:toc', 'off');
+    showToc();
+    tocToggle.focus({ preventScroll: true });
+  });
   // On a phone the contents open as a drawer over the page: start closed, and
   // close it again on a tap outside it or Escape.
   document.addEventListener('pointerdown', (e) => {

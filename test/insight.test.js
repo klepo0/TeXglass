@@ -275,7 +275,7 @@ test('the side panel has Contents, Map and Notation tabs, in that order, and a d
     assert.equal(await page.locator('#toc-list').isHidden(), true);
     await page.click('[data-side-tab="toc"]');
     await page.dblclick('.side-resizer');
-    assert.equal(await width(), 280);
+    assert.equal(await width(), 300);
   } finally {
     await browser.close();
   }
