@@ -3247,6 +3247,7 @@
       scroller: previewPane,
       reveal,
       onJump: hidePopover,
+      labels: () => lastLabels, // Go to by \label key
       // Uses tab: pick a result, see what it uses and what uses it, or show only one side
       onFocus: (el, o) => { if (insight) insight.focus(el, (o && o.dir) || 'both', { at: o && o.at }); },
       pinSet: (el) => (insight && insight.pinAsSet ? insight.pinAsSet(el, 'uses') : null),

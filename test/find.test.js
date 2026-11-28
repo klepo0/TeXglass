@@ -69,3 +69,19 @@ test('rankTargets also finds things by kind or by title', () => {
   assert.deepEqual(names('main'), ['Main Theorem 3.12', 'Section 3']);
   assert.equal(names('').length, targets.length);
 });
+
+test('matchLabels finds \\label keys whole, by their start, by a part or anywhere', () => {
+  const keys = ['thm:main', 'lem:mainstep', 'eq:heat', 'sec:intro', 'remainder', 'thm:other'];
+  const got = (q) => F.matchLabels(keys, q).map((h) => h.key);
+  assert.deepEqual(got('thm:main'), ['thm:main']);
+  assert.equal(F.matchLabels(keys, 'thm:main')[0].score, 0);
+  assert.deepEqual(got('thm'), ['thm:main', 'thm:other']);
+  // a part after ":" before a match in the middle of a word
+  assert.deepEqual(got('main'), ['thm:main', 'lem:mainstep', 'remainder']);
+  assert.deepEqual(got('THM MAIN'), ['thm:main']);
+  assert.deepEqual(got('heat'), ['eq:heat']);
+  // one or two letters only match the start of a key or of a part
+  assert.deepEqual(got('ai'), []);
+  assert.deepEqual(got('in'), ['sec:intro']);
+  assert.deepEqual(got(''), []);
+});
