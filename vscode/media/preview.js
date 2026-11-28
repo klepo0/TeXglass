@@ -583,6 +583,7 @@
     ? window.TeXglassCopyTex.attach({
       roots: [preview, popover],
       delay: 300,
+      labels: true, // and a click on a theorem's name copies its \label key
       write: (text) => vscode.postMessage({ type: 'copy-tex', text }),
     })
     : null;

@@ -665,6 +665,7 @@
       };
 
       const wrap = el('div', 'hyp-view');
+      if (target.dataset && target.dataset.label) wrap.dataset.label = target.dataset.label; // a click on its name copies it (copytex.js)
       const split = el('div', 'hyp-check');
       const written = el('div', 'hyp-written');
       if (writtenEl) written.appendChild(writtenEl);

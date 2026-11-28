@@ -49,7 +49,8 @@ lists every feature, command, setting and shortcut.
   `\tgparam[2]{p}{1}{4}` gives the preview a slider for `p`; formulas and TikZ
   pictures that use `\p` or `\tgvalue{p}` are redrawn as you drag. The PDF
   shows the start value.
-- **Click a formula** to copy its LaTeX.
+- **Click a formula** to copy its LaTeX, or a **theorem's name** (also in a
+  hover preview) to copy its `\label`.
 - **Export to HTML** (one standalone page that works offline), **Export to
   EPUB** (an e-book) and **Print / Save as PDF**, laid out like a paper.
 - **texglass.sty** (optional): `\tgdefine`, `\tguses`, `\tgstep` and friends
