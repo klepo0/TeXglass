@@ -1380,3 +1380,13 @@ test('\\verb in formulas: closed on its own line only, and literal inside a tabl
   assert.deepEqual(mathErrors(table), []);
   assert.equal((table.match(/class="katex"/g) || []).length, 1);
 });
+
+test('\\verb* takes a letter delimiter; \\\\ before the text verb stays a row break', () => {
+  const draw = (src) => strict(`\\begin{document}\n${src}\n\\end{document}`).html;
+  const starred = draw(String.raw`$\begin{tabular}{ll}\verb*A\end{tabular}A & $x$\end{tabular}$`);
+  assert.deepEqual(mathErrors(starred), []);
+  assert.equal((starred.match(/class="katex"/g) || []).length, 1);
+  const rows = draw(String.raw`$\begin{tabular}{l} first\\verb|text|\\second \end{tabular}$`);
+  assert.deepEqual(mathErrors(rows), []);
+  assert.match(rows, /<mtr>(?:(?!<mtr>)[\s\S])*<mtr>(?:(?!<mtr>)[\s\S])*<mtr>/); // three rows
+});

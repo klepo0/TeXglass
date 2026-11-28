@@ -1360,8 +1360,12 @@
       let body = '';
       const raw = tex.slice(spec.end, e.contentEnd);
       for (let k = 0; k < raw.length; k++) {
-        const v = raw[k] === '\\' ? verbEnd(raw, k) : -1;
-        if (v > 0) { body += `\u0000${verbs.length}\u0000`; verbs.push(raw.slice(k, v)); k = v - 1; } else body += raw[k];
+        if (raw[k] !== '\\') { body += raw[k]; continue; }
+        const v = verbEnd(raw, k);
+        if (v > 0) { body += `\u0000${verbs.length}\u0000`; verbs.push(raw.slice(k, v)); k = v - 1; continue; }
+        // a control symbol (\\, \&) is one unit, so \\verb is a row break and the text verb
+        body += raw.slice(k, k + 2);
+        k++;
       }
       const restore = (t) => t.replace(/\u0000(\d+)\u0000/g, (_, n) => verbs[n]);
       const rows = splitTop(body, rowSep).map((row) => splitTop(row, cellSep).map((c) => restore(cell(c))).join('&'));
@@ -4405,10 +4409,11 @@
    * delimiter, which must be on the same line, as TeX wants; else -1.
    */
   function verbEnd(src, i) {
-    const m = /^\\verb\*?([^A-Za-z\s*])/.exec(src.slice(i, i + 7));
+    // \verb takes any delimiter but a letter, space or *; \verb* any but a space (as KaTeX)
+    const m = /^\\verb(?:\*(\S)|([^A-Za-z\s*]))/.exec(src.slice(i, i + 7));
     if (!m) return -1;
     const from = i + m[0].length;
-    const close = src.indexOf(m[1], from);
+    const close = src.indexOf(m[1] || m[2], from);
     const line = src.indexOf('\n', from);
     return close >= 0 && (line < 0 || close < line) ? close + 1 : -1;
   }
