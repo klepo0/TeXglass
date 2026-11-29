@@ -85,8 +85,8 @@ html.texglass-ol-resizing #texglass-overleaf-panel > iframe {
 
 @media (prefers-color-scheme: dark) {
   #texglass-overleaf-panel {
-    background: #17181b;
-    border-left-color: #34353b;
+    background: #191a1d;
+    border-left-color: #37383d;
   }
 }
 
