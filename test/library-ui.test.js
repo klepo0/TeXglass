@@ -318,10 +318,14 @@ test('bookmark edits made while a sync is out are kept, and remote tags are not 
     const gists = new Map();
     const ctx = await browser.newContext();
     await serve(ctx, { up: true, hits: 0 });
-    // the gist answers only when the test lets it
-    let hold = null;
-    await ctx.route('https://api.github.com/**', async (route) => { if (hold) await hold.promise; return route.fallback(); });
     await fakeGist(ctx, 'tok', gists);
+    // the gist answers only when the test lets it (registered last, so Playwright asks it first)
+    let hold = null;
+    await ctx.route('https://api.github.com/**', async (route) => {
+      const h = hold;
+      if (h && route.request().method() !== 'OPTIONS') { h.held(); await h.promise; }
+      return route.fallback();
+    });
     const page = await ctx.newPage();
     await page.addInitScript(() => { if (!localStorage.getItem('texglass:gist-token')) localStorage.setItem('texglass:gist-token', 'tok'); });
     await page.goto('http://texglass.test/index.html?arxiv=2401.00001');
@@ -338,9 +342,11 @@ test('bookmark edits made while a sync is out are kept, and remote tags are not 
 
     // a sync goes out and is held; a tag is added meanwhile; then the sync answers
     let release;
-    hold = { promise: new Promise((r) => { release = r; }) };
+    let isHeld;
+    const heldNow = new Promise((r) => { isHeld = r; });
+    hold = { promise: new Promise((r) => { release = r; }), held: isHeld };
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await page.waitForTimeout(300);
+    await heldNow; // a request is out and waiting
     await page.fill('#bookmark-tags .tag-input', 'two');
     await page.press('#bookmark-tags .tag-input', 'Enter');
     hold = null;
@@ -362,6 +368,21 @@ test('bookmark edits made while a sync is out are kept, and remote tags are not 
     await page.fill('#bookmark-tags .tag-input', 'three');
     await page.press('#bookmark-tags .tag-input', 'Enter');
     assert.deepEqual(await localTags(), ['one', 'two', 'remote', 'three']);
+
+    // Backspace in the empty box takes off the last tag shown, not one that arrived unseen
+    await waitGist(/"three"/);
+    const f3 = JSON.parse(gistText());
+    const n3 = f3.papers.library.notes[0];
+    n3.anchor.tags = ['one', 'two', 'remote', 'three', 'unseen'];
+    n3.updated = new Date(Date.now() + 5000).toISOString();
+    [...gists.values()][0].files['texglass-notes.json'].content = JSON.stringify(f3);
+    await page.focus('#bookmark-tags .tag-input');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => /unseen/.test(localStorage.getItem('texglass:library')));
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('#bookmark-tags .tag-chip').count(), 4, 'the open box still shows the four it had');
+    await page.press('#bookmark-tags .tag-input', 'Backspace');
+    assert.deepEqual(await localTags(), ['one', 'two', 'remote', 'unseen']);
   } finally {
     await browser.close();
   }

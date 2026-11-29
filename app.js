@@ -2684,7 +2684,9 @@
         add(true);
       } else if (e.key === 'Backspace' && !input.value && tags.length) {
         e.preventDefault();
-        setTagsOf(key, tagsOf(key).slice(0, -1));
+        // the last tag shown here, by name: one that arrived meanwhile is not taken off unseen
+        const last = tags[tags.length - 1];
+        setTagsOf(key, tagsOf(key).filter((y) => y !== last));
         again(true);
       }
     });
