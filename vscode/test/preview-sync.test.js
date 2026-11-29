@@ -1,0 +1,144 @@
+'use strict';
+// Scroll sync in the extension while you edit (Preview in extension.js), with
+// a stand-in for the vscode module: the preview follows the editor after the
+// render of the latest edit, and the reader's own preview scrolls still move
+// the editor right after an edit.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('module');
+
+// --- a minimal vscode module -----------------------------------------------------------
+const config = { scrollSync: true, enabled: false }; // (enabled: the reader's LaTeX, off)
+const window = { activeTextEditor: null, visibleTextEditors: [] };
+const uriOf = (s) => ({ scheme: 'file', fsPath: s.replace(/^file:\/\//, ''), path: s.replace(/^file:\/\//, ''), toString: () => s });
+const vscode = {
+  window,
+  workspace: {
+    isTrusted: true,
+    getConfiguration: () => ({ get: (k, d) => (k in config ? config[k] : d), inspect: () => ({}) }),
+  },
+  Uri: { parse: uriOf, file: (p) => uriOf('file://' + p), joinPath: (u) => u },
+  Range: class { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d }; } },
+  Position: class { constructor(l, c) { this.line = l; this.character = c; } },
+  TextEditorRevealType: { AtTop: 'top', InCenterIfOutsideViewport: 'center' },
+};
+const load = Module._load;
+Module._load = function (request, ...rest) {
+  if (request === 'vscode') return vscode;
+  return load.call(this, request, ...rest);
+};
+const { Preview } = require('../extension.js');
+Module._load = load;
+
+const FILE = 'file:///paper/main.tex';
+
+/** A Preview without a real panel: `render` waits on `release()` for each converter call. */
+function makePreview() {
+  const p = Object.create(Preview.prototype);
+  const sent = [];
+  const waiting = [];
+  Object.assign(p, {
+    ready: true,
+    disposed: false,
+    uri: uriOf(FILE),
+    context: {},
+    lastEditorScroll: 0,
+    lastPreviewScroll: 0,
+    text: 'v0',
+    panel: { title: '', webview: { postMessage: (m) => sent.push(m), asWebviewUri: (u) => u } },
+    converter: { render: () => new Promise((resolve) => waiting.push(resolve)) },
+  });
+  // the document is one file; its text is whatever the editor holds now
+  p.assembleProject = async () => ({ text: p.text, files: ['/paper/main.tex'], texts: { '/paper/main.tex': p.text }, offsets: [0], map: [], warnings: [] });
+  p.fileIndex = (u) => (String(u) === FILE ? 0 : -1);
+  p.compareWith = () => null;
+  const release = () => waiting.shift()({ result: { blocks: [], toc: [], labels: {}, warnings: [], defs: null } });
+  return { p, sent, release, waiting };
+}
+
+function editorAt(line) {
+  const ed = { document: { uri: uriOf(FILE), lineCount: 1000 }, visibleRanges: [{ start: { line } }], revealed: [], revealRange(r) { this.revealed.push(r.start.line); } };
+  window.activeTextEditor = ed;
+  window.visibleTextEditors = [ed];
+  return ed;
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const scrollTos = (sent) => sent.filter((m) => m.type === 'scroll-to');
+
+test('a render started before a newer edit leaves the follow to that edit\'s render', async () => {
+  const { p, sent, release, waiting } = makePreview();
+  const ed = editorAt(40);
+  // edit A, its render starts and waits in the converter
+  p.text = 'A';
+  p.edited(uriOf(FILE));
+  clearTimeout(p.timer);
+  const renderA = p.render();
+  await tick();
+  await tick();
+  assert.equal(waiting.length, 1, 'A is being converted');
+  // edit B while A converts; the editor has moved on
+  p.text = 'AB';
+  ed.visibleRanges = [{ start: { line: 42 } }];
+  p.edited(uriOf(FILE));
+  clearTimeout(p.timer);
+  p.render(); // busy: queued as `again`
+  release();
+  await renderA;
+  assert.equal(scrollTos(sent).length, 0, 'A\'s render does not use up the follow B needs');
+  // B's own render (started when A's ended)
+  await tick();
+  await tick();
+  assert.equal(waiting.length, 1, 'B is being converted');
+  release();
+  await tick();
+  await tick();
+  const follows = scrollTos(sent);
+  assert.equal(follows.length, 1, 'B\'s render follows the editor');
+  assert.equal(follows[0].line, 42);
+});
+
+test('a render after one edit follows the editor once', async () => {
+  const { p, sent, release } = makePreview();
+  editorAt(10);
+  p.text = 'one';
+  p.edited(uriOf(FILE));
+  clearTimeout(p.timer);
+  const r = p.render();
+  await tick();
+  await tick();
+  release();
+  await r;
+  assert.deepEqual(scrollTos(sent).map((m) => m.line), [10]);
+  // a later render with no new edit (a .bib changed on disk) does not
+  p.text = 'one, again';
+  const r2 = p.render();
+  await tick();
+  await tick();
+  release();
+  await r2;
+  assert.equal(scrollTos(sent).length, 1);
+});
+
+test('right after an edit, the reader\'s own preview scroll moves the editor, a redraw\'s does not', async () => {
+  const { p } = makePreview();
+  const ed = editorAt(10);
+  p.lastEdit = Date.now() - 600; // edited 600 ms ago
+  await p.syncFromPreview(30, 0, false);
+  assert.deepEqual(ed.revealed, [], 'a scroll from redrawing does not move the editor');
+  await p.syncFromPreview(30, 0, true);
+  assert.deepEqual(ed.revealed, [30], 'the reader scrolling does');
+  // and the preview does not then pull itself back to the editor after the next render
+  p.editSeq = 1;
+  p.editedUri = FILE;
+  const before = [];
+  p.post = (m) => before.push(m);
+  p.followEditor(1);
+  assert.equal(before.filter((m) => m.type === 'scroll-to').length, 0, 'the reader leads while scrolling the preview');
+});
+
+test('the webview tells the reader\'s scrolls from a redraw\'s', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'media', 'preview.js'), 'utf8');
+  assert.match(src, /postMessage\(\{ type: 'scroll', line: at\.line, file: at\.file, user: scrollByReader \}\)/);
+  assert.match(require('fs').readFileSync(require('path').join(__dirname, '..', 'extension.js'), 'utf8'), /this\.syncFromPreview\(m\.line, m\.file \|\| 0, !!m\.user\)/);
+});

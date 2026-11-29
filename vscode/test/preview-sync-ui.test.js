@@ -143,11 +143,17 @@ test('scrolling with the editor lands on its line, and edits do not scroll the e
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll').length), 0, 'a re-render alone does not scroll the editor');
 
-    // Scrolling the preview yourself still moves the editor.
+    // Scrolling the preview yourself still moves the editor, even right after
+    // a redraw, and says it was the reader (so the extension lets it through).
+    await page.evaluate(() => { window.__sent.length = 0; });
+    edits[41] = 'one more edit ';
+    await post(renderMessage(paper(edits)));
     await page.mouse.move(350, 350);
     await page.mouse.wheel(0, 400);
     await page.waitForTimeout(300);
-    assert.ok(await page.evaluate(() => window.__sent.some((m) => m.type === 'scroll')), 'scrolling the preview moves the editor');
+    const mine = await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll'));
+    assert.ok(mine.length > 0, 'scrolling the preview moves the editor');
+    assert.ok(mine.every((m) => m.user === true), 'as the reader\'s scroll');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -158,6 +164,6 @@ test('scrolling with the editor lands on its line, and edits do not scroll the e
 test('the extension holds the editor still while you type and puts the preview back after each render', () => {
   const ext = fs.readFileSync(path.join(root, 'extension.js'), 'utf8');
   assert.match(ext, /preview\.edited\(d\.uri\)/, 'edits go through Preview.edited');
-  assert.match(ext, /this\.flushLine\(\);\s*this\.followEditor\(\);/, 'each render follows the edited editor');
-  assert.match(ext, /async syncFromPreview[\s\S]{0,400}this\.lastEdit/, 'the preview does not scroll the editor right after an edit');
+  assert.match(ext, /this\.flushLine\(\);\s*this\.followEditor\(seq\);/, 'each render follows the edited editor');
+  assert.match(ext, /async syncFromPreview[\s\S]{0,700}this\.lastEdit/, 'the preview does not scroll the editor right after an edit');
 });

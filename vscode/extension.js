@@ -970,13 +970,17 @@ ${INK_FILTERS}
       this.again = true;
       return;
     }
+    const seq = this.editSeq || 0; // the edits this render includes (see followEditor)
     const project = await this.assembleProject();
     if (this.disposed || !project) return;
     if (project.error) {
       this.post({ type: 'error', text: project.error });
       return;
     }
-    if (project.text === this.renderedText) return;
+    if (project.text === this.renderedText) {
+      this.followEditor(seq);
+      return;
+    }
     this.busy = true;
     const text = project.text;
     const virtual = isVirtual(this.uri);
@@ -1022,7 +1026,7 @@ ${INK_FILTERS}
         const texFallback = !!texPreamble;
         this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, labels: r.labels, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
         this.flushLine();
-        this.followEditor();
+        this.followEditor(seq);
         if (r.title) this.panel.title = `Preview ${r.title.length > 40 ? r.title.slice(0, 39) + '…' : r.title}`;
       }
     } finally {
@@ -1215,7 +1219,7 @@ ${INK_FILTERS}
         this.revealAt(m);
         break;
       case 'scroll':
-        this.syncFromPreview(m.line, m.file || 0);
+        this.syncFromPreview(m.line, m.file || 0, !!m.user);
         break;
       case 'folds':
         // Keep the most recent ones, like the web viewer.
@@ -1435,6 +1439,7 @@ ${INK_FILTERS}
    */
   edited(uri) {
     this.lastEdit = Date.now();
+    this.editSeq = (this.editSeq || 0) + 1;
     this.editedUri = uri.toString();
     this.update(true);
   }
@@ -1442,12 +1447,17 @@ ${INK_FILTERS}
   /**
    * After a render that follows an edit, scroll the preview back to where the
    * edited editor is: the blocks above may have grown or shrunk, so the
-   * preview's own position no longer shows the same source lines.
+   * preview's own position no longer shows the same source lines. `seq` is
+   * the last edit the render includes: a render that started before a newer
+   * edit leaves the follow to that edit's own render.
    */
-  followEditor() {
+  followEditor(seq) {
     const uri = this.editedUri;
+    if (!uri || seq !== this.editSeq) return;
     this.editedUri = null;
-    if (!uri || !this.syncEnabled() || Date.now() < (this.holdUntil || 0)) return;
+    if (!this.syncEnabled() || Date.now() < (this.holdUntil || 0)) return;
+    // the reader is scrolling the preview: that leads, not the editor
+    if (Date.now() - (this.lastUserScroll || 0) < 1000) return;
     const ed = [vscode.window.activeTextEditor].concat(vscode.window.visibleTextEditors)
       .find((e) => e && e.document.uri.toString() === uri);
     const file = ed ? this.fileIndex(ed.document.uri) : -1;
@@ -1473,10 +1483,16 @@ ${INK_FILTERS}
     this.post({ type: 'scroll-to', line: ed.visibleRanges[0].start.line, file });
   }
 
-  async syncFromPreview(line, file) {
-    if (!this.syncEnabled() || Date.now() - this.lastEditorScroll < 300) return;
-    // while you type, the editor leads: the preview moves as it redraws, not because it was scrolled
-    if (Date.now() - (this.lastEdit || 0) < 1000) return;
+  /**
+   * The preview was scrolled to line `line` of file number `file`; `user` when
+   * the reader did it (wheel, keys, touch, scroll bar) rather than a redraw.
+   */
+  async syncFromPreview(line, file, user) {
+    if (!this.syncEnabled()) return;
+    if (user) this.lastUserScroll = Date.now();
+    // Not scrolled by the reader: a scroll that follows the editor's own, or
+    // the preview's text moving as it redraws while you type (the editor leads then).
+    else if (Date.now() - this.lastEditorScroll < 300 || Date.now() - (this.lastEdit || 0) < 1000) return;
     this.lastPreviewScroll = Date.now();
     this.pendingScroll = { line, file };
     if (this.opening) return; // the file being opened takes the latest line once it shows
@@ -2336,4 +2352,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, lineIndex, findInBlock };
+module.exports = { activate, deactivate, lineIndex, findInBlock, Preview }; // Preview for the tests

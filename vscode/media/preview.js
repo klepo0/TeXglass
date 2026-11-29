@@ -481,9 +481,22 @@
     };
     aim();
   }
-  // the reader scrolling the preview themselves takes over from that
-  for (const type of ['wheel', 'touchstart', 'keydown', 'mousedown']) {
-    pane.addEventListener(type, () => { cancelAnimationFrame(aimFrame); aimFrame = 0; }, { passive: true });
+  // The reader scrolling the preview themselves (wheel, keys, touch, the
+  // scroll bar): that takes over from aiming, and their scrolls go to the
+  // editor even while the preview redraws (see the scroll listener below).
+  let userAt = 0;
+  let userHeld = false;
+  const byReader = () => userHeld || Date.now() - userAt < 800;
+  for (const type of ['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown']) {
+    pane.addEventListener(type, () => {
+      userAt = Date.now();
+      if (type === 'mousedown' || type === 'touchstart') userHeld = true;
+      cancelAnimationFrame(aimFrame);
+      aimFrame = 0;
+    }, { passive: true });
+  }
+  for (const type of ['mouseup', 'touchend', 'touchcancel']) {
+    window.addEventListener(type, () => { if (userHeld) { userHeld = false; userAt = Date.now(); } }, { passive: true });
   }
 
   const allVisible = () => anchors;
@@ -559,12 +572,17 @@
   }
 
   let scrollFrame = 0;
+  let scrollByReader = false;
   pane.addEventListener('scroll', () => {
-    if (Date.now() < ignoreScrollUntil || scrollFrame) return;
+    const reader = byReader();
+    if (!reader && Date.now() < ignoreScrollUntil) return;
+    scrollByReader = scrollByReader || reader;
+    if (scrollFrame) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
       const at = lineAtTop();
-      vscode.postMessage({ type: 'scroll', line: at.line, file: at.file });
+      vscode.postMessage({ type: 'scroll', line: at.line, file: at.file, user: scrollByReader });
+      scrollByReader = false;
     });
   }, { passive: true });
 
