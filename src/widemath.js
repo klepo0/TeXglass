@@ -16,9 +16,13 @@
   if (!doc || global.TeXglassWideMath) return;
   const MARK = 'data-tg-wide'; // set on the formulas this file made focusable
 
-  /** Make `el` focusable when it overflows, and undo that when it fits again. */
-  function mark(el) {
-    const wide = el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible';
+  /** Whether `el` overflows its box sideways. Reads layout only. */
+  function isWide(el) {
+    return el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible';
+  }
+
+  /** Make `el` focusable when it is wide, and undo that when it fits again. Writes only. */
+  function mark(el, wide) {
     if (wide && !el.hasAttribute(MARK)) {
       if (el.hasAttribute('tabindex')) return; // someone else's
       el.setAttribute(MARK, '');
@@ -33,17 +37,31 @@
     }
   }
 
-  // Each formula's own box is watched, so a narrower or wider column (the window, a side
-  // panel, the text-width grips, zoom) re-checks it even when nothing else on the page changes.
+  // Only formulas on or near the screen are measured. Long papers let the browser skip the
+  // layout of blocks that are off screen (content-visibility in styles.css); measuring a
+  // formula in one of those makes the browser lay it out there and then, which on a paper
+  // with a thousand formulas took seconds after every render. A formula is checked when it
+  // comes within a couple of screens of the view, which is before Tab or scrolling can reach it.
   const sizes = global.ResizeObserver ? new ResizeObserver(() => soon()) : null;
-  const watched = new Set();
+  const near = new Set(); // formulas within reach of the screen
+  const seen = new WeakSet(); // formulas handed to `close`
+  const close = global.IntersectionObserver ? new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (e.isIntersecting) { near.add(e.target); if (sizes) sizes.observe(e.target); }
+      else if (near.delete(e.target) && sizes) sizes.unobserve(e.target);
+    }
+    soon();
+  }, { rootMargin: '200% 0px', scrollMargin: '200% 0px' }) : null; // scrollMargin: the paper scrolls inside a pane
 
+  // All the measuring comes first and all the marking after it, so the page is laid out
+  // once per pass rather than once per formula.
   function refresh(root) {
-    for (const el of watched) if (!el.isConnected) { sizes.unobserve(el); watched.delete(el); }
-    (root || doc).querySelectorAll('.math-display').forEach((el) => {
-      if (sizes && !watched.has(el)) { watched.add(el); sizes.observe(el); }
-      mark(el);
-    });
+    for (const el of near) if (!el.isConnected) { near.delete(el); if (close) close.unobserve(el); if (sizes) sizes.unobserve(el); }
+    const all = [...(root || doc).querySelectorAll('.math-display')];
+    for (const el of all) if (close && !seen.has(el)) { seen.add(el); close.observe(el); }
+    const list = close ? all.filter((el) => near.has(el)) : all;
+    const wide = list.map(isWide);
+    list.forEach((el, i) => mark(el, wide[i]));
   }
 
   let frame = 0;

@@ -105,3 +105,52 @@ test('the viewer: Tab reaches a wide formula, the arrow keys scroll it, its bar 
     await browser.close();
   }
 });
+
+// A long paper: the blocks off screen are left unlaid-out (content-visibility), and
+// measuring their formulas would lay them all out at once. Only formulas near the screen
+// are checked, and one further down gets its Tab stop when it comes near.
+test('the viewer: only formulas near the screen are measured, the rest when scrolled to', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await playwright.chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const filler = Array.from({ length: 400 }, (_, k) => `Paragraph ${k} with \\(a_{${k}}\\) in it.\n\n\\[ b_{${k}} = c \\]\n`).join('\n');
+    const doc = String.raw`\documentclass{article}
+\begin{document}
+\section{One}
+\[ ${WIDE} \]
+` + filler + String.raw`
+\section{Last}
+\[ ${WIDE} \]
+\end{document}`;
+    const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 }, serviceWorkers: 'block' });
+    await ctx.addInitScript((d) => {
+      localStorage.setItem('texglass:last', d);
+      localStorage.setItem('texglass:last-name', 'paper.tex');
+      localStorage.setItem('texglass:coach-seen', '1');
+    }, doc);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('http://texglass.test/**', (route) => {
+      const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+      const file = path.join(ROOT, p);
+      if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+    });
+    await page.route(/^https?:\/\/(?!texglass\.test)/, (route) => route.fulfill({ status: 503, body: '' }));
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForFunction(() => document.querySelectorAll('#preview .math-display').length > 400);
+    await page.waitForFunction(() => document.querySelector('#preview .math-display[data-tg-wide]'));
+    await page.waitForTimeout(300);
+    const first = await page.evaluate(() => {
+      const all = [...document.querySelectorAll('#preview .math-display')];
+      return { firstWide: all[0].hasAttribute('data-tg-wide'), lastWide: all[all.length - 1].hasAttribute('data-tg-wide') };
+    });
+    assert.deepEqual(first, { firstWide: true, lastWide: false }, 'the far formula is not measured yet');
+    await page.evaluate(() => { const all = document.querySelectorAll('#preview .math-display'); all[all.length - 1].scrollIntoView(); });
+    await page.waitForFunction(() => { const all = document.querySelectorAll('#preview .math-display'); return all[all.length - 1].getAttribute('tabindex') === '0'; });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
