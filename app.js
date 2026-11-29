@@ -1773,7 +1773,7 @@
   // drawers: their buttons open them, and so does a swipe in from the edge of the
   // screen (src/touch.js); a swipe back, a tap outside or Escape closes them.
   const compact = $('more-compact');
-  const COMPACT_MOVES = ['.mode-switch', '.zoom-group', '#toc-toggle', '#fold-proofs', '#save-offline', '#gh-link', '#open', '#hand-toggle', '#render-actions']
+  const COMPACT_MOVES = ['.mode-switch', '.zoom-group', '#toc-toggle', '#fold-proofs', '#bookmark', '#save-offline', '#gh-link', '#open', '#hand-toggle', '#render-actions']
     .map((sel) => document.querySelector('.toolbar ' + sel))
     .filter(Boolean)
     .map((el) => ({ el, parent: el.parentNode, next: el.nextSibling }));
@@ -2399,7 +2399,7 @@
       item.appendChild(hint);
     }
     item.title = on
-      ? syncStateLine() + '. Notes and saved papers sync on their own; click for details or to sign out'
+      ? syncStateLine() + '. Notes and bookmarks sync on their own; click for details or to sign out'
       : 'Keep your highlights and notes in step on all your devices, through a private gist on your GitHub account. Sign in once; after that it is automatic';
   }
   function renderSyncDialog(note) {
@@ -2411,8 +2411,8 @@
     state.textContent = syncStateLine();
     state.classList.toggle('failed', !!(on && err));
     $('notes-sync-about').innerHTML = on
-      ? 'Your highlights, notes, reading progress and list of saved papers sync <strong>on their own</strong> with the private gist <code>texglass-notes.json</code> in your GitHub account: when you open a paper, a few seconds after each change, and when you come back to this tab. There is nothing more to do here.'
-      : 'Your highlights, notes, reading progress and list of saved papers go to a private gist, <code>texglass-notes.json</code>, in your own GitHub account, and come back on every device where you sign in. Nothing passes through any other server. Notes made on two devices at once are merged. <strong>You sign in once</strong>: after that everything syncs automatically.';
+      ? 'Your highlights, notes, reading progress and bookmarks sync <strong>on their own</strong> with the private gist <code>texglass-notes.json</code> in your GitHub account: when you open a paper, a few seconds after each change, and when you come back to this tab. There is nothing more to do here.'
+      : 'Your highlights, notes, reading progress and bookmarks (with their tags) go to a private gist, <code>texglass-notes.json</code>, in your own GitHub account, and come back on every device where you sign in. Nothing passes through any other server. Notes made on two devices at once are merged. <strong>You sign in once</strong>: after that everything syncs automatically.';
     $('notes-sync-token-box').hidden = on;
     $('notes-sync-token').value = '';
     $('notes-sync-token').placeholder = 'ghp_… or github_pat_…';
@@ -2506,17 +2506,21 @@
   }
   if (!NotesSync || !margin) for (const id of ['notes-toggle', 'notes-export', 'notes-import', 'notes-sync']) if ($(id)) $(id).hidden = true;
 
-  // --- saved papers, for offline reading ----------------------------------------------
-  // "Save for offline" keeps the open paper whole on this device (IndexedDB, see
-  // src/library.js): source, figures and where it came from. "Saved papers…" lists
-  // them; they open with no connection, and an arXiv paper asked for offline (or
-  // when arXiv can't be reached) opens from its saved copy. The list itself (not
+  // --- bookmarks and offline copies ---------------------------------------------------
+  // Two separate things (src/library.js). A bookmark puts the paper on the
+  // reader's list, with tags of their own; the list (titles, links and tags, not
   // the papers) syncs through the notes gist when the reader signed in there.
+  // "Save offline" keeps the open paper whole on this device (IndexedDB): source,
+  // figures and where it came from; it opens with no connection, and an arXiv
+  // paper asked for offline (or when arXiv can't be reached) opens from that copy.
+  // "Your papers…" lists both; a paper can be bookmarked, saved offline, or both.
   const Library = window.TeXglassLibrary;
   const LIBRARY_LIST = 'texglass:library';
+  const BOOKMARKS_MIGRATED = 'texglass:bookmarks-migrated';
   const libraryDb = Library ? Library.open().catch(() => null) : Promise.resolve(null);
-  const libraryHere = new Set(); // keys of the papers saved on this device
+  const libraryHere = new Set(); // keys of the papers saved offline on this device
   let librarySyncing = false;
+  let libraryAgain = false; // a sync was asked for while one was running
 
   function libraryKeyOf(arxivId) {
     return NotesSync ? NotesSync.paperKey({ arxiv: arxivId }) : null;
@@ -2531,7 +2535,16 @@
   function writeLibraryList(list) {
     store.set(LIBRARY_LIST, JSON.stringify(list));
   }
+  const isBookmarked = (key) => !!(Library && key && Library.has(readLibraryList(), key));
+  // a bookmark changed here: show it, and send it to the gist a moment later
+  let bookmarksTimer = 0;
+  function bookmarksChanged() {
+    updateLibraryButton();
+    clearTimeout(bookmarksTimer);
+    bookmarksTimer = setTimeout(syncLibrary, 1200);
+  }
 
+  let lastMarked = '';
   function updateLibraryButton() {
     updateShareButton();
     const tb = $('save-offline');
@@ -2540,23 +2553,39 @@
     tb.setAttribute('aria-pressed', String(saved));
     tb.disabled = !paper;
     tb.title = saved
-      ? 'This paper is kept on this device and opens with no connection. Click to remove it'
+      ? 'This paper is kept on this device and opens with no connection. Click to remove the offline copy'
       : 'Keep this paper on this device, figures and all, to read it with no connection';
-    tb.setAttribute('aria-label', saved ? 'Saved for offline' : 'Save for offline');
+    tb.setAttribute('aria-label', saved ? 'Saved offline' : 'Save offline');
     tb.querySelector('.tb-label').textContent = saved ? 'Saved offline' : 'Save offline';
-    if (saved && store.get('texglass:last-saved') !== paper.key) markOpened(paper.key);
+    const bm = $('bookmark');
+    const marked = !!(paper && isBookmarked(paper.key));
+    if (bm) {
+      bm.setAttribute('aria-pressed', String(marked));
+      bm.disabled = !paper;
+      bm.title = marked
+        ? 'Bookmarked: click to edit its tags or remove the bookmark'
+        : 'Bookmark this paper: it goes on your list (synced with your notes), with tags if you like';
+      bm.setAttribute('aria-label', marked ? 'Bookmarked' : 'Bookmark');
+      bm.querySelector('.tb-label').textContent = marked ? 'Bookmarked' : 'Bookmark';
+    }
+    if (paper && (saved || marked) && lastMarked !== paper.key) { lastMarked = paper.key; markOpened(paper.key); }
     store.set('texglass:last-saved', saved ? paper.key : '');
+    if (bookmarkPop && !bookmarkPop.hidden && (!paper || paper.key !== bookmarkPopKey || !marked)) hideBookmarkPop();
   }
 
+  /** The open paper's title, as a line of text. */
+  function paperTitle() {
+    return Library.plainTitle(NotesSync.titleOf(latexOf(doc))) || fileName.title || (fileName.textContent || '').replace(/\.(tex|ltx|latex|tmd)$/i, '');
+  }
   /** The open paper as a record to keep. */
   function savedRecord() {
-    const title = Library.plainTitle(NotesSync.titleOf(latexOf(doc))) || fileName.title || (fileName.textContent || '').replace(/\.(tex|ltx|latex|tmd)$/i, '');
     const arxiv = opened.arxiv || (paper.key.startsWith('arxiv:') ? paper.key.slice(6) : null);
-    return { key: paper.key, title, name: fileName.textContent, nameTitle: fileName.title || '', source: doc, images: opened.images || {}, arxiv, gh: opened.gh, saved: new Date().toISOString() };
+    return { key: paper.key, title: paperTitle(), name: fileName.textContent, nameTitle: fileName.title || '', source: doc, images: opened.images || {}, arxiv, gh: opened.gh, saved: new Date().toISOString() };
   }
-  /** What the synced list keeps of a saved paper. */
+  /** What the bookmark list keeps of a paper record. */
   const listInfo = (rec) => ({ key: rec.key, title: rec.title, arxiv: rec.arxiv, gh: rec.gh && rec.gh.links && rec.gh.links.view });
 
+  /** Save the open paper offline on this device, or remove its offline copy. The bookmark list is left alone. */
   async function saveForOffline() {
     const db = await libraryDb;
     if (!db || !paper) {
@@ -2567,10 +2596,8 @@
     if (libraryHere.has(key)) {
       await db.remove(key);
       libraryHere.delete(key);
-      writeLibraryList(Library.removeEntry(readLibraryList(), key));
       updateLibraryButton();
-      flashStatus('Removed from your saved papers');
-      syncLibrary();
+      flashStatus('Removed the offline copy from this device');
       return;
     }
     const rec = savedRecord();
@@ -2581,12 +2608,156 @@
       return;
     }
     libraryHere.add(key);
-    writeLibraryList(Library.addEntry(readLibraryList(), listInfo(rec)));
     updateLibraryButton();
     // ask the browser not to clear saved papers when it runs short of space
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* not offered */ }
     flashStatus(`Saved for offline reading (${Library.formatSize(Library.sizeOf(rec))})`);
-    syncLibrary();
+  }
+
+  // --- tags on bookmarks
+  function tagsOf(key) {
+    const e = Library.entries(readLibraryList()).find((x) => x.key === key);
+    return e ? e.tags : [];
+  }
+  function setTagsOf(key, tags) {
+    writeLibraryList(Library.setTags(readLibraryList(), key, tags));
+    bookmarksChanged();
+  }
+  /** The tags you used before, offered as you type a new one. */
+  function fillTagSuggestions(except) {
+    const dl = $('tag-suggestions');
+    if (!dl) return;
+    const skip = new Set((except || []).map((t) => t.toLowerCase()));
+    dl.textContent = '';
+    for (const { tag } of Library.allTags(readLibraryList())) {
+      if (skip.has(tag.toLowerCase())) continue;
+      const o = document.createElement('option');
+      o.value = tag;
+      dl.appendChild(o);
+    }
+  }
+  /**
+   * A bookmark's tags, each with ×, and a box to add one (Enter or comma adds,
+   * Backspace in an empty box takes the last one off). `after` runs after a change.
+   */
+  function renderTagEditor(box, key, after, focus) {
+    box.textContent = '';
+    box.classList.add('tag-editor');
+    const tags = tagsOf(key);
+    const again = (refocus) => { renderTagEditor(box, key, after, refocus); if (after) after(); };
+    for (const t of tags) {
+      const chip = document.createElement('span');
+      chip.className = 'tag-chip';
+      chip.textContent = t;
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'tag-chip-remove';
+      x.textContent = '×';
+      x.setAttribute('aria-label', 'Remove the tag ' + t);
+      x.title = 'Remove this tag';
+      x.addEventListener('click', () => { setTagsOf(key, tagsOf(key).filter((y) => y !== t)); again(true); });
+      chip.appendChild(x);
+      box.appendChild(chip);
+    }
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'tag-input';
+    input.maxLength = 40;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = tags.length ? 'Add a tag' : 'Add tags, like “to read”';
+    input.setAttribute('aria-label', 'Add a tag');
+    input.setAttribute('list', 'tag-suggestions');
+    const add = (refocus) => {
+      const v = input.value.replace(/,/g, ' ').trim();
+      input.value = '';
+      if (!v) return false;
+      setTagsOf(key, tagsOf(key).concat(v)); // the tags as stored now: a sync may have added some
+      again(refocus);
+      return true;
+    };
+    input.addEventListener('focus', () => fillTagSuggestions(tags));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        e.stopPropagation();
+        add(true);
+      } else if (e.key === 'Backspace' && !input.value && tags.length) {
+        e.preventDefault();
+        // the last tag shown here, by name: one that arrived meanwhile is not taken off unseen
+        const last = tags[tags.length - 1];
+        setTagsOf(key, tagsOf(key).filter((y) => y !== last));
+        again(true);
+      }
+    });
+    // picking a suggestion from the list adds it at once
+    input.addEventListener('input', (e) => {
+      if (e.inputType === 'insertReplacementText' || (!e.inputType && Library.allTags(readLibraryList()).some((x) => x.tag === input.value))) add(true);
+    });
+    input.addEventListener('blur', () => { if (input.value.trim()) add(false); });
+    box.appendChild(input);
+    if (focus) input.focus();
+    return input;
+  }
+
+  // --- the bookmark button and its little card (tags, remove)
+  const bookmarkPop = $('bookmark-pop');
+  let bookmarkPopKey = '';
+  function hideBookmarkPop() {
+    if (!bookmarkPop || bookmarkPop.hidden) return;
+    bookmarkPop.hidden = true;
+    bookmarkPopKey = '';
+    document.removeEventListener('pointerdown', popOutside, true);
+  }
+  function popOutside(e) {
+    if (!bookmarkPop.contains(e.target) && !(e.target.closest && e.target.closest('#bookmark'))) hideBookmarkPop();
+  }
+  function placeBookmarkPop() {
+    // under the bookmark; on a phone, where it sits in the … menu, under the … button
+    const b = $('bookmark');
+    let r = b && b.offsetParent && !b.closest('.more-menu') ? b.getBoundingClientRect() : null;
+    if (!r || !r.width) r = ($('more') || document.querySelector('.toolbar')).getBoundingClientRect();
+    const w = bookmarkPop.offsetWidth;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
+    bookmarkPop.style.left = left + 'px';
+    bookmarkPop.style.top = Math.round(r.bottom + 6) + 'px';
+  }
+  function showBookmarkPop(focusTags) {
+    if (!bookmarkPop || !paper) return;
+    bookmarkPopKey = paper.key;
+    bookmarkPop.hidden = false;
+    $('bookmark-pop-title').innerHTML = mathText(paperTitle() || 'Bookmarked');
+    renderTagEditor($('bookmark-tags'), paper.key, null, focusTags);
+    updatePopOffline();
+    placeBookmarkPop();
+    setTimeout(() => {
+      if (bookmarkPop.hidden) return;
+      placeBookmarkPop(); // the … menu has closed by now
+      document.addEventListener('pointerdown', popOutside, true);
+    }, 0);
+  }
+  function updatePopOffline() {
+    const o = $('bookmark-offline');
+    if (!o || !paper) return;
+    const here = libraryHere.has(paper.key);
+    o.textContent = here ? 'Saved offline on this device' : 'Also save offline';
+    o.disabled = here;
+  }
+  async function toggleBookmark() {
+    if (!paper || !Library) return;
+    if (bookmarkPop && !bookmarkPop.hidden) { hideBookmarkPop(); return; }
+    if (!isBookmarked(paper.key)) {
+      writeLibraryList(Library.addEntry(readLibraryList(), listInfo(savedRecord())));
+      bookmarksChanged();
+      flashStatus('Bookmarked');
+      showBookmarkPop(true);
+      return;
+    }
+    showBookmarkPop(false);
+  }
+  function removeBookmark(key) {
+    writeLibraryList(Library.removeEntry(readLibraryList(), key));
+    bookmarksChanged();
   }
 
   /** Open a saved paper from this device. */
@@ -2611,7 +2782,7 @@
   }
 
   // Collections: pins gathered from several papers (src/collections.js), kept
-  // here and synced with the saved list. The Pins tab shows them.
+  // here and synced with the bookmark list. The Pins tab shows them.
   const Collections = window.TeXglassCollections;
   const COLLECTIONS = 'texglass:collections';
   let pinsPanel = null; // the side panel's Pins tab, filled again after a sync
@@ -2653,41 +2824,57 @@
     go();
   }
 
-  /** Merge the saved list with the notes gist (if signed in there). Quiet. */
+  /** Merge the bookmark list with the notes gist (if signed in there). Quiet. */
   function syncLibrary() {
-    if (!Library || !NotesSync || !gistToken() || navigator.onLine === false || librarySyncing) return notesSyncing;
+    if (!Library || !NotesSync || !gistToken() || navigator.onLine === false) return notesSyncing;
+    if (librarySyncing) { libraryAgain = true; return notesSyncing; }
     const run = async () => {
       librarySyncing = true;
+      libraryAgain = false;
       try {
         const g = gistClient();
-        const merged = await g.sync(Library.LIST_KEY, readLibraryList());
+        const sent = JSON.stringify(readLibraryList());
+        const merged = await g.sync(Library.LIST_KEY, JSON.parse(sent));
         if (g.id()) store.set('texglass:gist-id', g.id());
-        if (merged) writeLibraryList(Object.assign(Library.emptyList(), merged));
+        if (merged) {
+          // bookmarks changed here while the request was out are merged in, not
+          // overwritten, and sent on the next round
+          const now = readLibraryList();
+          const changed = JSON.stringify(now) !== sent;
+          writeLibraryList(Object.assign(Library.emptyList(), changed ? NotesSync.merge(now, merged) : merged));
+          if (changed) libraryAgain = true;
+        }
         if (Collections) {
           const mc = await g.sync(Collections.LIST_KEY, readCollections());
           if (mc) { writeCollections(Object.assign(Collections.emptyList(), mc), true); if (pinsPanel) pinsPanel.refresh(); }
         }
         store.set('texglass:gist-synced', new Date().toISOString());
-        if (libraryDialog && libraryDialog.open) renderLibrary();
+        updateLibraryButton();
+        const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('.tag-editor');
+        if (libraryDialog && libraryDialog.open && !typing) renderLibrary();
         if (arxivDialog.open) renderRecentSaved();
       } catch (e) {
         /* the notes' own sync reports problems with the gist */
       } finally {
         librarySyncing = false;
+        if (libraryAgain) { libraryAgain = false; setTimeout(syncLibrary, 300); }
       }
     };
     notesSyncing = notesSyncing.then(run, run);
     return notesSyncing;
   }
 
-  // The dialog listing the saved papers.
+  // The "Your papers" dialog: bookmarks and offline copies.
   const libraryDialog = $('library-dialog');
   let libraryFilter = '';
+  let libraryKind = 'all'; // all | bookmarks | offline
+  let libraryTag = ''; // show only the bookmarks with this tag
+  let libraryEditing = ''; // the row whose tags are open for editing
   function librarySay(text, warn) {
     $('library-message').textContent = text;
     $('library-message').classList.toggle('warn', !!warn);
   }
-  // When each saved paper was last opened here, so the Open dialog lists the recent ones first.
+  // When each listed paper was last opened here, so the Open dialog lists the recent ones first.
   const LIBRARY_OPENED = 'texglass:library-opened';
   function openedTimes() {
     try { return JSON.parse(store.get(LIBRARY_OPENED) || '{}') || {}; } catch (e) { return {}; }
@@ -2701,22 +2888,30 @@
   }
 
   /**
-   * Every saved paper: those on this device, then those saved on other devices
-   * (from the synced list); most recently saved first. `here`: the records on this device.
+   * Every listed paper: the bookmarks and the offline copies on this device, one
+   * row each, most recently added first. `here`: the offline records on this device.
    */
   async function libraryRows() {
     const db = await libraryDb;
     const here = db ? await db.all().catch(() => []) : [];
     libraryHere.clear();
     for (const r of here) libraryHere.add(r.key);
-    const rows = here.map((r) => ({ key: r.key, title: r.title, arxiv: r.arxiv, gh: r.gh && r.gh.links && r.gh.links.view, saved: r.saved, bytes: r.bytes, here: true }));
-    for (const e of Library.entries(readLibraryList())) if (!libraryHere.has(e.key)) rows.push(Object.assign({}, e, { here: false }));
+    const byKey = new Map();
+    for (const e of Library.entries(readLibraryList())) byKey.set(e.key, Object.assign({}, e, { bookmarked: true, here: false, marked: e.saved }));
+    for (const r of here) {
+      const gh = r.gh && r.gh.links && r.gh.links.view;
+      const row = byKey.get(r.key) || { key: r.key, title: r.title, tags: [], bookmarked: false };
+      Object.assign(row, { here: true, bytes: r.bytes, offline: r.saved, title: row.title || r.title, arxiv: row.arxiv || r.arxiv, gh: row.gh || gh });
+      byKey.set(r.key, row);
+    }
+    const rows = [...byKey.values()];
+    for (const r of rows) r.saved = [r.marked, r.offline].filter(Boolean).sort().pop();
     rows.sort((a, b) => (Date.parse(b.saved) || 0) - (Date.parse(a.saved) || 0));
     return { rows, here };
   }
   const whereOf = (r) => (r.arxiv ? 'arXiv:' + r.arxiv : r.key.startsWith('github:') ? r.key.slice(7) : r.key.replace(/^tex:/, '').replace(/#.*/, ''));
 
-  /** The Open dialog's short list: the 5 saved papers saved or opened most recently. */
+  /** The Open dialog's short list: the 5 bookmarked or offline papers added or opened most recently. */
   async function renderRecentSaved() {
     const box = $('library-recent');
     if (!box || !Library) return;
@@ -2732,105 +2927,204 @@
       b.type = 'button';
       b.className = 'library-recent-open' + (r.here ? '' : ' library-elsewhere');
       b.dataset.key = r.key;
-      const meta = r.here ? whereOf(r) : whereOf(r) + ' · on another device';
+      const meta = [whereOf(r), r.here ? 'offline' : '', r.tags && r.tags.length ? r.tags.join(', ') : ''].filter(Boolean).join(' · ');
       b.innerHTML = `<span class="library-recent-title">${mathText(r.title || whereOf(r))}</span><span class="arxiv-result-meta">${mathText(meta)}</span>`;
-      b.title = r.here ? 'Open this saved paper (offline too)' : 'Download this paper and keep it on this device too';
+      b.title = r.here ? 'Open your offline copy (works with no connection)' : 'Open this bookmarked paper (needs a connection)';
       if (!r.here && !(r.arxiv || r.gh)) b.disabled = true;
       b.addEventListener('click', () => openFromLibrary(r));
       li.appendChild(b);
       ol.appendChild(li);
     }
-    $('arxiv-library').textContent = rows.length > recent.length ? `All saved papers (${rows.length})` : 'All saved papers';
+    $('arxiv-library').textContent = rows.length > recent.length ? `All your papers (${rows.length})` : 'All your papers';
     box.hidden = !rows.length;
+  }
+
+  const BOOKMARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="bookmark-mark" d="M7 3.5h10a1 1 0 0 1 1 1V20.5l-6-4.2-6 4.2V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>';
+
+  function renderLibraryFilters(rows) {
+    $('library-filters').hidden = rows.length < 7;
+    const kinds = $('library-kinds');
+    kinds.hidden = !rows.length;
+    for (const b of kinds.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === libraryKind));
+    const bar = $('library-tagbar');
+    const tags = Library.allTags(readLibraryList());
+    if (libraryTag && !tags.some((t) => t.tag.toLowerCase() === libraryTag.toLowerCase())) libraryTag = '';
+    bar.textContent = '';
+    bar.hidden = !tags.length;
+    if (!tags.length) return;
+    const label = document.createElement('span');
+    label.className = 'library-tagbar-label';
+    label.textContent = 'Tags:';
+    bar.appendChild(label);
+    for (const { tag, count } of tags) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tag-chip tag-filter';
+      b.dataset.tag = tag;
+      const on = tag.toLowerCase() === libraryTag.toLowerCase();
+      b.setAttribute('aria-pressed', String(on));
+      b.textContent = tag;
+      const n = document.createElement('span');
+      n.className = 'tag-count';
+      n.textContent = count;
+      b.appendChild(n);
+      b.title = on ? 'Show every paper again' : `Show only the papers tagged “${tag}”`;
+      b.addEventListener('click', () => { libraryTag = on ? '' : tag; renderLibrary(); });
+      bar.appendChild(b);
+    }
   }
 
   async function renderLibrary() {
     const { rows, here } = await libraryRows();
+    renderLibraryFilters(rows);
     const q = libraryFilter.trim().toLowerCase();
-    const shown = q ? rows.filter((r) => `${r.title} ${r.arxiv || ''} ${r.key}`.toLowerCase().includes(q)) : rows;
-    $('library-filters').hidden = rows.length < 7;
+    let shown = rows;
+    if (libraryKind === 'bookmarks') shown = shown.filter((r) => r.bookmarked);
+    if (libraryKind === 'offline') shown = shown.filter((r) => r.here);
+    if (libraryTag) shown = shown.filter((r) => Library.hasTag(r, libraryTag));
+    if (q) shown = shown.filter((r) => `${r.title} ${r.arxiv || ''} ${r.key} ${(r.tags || []).join(' ')}`.toLowerCase().includes(q));
     const ol = $('library-list');
     ol.textContent = '';
     const fmtDate = (t) => { try { return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return ''; } };
     for (const r of shown) {
       const li = document.createElement('li');
-      li.className = 'preprint library-item' + (r.here ? '' : ' library-elsewhere');
+      li.className = 'preprint library-item' + (r.here ? '' : ' library-elsewhere') + (r.bookmarked ? ' library-bookmarked' : '');
       li.dataset.key = r.key;
+      const canGet = !!(r.arxiv || r.gh);
       const open = document.createElement('button');
       open.type = 'button';
       open.className = 'preprint-open';
       const where = whereOf(r);
-      const meta = r.here
-        ? [where, Library.formatSize(r.bytes || 0), r.saved && 'saved ' + fmtDate(r.saved)]
-        : [where, 'saved on another device'];
+      const meta = [where,
+        r.here ? 'offline, ' + Library.formatSize(r.bytes || 0) : 'not saved offline here',
+        r.saved && (r.bookmarked ? 'bookmarked ' + fmtDate(r.marked) : 'saved ' + fmtDate(r.offline))];
       open.innerHTML = `<span class="preprint-title">${mathText(r.title || where)}</span><span class="arxiv-result-meta">${mathText(meta.filter(Boolean).join(' · '))}</span>`;
-      const canGet = !r.here && (r.arxiv || r.gh);
       if (!r.here && !canGet) open.disabled = true;
-      open.title = r.here ? 'Open this paper (offline too)' : canGet ? 'Download this paper and keep it on this device too' : 'Only on the device where it was saved';
+      open.title = r.here ? 'Open your offline copy (works with no connection)' : canGet ? 'Open this paper (needs a connection)' : 'Its offline copy is on another device';
       open.addEventListener('click', () => openFromLibrary(r));
       li.appendChild(open);
-      if (!r.here && canGet) {
+
+      const acts = document.createElement('span');
+      acts.className = 'library-actions';
+      const bm = document.createElement('button');
+      bm.type = 'button';
+      bm.className = 'library-action library-bookmark';
+      bm.innerHTML = BOOKMARK_SVG;
+      bm.setAttribute('aria-pressed', String(r.bookmarked));
+      bm.setAttribute('aria-label', r.bookmarked ? 'Remove the bookmark' : 'Bookmark');
+      bm.title = r.bookmarked ? 'Bookmarked: click to remove the bookmark (an offline copy stays)' : 'Bookmark this paper';
+      bm.addEventListener('click', () => {
+        if (r.bookmarked) {
+          removeBookmark(r.key);
+        } else {
+          writeLibraryList(Library.addEntry(readLibraryList(), r));
+          bookmarksChanged();
+        }
+        renderLibrary();
+      });
+      acts.appendChild(bm);
+      if (r.here) {
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'library-action library-remove';
+        rm.textContent = 'Remove copy';
+        rm.title = 'Delete the offline copy on this device' + (r.bookmarked ? ' (the bookmark stays)' : '');
+        rm.addEventListener('click', () => removeOffline(r.key));
+        acts.appendChild(rm);
+      } else if (canGet) {
         const get = document.createElement('button');
         get.type = 'button';
         get.className = 'library-action library-download';
-        get.textContent = 'Download';
-        get.title = open.title;
-        get.addEventListener('click', () => openFromLibrary(r));
-        li.appendChild(get);
+        get.textContent = 'Save offline';
+        get.title = 'Download this paper and keep it on this device';
+        get.addEventListener('click', () => openFromLibrary(r, true));
+        acts.appendChild(get);
       }
-      const rm = document.createElement('button');
-      rm.type = 'button';
-      rm.className = 'library-action library-remove';
-      rm.textContent = 'Remove';
-      rm.title = r.here ? 'Remove it from this device and from your list' : 'Remove it from your list';
-      rm.addEventListener('click', () => removeFromLibrary(r.key));
-      li.appendChild(rm);
+      li.appendChild(acts);
+
+      if (r.bookmarked) {
+        const line = document.createElement('div');
+        line.className = 'library-tags';
+        if (libraryEditing === r.key) {
+          const ed = document.createElement('div');
+          line.appendChild(ed);
+          renderTagEditor(ed, r.key, () => renderLibraryFilters(rows), true);
+          const done = document.createElement('button');
+          done.type = 'button';
+          done.className = 'link-button library-tags-done';
+          done.textContent = 'Done';
+          done.addEventListener('click', () => { libraryEditing = ''; renderLibrary(); });
+          line.appendChild(done);
+        } else {
+          for (const t of r.tags || []) {
+            const c = document.createElement('button');
+            c.type = 'button';
+            c.className = 'tag-chip tag-filter';
+            c.textContent = t;
+            c.title = `Show only the papers tagged “${t}”`;
+            c.addEventListener('click', () => { libraryTag = t; renderLibrary(); });
+            line.appendChild(c);
+          }
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'link-button library-tags-edit';
+          edit.textContent = r.tags && r.tags.length ? 'Edit tags' : 'Add tags';
+          edit.addEventListener('click', () => { libraryEditing = r.key; renderLibrary(); });
+          line.appendChild(edit);
+        }
+        li.appendChild(line);
+      }
       ol.appendChild(li);
     }
-    if (!rows.length) librarySay('No saved papers yet.');
-    else if (!shown.length) librarySay('No saved paper matches.');
+    if (!rows.length) librarySay('No papers yet. Bookmark a paper, or save it offline, from the toolbar.');
+    else if (!shown.length) librarySay('No paper matches.');
     else librarySay('');
-    let foot = rows.length ? `${here.length} paper${here.length === 1 ? '' : 's'} on this device, ${Library.formatSize(here.reduce((n, r) => n + (r.bytes || 0), 0))}.` : '';
-    if (rows.length && gistToken()) foot += ' The list syncs automatically with your notes on GitHub.';
-    else if (rows.length && NotesSync) foot += ' Sign in under Sync notes with GitHub to see this list on your other devices.';
+    const nb = rows.filter((r) => r.bookmarked).length;
+    let foot = rows.length
+      ? `${nb} bookmarked · ${here.length} saved offline on this device, ${Library.formatSize(here.reduce((n, r) => n + (r.bytes || 0), 0))}.`
+      : '';
+    if (rows.length && gistToken()) foot += ' Bookmarks and their tags sync automatically with your notes on GitHub; offline copies stay on each device.';
+    else if (rows.length && NotesSync) foot += ' Sign in under Sync notes with GitHub to see your bookmarks on your other devices.';
     $('library-foot').textContent = foot;
     updateLibraryButton();
   }
 
-  async function openFromLibrary(r) {
+  /** Open a listed paper: its offline copy, else from arXiv or GitHub. keep: also save it offline. */
+  async function openFromLibrary(r, keep) {
     if (r.here) {
       libraryDialog.close();
       if (arxivDialog.open) arxivDialog.close();
       await openSavedKey(r.key);
       return;
     }
+    const say = (text, warn) => (libraryDialog.open ? librarySay(text, warn) : flashStatus(text));
     if (navigator.onLine === false) {
-      librarySay('Downloading needs a connection. It will stay on your list.', true);
+      say('Opening it needs a connection. It stays on your list.', true);
       return;
     }
-    librarySay('Downloading…');
+    say('Downloading…');
     const ok = r.arxiv ? await importArxiv(r.arxiv) : await importGitHub(r.gh);
     if (!ok || !paper) {
-      librarySay('Could not download it. Try again when you are online.', true);
+      say('Could not download it. Try again when you are online.', true);
       return;
     }
     libraryDialog.close();
-    if (!libraryHere.has(paper.key)) await saveForOffline();
+    if (arxivDialog.open) arxivDialog.close();
+    if (keep && !libraryHere.has(paper.key)) await saveForOffline();
   }
 
-  async function removeFromLibrary(key) {
+  async function removeOffline(key) {
     const db = await libraryDb;
     if (db) await db.remove(key).catch(() => {});
     libraryHere.delete(key);
-    writeLibraryList(Library.removeEntry(readLibraryList(), key));
     await renderLibrary();
-    syncLibrary();
   }
 
   function showLibrary() {
     if (!libraryDialog) return;
     if (arxivDialog.open) arxivDialog.close();
     libraryFilter = $('library-search').value = '';
+    libraryEditing = '';
     renderLibrary();
     libraryDialog.showModal();
     syncLibrary();
@@ -2838,20 +3132,46 @@
 
   if (Library && NotesSync && libraryDialog) {
     $('save-offline').addEventListener('click', () => saveForOffline());
+    $('bookmark').addEventListener('click', () => toggleBookmark());
+    $('bookmark-remove').addEventListener('click', () => {
+      if (!paper) return;
+      removeBookmark(paper.key);
+      hideBookmarkPop();
+      flashStatus('Bookmark removed');
+    });
+    $('bookmark-offline').addEventListener('click', async () => { await saveForOffline(); updatePopOffline(); });
+    $('bookmark-done').addEventListener('click', () => {
+      const input = bookmarkPop.querySelector('.tag-input');
+      if (input && input.value.trim()) input.blur();
+      hideBookmarkPop();
+    });
+    bookmarkPop.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideBookmarkPop(); $('bookmark').focus(); }
+    });
+    window.addEventListener('resize', () => { if (!bookmarkPop.hidden) placeBookmarkPop(); });
     $('library-open').addEventListener('click', () => { setMenu(false); showLibrary(); });
     $('arxiv-library').addEventListener('click', showLibrary);
     $('library-close').addEventListener('click', () => libraryDialog.close());
     libraryDialog.addEventListener('click', (e) => { if (e.target === libraryDialog) libraryDialog.close(); });
     $('library-search').addEventListener('input', (e) => { libraryFilter = e.target.value; renderLibrary(); });
-    libraryDb.then((db) => (db ? db.keys() : [])).then((keys) => {
-      for (const k of keys) libraryHere.add(k);
+    for (const b of $('library-kinds').querySelectorAll('button')) b.addEventListener('click', () => { libraryKind = b.dataset.kind; renderLibrary(); });
+    libraryDb.then(async (db) => {
+      const all = db ? await db.all() : [];
+      for (const r of all) libraryHere.add(r.key);
+      // once: papers saved offline before bookmarks existed become bookmarks too
+      if (!store.get(BOOKMARKS_MIGRATED)) {
+        const before = readLibraryList();
+        const after = Library.migrate(before, all.map((r) => Object.assign(listInfo(r), { saved: r.saved })));
+        if (JSON.stringify(after) !== JSON.stringify(before)) writeLibraryList(after);
+        store.set(BOOKMARKS_MIGRATED, '1');
+      }
       updateLibraryButton();
     }).catch(() => {});
     window.addEventListener('online', () => syncLibrary());
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncLibrary(); });
     setTimeout(syncLibrary, 1500);
   } else {
-    for (const id of ['library-open', 'save-offline']) if ($(id)) $(id).hidden = true;
+    for (const id of ['library-open', 'save-offline', 'bookmark']) if ($(id)) $(id).hidden = true;
   }
 
   // --- share -----------------------------------------------------------------------
@@ -3694,8 +4014,8 @@
           `<p>Select text to highlight it or write a note in the margin${phone ? ' (swipe in from the right to see your notes)' : ''}.</p>` },
       { target: () => shownEl($('pins')), title: 'Pinned',
         body: `<p>Pin results, equations and symbols${key('P')} and they gather here. <b>Show only these</b> hides the rest of the paper; “What does this use?” opens there too.</p>` },
-      { target: () => shownEl($('share')) || orMore('save-offline'), title: 'Share, save, go back',
-        body: '<p><b>Share</b> a link that opens this paper at the section you are reading. <b>Save offline</b> keeps it on this device. ' +
+      { target: () => shownEl($('share')) || orMore('bookmark'), title: 'Share, save, go back',
+        body: '<p><b>Share</b> a link that opens this paper at the section you are reading. <b>Bookmark</b> puts it on your list, with tags; <b>Save offline</b> keeps it on this device. ' +
           `After a jump, <b>Back</b>${key('Alt+←')} returns you to where you were.</p>` },
       { target: () => shownEl($('settings')) || shownEl($('more')), title: 'Settings and “…”',
         body: '<p>Switch reading aids on or off in <b>Settings</b>. Export, print and your notes are in the <b>…</b> menu, and so is this tour: <b>Show me around</b>.</p>' },
