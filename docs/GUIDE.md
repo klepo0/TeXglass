@@ -149,7 +149,10 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   two arrows meeting at a line) folds or unfolds every proof at once; its
   tooltip says which it will do. Folds are remembered.
 - **Diagrams** are drawn, including `tikz-cd`, `xymatrix`, grids with labelled
-  arrows from `diagrams.sty` and TikZ pictures. Pictures wider than the column shrink to fit.
+  arrows from `diagrams.sty`, TikZ pictures (with shadings and snake, zigzag or
+  coil decorations) and LaTeX's own `picture` environment. Pictures wider than
+  the column shrink to fit. `.eps` figures are drawn too, also ones with
+  compressed or masked images.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line (`\todo[inline]` stays in the line).
   - Drag the line between the text and the margin to resize it, or use
