@@ -66,6 +66,7 @@
   // show it: that scroll must not drag the preview away from what was clicked.
   let quietUntil = 0;
   let lastToc = [];
+  let lastLabels = null; // the \label keys, for Go to
   let cursor = -1;
   let insight = null; // notation on hover, notation index, dependency map (src/insight.js)
   let picker = null; // Show only these: where "What does this use?" shows (src/pick.js)
@@ -167,6 +168,7 @@
         patch(result.blocks.length ? result.blocks : ['<p class="empty-doc">This file is empty.</p>']);
         applyFolds();
         lastToc = result.toc || [];
+        lastLabels = result.labels || null;
         updateToc();
         if (insight) insight.invalidate(); // read the page again when next needed
         if (picker) picker.refresh(); // the same view, on the new page
@@ -904,6 +906,7 @@
       scroller: pane,
       reveal,
       onJump: () => { hold(); hidePopover(); },
+      labels: () => lastLabels, // Go to by \label key
       // Uses tab: pick a result, see what it uses and what uses it, or show only one side
       onFocus: (el, o) => { if (insight) insight.focus(el, (o && o.dir) || 'both', { at: o && o.at }); },
       pinSet: (el) => (insight && insight.pinAsSet ? insight.pinAsSet(el, 'uses') : null),

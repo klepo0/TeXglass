@@ -70,7 +70,7 @@ letters are ignored while you type in a text field.
 | Keys | What they do |
 | --- | --- |
 | <kbd>Ctrl+F</kbd> | Find in the document (opens the **Navigate** bar on **Find**). |
-| <kbd>Ctrl+G</kbd> | Go to a theorem, equation, section, figure or table by number (**Navigate** on **Go to**). |
+| <kbd>Ctrl+G</kbd> | Go to a theorem, equation, section, figure or table by number, name or `\label` key (**Navigate** on **Go to**). |
 | <kbd>F3</kbd> / <kbd>Shift+F3</kbd> | Next / previous match while the bar is open. In the Find box, <kbd>Enter</kbd> and <kbd>Shift+Enter</kbd> do the same. |
 | <kbd>Alt+Left</kbd> / <kbd>Alt+Right</kbd> | [Back](#back-to-where-you-were) to where you were before a jump, and forward again (<kbd>Option</kbd> on a Mac). Not while you type in a text field. |
 | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | In **Go to** and **Uses**: move through the list and pick. |
@@ -222,7 +222,10 @@ with three tabs:
   <kbd>F3</kbd> next, <kbd>Shift+Enter</kbd>, <kbd>Shift+F3</kbd> previous. A
   short selection is used as the search when you open it.
 - **Go to**: type `Lemma 4.1`, `(3.2)`, `§2`, `Fig. 3` or part of a name and
-  pick from the list.
+  pick from the list. You can also type a `\label` key, whole or in part:
+  `thm:main`, `main` or `eq:heat` finds the theorem, equation, section or
+  figure with that label, and the list shows the key beside it. A key typed
+  whole, or with a `:` in it, comes first.
 - **Uses**: what a result uses and what uses it, or a search by structure.
   - With nothing typed it lists every theorem, lemma and definition ("uses 3 ·
     used in 5"). Pick one, or type its number or part of its name (`Lemma 2`,

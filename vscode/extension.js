@@ -1018,7 +1018,7 @@ ${INK_FILTERS}
         // with the reader's LaTeX on, the webview finds what failed and asks for it ('tex-fallback')
         const texPreamble = isFile && localTexCompiler(this.context) ? TeXglassTexFallback.preamble(text) : null;
         const texFallback = !!texPreamble;
-        this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
+        this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, labels: r.labels, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
         this.flushLine();
         if (r.title) this.panel.title = `Preview ${r.title.length > 40 ? r.title.slice(0, 39) + '…' : r.title}`;
       }

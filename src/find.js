@@ -134,6 +134,71 @@
   }
 
   /**
+   * The \label keys that match what was typed in the Go to box, best first:
+   * the whole key, then its start, then a part after ":" (or "-", "_", ".",
+   * "/"), then anywhere in it. Every word typed must be in the key, so
+   * "thm main" finds thm:main. Case does not matter.
+   * Returns [{ key, score }].
+   */
+  function matchLabels(keys, query, limit) {
+    const q = String(query || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!q) return [];
+    const toks = q.split(' ');
+    const out = [];
+    let order = 0;
+    for (const key of keys) {
+      order++;
+      const k = String(key).toLowerCase();
+      if (!toks.every((w) => k.includes(w))) continue;
+      let score;
+      if (k === q) score = 0;
+      else if (k.startsWith(q)) score = 1;
+      else if (k.split(/[:\-_./]+/).some((part) => part.startsWith(toks[0]))) score = 2;
+      else score = 3;
+      // one or two letters only for the start of a key or of a part of it
+      if (q.length < 3 && score > 2) continue;
+      out.push({ key, score, order });
+    }
+    out.sort((a, b) => a.score - b.score || a.order - b.order);
+    return out.slice(0, limit || 50).map(({ key, score }) => ({ key, score }));
+  }
+
+  /**
+   * Every \label key in `rootEl` with the element it names: from `table`
+   * (the renderer's labels, { key: { id, num } }) when the host has it, and
+   * otherwise from the page, the label a theorem carries (data-label) and
+   * every reference to a label. Returns Map key → { el, num }.
+   */
+  function collectLabels(rootEl, table) {
+    const doc = rootEl.ownerDocument;
+    const found = new Map();
+    const byId = (id) => {
+      const el = id && doc.getElementById(id);
+      return el && rootEl.contains(el) && !el.closest('.ref-popover, .find-bar') ? el : null;
+    };
+    if (table) {
+      for (const key of Object.keys(table)) {
+        const info = table[key] || {};
+        const el = byId(info.id);
+        if (el) found.set(key, { el, num: info.num || '' });
+      }
+    }
+    for (const el of rootEl.querySelectorAll('[data-label]')) {
+      const key = el.getAttribute('data-label');
+      if (!key || found.has(key) || el.closest('.ref-popover, .find-bar')) continue;
+      if (el.tagName === 'A') {
+        const href = el.getAttribute('href') || '';
+        const to = href.startsWith('#') ? byId(decodeURIComponent(href.slice(1))) : null;
+        // an equation reference names its row (data-num); the link text may say anything
+        if (to) found.set(key, { el: to, num: el.getAttribute('data-num') || '' });
+      } else {
+        found.set(key, { el, num: el.getAttribute('data-number') || '' });
+      }
+    }
+    return found;
+  }
+
+  /**
    * Read a search by use: "Lemma 2, (3.1) but not Assumption A" →
    * { inc: ['Lemma 2', '(3.1)'], exc: ['Assumption A'], any: false, direct: false }.
    * Terms are split at commas, "and", "&" and "+"; "or" between them asks for
@@ -342,7 +407,7 @@
       '<div class="find-row">' +
       '<div class="find-modes" role="tablist" aria-label="Search or go to">' +
       '<button type="button" role="tab" data-mode="find" title="Search the text (Ctrl+F)">Find</button>' +
-      '<button type="button" role="tab" data-mode="goto" title="Go to a theorem, equation or section by its number (Ctrl+G)">Go to</button>' +
+      '<button type="button" role="tab" data-mode="goto" title="Go to a theorem, equation or section by its number, name or \\label key (Ctrl+G)">Go to</button>' +
       (hasUses ? '<button type="button" role="tab" data-mode="uses" title="Pick a result to see what it uses and what uses it, or search by use: Lemma 2 but not Assumption A">Uses</button>' : '') +
       '</div>' +
       '<input class="find-input" type="text" spellcheck="false" autocomplete="off" aria-label="Search">' +
@@ -628,17 +693,59 @@
         found.map((t) => row(t, 'found')).join('');
     }
 
+    /** Go to by \label key: the targets whose labels match q, as [{ t, key, score }]. */
+    function labelHits(targets, q) {
+      if (!q) return [];
+      const labels = collectLabels(rootEl, options.labels ? options.labels() : null);
+      if (!labels.size) return [];
+      const hits = [];
+      for (const { key, score } of matchLabels(labels.keys(), q, 50)) {
+        const { el, num } = labels.get(key);
+        // the target it names: a theorem, section, figure, or one row of a display
+        let t = targets.find((x) => x.el === el && x.type !== 'equation') ||
+          targets.find((x) => x.type === 'equation' && x.block === el && (!num || x.num === num)) ||
+          targets.find((x) => x.block === el);
+        if (!t) {
+          // a \label with nothing numbered around it: go to where it stands
+          const block = el.closest('p, li, .math-display, figure, table, div') || el;
+          t = { kinds: [], label: 'Label', num: '', title: '', el, block, type: 'label' };
+        }
+        hits.push({ t, key, score });
+      }
+      return hits;
+    }
+
     function showGoto() {
       if (mode === 'uses') return showUses();
-      results = rankTargets(collectTargets(rootEl), input.value, 200);
+      const targets = collectTargets(rootEl);
+      const q = input.value.trim();
+      results = rankTargets(targets, q, 200);
+      const byLabel = labelHits(targets, q);
+      if (byLabel.length) {
+        // a key typed whole, or with a ":" in it, goes first; else numbers and names
+        // keep their places (with the key shown) and the other labels follow
+        const first = byLabel[0].score === 0 || /[:_/]/.test(q);
+        const keyOf = new Map();
+        for (const h of byLabel) if (!keyOf.has(h.t)) keyOf.set(h.t, h.key);
+        const withKey = (t) => (keyOf.has(t) ? Object.assign({}, t, { key: keyOf.get(t) }) : t);
+        const named = new Set(results);
+        const keyed = byLabel.map((h) => h.t).filter((t, k, a) => a.indexOf(t) === k);
+        if (first) {
+          const lead = new Set(keyed);
+          results = keyed.map(withKey).concat(results.filter((t) => !lead.has(t)));
+        } else {
+          results = results.map(withKey).concat(keyed.filter((t) => !named.has(t)).map(withKey));
+        }
+        results = results.slice(0, 200);
+      }
       kinds = [];
       selected = 0;
-      const q = input.value.trim();
-      const empty = q ? 'Nothing numbered or named “' + escapeHtml(q) + '”' : 'This document has no numbered theorems, equations or sections.';
+      const empty = q ? 'Nothing numbered, named or labelled “' + escapeHtml(q) + '”' : 'This document has no numbered theorems, equations or sections.';
       list.innerHTML = results.length
         ? results.map((t, k) =>
           `<li role="option" id="goto-${k}" data-k="${k}" class="goto-${t.type}"${k === 0 ? ' aria-selected="true"' : ''}>` +
           `<span class="goto-name">${escapeHtml(displayName(t))}</span>` +
+          (t.key ? `<code class="goto-key">${escapeHtml(t.key)}</code>` : '') +
           (t.title ? `<span class="goto-title">${escapeHtml(t.title)}</span>` : '') +
           '</li>').join('')
         : `<li class="goto-empty">${empty}</li>`;
@@ -724,8 +831,8 @@
       bar.dataset.mode = m;
       bar.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
       input.value = queries[m];
-      input.placeholder = m === 'find' ? 'Find in document' : m === 'goto' ? 'Lemma 4.1, (3.2), §2, or a name' : 'Lemma 2, or Lemma 2 but not Assumption A';
-      input.setAttribute('aria-label', m === 'find' ? 'Find in document' : m === 'goto' ? 'Go to a theorem, equation or section' : 'A result, to see what it uses and what uses it, or a search by use');
+      input.placeholder = m === 'find' ? 'Find in document' : m === 'goto' ? 'Lemma 4.1, (3.2), §2, a name or a label' : 'Lemma 2, or Lemma 2 but not Assumption A';
+      input.setAttribute('aria-label', m === 'find' ? 'Find in document' : m === 'goto' ? 'Go to a theorem, equation or section by number, name or label' : 'A result, to see what it uses and what uses it, or a search by use');
       input.setAttribute('role', m === 'find' ? 'searchbox' : 'combobox');
       list.setAttribute('aria-label', m === 'uses' ? 'Results' : 'Places to go to');
       if (m !== 'find') input.setAttribute('aria-expanded', 'true');
@@ -918,5 +1025,5 @@
     return s && s.length <= 100 && !/\n/.test(s) ? s : null;
   }
 
-  return { attach, bindKeys, findRegex, parseJump, parseUses, rankTargets, collectTargets, indexText, locate, displayName };
+  return { attach, bindKeys, findRegex, parseJump, parseUses, rankTargets, matchLabels, collectLabels, collectTargets, indexText, locate, displayName };
 });

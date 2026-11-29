@@ -261,6 +261,7 @@
   let tocKey = '';
   let tocLinks = [];
   let tocJump = 0; // while a jump from the sidebar scrolls, keep its entry highlighted
+  let lastLabels = null; // the \label keys of the last render, for Go to
   const escapeHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   function updateToc(items) {
@@ -898,6 +899,7 @@
       scroller: pane,
       reveal,
       onJump: hidePopover,
+      labels: () => lastLabels, // Go to by \label key
       // Uses tab: pick a result, see what it uses and what uses it, or show only one side
       onFocus: (el, o) => { if (insight) insight.focus(el, (o && o.dir) || 'both', { at: o && o.at }); },
       pinSet: (el) => (insight && insight.pinAsSet ? insight.pinAsSet(el, 'uses') : null),
@@ -955,6 +957,7 @@
         if (picker) picker.refresh();
         if (cites) cites.decorate(preview); // "Open in TeXglass" on bibliography entries on arXiv
         updateToc(m.toc || []);
+        lastLabels = m.labels || null;
         if (progress) progress.refresh();
         if (steps) steps.refresh();
         if (params) params.refresh();
