@@ -68,7 +68,13 @@ test('one Open button; "github <words>" searches GitHub and a result opens', { s
     assert.equal(await page.textContent('#arxiv-go'), 'Import');
     await page.fill('#arxiv-input', 'https://github.com/ada/notes');
     assert.equal(await page.textContent('#arxiv-go'), 'Open');
-    await page.fill('#arxiv-input', 'GitHub lecture notes');
+    await page.fill('#arxiv-input', 'gh:ada/notes');
+    assert.equal(await page.textContent('#arxiv-go'), 'Open');
+    await page.fill('#arxiv-input', 'gh ada/notes');
+    assert.equal(await page.textContent('#arxiv-go'), 'Open');
+    await page.fill('#arxiv-input', 'ghost stories');
+    assert.equal(await page.textContent('#arxiv-go'), 'Search');
+    await page.fill('#arxiv-input', 'gh lecture notes');
     assert.equal(await page.textContent('#arxiv-go'), 'Search');
 
     await page.press('#arxiv-input', 'Enter');
@@ -87,8 +93,14 @@ test('one Open button; "github <words>" searches GitHub and a result opens', { s
     await page.click('#open');
     await page.fill('#arxiv-input', 'github');
     await page.press('#arxiv-input', 'Enter');
-    assert.match(await page.textContent('#arxiv-message'), /after github/);
-    await page.keyboard.press('Escape');
+    assert.match(await page.textContent('#arxiv-message'), /after gh/);
+
+    // "gh:owner/repo" opens the repository.
+    await page.evaluate(() => { document.getElementById('preview').textContent = ''; });
+    await page.fill('#arxiv-input', 'gh:ada/notes');
+    await page.press('#arxiv-input', 'Enter');
+    await page.waitForFunction(() => /From GitHub/.test(document.getElementById('preview').textContent));
+    assert.equal(await page.evaluate(() => document.getElementById('arxiv-dialog').open), false);
   } finally {
     await browser.close();
   }
