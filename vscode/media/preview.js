@@ -344,6 +344,13 @@
     if (!spyFrame) spyFrame = requestAnimationFrame(() => { spyFrame = 0; spyToc(); });
   }, { passive: true });
   pane.addEventListener('scrollend', () => { tocJump = 0; spyToc(); });
+  // The X in the panel's head closes it; the Contents button in the editor title bar
+  // (TeXglass: Toggle Contents) opens it again.
+  document.getElementById('toc-close').addEventListener('click', () => {
+    tocWanted = false;
+    showToc();
+    vscode.postMessage({ type: 'toc', on: false });
+  });
   // On a narrow preview the contents open as a drawer; a click elsewhere closes it.
   document.addEventListener('pointerdown', (e) => {
     if (narrow.matches && tocWanted && !tocPane.contains(e.target) && !e.target.closest('#pins-float')) {

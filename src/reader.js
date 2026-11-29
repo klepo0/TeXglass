@@ -278,6 +278,16 @@
       if (narrow.matches) { tocWanted = false; showToc(); }
     });
   }
+  // The X in the panel's head closes it; the toolbar's Contents opens it again.
+  const tocClose = $('toc-close');
+  if (tocClose) {
+    tocClose.addEventListener('click', () => {
+      tocWanted = false;
+      if (!narrow.matches) store.set('texglass:toc', 'off');
+      showToc();
+      if (tocToggle) tocToggle.focus({ preventScroll: true });
+    });
+  }
   if (tocToggle) {
     tocToggle.addEventListener('click', () => {
       tocWanted = !tocWanted;

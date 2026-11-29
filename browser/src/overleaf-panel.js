@@ -777,6 +777,13 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && narrow.matches && tocWanted) { tocWanted = false; showToc(); }
   });
+  // The X in the panel's head closes it, like the toolbar button; that button opens it again.
+  $('toc-close').addEventListener('click', () => {
+    tocWanted = false;
+    if (!narrow.matches) store.set('texglass:overleaf-toc', 'off');
+    showToc();
+    tocToggle.focus({ preventScroll: true });
+  });
   window.addEventListener('resize', showToc);
 
   // The contents go on the left of the document, or on the right.
