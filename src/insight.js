@@ -5094,10 +5094,11 @@
     // row out again on its own when the panel grows past the width that last
     // needed stacking (each check forces a layout of the whole page).
     let stackedAt = 0; // the row's width when it last had to stack
-    function fitTabs() {
+    // `force`: the tabs themselves changed (setTabs), so the old width says nothing.
+    function fitTabs(force) {
       const w = tabs.clientWidth;
       if (tabs.classList.contains('side-tabs-stacked')) {
-        if (w <= stackedAt) return;
+        if (w <= stackedAt && force !== true) return;
         tabs.classList.remove('side-tabs-stacked');
       }
       if (tabs.scrollWidth > w + 1) { tabs.classList.add('side-tabs-stacked'); stackedAt = w; }
@@ -5216,7 +5217,7 @@
           if (b) b.hidden = off.has(k);
         }
         if (off.has(tab)) show('toc', true);
-        fitTabs();
+        fitTabs(true);
       },
       setWidth: (w) => setWidth(w, false),
     };
