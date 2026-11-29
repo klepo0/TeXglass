@@ -310,3 +310,59 @@ test('the Open dialog lists at most 5 saved papers, the most recently saved or o
     await browser.close();
   }
 });
+
+test('bookmark edits made while a sync is out are kept, and remote tags are not lost by an open tag box', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const ctx = await browser.newContext();
+    await serve(ctx, { up: true, hits: 0 });
+    // the gist answers only when the test lets it
+    let hold = null;
+    await ctx.route('https://api.github.com/**', async (route) => { if (hold) await hold.promise; return route.fallback(); });
+    await fakeGist(ctx, 'tok', gists);
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { if (!localStorage.getItem('texglass:gist-token')) localStorage.setItem('texglass:gist-token', 'tok'); });
+    await page.goto('http://texglass.test/index.html?arxiv=2401.00001');
+    await page.waitForFunction(() => /Kept offline/.test(document.getElementById('preview').textContent));
+    const gistText = () => { const g = [...gists.values()][0]; return g ? g.files['texglass-notes.json'].content : ''; };
+    const waitGist = async (re) => { const t0 = Date.now(); while (!re.test(gistText()) && Date.now() - t0 < 10000) await page.waitForTimeout(150); };
+    const localTags = () => page.evaluate(() => JSON.parse(localStorage.getItem('texglass:library')).notes[0].anchor.tags);
+
+    await page.click('#bookmark');
+    await page.waitForSelector('#bookmark-pop:not([hidden]) .tag-input');
+    await page.fill('#bookmark-tags .tag-input', 'one');
+    await page.press('#bookmark-tags .tag-input', 'Enter');
+    await waitGist(/"one"/);
+
+    // a sync goes out and is held; a tag is added meanwhile; then the sync answers
+    let release;
+    hold = { promise: new Promise((r) => { release = r; }) };
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(300);
+    await page.fill('#bookmark-tags .tag-input', 'two');
+    await page.press('#bookmark-tags .tag-input', 'Enter');
+    hold = null;
+    release();
+    await waitGist(/"two"/);
+    assert.deepEqual(await localTags(), ['one', 'two'], 'the tag added during the sync stays here');
+    assert.deepEqual(JSON.parse(gistText()).papers.library.notes[0].anchor.tags, ['one', 'two'], 'and reaches the gist');
+
+    // another device adds a tag; it arrives here while the tag box is open, then a tag is typed
+    const file = JSON.parse(gistText());
+    const n = file.papers.library.notes[0];
+    n.anchor.tags = ['one', 'two', 'remote'];
+    n.updated = new Date(Date.now() + 1000).toISOString();
+    [...gists.values()][0].files['texglass-notes.json'].content = JSON.stringify(file);
+    await page.focus('#bookmark-tags .tag-input');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => /remote/.test(localStorage.getItem('texglass:library')));
+    await page.waitForTimeout(1500);
+    await page.fill('#bookmark-tags .tag-input', 'three');
+    await page.press('#bookmark-tags .tag-input', 'Enter');
+    assert.deepEqual(await localTags(), ['one', 'two', 'remote', 'three']);
+  } finally {
+    await browser.close();
+  }
+});

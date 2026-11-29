@@ -2520,6 +2520,7 @@
   const libraryDb = Library ? Library.open().catch(() => null) : Promise.resolve(null);
   const libraryHere = new Set(); // keys of the papers saved offline on this device
   let librarySyncing = false;
+  let libraryAgain = false; // a sync was asked for while one was running
 
   function libraryKeyOf(arxivId) {
     return NotesSync ? NotesSync.paperKey({ arxiv: arxivId }) : null;
@@ -2654,7 +2655,7 @@
       x.textContent = '×';
       x.setAttribute('aria-label', 'Remove the tag ' + t);
       x.title = 'Remove this tag';
-      x.addEventListener('click', () => { setTagsOf(key, tags.filter((y) => y !== t)); again(true); });
+      x.addEventListener('click', () => { setTagsOf(key, tagsOf(key).filter((y) => y !== t)); again(true); });
       chip.appendChild(x);
       box.appendChild(chip);
     }
@@ -2671,7 +2672,7 @@
       const v = input.value.replace(/,/g, ' ').trim();
       input.value = '';
       if (!v) return false;
-      setTagsOf(key, tags.concat(v));
+      setTagsOf(key, tagsOf(key).concat(v)); // the tags as stored now: a sync may have added some
       again(refocus);
       return true;
     };
@@ -2683,7 +2684,7 @@
         add(true);
       } else if (e.key === 'Backspace' && !input.value && tags.length) {
         e.preventDefault();
-        setTagsOf(key, tags.slice(0, -1));
+        setTagsOf(key, tagsOf(key).slice(0, -1));
         again(true);
       }
     });
@@ -2823,14 +2824,24 @@
 
   /** Merge the bookmark list with the notes gist (if signed in there). Quiet. */
   function syncLibrary() {
-    if (!Library || !NotesSync || !gistToken() || navigator.onLine === false || librarySyncing) return notesSyncing;
+    if (!Library || !NotesSync || !gistToken() || navigator.onLine === false) return notesSyncing;
+    if (librarySyncing) { libraryAgain = true; return notesSyncing; }
     const run = async () => {
       librarySyncing = true;
+      libraryAgain = false;
       try {
         const g = gistClient();
-        const merged = await g.sync(Library.LIST_KEY, readLibraryList());
+        const sent = JSON.stringify(readLibraryList());
+        const merged = await g.sync(Library.LIST_KEY, JSON.parse(sent));
         if (g.id()) store.set('texglass:gist-id', g.id());
-        if (merged) writeLibraryList(Object.assign(Library.emptyList(), merged));
+        if (merged) {
+          // bookmarks changed here while the request was out are merged in, not
+          // overwritten, and sent on the next round
+          const now = readLibraryList();
+          const changed = JSON.stringify(now) !== sent;
+          writeLibraryList(Object.assign(Library.emptyList(), changed ? NotesSync.merge(now, merged) : merged));
+          if (changed) libraryAgain = true;
+        }
         if (Collections) {
           const mc = await g.sync(Collections.LIST_KEY, readCollections());
           if (mc) { writeCollections(Object.assign(Collections.emptyList(), mc), true); if (pinsPanel) pinsPanel.refresh(); }
@@ -2844,6 +2855,7 @@
         /* the notes' own sync reports problems with the gist */
       } finally {
         librarySyncing = false;
+        if (libraryAgain) { libraryAgain = false; setTimeout(syncLibrary, 300); }
       }
     };
     notesSyncing = notesSyncing.then(run, run);
