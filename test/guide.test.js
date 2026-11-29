@@ -31,7 +31,10 @@ test('every VS Code keybinding is in the guide', () => {
 });
 
 test('every VS Code command is in the guide', () => {
-  for (const c of pkg.commands) assert.ok(guide.includes(c.title), `command "${c.title}" (${c.command}) is missing from docs/GUIDE.md`);
+  // The … menu's settings items come twice, once with a tick (vscode/settings-menu.js).
+  const { TICK } = require('../vscode/settings-menu.js');
+  const bare = (t) => (t.startsWith(TICK) ? t.slice(TICK.length) : t);
+  for (const c of pkg.commands) assert.ok(guide.includes(bare(c.title)), `command "${bare(c.title)}" (${c.command}) is missing from docs/GUIDE.md`);
 });
 
 test('every VS Code setting is in the guide', () => {
