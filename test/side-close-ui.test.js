@@ -85,6 +85,7 @@ test('on a computer: × closes the side panel, remembered; Contents opens it aga
 
     await page.click('#toc-close');
     assert.equal(await page.locator('#toc-pane').isHidden(), true, '× closes the panel');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'toc-toggle', 'focus goes back to Contents');
     assert.equal(await page.getAttribute('#toc-toggle', 'aria-pressed'), 'false');
     assert.equal(await page.evaluate(() => localStorage.getItem('texglass:toc')), 'off', 'closed is remembered');
 
@@ -117,6 +118,16 @@ test('on a phone: × closes the side panel drawer', { skip: !playwright && 'Play
     await page.tap('#toc-close');
     await page.waitForTimeout(150);
     assert.equal(await page.locator('#toc-pane').isHidden(), true, '× closes the drawer');
+
+    // from the keyboard: focus goes back to the visible … button, not into the closed menu
+    await page.tap('#more');
+    await page.tap('#more-compact #toc-toggle');
+    await page.waitForTimeout(150);
+    await page.focus('#toc-close');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator('#toc-pane').isHidden(), true, 'Enter on × closes the drawer');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'more', 'focus is on the … button');
     assert.deepEqual(errors, []);
     await ctx.close();
   } finally {

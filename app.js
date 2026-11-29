@@ -635,7 +635,8 @@
     tocWanted = false;
     if (!narrow.matches) store.set('texglass:toc', 'off');
     showToc();
-    tocToggle.focus({ preventScroll: true });
+    // focus goes back to what opens it: Contents, or the … menu that holds it on a narrow screen
+    (tocToggle.offsetParent ? tocToggle : $('more')).focus({ preventScroll: true });
   });
   // On a phone the contents open as a drawer over the page: start closed, and
   // close it again on a tap outside it or Escape.
