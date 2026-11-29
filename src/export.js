@@ -64,13 +64,13 @@ body { display: block; }
 })();
 `;
 
-  // For a page printed with a view (VS Code: "Show selected results", or "What
+  // For a page printed with a view (VS Code: "Show pinned results", or "What
   // does this use?" with Hide the rest): the preview says which of its blocks
   // show (TeXglassPick.snapshot, by their place among VIEW_BLOCKS); the page
   // hides the others. If the page's blocks do not match the preview's, the
   // whole document prints.
   const VIEW_BLOCKS = 'h1, h2, h3, h4, h5, h6, header, .theorem, .proof, .math-display, figure, table, li, p, blockquote, pre';
-  const VIEW_OUTSIDE = '.ref-popover, .insight-popover, .insight-dialog, .mnote, .tg-margin, .tg-hlbar, .tg-note-pad, .tg-note-dock, .pick-bar, .uses-bar';
+  const VIEW_OUTSIDE = '.ref-popover, .insight-popover, .insight-dialog, .mnote, .tg-margin, .tg-hlbar, .tg-note-pad, .tg-note-dock, .pick-bar, .uses-bar, .pick-sheet, .pick-memo, .pick-context, .pick-handout';
   function applyView(root, view, blocksSel, outsideSel) {
     var blocks = Array.prototype.filter.call(root.querySelectorAll(blocksSel), function (el) { return !el.closest(outsideSel); });
     if (!view || blocks.length !== view.n) return false;
@@ -220,6 +220,7 @@ ${print ? `<script>${PRINT_SCRIPT}</script>\n` : ''}</body>
     'src/find.js',
     'src/copytex.js',
     'src/insight.js',
+    'src/pick.js',
     'src/cite.js',
     'src/reader.js',
   ];

@@ -2,7 +2,7 @@
   "name": "texglass",
   "displayName": "TeXglass Preview",
   "description": "Read LaTeX like a paper: a live preview with rendered math, numbered theorems and working references, plus a dependency map, notation on hover, citation previews and margin notes. No TeX installation needed.",
-  "version": "1.0.3",
+  "version": "1.1.2",
   "publisher": "klepo1",
   "icon": "images/icon.png",
   "galleryBanner": {
@@ -43,10 +43,24 @@
   "activationEvents": [
     "onLanguage:latex",
     "onLanguage:tex",
+    "onLanguage:texmark",
     "onWebviewPanel:texglass.preview",
-    "onCommand:texglass.exportHtml"
+    "onCommand:texglass.exportHtml",
+    "onCommand:texglass.exportEpub"
   ],
   "contributes": {
+    "languages": [
+      {
+        "id": "texmark",
+        "aliases": [
+          "TeXmark",
+          "texmark"
+        ],
+        "extensions": [
+          ".tmd"
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "texglass.openPreviewToSide",
@@ -148,6 +162,16 @@
         "category": "TeXglass"
       },
       {
+        "command": "texglass.clearPaperNotes",
+        "title": "Clear Notes in This Paper…",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.clearAllNotes",
+        "title": "Clear All TeXglass Notes…",
+        "category": "TeXglass"
+      },
+      {
         "command": "texglass.find",
         "title": "Find in Preview",
         "category": "TeXglass",
@@ -159,8 +183,23 @@
         "category": "TeXglass"
       },
       {
+        "command": "texglass.compareWithHead",
+        "title": "Compare with Last Commit",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.compareWithFile",
+        "title": "Compare with Another Version…",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.stopCompare",
+        "title": "Stop Comparing",
+        "category": "TeXglass"
+      },
+      {
         "command": "texglass.selectResults",
-        "title": "Show Selected Results…",
+        "title": "Show Pinned Results…",
         "category": "TeXglass"
       },
       {
@@ -207,6 +246,17 @@
         "icon": "$(export)"
       },
       {
+        "command": "texglass.exportEpub",
+        "title": "Export to EPUB",
+        "category": "TeXglass",
+        "icon": "$(book)"
+      },
+      {
+        "command": "texglass.convertToTex",
+        "title": "Convert TeXmark to .tex",
+        "category": "TeXglass"
+      },
+      {
         "command": "texglass.print",
         "title": "Print / Save as PDF",
         "category": "TeXglass",
@@ -235,6 +285,11 @@
         "category": "TeXglass"
       },
       {
+        "command": "texglass.showTour",
+        "title": "Show Me Around",
+        "category": "TeXglass"
+      },
+      {
         "command": "texglass.showSettings",
         "title": "Settings: Switch Reading Aids On or Off",
         "category": "TeXglass",
@@ -250,7 +305,7 @@
       "editor/title": [
         {
           "command": "texglass.openPreviewToSide",
-          "when": "resourceLangId == latex || resourceLangId == tex || resourceExtname == .tex",
+          "when": "resourceLangId == latex || resourceLangId == tex || resourceExtname == .tex || resourceExtname == .tmd",
           "group": "navigation"
         },
         {
@@ -315,12 +370,22 @@
         },
         {
           "command": "texglass.exportHtml",
-          "when": "activeWebviewPanelId == 'texglass.preview' || resourceLangId == latex || resourceLangId == tex || resourceExtname == .tex",
+          "when": "activeWebviewPanelId == 'texglass.preview' || resourceLangId == latex || resourceLangId == tex || resourceExtname == .tex || resourceExtname == .tmd",
+          "group": "1_texglass"
+        },
+        {
+          "command": "texglass.exportEpub",
+          "when": "activeWebviewPanelId == 'texglass.preview' || resourceLangId == latex || resourceLangId == tex || resourceExtname == .tex || resourceExtname == .tmd",
           "group": "1_texglass"
         },
         {
           "command": "texglass.print",
-          "when": "activeWebviewPanelId == 'texglass.preview' || resourceLangId == latex || resourceLangId == tex || resourceExtname == .tex",
+          "when": "activeWebviewPanelId == 'texglass.preview' || resourceLangId == latex || resourceLangId == tex || resourceExtname == .tex || resourceExtname == .tmd",
+          "group": "1_texglass"
+        },
+        {
+          "command": "texglass.convertToTex",
+          "when": "resourceExtname == .tmd",
           "group": "1_texglass"
         },
         {
@@ -364,6 +429,11 @@
           "group": "5_notes@3"
         },
         {
+          "command": "texglass.showTour",
+          "when": "activeWebviewPanelId == 'texglass.preview'",
+          "group": "9_support@0"
+        },
+        {
           "command": "texglass.support",
           "when": "activeWebviewPanelId == 'texglass.preview'",
           "group": "9_support"
@@ -372,21 +442,30 @@
       "explorer/context": [
         {
           "command": "texglass.openPreview",
-          "when": "resourceExtname == .tex",
+          "when": "resourceExtname == .tex || resourceExtname == .tmd",
           "group": "navigation"
         },
         {
           "command": "texglass.exportHtml",
-          "when": "resourceExtname == .tex",
+          "when": "resourceExtname == .tex || resourceExtname == .tmd",
+          "group": "navigation"
+        },
+        {
+          "command": "texglass.exportEpub",
+          "when": "resourceExtname == .tex || resourceExtname == .tmd",
           "group": "navigation"
         },
         {
           "command": "texglass.print",
-          "when": "resourceExtname == .tex",
+          "when": "resourceExtname == .tex || resourceExtname == .tmd",
           "group": "navigation"
         }
       ],
       "commandPalette": [
+        {
+          "command": "texglass.convertToTex",
+          "when": "resourceExtname == .tmd || activeWebviewPanelId == 'texglass.preview'"
+        },
         {
           "command": "texglass.disableScrollSync",
           "when": "false"
@@ -449,13 +528,13 @@
         },
         {
           "command": "texglass.showCursor",
-          "when": "editorLangId == latex || editorLangId == tex || resourceExtname == .tex"
+          "when": "editorLangId == latex || editorLangId == tex || resourceExtname == .tex || resourceExtname == .tmd"
         }
       ],
       "editor/context": [
         {
           "command": "texglass.showCursor",
-          "when": "editorLangId == latex || editorLangId == tex || resourceExtname == .tex",
+          "when": "editorLangId == latex || editorLangId == tex || resourceExtname == .tex || resourceExtname == .tmd",
           "group": "navigation@90"
         }
       ]
@@ -465,13 +544,13 @@
         "command": "texglass.openPreviewToSide",
         "key": "ctrl+k v",
         "mac": "cmd+k v",
-        "when": "editorLangId == latex || editorLangId == tex || resourceExtname == .tex"
+        "when": "editorLangId == latex || editorLangId == tex || resourceExtname == .tex || resourceExtname == .tmd"
       },
       {
         "command": "texglass.showCursor",
         "key": "ctrl+k j",
         "mac": "cmd+k j",
-        "when": "editorTextFocus && (editorLangId == latex || editorLangId == tex || resourceExtname == .tex)"
+        "when": "editorTextFocus && (editorLangId == latex || editorLangId == tex || resourceExtname == .tex || resourceExtname == .tmd)"
       },
       {
         "command": "texglass.find",
@@ -567,6 +646,34 @@
           "default": true,
           "description": "Highlight text and write notes in the preview's margin: select text for the highlighter bar, or drag the note pad (bottom right) onto a line. They are saved next to the .tex file, as name.texglass.json; the .tex itself is never changed. Export and import them with the TeXglass: Export/Import Highlights and Notes commands, and sync them between machines with TeXglass: Sync Highlights and Notes with GitHub (a private gist on your account; run it once and it syncs automatically from then on); with VS Code's Settings Sync on, they also follow you to your other machines."
         },
+        "texglass.localTex.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When TeXglass cannot draw a formula or a picture (a KaTeX error, a command it does not know, TikZ features or pgfplots it does not draw), draw it with the LaTeX installed on this computer: just those pieces, with the document's preamble, in the background. Results are kept, so a piece is compiled again only when it or the preamble changes. Without TeX installed nothing changes. Only in trusted workspaces, and only for files on disk (not in VS Code for the Web)."
+        },
+        "texglass.localTex.engine": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "pdflatex",
+            "xelatex",
+            "lualatex"
+          ],
+          "enumDescriptions": [
+            "pdflatex, or xelatex/lualatex when the preamble loads fontspec, unicode-math or Lua packages",
+            "Always pdflatex",
+            "Always xelatex",
+            "Always lualatex"
+          ],
+          "default": "auto",
+          "markdownDescription": "The TeX engine for `#texglass.localTex.enabled#`."
+        },
+        "texglass.localTex.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The folder with the TeX programs (pdflatex.exe and the others), if they are not on your PATH. For example `C:\\Program Files\\MiKTeX\\miktex\\bin\\x64` or `/Library/TeX/texbin`. Leave empty to find them on the PATH."
+        },
         "texglass.readingProgress": {
           "type": "boolean",
           "default": true,
@@ -616,6 +723,11 @@
           "type": "boolean",
           "default": true,
           "description": "The Map tab of the preview's side panel, the larger map (M) and \"Uses / Used in\" under reference previews."
+        },
+        "texglass.stepThroughProofs": {
+          "type": "boolean",
+          "default": true,
+          "description": "A \"Step through\" button by each proof in the preview: it shows the proof one sentence at a time (→ next, ← back, Esc to stop)."
         },
         "texglass.whatDoesThisUse": {
           "type": "boolean",
@@ -760,7 +872,13 @@
   "capabilities": {
     "virtualWorkspaces": true,
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "In a workspace you have not trusted, formulas and pictures TeXglass cannot draw are not compiled with your installed LaTeX (texglass.localTex).",
+      "restrictedConfigurations": [
+        "texglass.localTex.enabled",
+        "texglass.localTex.engine",
+        "texglass.localTex.path"
+      ]
     }
   }
 }

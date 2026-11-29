@@ -16,6 +16,9 @@
       study: false, // turned on once a paper is open (notes, below)
       // the reader's highlights and notes, kept per paper (see "the reader's notes" below)
       save: (list) => notesChanged(list),
+      // text pinned from the selection bar shows in the toolbar's Pinned list
+      // the pins changed: the pin list and the Pins tab follow (through insight), and Show only these
+      onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); } catch (e) { /* not set up yet */ } },
       renderNote: (text) => {
         const at = doc.indexOf('\\begin{document}');
         const preamble = at >= 0 ? doc.slice(0, at) : '';
@@ -27,9 +30,12 @@
       onCollapse: (on) => store.set('texglass:margin-collapsed', on ? '1' : ''),
     })
     : null;
-  const source = $('source');
-  const sourcePane = $('source-pane');
   const status = $('status');
+  const renderActions = $('render-actions');
+  const warningButton = $('render-warnings');
+  const warningDialog = $('render-warnings-dialog');
+  const warningList = $('render-warnings-list');
+  const originalPdf = $('original-pdf');
   const fileName = $('file-name');
   const popover = $('ref-popover');
   const inFrame = window.self !== window.top;
@@ -46,7 +52,10 @@
   let renderTimer = null;
   let saveTimer = null;
   let statusTimer = null;
-  let warningsText = '';
+  let parserWarnings = [];
+  let renderWarnings = [];
+  let listedParserWarnings = null; // the parser warnings the list was last built from
+  let patched = null; // what the last patch of the preview took out and put in: { removed, added }
   let lastLabels = {};
   let lastToc = [];
   let imageUrls = []; // object URLs for the figures of an imported arXiv paper
@@ -54,18 +63,17 @@
   let opened = { images: null, gh: null, arxiv: null }; // the open document's figures (Blobs) and where it came from, to save it for offline reading
   let insight = null; // notation on hover, notation index, dependency map (src/insight.js)
   let progress = null; // reading progress on the results (src/progress.js)
-  let picker = null; // "Show selected results" (src/pick.js)
+  let steps = null; // stepping through a proof (src/steps.js)
+  let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
+  let picker = null; // "Show pinned results" (src/pick.js)
+  let pinsButton = null; // the toolbar's pin: everything pinned (src/pins.js)
   let cites = null; // citation previews (src/cite.js)
   let hypotheses = null; // the hypothesis checker in previews of cited results (src/hypotheses.js)
   let sideView = null; // the side panel's tabs (TeXglassInsight.sidePanel)
+  let comparing = null; // comparing with an older version: { source, blocks, urls, labels, view } (src/diff.js)
 
-  // Syntax colouring and completion for both source editors.
+  // Syntax colouring and completion for the inline editor.
   const editorOptions = { labels: () => lastLabels, source: () => doc };
-  const sourceAids = window.TeXglassEditor ? TeXglassEditor.attach(source, editorOptions) : { refresh() {}, close() {} };
-  const setSource = (text) => {
-    source.value = text;
-    sourceAids.refresh();
-  };
 
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -114,7 +122,7 @@
   // seconds to convert, so the conversion runs in a worker where it can, and
   // the preview then replaces only the blocks whose HTML changed. Without a
   // worker (file:// pages, strict sandboxes) the same code runs here instead.
-  const convert = (() => {
+  const convertLatex = (() => {
     const katexScript = document.querySelector('script[src*="katex"]');
     let worker = null;
     let ready = Promise.resolve(false);
@@ -171,7 +179,37 @@
     };
   })();
 
+  // TeXmark (.tmd files): Markdown that's secretly LaTeX (vendor/texmark, from
+  // github.com/klepo0/texmark). The preview draws its LaTeX conversion, and each
+  // block's source range is moved back to the whole .tmd lines it came from, so
+  // clicking, editing in place and notes work on the .tmd text itself.
+  const isTeXmark = () => !!window.TeXmark && TeXmark.isTeXmarkFile(fileName.textContent);
+  let texmarkLast = null; // { source, result } of the last conversion
+  function texmarkOf(source) {
+    if (!texmarkLast || texmarkLast.source !== source) texmarkLast = { source, result: TeXmark.convert(source) };
+    return texmarkLast.result;
+  }
+  /** The LaTeX that TeXglass draws for a source: the source, or a .tmd file's conversion. */
+  function latexOf(source) {
+    return isTeXmark() ? texmarkOf(source).latex : source;
+  }
+  const BLOCK_RANGE = /^<div class="src-block" data-s="(\d+)" data-e="(\d+)">/;
+  function convert(source, images) {
+    if (!isTeXmark()) return convertLatex(source, images);
+    const t = texmarkOf(source);
+    return convertLatex(t.latex, images).then((result) => {
+      if (result && result.blocks) {
+        result.blocks = result.blocks.map((html) => html.replace(BLOCK_RANGE, (m, a, b) => {
+          const [s, e] = t.sourceRange(Number(a), Number(b));
+          return `<div class="src-block" data-s="${s}" data-e="${e}">`;
+        }));
+      }
+      return result;
+    });
+  }
+
   let renderedDoc = null; // the source the preview shows now
+  let texFallback = null; // the host's LaTeX for what TeXglass cannot draw (setTexFallback)
   let shown = []; // [{ html, nodes }] for each top-level block in the preview, except any in the inline editor
   let busy = false;
   let waiters = [];
@@ -187,13 +225,17 @@
   function runRender() {
     busy = true;
     const source = doc;
+    const opening = opened;
     const done = waiters;
     waiters = [];
     const slow = setTimeout(() => { if (!statusTimer) showStatus('Rendering…'); }, 300);
     convert(source, imageMap)
       .then(
-        (result) => showResult(result, source),
+        (result) => { if (opened === opening) showResult(result, source); },
         (e) => {
+          if (opened !== opening) return;
+          parserWarnings = [];
+          status.removeAttribute('title');
           showStatus('Render failed', true);
           showBlocks([`<pre class="render-error">${TeXglass.escapeHtml(e.stack || e.message || String(e))}</pre>`], source);
         }
@@ -208,21 +250,24 @@
   }
 
   function showResult(result, source) {
+    if ($('convert-tex')) $('convert-tex').hidden = !isTeXmark();
     if (insight) insight.setDefinitions(result.defs);
     lastLabels = result.labels;
     lastToc = result.toc;
     document.title = result.title ? `${result.title} — TeXglass` : fileName.textContent && fileName.textContent !== 'welcome.tex' ? `${fileName.textContent} — TeXglass` : 'TeXglass';
-    const n = result.warnings.length;
-    warningsText = n ? `${n} warning${n > 1 ? 's' : ''}` : '';
-    status.title = result.warnings.join('\n');
-    if (!statusTimer) showStatus(warningsText, n > 0);
+    parserWarnings = result.warnings;
+    status.title = parserWarnings.join('\n');
+    if (!statusTimer) showStatus('');
     const blocks = result.blocks.length ? result.blocks : ['<p class="empty-doc">This document is empty. Switch to Edit and click “Add text”.</p>'];
     showBlocks(blocks, source);
   }
 
   function showBlocks(blocks, source) {
     renderedDoc = source;
+    if (comparing) comparing.view.clear(); // marks come off before the blocks change, and go back on below
+    if (!lazy) lazy = lazyWanted(blocks);
     patchPreview(blocks);
+    if (lazy || lazyNear) lazyPatched(patched);
     swapPdfFigures(); // a render that started before a PDF figure was drawn
     applyFolds();
     updateToc();
@@ -231,8 +276,143 @@
     if (insight) insight.invalidate(); // read the page again when next needed
     if (picker) picker.refresh(); // the same selection, on the new page
     if (progress) progress.refresh(); // status markers, once the browser is idle
+    if (steps) steps.refresh(); // "Step through" buttons; a proof being stepped through carries on
+    if (params) params.refresh(); // sliders by what uses a \tgparam; moved values stay
     if (cites) cites.decorate(preview); // "Open in TeXglass" on bibliography entries on arXiv
+    if (comparing) markChanges(blocks, source); // comparing two versions: what changed since the older one
+    if (texFallback) texFallback.refresh(); // the host's LaTeX, for what TeXglass could not draw
+    updateRenderWarnings();
   }
+
+  function warningFor(el) {
+    if (el.matches('.math-error, .katex-error')) {
+      return el.title ? `Math could not be rendered: ${el.title}` : 'Math could not be rendered';
+    }
+    if (el.matches('.katex-html .mord.text')) {
+      const command = el.textContent.trim();
+      if (/^\\[A-Za-z@]+\*?$/.test(command)) return `Undefined math command ${command}`;
+      return null;
+    }
+    if (el.matches('.ref-missing')) return `Undefined reference "${el.title.slice('Undefined label: '.length)}".`;
+    if (el.hasAttribute('data-math-ref-missing')) return `Undefined reference "${el.dataset.mathRefMissing}".`;
+    if (el.matches('.cite-key')) {
+      const text = `Undefined citation "${el.textContent}".`;
+      return parserWarnings.includes(text) ? text : null;
+    }
+    if (el.matches('img.graphic')) {
+      if (!document.documentElement.dataset.pdfFigures && el.complete && !el.naturalWidth) return `Figure could not load: ${el.alt}`;
+      return null;
+    }
+    if (el.matches('.render-error')) return 'TeXglass could not render this document';
+    const text = el.textContent.trim();
+    return text.startsWith('[image: ') ? `Missing figure: ${text.slice(8, -1)}` : text;
+  }
+
+  const WARNING_SELECTOR = '.math-error, .katex-error, .katex-html .mord.text[style*="color:#cc0000"], .ref-missing, [data-math-ref-missing], .cite-key, .graphic-placeholder, .tikz-note, img.graphic, .render-error';
+
+  /** Whether an edit's patch can change the list: it took out a block with a listed
+   *  warning, or put in a block with a warning of its own. Kept blocks render the same,
+   *  so their warnings stay as they were. */
+  function patchTouchesWarnings({ removed, added }) {
+    if (renderWarnings.some(({ target }) => target && removed.some((n) => n === target || n.contains(target)))) return true;
+    for (const n of added) {
+      if (n.nodeType !== 1) continue;
+      if (n.matches(WARNING_SELECTOR) && warningFor(n)) return true;
+      for (const el of n.querySelectorAll(WARNING_SELECTOR)) if (warningFor(el)) return true;
+    }
+    return false;
+  }
+
+  /** Build the warning list again, unless the last edit left every warning as it was. */
+  function updateRenderWarnings() {
+    const patch = patched;
+    patched = null;
+    const sameParser = listedParserWarnings && listedParserWarnings.length === parserWarnings.length &&
+      listedParserWarnings.every((text, i) => text === parserWarnings[i]);
+    if (patch && !comparing && sameParser && !patchTouchesWarnings(patch)) return;
+    listedParserWarnings = parserWarnings;
+    const elements = preview.querySelectorAll(WARNING_SELECTOR);
+    const located = new Set();
+    const warnings = [];
+    for (const el of elements) {
+      if (el.closest('.diff-old')) continue;
+      const text = warningFor(el);
+      if (!text) continue;
+      const target = el.closest('.math, .tg-diagram') || (el.hidden ? el.parentElement : el);
+      warnings.push({ text, target });
+      located.add(text);
+    }
+    for (const text of parserWarnings) {
+      if (!located.has(text)) warnings.push({ text, target: null });
+    }
+    const n = warnings.length;
+    const changed = n !== renderWarnings.length || warnings.some(({ text, target }, i) => text !== renderWarnings[i].text || target !== renderWarnings[i].target);
+    renderWarnings = warnings;
+    warningButton.hidden = !n;
+    warningButton.textContent = `${n} render warning${n === 1 ? '' : 's'}`;
+    if (n) {
+      moreBtn.dataset.renderWarnings = n > 99 ? '99+' : n;
+      moreBtn.setAttribute('aria-describedby', warningButton.id);
+    } else {
+      delete moreBtn.dataset.renderWarnings;
+      moreBtn.removeAttribute('aria-describedby');
+    }
+    renderActions.hidden = warningButton.hidden && originalPdf.hidden;
+    if (changed && warningDialog.open) showWarningList();
+  }
+
+  function showWarningList() {
+    const rows = renderWarnings.map(({ text, target }, i) => {
+      const li = document.createElement('li');
+      if (target) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.warning = i;
+        button.textContent = text;
+        li.append(button);
+      } else li.textContent = text;
+      return li;
+    });
+    if (!rows.length) {
+      const li = document.createElement('li');
+      li.textContent = 'No rendering warnings.';
+      rows.push(li);
+    }
+    warningList.replaceChildren(...rows);
+  }
+
+  warningButton.addEventListener('click', () => {
+    if (narrow.matches) {
+      setMenu(false);
+      moreBtn.focus();
+    }
+    showWarningList();
+    warningDialog.showModal();
+  });
+  warningList.addEventListener('click', (e) => {
+    const button = e.target.closest('button[data-warning]');
+    if (!button) return;
+    const { target } = renderWarnings[Number(button.dataset.warning)];
+    if (!preview.contains(target)) return;
+    warningDialog.close();
+    if (picker && target.closest('.pick-hide, .pick-proof:not(.pick-open)')) picker.stop();
+    if (steps && target.closest('.tg-step-hidden, .tg-step-folded')) steps.stop();
+    jumpTo(target);
+    if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+    target.classList.add('render-warning-target');
+    target.focus({ preventScroll: true });
+  });
+  // Broken figures are only known when the browser has tried loading them.
+  let figureWarningFrame = 0;
+  function figureSettled(e) {
+    if (!e.target.matches('img.graphic') || figureWarningFrame) return;
+    figureWarningFrame = requestAnimationFrame(() => {
+      figureWarningFrame = 0;
+      updateRenderWarnings();
+    });
+  }
+  preview.addEventListener('load', figureSettled, true);
+  preview.addEventListener('error', figureSettled, true);
 
   const BLOCK_HEAD = /^<div class="src-block" data-s="(\d+)" data-e="(\d+)">/;
   /** A block's HTML without its source range, which shifts with every edit above it. */
@@ -241,13 +421,19 @@
   /** Parse blocks of HTML into [{ html, nodes }], in one go. */
   function toEntries(blocks) {
     if (!blocks.length) return [];
-    const tpl = document.createElement('template');
-    tpl.innerHTML = blocks.join('<!--b-->');
     const entries = blocks.map((html) => ({ html, nodes: [] }));
-    let k = 0;
-    for (const node of Array.from(tpl.content.childNodes)) {
-      if (node.nodeType === 8 && node.data === 'b') k++;
-      else entries[k].nodes.push(node);
+    // A long paper on a phone is parsed a few blocks at a time, its formulas
+    // put away as they come (lazyMath), so it never holds them all at once.
+    const step = lazy ? 40 : blocks.length;
+    for (let i = 0; i < blocks.length; i += step) {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = blocks.slice(i, i + step).join('<!--b-->');
+      if (lazy) stripMath(tpl.content);
+      let k = i;
+      for (const node of Array.from(tpl.content.childNodes)) {
+        if (node.nodeType === 8 && node.data === 'b') k++;
+        else entries[k].nodes.push(node);
+      }
     }
     return entries;
   }
@@ -299,8 +485,10 @@
     for (let k = 0; k < p; k++) keep(old[k], outside[k]);
     for (let k = 1; k <= q; k++) keep(old[old.length - k], outside[outside.length - k]);
     // Replace the rest.
-    for (const entry of old.slice(p, old.length - q)) entry.nodes.forEach((n) => n.remove());
+    const removed = old.slice(p, old.length - q).flatMap((entry) => entry.nodes);
+    removed.forEach((n) => n.remove());
     const fresh = toEntries(outside.slice(p, outside.length - q));
+    const added = fresh.flatMap((entry) => entry.nodes);
     const tail = old.slice(old.length - q);
     const firstNode = (entries) => (entries.length ? entries[0].nodes[0] || null : null);
     if (!editing) {
@@ -319,17 +507,24 @@
       const insideHtml = inside.join('\n');
       if (insideHtml !== editing.insideHtml) {
         editing.insideHtml = insideHtml;
+        removed.push(...editing.previewEl.childNodes);
         editing.inside = toEntries(inside);
+        added.push(...editing.inside.flatMap((e) => e.nodes));
         editing.previewEl.replaceChildren(...editing.inside.flatMap((e) => e.nodes));
       }
     }
     shown = old.slice(0, p).concat(fresh, tail);
+    patched = { removed, added };
   }
 
   /** Forget the preview, e.g. before showing another document. */
   function clearPreview() {
+    if (texFallback) texFallback.reset();
+    if (lazyNear) { lazyNear.disconnect(); lazyFar.disconnect(); lazyNear = lazyFar = null; }
+    lazy = false;
     preview.replaceChildren();
     shown = [];
+    patched = null;
     renderedDoc = null;
   }
 
@@ -370,10 +565,10 @@
   /** The sidebar shows in Preview and Edit when the document has headings and it is switched on. */
   function showToc() {
     const has = lastToc.length > 0;
-    const on = tocWanted && has && mode !== 'split';
+    const on = tocWanted && has;
     tocPane.hidden = !on;
     document.body.classList.toggle('toc-open', on);
-    tocToggle.hidden = !has || mode === 'split';
+    tocToggle.hidden = !has;
     tocToggle.setAttribute('aria-pressed', String(tocWanted));
   }
 
@@ -438,7 +633,7 @@
   // On a phone the contents open as a drawer over the page: start closed, and
   // close it again on a tap outside it or Escape.
   document.addEventListener('pointerdown', (e) => {
-    if (narrow.matches && tocWanted && !tocPane.contains(e.target) && !tocToggle.contains(e.target)) { tocWanted = false; showToc(); }
+    if (narrow.matches && tocWanted && !tocPane.contains(e.target) && !tocToggle.contains(e.target) && !e.target.closest('#pins')) { tocWanted = false; showToc(); }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && narrow.matches && tocWanted) { tocWanted = false; showToc(); }
@@ -513,7 +708,7 @@
     showStatus(text, false);
     statusTimer = setTimeout(() => {
       statusTimer = null;
-      showStatus(warningsText, !!warningsText);
+      showStatus('');
     }, 2500);
   }
 
@@ -562,11 +757,15 @@
         swapPdfFigures();
       }
     } finally {
-      if (run === pdfRun) delete root.dataset.pdfFigures;
+      if (run === pdfRun) {
+        delete root.dataset.pdfFigures;
+        updateRenderWarnings();
+      }
     }
   }
 
-  function load(text, name, images, gh) {
+  function load(text, name, images, gh, arxiv) {
+    stopCompare();
     closeEditor(false);
     watcher = null;
     showFolderHint(null);
@@ -577,24 +776,28 @@
     pdfSwaps.clear();
     pdfRun++;
     delete document.documentElement.dataset.pdfFigures;
-    opened = { images: images || null, gh: gh || null, arxiv: null };
+    opened = { images: images || null, gh: gh || null, arxiv: arxiv || null };
+    setPdfLink(originalPdf, opened.arxiv);
     if (images && Object.keys(images).length && window.TeXglassArxiv) {
       imageMap = {};
       for (const [path, blob] of Object.entries(images)) imageUrls.push((imageMap[path] = URL.createObjectURL(blob)));
       drawPdfFigures(images, imageMap);
     }
     doc = text.replace(/\r\n?/g, '\n');
-    setSource(doc);
     fileName.textContent = name || 'untitled.tex';
     openNotes(gh && gh.path, name, doc);
     updateLibraryButton();
     setDirty(false);
     clearPreview();
+    parserWarnings = [];
+    status.removeAttribute('title');
+    updateRenderWarnings();
     const shown = render();
     previewPane.scrollTop = 0;
     if (viewHistory) viewHistory.clear(); // a new document: nowhere to go back to
     store.set('texglass:last', doc);
     store.set('texglass:last-name', name || '');
+    store.set('texglass:last-arxiv', opened.arxiv || '');
     return shown;
   }
 
@@ -610,6 +813,13 @@
       if (++n < 4) requestAnimationFrame(step);
     };
     step();
+  }
+
+  function setPdfLink(link, id) {
+    const paper = id && window.TeXglassArxiv && TeXglassArxiv.parseId(id);
+    link.hidden = !paper;
+    if (paper) link.href = `https://arxiv.org/pdf/${paper}`;
+    else link.removeAttribute('href');
   }
 
   // Where the open document came from on GitHub: { links: { view, edit, dev }, path }.
@@ -656,6 +866,7 @@
     // Section headings: a toggle on each, and hide what follows a folded one.
     let hideAt = 0;
     for (const block of Array.from(preview.children)) {
+      if (block.classList.contains('diff-old')) continue; // an older version's block, shown while comparing
       const lvl = levelOf(block);
       if (hideAt && lvl && lvl <= hideAt) hideAt = 0;
       const isEditor = editing && block === editing.el;
@@ -674,6 +885,7 @@
     }
     // Proofs: fold down to their first line.
     for (const proof of preview.querySelectorAll('.proof')) {
+      if (proof.closest('.diff-old')) continue;
       let btn = proof.querySelector(':scope > p:first-child > .fold-toggle');
       if (!btn) {
         const first = proof.firstElementChild;
@@ -688,10 +900,14 @@
     const proofs = preview.querySelectorAll('.proof').length;
     const allFolded = proofs > 0 && preview.querySelectorAll('.proof.folded').length === proofs;
     const fp = $('fold-proofs');
-    fp.textContent = allFolded ? 'Show proofs' : 'Hide proofs';
+    const fpLabel = allFolded ? 'Show proofs' : 'Hide proofs';
+    const fpText = fp.querySelector('.tb-label');
+    if (fpText) fpText.textContent = fpLabel;
+    else fp.textContent = fpLabel;
+    fp.setAttribute('aria-label', fpLabel);
+    fp.title = proofs === 0 ? 'This document has no proofs' : allFolded ? 'Show proofs: unfold every proof' : 'Hide proofs: fold every proof to its first line';
     fp.setAttribute('aria-pressed', String(allFolded));
     fp.disabled = proofs === 0;
-    anchors = null; // folding moves things around
   }
 
   function setFold(key, on) {
@@ -748,26 +964,17 @@
 
   // --- in-place editing ------------------------------------------------------
 
-  function setMode(m) {
-    const wasSplit = mode === 'split';
-    mode = m;
-    document.body.classList.toggle('mode-edit', m === 'edit');
-    document.body.classList.toggle('editing', m === 'split');
-    if (copier) copier.setEnabled(m !== 'edit' && featureOn('copyMath'));
+  function setMode(requestedMode) {
+    mode = requestedMode === 'edit' ? 'edit' : 'preview';
+    const isEditing = mode === 'edit';
+    document.body.classList.toggle('mode-edit', isEditing);
+    if (copier) copier.setEnabled(!isEditing && featureOn('copyMath'));
     updateStudy();
     updateProgress();
-    for (const k of ['preview', 'edit', 'split']) $('mode-' + k).setAttribute('aria-pressed', String(m === k));
-    store.set('texglass:mode', m);
-    if (m !== 'edit') closeEditor(true);
-    sourcePane.hidden = m !== 'split';
-    $('splitter').hidden = m !== 'split';
-    showToc();
-    if (m === 'split' && !wasSplit) {
-      setSource(doc);
-      anchors = null;
-      // Line the source up with what was on screen in the preview.
-      requestAnimationFrame(() => syncFrom('pre'));
-    }
+    if (steps) steps.setEnabled(featureOn('proofSteps') && !isEditing);
+    for (const k of ['preview', 'edit']) $('mode-' + k).setAttribute('aria-pressed', String(mode === k));
+    store.set('texglass:mode', mode);
+    if (!isEditing) closeEditor(true);
   }
 
   function makeEditor() {
@@ -860,7 +1067,6 @@
         }
       }
     }
-    if (document.activeElement !== source) setSource(doc);
     setDirty(true);
     autosize();
     rememberSoon();
@@ -958,7 +1164,6 @@
     const before = doc.slice(0, pos).replace(/\s*$/, '');
     const sep = before ? '\n\n' : '';
     doc = before + sep + '\n\n' + doc.slice(pos);
-    setSource(doc);
     openEditor(before.length + sep.length, before.length + sep.length, 0);
     editing.el.scrollIntoView({ block: 'center' });
   }
@@ -983,136 +1188,12 @@
 
   $('mode-preview').addEventListener('click', () => setMode('preview'));
   $('mode-edit').addEventListener('click', () => setMode('edit'));
-  $('mode-split').addEventListener('click', () => setMode('split'));
   $('add-block').addEventListener('click', addBlockAtEnd);
-
-  // --- the whole-file source pane ---------------------------------------------
-
-  // --- Split mode: source and preview side by side, scrolling together ---------
-
-  // Pairs of matching vertical positions {src, pre}: where each rendered block
-  // starts in the source text and in the preview. Scrolling one side maps its
-  // position between the two nearest pairs onto the other side.
-  let anchors = null;
-  let mirror = null;
-  let driver = null;
-  let driverTimer = null;
-
-  function buildAnchors() {
-    const blocks = Array.from(preview.querySelectorAll(':scope > .src-block')).filter((b) => b.offsetParent);
-    // Measure where offsets fall in the wrapped textarea with an invisible copy of it.
-    if (!mirror) {
-      mirror = document.createElement('div');
-      mirror.setAttribute('aria-hidden', 'true');
-      document.body.appendChild(mirror);
-    }
-    const cs = getComputedStyle(source);
-    Object.assign(mirror.style, {
-      position: 'fixed', visibility: 'hidden', pointerEvents: 'none', top: '0', left: '-10000px',
-      boxSizing: 'border-box', width: source.clientWidth + 'px', padding: cs.padding, font: cs.font,
-      lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing, tabSize: cs.tabSize,
-      whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: cs.wordBreak,
-    });
-    mirror.textContent = '';
-    const marks = [];
-    let pos = 0;
-    for (const b of blocks) {
-      const at = Math.min(Number(b.dataset.s), doc.length);
-      if (at < pos) { marks.push(null); continue; }
-      mirror.append(doc.slice(pos, at));
-      const mark = document.createElement('span');
-      mirror.append(mark);
-      marks.push(mark);
-      pos = at;
-    }
-    mirror.append(doc.slice(pos) + '\n');
-    const paneTop = previewPane.getBoundingClientRect().top - previewPane.scrollTop;
-    const list = [{ src: 0, pre: 0 }];
-    blocks.forEach((b, k) => {
-      if (!marks[k]) return;
-      const src = marks[k].offsetTop;
-      const pre = b.getBoundingClientRect().top - paneTop;
-      const last = list[list.length - 1];
-      if (src >= last.src && pre >= last.pre) list.push({ src, pre });
-    });
-    const end = {
-      src: Math.max(0, source.scrollHeight - source.clientHeight),
-      pre: Math.max(0, previewPane.scrollHeight - previewPane.clientHeight),
-    };
-    const last = list[list.length - 1];
-    if (end.src > last.src && end.pre > last.pre) list.push(end);
-    anchors = list;
-  }
-
-  function mapY(y, from, to) {
-    const a = anchors;
-    for (let k = 1; k < a.length; k++) {
-      if (y <= a[k][from] || k === a.length - 1) {
-        const p = a[k - 1];
-        const q = a[k];
-        const t = q[from] === p[from] ? 0 : Math.max(0, Math.min(1, (y - p[from]) / (q[from] - p[from])));
-        return p[to] + t * (q[to] - p[to]);
-      }
-    }
-    return 0;
-  }
-
-  /** Scroll the other side to match `side` ('src' or 'pre'). */
-  function syncFrom(side) {
-    if (mode !== 'split') return;
-    if (!anchors) buildAnchors();
-    driver = side;
-    clearTimeout(driverTimer);
-    driverTimer = setTimeout(() => { driver = null; }, 120);
-    if (side === 'src') previewPane.scrollTop = mapY(source.scrollTop, 'src', 'pre');
-    else source.scrollTop = mapY(previewPane.scrollTop, 'pre', 'src');
-  }
-
-  const onScroll = (side) => () => {
-    if (mode !== 'split' || (driver && driver !== side)) return;
-    syncFrom(side);
-  };
-  source.addEventListener('scroll', onScroll('src'), { passive: true });
-  previewPane.addEventListener('scroll', onScroll('pre'), { passive: true });
-  window.addEventListener('resize', () => { anchors = null; });
-  if (document.fonts) document.fonts.ready.then(() => { anchors = null; });
-
-  // In Split mode, clicking the preview puts the cursor at that block's source.
-  preview.addEventListener('click', (e) => {
-    if (mode !== 'split' || e.target.closest('a, .fold-toggle') || String(window.getSelection())) return;
-    const block = e.target.closest('.src-block');
-    if (!block) return;
-    const at = Number(block.dataset.s);
-    const top = previewPane.scrollTop;
-    source.focus({ preventScroll: true });
-    source.setSelectionRange(at, at);
-    previewPane.scrollTop = top;
-    syncFrom('pre');
-  });
-  source.addEventListener('input', () => {
-    closeEditor(false);
-    doc = source.value;
-    setDirty(true);
-    rememberSoon();
-    clearTimeout(renderTimer);
-    renderTimer = setTimeout(() => {
-      render().then(() => {
-        if (mode === 'split') requestAnimationFrame(() => syncFrom('src'));
-      });
-    }, 150);
-  });
-  source.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      source.setRangeText('  ', source.selectionStart, source.selectionEnd, 'end');
-      source.dispatchEvent(new Event('input'));
-    }
-  });
 
   // --- opening and saving files -------------------------------------------------
 
   const Local = window.TeXglassLocal;
-  const LATEX_TYPES = [{ description: 'LaTeX', accept: { 'text/x-tex': ['.tex', '.ltx', '.latex'] } }];
+  const LATEX_TYPES = [{ description: 'LaTeX or TeXmark', accept: { 'text/x-tex': ['.tex', '.ltx', '.latex', '.tmd'] } }];
 
   async function openWithPicker() {
     // The picker is not allowed inside an embedded frame; use the plain file input there.
@@ -1177,7 +1258,7 @@
   /** Several files (from a picker or an input): one .tex file opens alone, more as a folder. */
   async function openFiles(files) {
     files = Array.from(files);
-    const tex = files.filter((f) => /\.(tex|ltx|latex)$/i.test(f.name));
+    const tex = files.filter((f) => /\.(tex|ltx|latex|tmd)$/i.test(f.name));
     if (files.length === 1 || !Local || (tex.length === 1 && files.length === 1)) return openFile(files[0]);
     showStatus('Reading the files…');
     openRaw(await Local.readFileList(files), files.length + ' files');
@@ -1323,7 +1404,7 @@
   /** When the extension may not read a file:// address: say how to allow it. */
   function showFileAccessHelp(name) {
     const chromium = location.protocol === 'chrome-extension:';
-    showStatus(warningsText);
+    showStatus('');
     showFolderHint(chromium
       ? `TeXglass could not read ${name}. To open .tex files from this computer directly, turn on "Allow access to file URLs" for TeXglass in your browser's extension settings (chrome://extensions or edge://extensions, then Details). Or choose the file here.`
       : `This browser does not let extensions read ${name} from its address. Choose the file (or its folder) here instead.`,
@@ -1472,12 +1553,70 @@
     }
   }
 
+  /**
+   * Download the document as an EPUB e-book (src/epub.js): formulas as MathML,
+   * a chapter per section, the e-reader's contents from the sections, figures
+   * inside, and diagrams drawn here first, so they show in any e-reader.
+   */
+  async function exportEpub(handout) {
+    if (!window.TeXglassEpub || !window.TeXglassExport) return;
+    if (inFrame) {
+      flashStatus('Open TeXglass in a tab of its own to export an e-book');
+      return;
+    }
+    showStatus(handout ? 'Making the handout…' : 'Making the e-book…');
+    try {
+      let result;
+      let body;
+      if (handout === true) {
+        // Show only these as a short e-book: the view in the reading order (src/pick.js)
+        const h = await picker.handout({ ids: true });
+        result = { title: (h.title || fileName.textContent || 'Document') + ' (handout)', toc: [] };
+        body = h.html;
+        if (/class="tg-diagram/.test(body)) body = await TeXglassEpub.drawDiagrams(body, document);
+      } else {
+        result = await convert(doc, imageMap);
+        body = TeXglassExport.joinBlocks(result.blocks);
+        if (/class="tg-diagram/.test(body)) body = await TeXglassEpub.drawDiagrams(body, document);
+      }
+      const link = document.querySelector('link[rel="stylesheet"][href*="katex"]');
+      const katexCss = link ? await fetch(link.href).then((r) => (r.ok ? r.text() : null), () => null) : null;
+      const title = result.title || fileName.textContent || 'Document';
+      const { bytes, warnings } = await TeXglassEpub.build({
+        body,
+        title,
+        toc: result.toc,
+        katexCss,
+        diagramsDrawn: true,
+        readFont: async (name) => {
+          const r = await fetch(new URL('fonts/' + name, link.href));
+          return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+        },
+        readImage: async (src) => {
+          const blob = await (await fetch(src)).blob();
+          return { data: new Uint8Array(await blob.arrayBuffer()), type: blob.type };
+        },
+      });
+      let name = TeXglassEpub.fileName(fileName.textContent, result.title);
+      if (handout === true) name = name.replace(/\.epub$/i, '-handout.epub');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/epub+zip' }));
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      for (const w of warnings) console.warn('TeXglass EPUB: ' + w);
+      const left = warnings.filter((w) => w.startsWith('Left out a figure')).length;
+      flashStatus(`Exported ${name}${left ? ` (${left} figure${left === 1 ? '' : 's'} left out)` : ''}`);
+    } catch (e) {
+      flashStatus('Could not export: ' + (e.message || e));
+    }
+  }
+
   // Re-render when the file changes on disk (browsers with the File System Access API),
   // unless there are edits made here that would be lost.
   const reshow = (text) => {
     closeEditor(false);
     doc = text.replace(/\r\n?/g, '\n');
-    setSource(doc);
     render();
     store.set('texglass:last', doc);
   };
@@ -1513,13 +1652,54 @@
   // Open: the Open dialog (arXiv, GitHub, or this computer); Shift+click opens a folder.
   $('open').addEventListener('click', (e) => (e.shiftKey ? openFolder() : showArxivDialog()));
   $('save').addEventListener('click', save);
+  if ($('convert-tex')) $('convert-tex').addEventListener('click', convertToTex);
+
+  /** Convert to .tex: a TeXmark file as an ordinary LaTeX file, with the standard preamble. */
+  function convertToTex() {
+    if (!isTeXmark()) return;
+    const tex = latexOf(doc);
+    const name = (fileName.textContent || 'document.tmd').replace(/\.tmd$/i, '') + '.tex';
+    if (inFrame) {
+      // Downloads are blocked in an embedded page; copy the LaTeX instead.
+      navigator.clipboard.writeText(tex).then(
+        () => flashStatus('LaTeX copied to the clipboard'),
+        () => flashStatus('Could not copy the LaTeX')
+      );
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([tex], { type: 'text/x-tex' }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    flashStatus('Downloaded ' + name);
+  }
   $('export').addEventListener('click', () => exportHtml(false));
   if ($('export-reader')) $('export-reader').addEventListener('click', () => exportHtml(true));
+  if ($('export-epub')) $('export-epub').addEventListener('click', () => exportEpub(false));
+  if ($('ai-prompt')) $('ai-prompt').addEventListener('click', copyAiPrompt);
+
+  /**
+   * "Copy AI prompt for authors": the prompt in latex/AI-PROMPT.md, which asks
+   * a chatbot for texglass.sty hints for the author's .tex file. If it can't
+   * be read or copied, the page with the prompt opens instead.
+   */
+  async function copyAiPrompt() {
+    try {
+      const md = await (await fetch('latex/AI-PROMPT.md')).text();
+      const m = /<!-- ai-prompt:start -->\s*````text\n([\s\S]*?)\n````/.exec(md);
+      if (!m) throw new Error('no prompt in latex/AI-PROMPT.md');
+      await navigator.clipboard.writeText(m[1] + '\n');
+      flashStatus('AI prompt copied: paste it into a chatbot, with your .tex file');
+    } catch (e) {
+      window.open('https://github.com/klepo0/TeXglass/blob/main/latex/AI-PROMPT.md#the-prompt', '_blank', 'noopener');
+    }
+  }
 
   // --- the "…" menu: Save, Export, Print ---------------------------------------
   const moreBtn = $('more');
   const moreMenu = $('more-menu');
-  const menuItems = () => [...moreMenu.querySelectorAll('[role^="menuitem"]')].filter((b) => !b.hidden && !b.disabled);
+  const menuItems = () => [...moreMenu.querySelectorAll('[role^="menuitem"]')].filter((b) => !b.hidden && !b.disabled && b.getClientRects().length);
   function setMenu(open, focusFirst) {
     moreMenu.hidden = !open;
     moreBtn.setAttribute('aria-expanded', String(open));
@@ -1550,21 +1730,34 @@
   });
 
   // --- phones and tablets ---------------------------------------------------------
-  // A narrow window keeps a few large buttons in the toolbar (Open, Contents,
-  // Navigate, Save for offline, Share, the theme, "…"); the others, Settings and the handwritten look too, move to the top of the "…" menu and back
+  // A narrow window keeps a few large buttons in the toolbar (Open,
+  // Navigate, the pin, Share, the theme, "…"); the others, Save for offline,
+  // Settings and the handwritten look too, move to the top of the "…" menu and back
   // again when the window widens. The side panel and the margin notes become
   // drawers: their buttons open them, and so does a swipe in from the edge of the
   // screen (src/touch.js); a swipe back, a tap outside or Escape closes them.
   const compact = $('more-compact');
-  const COMPACT_MOVES = ['.mode-switch', '#preprints', '.zoom-group', '#fold-proofs', '#gh-link', '#settings', '#hand-toggle']
+  const COMPACT_MOVES = ['.mode-switch', '.zoom-group', '#toc-toggle', '#fold-proofs', '#save-offline', '#gh-link', '#open', '#hand-toggle', '#render-actions']
     .map((sel) => document.querySelector('.toolbar ' + sel))
     .filter(Boolean)
     .map((el) => ({ el, parent: el.parentNode, next: el.nextSibling }));
+  // Settings and Open swap places on a phone: the gear takes Open's spot, first in
+  // the toolbar, so Settings (and About TeXglass in it) is one tap away; Open is
+  // in the menu, and Ctrl+K still opens it.
+  const gear = $('settings');
+  const gearHome = gear ? { parent: gear.parentNode, next: gear.nextSibling } : null;
+  const openSpot = $('open') ? $('open').nextSibling : null; // what follows Open in the toolbar
   function setCompact(on) {
     if (on) {
+      if (gear && openSpot) openSpot.parentNode.insertBefore(gear, openSpot);
       for (const m of COMPACT_MOVES) compact.appendChild(m.el);
     } else {
       for (const m of COMPACT_MOVES.slice().reverse()) m.parent.insertBefore(m.el, m.next && m.next.parentNode === m.parent ? m.next : null);
+      if (gear) gearHome.parent.insertBefore(gear, gearHome.next && gearHome.next.parentNode === gearHome.parent ? gearHome.next : null);
+    }
+    for (const action of [warningButton, originalPdf]) {
+      if (on) action.setAttribute('role', 'menuitem');
+      else action.removeAttribute('role');
     }
     compact.hidden = !on || !COMPACT_MOVES.some((m) => !m.el.hidden);
     document.body.classList.toggle('compact', on);
@@ -1585,7 +1778,7 @@
   if (window.TeXglassTouch) {
     const tocEdge = () => (document.body.classList.contains('toc-right') ? 'right' : 'left');
     TeXglassTouch.edgeSwipe(window, {
-      enabled: () => narrow.matches && mode !== 'split' && !document.querySelector('dialog[open]'),
+      enabled: () => narrow.matches && !document.querySelector('dialog[open]'),
       onSwipe: (edge) => {
         if (edge === tocEdge()) {
           if (!tocToggle.hidden && !tocWanted) { tocWanted = true; showToc(); spyToc(); }
@@ -1614,6 +1807,159 @@
       if (el.scrollWidth > el.clientWidth + 1) el.classList.add('tg-reflow');
     });
   }
+  // --- long papers on phones: formulas drawn only near the screen ---------------
+  // A long paper can have tens of thousands of formulas, over a million elements
+  // in all, more than a phone's browser keeps before it closes the page. On a
+  // phone or tablet, a formula away from the screen keeps its MathML (with the
+  // TeX the reading tools read), its equation number and its text; its drawing
+  // waits as HTML in an attribute and goes back in as it nears the screen.
+  const LAZY_KEEP = '.tag, .mord.text[style*="color:#cc0000"]'; // what find, the map and the warnings look for
+  const LAZY_MIN = 3000; // formulas in a paper before it is drawn this way
+  const lazyForced = /[?&]lazy=1(&|$)/.test(location.search);
+  let lazy = false; // this paper's formulas are drawn only near the screen
+  let lazyNear = null; // IntersectionObservers: blocks coming near the screen, and going far from it
+  let lazyFar = null;
+
+  function lazyWanted(blocks) {
+    if (lazyForced) return true;
+    if (!narrow.matches && !coarse.matches) return false;
+    let n = 0;
+    for (const html of blocks) {
+      n += (html.match(/class="katex"/g) || []).length;
+      if (n >= LAZY_MIN) return true;
+    }
+    return false;
+  }
+
+  /** The topmost elements under `el` that the reading tools look for, in order. */
+  function lazyWalk(el) {
+    const out = [];
+    const walk = (e) => {
+      for (const c of Array.from(e.children)) {
+        if (c.matches(LAZY_KEEP)) out.push(c);
+        else walk(c);
+      }
+    };
+    walk(el);
+    return out;
+  }
+
+  const MATHML = 'http://www.w3.org/1998/Math/MathML';
+  /** Put away the drawing of each formula under `root`, keeping the same text in the same order. */
+  function stripMath(root) {
+    for (const html of Array.from(root.querySelectorAll('.katex > .katex-html:not(.tg-lazy)'))) {
+      const katex = html.parentNode;
+      const stub = document.createElement('span');
+      stub.className = 'katex-html tg-lazy';
+      stub.setAttribute('aria-hidden', 'true');
+      stub.dataset.h = katex.innerHTML;
+      let text = '';
+      const walk = (e) => {
+        for (const c of Array.from(e.childNodes)) {
+          if (c.nodeType === 3) text += c.data;
+          else if (c.nodeType === 1) {
+            if (!c.matches(LAZY_KEEP)) { walk(c); continue; }
+            if (text) { stub.append(text); text = ''; }
+            stub.append(c); // the same node, so what holds on to it still finds it after fillMath
+          }
+        }
+      };
+      walk(html);
+      if (text) stub.append(text);
+      // Of the MathML, only the TeX, which the reading tools read.
+      const mathml = katex.querySelector(':scope > .katex-mathml');
+      const tex = mathml && mathml.querySelector('annotation');
+      if (mathml && tex) {
+        const math = document.createElementNS(MATHML, 'math');
+        const sem = document.createElementNS(MATHML, 'semantics');
+        sem.append(tex);
+        math.append(sem);
+        mathml.replaceChildren(math);
+      }
+      html.replaceWith(stub);
+    }
+  }
+
+  /** Draw again each formula under `root` that stripMath put away. The kept elements stay the same nodes. */
+  function fillMath(root) {
+    const stubs = root.classList && root.classList.contains('tg-lazy') ? [root] : Array.from(root.querySelectorAll('.tg-lazy'));
+    for (const stub of stubs) {
+      const katex = stub.parentNode;
+      const tpl = document.createElement('template');
+      tpl.innerHTML = stub.dataset.h || '';
+      const html = Array.from(tpl.content.children).find((c) => c.classList.contains('katex-html'));
+      if (!html || !katex) continue;
+      const kept = Array.from(stub.children);
+      const fresh = lazyWalk(html);
+      if (kept.length === fresh.length) fresh.forEach((f, i) => f.replaceWith(kept[i]));
+      katex.replaceChildren(tpl.content);
+    }
+    return stubs.length;
+  }
+
+  let lazyChangedTimer = 0;
+  function lazyFill(el) {
+    if (!el.querySelector('.tg-lazy') || !fillMath(el)) return;
+    reflowSoon();
+    // highlights and notes are placed by the text's nodes, which the drawing replaced
+    clearTimeout(lazyChangedTimer);
+    lazyChangedTimer = setTimeout(() => { if (margin && margin.notes().length) margin.refresh(); }, 400);
+  }
+  function lazyStrip(el) {
+    if (!lazy || !el.querySelector('.katex > .katex-html:not(.tg-lazy)')) return;
+    const sel = window.getSelection();
+    if (el.contains(document.activeElement) || (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer))) return;
+    stripMath(el);
+  }
+
+  /** Watch the blocks a render added, draw the ones near the screen now (no blank formulas for a frame). */
+  function lazyPatched({ added, removed }) {
+    if (!('IntersectionObserver' in window)) { fillMath(preview); return; }
+    const style = getComputedStyle(previewPane).overflowY;
+    const root = style === 'auto' || style === 'scroll' ? previewPane : null;
+    if (!lazyNear || lazyNear.root !== root) {
+      if (lazyNear) { lazyNear.disconnect(); lazyFar.disconnect(); }
+      lazyNear = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) lazyFill(e.target); }), { root, rootMargin: '200% 0px' });
+      lazyFar = new IntersectionObserver((es) => es.forEach((e) => { if (!e.isIntersecting) lazyStrip(e.target); }), { root, rootMargin: '600% 0px' });
+      added = Array.from(preview.children);
+    }
+    removed.forEach((n) => { if (n.nodeType === 1) { lazyNear.unobserve(n); lazyFar.unobserve(n); } });
+    const box = root ? root.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const h = box.bottom - box.top;
+    for (const n of added) {
+      if (n.nodeType !== 1) continue;
+      if (n.parentNode === preview) { lazyNear.observe(n); lazyFar.observe(n); }
+      else { fillMath(n); continue; } // in the inline editor's preview
+      const r = n.getBoundingClientRect();
+      if (r.bottom > box.top - h && r.top < box.bottom + h) lazyFill(n);
+    }
+  }
+
+  // Copies of the page (previews on hover, the Notation and Pins tabs, …) get the
+  // drawings as they come into view: the Notation tab of a long paper copies
+  // hundreds of sentences, and drawing all of them at once would stall the phone.
+  const copyNear = 'IntersectionObserver' in window
+    ? new IntersectionObserver((es) => es.forEach((e) => {
+      if (!e.isIntersecting) return;
+      copyNear.unobserve(e.target);
+      if (e.target.isConnected) fillMath(e.target);
+    }), { rootMargin: '100% 0px' })
+    : null;
+  new MutationObserver((records) => {
+    for (const rec of records) {
+      for (const n of rec.addedNodes) {
+        if (n.nodeType !== 1 || preview.contains(n)) continue;
+        const stubs = n.classList.contains('tg-lazy') ? [n] : n.querySelectorAll('.tg-lazy');
+        for (const stub of stubs) {
+          const katex = stub.parentNode;
+          if (copyNear && katex) copyNear.observe(katex);
+          else fillMath(stub);
+        }
+      }
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('beforeprint', () => fillMath(preview));
+
   let reflowFrame = 0;
   const reflowSoon = () => { if (!reflowFrame) reflowFrame = requestAnimationFrame(() => { reflowFrame = 0; reflowMath(); }); };
   window.addEventListener('resize', () => {
@@ -1710,6 +2056,7 @@
     else margin.setAnnotations([]);
     updateStudy();
     updateProgress();
+    if (insight) insight.refreshEdits();
     if (paper) syncNotes(true);
   }
 
@@ -1739,6 +2086,7 @@
     paper.record = merged;
     writeNotes(paper.key, merged);
     if (progress) progress.setMap(merged.progress);
+    if (insight) insight.refreshEdits();
     // Not while a note is being written: try again a little later.
     const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('.tg-mcard-input');
     if (typing) setTimeout(() => paper && showNotes(), 4000);
@@ -1752,7 +2100,7 @@
     try {
       const got = (await extApi.storage.sync.get(item))[item];
       const merged = NotesSync.merge(record, got ? Object.assign({}, got, { paper: key }) : null);
-      const slim = { notes: merged.notes, deleted: merged.deleted, progress: merged.progress };
+      const slim = { notes: merged.notes, deleted: merged.deleted, progress: merged.progress, map: merged.map };
       if (!got || !NotesSync.equal(merged, Object.assign(NotesSync.empty(key), got))) {
         if (JSON.stringify(slim).length + item.length < EXT_ITEM_MAX) await extApi.storage.sync.set({ [item]: slim });
       }
@@ -1823,9 +2171,123 @@
     if (document.visibilityState === 'visible' && paper && gistToken()) syncNotes(true);
   });
 
+  // --- clearing (Settings → Your notes) ---------------------------------------------
+  // NotesSync.clear leaves tombstones (notes deleted, map and progress set back,
+  // stamped now), so the clearing wins when copies are merged and reaches the
+  // browser's sync and the gist like any other change.
+
+  /** What the reader made: on the open paper ('paper') or in every paper here ('all'). */
+  function notesSummary(scope) {
+    if (scope === 'paper') return paper ? Features.describeNotes(NotesSync.counts(paper.record)) : '';
+    const all = allNotes();
+    if (paper) all[paper.key] = paper.record;
+    const total = { notes: 0, pins: 0, sets: 0, progress: 0, checks: 0, map: 0 };
+    let papers = 0;
+    for (const [k, r] of Object.entries(all)) {
+      if (!NotesSync.isPaperKey(k)) continue;
+      const c = NotesSync.counts(r);
+      if (!Object.values(c).some(Boolean)) continue;
+      papers++;
+      for (const f of Object.keys(total)) total[f] += c[f];
+    }
+    return Features.describeNotes(total, papers) + (gistToken() ? ' Papers kept only in your GitHub gist are cleared too.' : '');
+  }
+
+  /** Show the open paper's record after it changed underneath (cleared). */
+  function showRecord() {
+    if (!paper) return;
+    writeNotes(paper.key, paper.record);
+    if (progress) progress.setMap(paper.record.progress);
+    if (insight) insight.refreshEdits();
+    showNotes();
+    if (picker && picker.pinsChanged) picker.pinsChanged();
+  }
+
+  /** Clear what the reader made on the open paper. */
+  function clearPaperNotes(parts) {
+    if (!paper) return Promise.reject(new Error('no paper is open'));
+    clearTimeout(notesPushTimer);
+    const run = async () => {
+      paper.record = Object.assign(NotesSync.clear(paper.record, parts), { paper: paper.key });
+      showRecord();
+    };
+    notesSyncing = notesSyncing.then(run, run);
+    return notesSyncing.then(() => syncNotes(true)).then(() => {
+      const err = gistToken() ? store.get('texglass:gist-error') : '';
+      return err ? `Cleared here. GitHub sync failed (${err}); it clears there on the next sync.` : 'Cleared this paper.';
+    });
+  }
+
+  /**
+   * Clear what the reader made in every paper: in this browser, in the browser's
+   * sync (extension) and in the gist, papers this browser has never opened too.
+   * When signed in to GitHub and the gist cannot be reached, nothing is cleared:
+   * papers kept only there would come back.
+   */
+  function clearAllNotes(parts) {
+    clearTimeout(notesPushTimer);
+    const run = async () => {
+      const now = new Date();
+      const local = allNotes();
+      if (paper) local[paper.key] = paper.record;
+      let remote = {};
+      let g = null;
+      if (gistToken()) {
+        if (navigator.onLine === false) throw new Error('you are offline, and your notes on GitHub would come back. Try again when online.');
+        g = gistClient();
+        remote = await g.read();
+      }
+      let ext = {};
+      if (extApi) {
+        try {
+          const items = await extApi.storage.sync.get(null);
+          for (const [item, r] of Object.entries(items || {})) if (item.startsWith('notes:') && r) ext[item.slice(6)] = Object.assign(NotesSync.empty(item.slice(6)), r);
+        } catch (e) { ext = {}; }
+      }
+      const keys = new Set([...Object.keys(local), ...Object.keys(remote), ...Object.keys(ext)].filter(NotesSync.isPaperKey));
+      const cleared = {};
+      let papers = 0;
+      for (const k of keys) {
+        const merged = NotesSync.merge(NotesSync.merge(local[k], remote[k] && Object.assign({}, remote[k], { paper: k })), ext[k] && Object.assign({}, ext[k], { paper: k }));
+        if (Object.values(NotesSync.counts(merged)).some(Boolean)) papers++;
+        cleared[k] = Object.assign(NotesSync.clear(merged, parts, now), { paper: k });
+        if (local[k]) writeNotes(k, cleared[k]);
+      }
+      if (paper && cleared[paper.key]) paper.record = cleared[paper.key];
+      if (parts.pins) {
+        try {
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('texglass:loose-map:')) store.remove(k);
+          }
+        } catch (e) { /* storage unavailable */ }
+      }
+      showRecord();
+      if (!paper && insight) insight.refreshEdits();
+      if (extApi) for (const k of Object.keys(ext)) if (cleared[k]) await extSync(k, cleared[k]);
+      const done = `Cleared ${papers} paper${papers === 1 ? '' : 's'}`;
+      if (!g) return done + '.';
+      try {
+        await g.sync(null, cleared);
+        if (g.id()) store.set('texglass:gist-id', g.id());
+        store.set('texglass:gist-error', '');
+        store.set('texglass:gist-synced', new Date().toISOString());
+        return done + ', here and on GitHub.';
+      } catch (e) {
+        store.set('texglass:gist-error', e.message);
+        return `${done} here, but GitHub failed (${e.message}). Clear everything again when it works, or notes kept only there come back.`;
+      } finally {
+        updateSyncMenu();
+      }
+    };
+    const job = notesSyncing.then(run, run);
+    notesSyncing = job.catch(() => {});
+    return job;
+  }
+
   function exportNotes() {
     if (!paper) return;
-    const base = (fileName.textContent || 'paper.tex').replace(/\.(tex|ltx|latex)$/i, '');
+    const base = (fileName.textContent || 'paper.tex').replace(/\.(tex|ltx|latex|tmd)$/i, '');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([NotesSync.toFile(paper.record)], { type: 'application/json' }));
     a.download = `${base}.texglass.json`;
@@ -1844,6 +2306,7 @@
       return;
     }
     if (window.TeXglassLibrary) delete papers[TeXglassLibrary.LIST_KEY]; // the saved-papers list in a gist's file
+    if (window.TeXglassCollections) delete papers[TeXglassCollections.LIST_KEY]; // and the collections
     const keys = Object.keys(papers);
     // One paper's file goes on the open paper (its notes find their text again);
     // a file of many papers (the gist's) fills in each of them.
@@ -2035,30 +2498,23 @@
 
   function updateLibraryButton() {
     updateShareButton();
-    const btn = $('library-save');
-    if (!btn) return;
+    const tb = $('save-offline');
+    if (!tb) return;
     const saved = !!(paper && libraryHere.has(paper.key));
-    btn.setAttribute('aria-checked', String(saved));
-    btn.textContent = saved ? 'Saved for offline' : 'Save for offline';
-    btn.title = saved
+    tb.setAttribute('aria-pressed', String(saved));
+    tb.disabled = !paper;
+    tb.title = saved
       ? 'This paper is kept on this device and opens with no connection. Click to remove it'
       : 'Keep this paper on this device, figures and all, to read it with no connection';
-    btn.disabled = !paper;
-    const tb = $('save-offline');
-    if (tb) {
-      tb.setAttribute('aria-pressed', String(saved));
-      tb.disabled = !paper;
-      tb.title = btn.title;
-      tb.setAttribute('aria-label', saved ? 'Saved for offline' : 'Save for offline');
-      tb.querySelector('.tb-label').textContent = saved ? 'Saved offline' : 'Save offline';
-    }
+    tb.setAttribute('aria-label', saved ? 'Saved for offline' : 'Save for offline');
+    tb.querySelector('.tb-label').textContent = saved ? 'Saved offline' : 'Save offline';
     if (saved && store.get('texglass:last-saved') !== paper.key) markOpened(paper.key);
     store.set('texglass:last-saved', saved ? paper.key : '');
   }
 
   /** The open paper as a record to keep. */
   function savedRecord() {
-    const title = Library.plainTitle(NotesSync.titleOf(doc)) || fileName.title || (fileName.textContent || '').replace(/\.(tex|ltx|latex)$/i, '');
+    const title = Library.plainTitle(NotesSync.titleOf(latexOf(doc))) || fileName.title || (fileName.textContent || '').replace(/\.(tex|ltx|latex|tmd)$/i, '');
     const arxiv = opened.arxiv || (paper.key.startsWith('arxiv:') ? paper.key.slice(6) : null);
     return { key: paper.key, title, name: fileName.textContent, nameTitle: fileName.title || '', source: doc, images: opened.images || {}, arxiv, gh: opened.gh, saved: new Date().toISOString() };
   }
@@ -2101,8 +2557,7 @@
   function openSaved(rec, quiet) {
     fileHandle = null;
     markOpened(rec.key);
-    const shown = load(rec.source, rec.name, rec.images, rec.gh || null);
-    opened.arxiv = rec.arxiv || null;
+    const shown = load(rec.source, rec.name, rec.images, rec.gh, rec.arxiv);
     if (rec.nameTitle) fileName.title = rec.nameTitle;
     updateLibraryButton();
     if (!quiet) flashStatus(navigator.onLine === false ? 'Offline: opened your saved copy' : 'Opened your saved copy');
@@ -2119,6 +2574,49 @@
     return true;
   }
 
+  // Collections: pins gathered from several papers (src/collections.js), kept
+  // here and synced with the saved list. The Pins tab shows them.
+  const Collections = window.TeXglassCollections;
+  const COLLECTIONS = 'texglass:collections';
+  let pinsPanel = null; // the side panel's Pins tab, filled again after a sync
+  function readCollections() {
+    try {
+      const r = JSON.parse(store.get(COLLECTIONS) || 'null');
+      if (r && Array.isArray(r.notes)) return Object.assign(Collections.emptyList(), r);
+    } catch (e) { /* not a list */ }
+    return Collections.emptyList();
+  }
+  let collectionsTimer = 0;
+  function writeCollections(list, synced) {
+    store.set(COLLECTIONS, JSON.stringify(list));
+    if (synced) return;
+    clearTimeout(collectionsTimer);
+    collectionsTimer = setTimeout(syncLibrary, 2500);
+  }
+  /** The open paper, as a collection names it. */
+  function collectionHere() {
+    if (!paper || !NotesSync) return null;
+    const title = (Library && Library.plainTitle(NotesSync.titleOf(latexOf(doc)))) || fileName.title || fileName.textContent || '';
+    const arxiv = opened.arxiv || (paper.key.startsWith('arxiv:') ? paper.key.slice(6) : null);
+    const gh = opened.gh && opened.gh.links && opened.gh.links.view;
+    return { paper: paper.key, title, arxiv: arxiv || undefined, gh: gh || undefined };
+  }
+  /** Go to a collected item: here, or in its paper (the saved copy, else arXiv or GitHub). */
+  async function openCollected(it) {
+    const go = () => {
+      const el = insight && insight.elOfKey ? insight.elOfKey(it.key) : null;
+      if (el) jumpTo(el.closest('.math-display') || el);
+      else if (it.name) goToNamed(it.name);
+    };
+    if (paper && paper.key === it.paper) return go();
+    let ok = libraryHere.has(it.paper) && await openSavedKey(it.paper);
+    if (!ok && it.arxiv && window.TeXglassArxiv) ok = await importArxiv(it.arxiv);
+    if (!ok && it.gh && window.TeXglassGitHub) ok = await importGitHub(it.gh);
+    if (!ok) { flashStatus('Could not open ' + (it.title || 'that paper')); return; }
+    await render();
+    go();
+  }
+
   /** Merge the saved list with the notes gist (if signed in there). Quiet. */
   function syncLibrary() {
     if (!Library || !NotesSync || !gistToken() || navigator.onLine === false || librarySyncing) return notesSyncing;
@@ -2129,6 +2627,10 @@
         const merged = await g.sync(Library.LIST_KEY, readLibraryList());
         if (g.id()) store.set('texglass:gist-id', g.id());
         if (merged) writeLibraryList(Object.assign(Library.emptyList(), merged));
+        if (Collections) {
+          const mc = await g.sync(Collections.LIST_KEY, readCollections());
+          if (mc) { writeCollections(Object.assign(Collections.emptyList(), mc), true); if (pinsPanel) pinsPanel.refresh(); }
+        }
         store.set('texglass:gist-synced', new Date().toISOString());
         if (libraryDialog && libraryDialog.open) renderLibrary();
         if (arxivDialog.open) renderRecentSaved();
@@ -2299,7 +2801,6 @@
   }
 
   if (Library && NotesSync && libraryDialog) {
-    $('library-save').addEventListener('click', () => { saveForOffline(); setMenu(false); });
     $('save-offline').addEventListener('click', () => saveForOffline());
     $('library-open').addEventListener('click', () => { setMenu(false); showLibrary(); });
     $('arxiv-library').addEventListener('click', showLibrary);
@@ -2314,7 +2815,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncLibrary(); });
     setTimeout(syncLibrary, 1500);
   } else {
-    for (const id of ['library-save', 'library-open', 'save-offline']) if ($(id)) $(id).hidden = true;
+    for (const id of ['library-open', 'save-offline']) if ($(id)) $(id).hidden = true;
   }
 
   // --- share -----------------------------------------------------------------------
@@ -2354,14 +2855,106 @@
       : 'Only papers from arXiv or GitHub can be shared as a link';
   }
 
+  // The view on screen goes in the link too (src/share.js): Show only these with
+  // the pins, What does this use?, a search by use (both shown in Show only these).
+  let sharedView = null; // the view that came in a link, while it shows
+
+  /** The view showing now, as Share.encodeView takes it, or null for the whole paper. */
+  function viewHere() {
+    // What does this use? or a search by use: a temporary set (changed: its pins)
+    const f = insight && insight.focused();
+    const temp = picker && picker.temp && picker.temp();
+    if (f && temp && !temp.edited && !temp.partial) {
+      if (f.search) return { m: 's', s: { inc: f.search.inc, exc: f.search.exc, any: f.search.any, direct: f.search.direct }, h: 1 };
+      if (f.key) return { m: 'u', f: f.key, d: f.dir, h: 1 };
+    }
+    if (temp && insight) {
+      const p = [];
+      for (const el of picker.shown()) { const k = insight.keyOfEl(el); if (k && !p.some((e) => e[0] === k)) p.push([k, 'self']); }
+      return p.length ? { m: 'p', p, t: [], o: [] } : null;
+    }
+    if (picker && picker.mode() === 'view' && insight) {
+      if (picker.isShared() && sharedView) return sharedView;
+      const owner = new Map();
+      try { for (const n of insight.graph().byEl.values()) for (const p of n.proofs || []) owner.set(p, n.key); } catch (e) { /* no graph: no open proofs */ }
+      const t = margin && margin.sharedTexts ? margin.sharedTexts() : [];
+      // with the reading order, the notes and the pin set's name (src/pins.js)
+      return Object.assign({
+        m: 'p',
+        p: insight.pinEntries(),
+        t,
+        o: picker.openProofs().map((p) => owner.get(p)).filter(Boolean),
+      }, window.TeXglassPins ? TeXglassPins.shareFields(insight, t) : {});
+    }
+    return null;
+  }
+
+  /** What a key in a view is called here: "Lemma 2", "(3.4)". */
+  function viewName(k) {
+    const el = insight && insight.elOfKey(k);
+    return el && window.TeXglassPick ? TeXglassPick.nameOf(el) : String(k).replace(/^(label|name|eq|fig|proof):/, '');
+  }
+
+  /** Show the view a link carried, over the paper just opened; the reader's own pins stay as they are. */
+  async function showSharedView(code) {
+    const v = Share && insight ? await Share.decodeView(code) : null;
+    if (!v) { flashStatus('Could not read the view in this link; showing the whole paper'); return false; }
+    let ok = false;
+    if (v.m === 'p' && picker) {
+      ok = picker.showShared({
+        items: () => insight.pinnedEls(v.p).concat(margin && margin.textElsFor ? margin.textElsFor(v.t) : []),
+        sheet: () => (window.TeXglassPins ? TeXglassPins.sharedSheet(v, {
+          elOf: (k) => insight.elOfKey(k),
+          textEls: (t) => (margin && margin.textElsFor ? margin.textElsFor([t]) : []),
+          nameOf: viewName,
+        }) : []),
+        hasOrder: () => !!(v.r && v.r.length),
+        keep: () => {
+          const ids = [];
+          const hadOrder = insight.hasPinOrder && insight.hasPinOrder();
+          const n = insight.addPins(v.p) + (margin && margin.pinTexts ? margin.pinTexts(v.t, ids) : 0);
+          // the sharer's notes and order come along, where the reader has none of their own
+          const key = (r) => { const m = /^t(\d+)$/.exec(r); return m ? (ids[+m[1]] ? 'text:' + ids[+m[1]] : null) : r; };
+          const notes = {};
+          for (const [r, note] of Object.entries(v.n || {})) if (key(r)) notes[key(r)] = note;
+          if (insight.addPinNotes) insight.addPinNotes(notes);
+          if (!hadOrder && v.r && v.r.length && insight.setPinOrder) insight.setPinOrder(v.r.map(key).filter(Boolean));
+          sharedView = null;
+          flashStatus(n ? `Kept ${n} pin${n === 1 ? '' : 's'} with your own` : 'You had these pinned already');
+        },
+        onEnd: () => { sharedView = null; },
+      });
+      if (ok) {
+        sharedView = v;
+        const g = insight.graph();
+        for (const k of v.o || []) {
+          const n = g.byKey.get(k);
+          for (const p of (n && n.proofs) || []) if (p.classList.contains('pick-proof')) p.classList.add('pick-open');
+        }
+      }
+    } else if (v.m === 'u') {
+      const el = insight.elOfKey(v.f);
+      // What does this use? (links made before it moved into Show only these too: h is not needed)
+      if (el) { insight.focus(el, v.d, { depth: 'all' }); ok = !!insight.focused(); }
+    } else if (v.m === 's') {
+      ok = insight.showUses(v.s);
+    }
+    flashStatus(ok ? `Showing the view that was shared: ${Share.describeView(v, viewName)}` : 'The shared view is not in this version of the paper; showing the whole paper');
+    return ok;
+  }
+
   async function sharePaper() {
     const where = Share && shareWhere();
     if (!where) return;
-    const goto = sectionHere();
-    const url = Share.link({ ...where, goto });
-    const title = Library ? Library.plainTitle(NotesSync.titleOf(doc)) : '';
+    let view = null;
+    const v = viewHere();
+    try { view = v ? await Share.encodeView(v) : null; } catch (e) { view = null; }
+    // with a view, the link opens at the view; without, at the section being read
+    const goto = view ? '' : sectionHere();
+    const url = Share.link({ ...where, goto, view });
+    const title = Library ? Library.plainTitle(NotesSync.titleOf(latexOf(doc))) : '';
     const how = await Share.share(url, title || (where.arxiv ? 'arXiv:' + where.arxiv : ''));
-    if (how === 'copied') flashStatus(goto ? `Link copied, opens at ${goto}` : 'Link copied');
+    if (how === 'copied') flashStatus(view ? `Link copied, opens with this view: ${Share.describeView(v, viewName)}` : goto ? `Link copied, opens at ${goto}` : 'Link copied');
     else if (how === 'failed') showStatus('Could not copy the link: ' + url, true);
   }
 
@@ -2387,6 +2980,23 @@
     clearTimeout(notesPushTimer);
     notesPushTimer = setTimeout(() => syncNotes(true), 2500);
   }
+  // --- the reader's changes to the dependency map --------------------------------------
+  // Pins, hidden results, their own links, where they dragged things and saved
+  // maps (src/insight.js), kept with the paper's notes (record.map), so they are
+  // exported, imported and synced with them. Without a paper (a document typed
+  // in): kept in this browser under the document's name.
+  const looseKey = () => 'texglass:loose-map:' + fileName.textContent;
+  function looseMap() {
+    try { const m = JSON.parse(store.get(looseKey()) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; }
+  }
+  function mapEditsChanged(m) {
+    if (!paper || !NotesSync) { try { store.set(looseKey(), JSON.stringify(NotesSync ? NotesSync.cleanMap(m) : m)); } catch (e) { /* for this visit only */ } return; }
+    paper.record = Object.assign({}, paper.record, { map: m });
+    writeNotes(paper.key, paper.record);
+    clearTimeout(notesPushTimer);
+    notesPushTimer = setTimeout(() => syncNotes(true), 2500);
+  }
+
   if ($('progress-toggle')) {
     $('progress-toggle').addEventListener('click', () => {
       setFeature('progress', !progressOn());
@@ -2474,8 +3084,7 @@
     const key = e.key.toLowerCase();
     if (mod && key === 'o') { e.preventDefault(); if (e.shiftKey) openFolder(); else openWithPicker(); }
     if (mod && key === 's') { e.preventDefault(); save(); }
-    if (mod && e.shiftKey && key === 'e') { e.preventDefault(); setMode(mode === 'split' ? 'preview' : 'split'); }
-    else if (mod && key === 'e') { e.preventDefault(); setMode(mode === 'edit' ? 'preview' : 'edit'); }
+    if (mod && !e.shiftKey && key === 'e') { e.preventDefault(); setMode(mode === 'edit' ? 'preview' : 'edit'); }
   });
 
   // --- reference previews ----------------------------------------------------
@@ -2523,6 +3132,11 @@
       const split = hypotheses && featureOn('hypotheses') && hypotheses.viewFor(target, a, clone);
       body.appendChild(split || clone);
     }
+    // a result or numbered equation can be pinned from its preview (it joins the Pinned list)
+    const refPin = insight && insight.pinButtonFor && insight.pinButtonFor(target);
+    if (refPin) body.prepend(refPin);
+    const destination = insight && insight.setDestinationFor && insight.setDestinationFor(target);
+    if (destination) body.prepend(destination);
     const used = insight && insight.usedByNote(target);
     if (used) body.appendChild(used);
     // A citation: the cited paper's title and abstract, looked up now (never while rendering).
@@ -2626,15 +3240,20 @@
   // --- find and go to ----------------------------------------------------------------
 
   // Ctrl+F searches the rendered text; Ctrl+G goes to "Lemma 4.1", "(3.2)", "§2".
+  let finder = null;
   if (window.TeXglassFind) {
-    const finder = window.TeXglassFind.attach({
+    finder = window.TeXglassFind.attach({
       root: preview,
       scroller: previewPane,
       reveal,
       onJump: hidePopover,
-      // Trace: pick a result, see only what it uses and what uses it
-      onFocus: (el) => { if (insight) insight.focus(el, 'both', { scroll: true, collapse: true }); },
-      related: (el) => (insight ? insight.related(el) : null),
+      // Uses tab: pick a result, see what it uses and what uses it, or show only one side
+      onFocus: (el, o) => { if (insight) insight.focus(el, (o && o.dir) || 'both', { at: o && o.at }); },
+      pinSet: (el) => (insight && insight.pinAsSet ? insight.pinAsSet(el, 'uses') : null),
+      related: (el, o) => (insight ? insight.related(el, o) : null),
+      // or search by use ("Lemma 2 but not Assumption A"), and show only what it finds
+      uses: (q) => (insight ? insight.searchUses(q) : null),
+      onUses: (q, el) => { if (insight) insight.showUses(q, { at: el }); },
     });
     window.TeXglassFind.bindKeys(window, finder);
     $('find').addEventListener('click', () => finder.open('find'));
@@ -2735,27 +3354,84 @@
       usedPinned: store.get('texglass:notation-used-pinned') === '1',
       onUsedPinned: (on) => store.set('texglass:notation-used-pinned', on ? '1' : ''),
       statusOf: (el) => (progress ? progress.statusOf(el) : null),
-      print: () => window.print(),
-      onFocusStart: () => { if (picker) picker.stop(); },
+      // "What does this use?" and a search by use show in Show only these, as a temporary pin set
+      picker: () => picker,
+      onEditSearch: () => { if (finder) finder.open('uses'); }, // "Change search" on a search by use
+      // the reader's pins, hidden results, own links, layout and saved maps
+      edits: {
+        get: () => (paper && NotesSync ? paper.record.map : looseMap()),
+        set: mapEditsChanged,
+      },
+      pinSetScope: () => paper ? paper.key : fileName.textContent,
+      locked: store.get('texglass:map-locked') === '1',
+      onLock: (on) => store.set('texglass:map-locked', on ? '1' : ''),
+      showPinned: () => { if (picker) picker.show(); },
+      onPinsChange: () => { if (picker) picker.pinsChanged(); },
     })
     : null;
-  // Show selected results: tick results and numbered equations, see (and print) only those.
+  // Show pinned results: pin results and numbered equations, see (and print) only
+  // those. The pins are the map's (src/insight.js), kept with the paper's notes.
   picker = window.TeXglassPick
     ? TeXglassPick.attach({
       root: preview,
       jump: (el) => jumpTo(el),
+      // pinned results and equations (with what their pins bring along), and the paragraphs holding pinned text
+      items: insight ? () => insight.pinnedEls().concat(margin && margin.pinnedTextEls ? margin.pinnedTextEls() : []) : undefined,
+      isOn: insight ? (el) => insight.isPinned(el) : undefined,
+      toggle: insight ? (el) => insight.togglePin(el) : undefined,
+      clear: insight ? () => insight.unpinAll() : undefined,
+      // the study sheet: the pins in the reader's order, with their notes
+      sheet: insight && window.TeXglassPins ? () => TeXglassPins.sheet(insight, margin) : undefined,
+      hasOrder: insight ? () => insight.hasPinOrder() : undefined,
+      onVisit: insight ? (el, key) => insight.visitPin(key || insight.keyOfEl(el)) : undefined,
       proofsOf: (el) => {
         const n = insight && insight.graph().byEl.get(el);
         return n ? n.proofs : null;
       },
-      print: () => window.print(),
-      onStart: () => { if (insight) insight.unfocus(); hidePopover(); },
+      // what a pinned result rests on: definitions and notation, folded under it
+      context: insight && insight.contextOf ? (el) => insight.contextOf(el) : undefined,
+      renderSymbols: insight ? (box) => insight.renderSymbols(box) : undefined,
+      // Print and EPUB make a handout of the view: the pins in order, with notes and what they rest on
+      print: () => picker.printHandout(() => window.print()),
+      epub: window.TeXglassEpub ? () => exportEpub(true) : undefined,
+      share: () => sharePaper(),
+      canShare: () => !!(Share && shareWhere()),
+      onStart: () => hidePopover(),
+      // the Pins tab (and the pin's list) follow the view on screen
+      onView: () => { if (pinsPanel) pinsPanel.refresh(); if (pinsButton) pinsButton.refresh(); },
     })
     : null;
-  if ($('pick-results')) {
-    if (picker) $('pick-results').addEventListener('click', () => picker.start());
-    else $('pick-results').hidden = true;
-  }
+  // The pin in the toolbar: how many things are pinned, and a list of them all
+  // (results and equations on the map, rows in the Notation tab) to jump to.
+  pinsButton = window.TeXglassPins && insight && $('pins')
+    ? TeXglassPins.attach({
+      button: $('pins'),
+      insight,
+      margin,
+      root: preview,
+      toc: tocList,
+      jump: (el) => jumpTo(el),
+      showPinned: picker ? () => picker.show() : undefined,
+      pinMore: picker ? () => picker.start() : undefined,
+      view: picker && window.TeXglassPins.viewOf ? () => TeXglassPins.viewOf(picker) : undefined,
+      viewAct: picker && window.TeXglassPins.viewAct ? (a, el) => TeXglassPins.viewAct(picker, a, el) : undefined,
+      onOpen: () => { setMenu(false); hidePopover(); },
+      // the pin opens the side panel's Pins tab (the list under the pin only when the panel cannot show)
+      openTab: TeXglassPins.tabOpener ? TeXglassPins.tabOpener({
+        get side() { return sideView; },
+        shown: () => !tocPane.hidden,
+        setShown: (on) => {
+          if (on && tocToggle.hidden) return false;
+          setMenu(false);
+          tocWanted = on;
+          showToc();
+          spyToc();
+          return !tocPane.hidden === on;
+        },
+      }) : undefined,
+    })
+    : null;
+  if (!pinsButton && $('pins')) $('pins').hidden = true;
   // A result cited in a proof previews as its hypotheses and conclusion; the
   // reader's ticks are kept with their notes (and sync with them).
   const hypTicks = new Map(); // ticks while no paper is open to keep them with
@@ -2785,6 +3461,21 @@
       store,
       onJump: () => { if (narrow.matches) { tocWanted = false; showToc(); } },
       onTab: (tab) => { if (tab === 'toc') spyToc(); },
+      // the Pins tab: the pin sets on top, the pin list under them (src/pins.js)
+      pinsTab: window.TeXglassPins && insight ? (body) => (pinsPanel = TeXglassPins.panel({
+        body, insight, margin, jump: (el) => jumpTo(el),
+        showPinned: picker ? () => picker.show() : undefined,
+        // while What does this use? (or a shared view) is on, the tab shows what it shows
+        view: picker && TeXglassPins.viewOf ? () => TeXglassPins.viewOf(picker) : undefined,
+        viewAct: picker && TeXglassPins.viewAct ? (a, el) => TeXglassPins.viewAct(picker, a, el) : undefined,
+        pinMore: picker ? () => picker.start() : undefined,
+        onJump: () => { if (narrow.matches) { tocWanted = false; showToc(); } },
+        // pins gathered from several papers
+        collections: Collections ? {
+          read: readCollections, write: (l) => writeCollections(l), here: collectionHere,
+          saved: (k) => libraryHere.has(k), open: (it) => openCollected(it),
+        } : undefined,
+      })) : undefined,
     });
   }
   // Reading progress: markers by the results, progress in Contents, colours on the map.
@@ -2802,6 +3493,28 @@
   updateProgress();
   if (progress) progress.refresh();
 
+  // --- stepping through a proof -----------------------------------------------------
+  // "Step through" by each proof (src/steps.js): one piece at a time, nested parts
+  // folding once passed. Esc closes a preview before it stops the stepping.
+  steps = window.TeXglassSteps
+    ? TeXglassSteps.attach({
+      root: preview,
+      enabled: featureOn('proofSteps') && mode !== 'edit',
+      reveal,
+      previewOpen: () => !popover.hidden,
+      dismissPreview: hidePopover,
+    })
+    : null;
+  // --- live parameters ---------------------------------------------------------------
+  // Sliders for the parameters a paper declares with \tgparam (src/params.js): each
+  // formula or picture that uses one is drawn again, with the paper's own macros.
+  params = window.TeXglassParams
+    ? TeXglassParams.attach({
+      root: preview,
+      render: (piece, values) => Promise.resolve(TeXglass.renderLive(latexOf(renderedDoc || doc), piece, values)),
+    })
+    : null;
+
   // --- settings: switching reading aids on or off ---------------------------------
 
   /** Bring the page in line with the settings. */
@@ -2814,6 +3527,7 @@
     if (sideView && sideView.setTabs && Features) sideView.setTabs(Features.sideTabs(features));
     updateStudy();
     updateProgress();
+    if (steps) steps.setEnabled(featureOn('proofSteps') && mode !== 'edit');
     if (typeof setHandwritten === 'function' && (rootEl.dataset.look === 'notes') !== featureOn('handwriting')) setHandwritten(featureOn('handwriting'), false);
     if (popoverLink && !popover.hidden && Features && !featureOn(Features.previewKind(popoverLink))) hidePopover();
     if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
@@ -2824,10 +3538,80 @@
     features = Features.read(store);
     applyFeatures();
   }
-  const settingsPanel = Features ? Features.panel({ get: () => features, set: setFeature }) : null;
+  /**
+   * "About TeXglass" at the foot of Settings: the version, and links to the
+   * source code on GitHub, the guide, the license and the support page. On a
+   * phone this is the way to reach the repository.
+   */
+  function aboutSection() {
+    const REPO = 'https://github.com/klepo0/TeXglass';
+    const f = document.createElement('fieldset');
+    f.className = 'features-about';
+    f.innerHTML = '<legend>About TeXglass</legend>' +
+      '<p class="about-intro">TeXglass draws LaTeX papers as readable pages, with reading aids for mathematics. <span class="about-version"></span></p>' +
+      '<ul class="about-links">' +
+      `<li><a id="about-repo" href="${REPO}" target="_blank" rel="noopener">Source code on GitHub</a></li>` +
+      `<li><a href="${REPO}/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">User guide</a></li>` +
+      `<li><a href="${REPO}/issues" target="_blank" rel="noopener">Report a problem or ask for a feature</a></li>` +
+      `<li><a href="${REPO}/blob/main/LICENSE" target="_blank" rel="noopener">License</a> (PolyForm Noncommercial 1.0.0)</li>` +
+      '<li><a href="https://buymeacoffee.com/texglass" target="_blank" rel="noopener">Support TeXglass ☕</a></li>' +
+      '</ul>';
+    const version = f.querySelector('.about-version');
+    const show = (v) => { if (v) version.textContent = `Version ${v}.`; };
+    try {
+      // the browser extension knows its own version
+      const rt = (typeof chrome !== 'undefined' && chrome.runtime) || (typeof browser !== 'undefined' && browser.runtime);
+      if (rt && rt.getManifest) return show(rt.getManifest().version), f;
+    } catch { /* not an extension page */ }
+    // the web viewer: the last released version, from the site itself
+    if (/^https?:$/.test(location.protocol)) {
+      fetch('vscode/package.json').then((r) => (r.ok ? r.json() : null)).then((j) => show(j && j.version)).catch(() => {});
+    }
+    return f;
+  }
+  const settingsPanel = Features ? Features.panel({
+    get: () => features,
+    set: setFeature,
+    notes: NotesSync && margin ? {
+      canClearPaper: () => !!paper,
+      summary: notesSummary,
+      clear: (scope, parts) => (scope === 'paper' ? clearPaperNotes(parts) : clearAllNotes(parts)),
+    } : null,
+    footer: window.TeXglassCoach ? (() => {
+      const p = document.createElement('p');
+      p.className = 'features-extra';
+      p.innerHTML = 'New here, or lost a button? <button type="button" class="link-button">Show me around</button>';
+      p.querySelector('button').addEventListener('click', () => { settingsPanel.close(); startCoach(); });
+      return p;
+    })() : null,
+  }) : null;
+  // About TeXglass, last in the list so that it scrolls with it on a phone
+  if (settingsPanel) settingsPanel.element.querySelector('.features-list').appendChild(aboutSection());
   if ($('settings')) {
-    if (settingsPanel) $('settings').addEventListener('click', () => settingsPanel.open());
+    if (settingsPanel) $('settings').addEventListener('click', () => openSettings());
     else $('settings').hidden = true;
+  }
+  // On a phone, Settings fills the screen, so the phone's Back (button or swipe)
+  // closes it: opening it adds a history entry, and going back closes it.
+  function openSettings() {
+    settingsPanel.open();
+    if ((narrow.matches || coarse.matches) && !(history.state && history.state.tgSettings)) {
+      try { history.pushState({ ...(history.state || {}), tgSettings: true }, ''); } catch { /* sandboxed */ }
+    }
+  }
+  if (settingsPanel) {
+    // a Back arrow before the title, as in a phone app (shown on narrow screens)
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'features-back';
+    back.setAttribute('aria-label', 'Back');
+    back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    back.addEventListener('click', () => settingsPanel.close());
+    settingsPanel.element.querySelector('.features-head').prepend(back);
+    settingsPanel.element.addEventListener('close', () => {
+      if (history.state && history.state.tgSettings) history.back(); // closed with its own buttons: drop the entry
+    });
+    window.addEventListener('popstate', () => { if (settingsPanel.isOpen()) settingsPanel.close(); });
   }
   // Settings changed in another tab of this browser.
   window.addEventListener('storage', (e) => {
@@ -2836,70 +3620,68 @@
     applyFeatures();
   });
 
-  // --- resizable split ------------------------------------------------------------
-
-  const panes = $('panes');
-  const splitter = $('splitter');
-
-  function setSplit(pct, remember) {
-    if (pct == null) {
-      panes.style.removeProperty('--split');
-      splitter.setAttribute('aria-valuenow', '50');
-    } else {
-      pct = Math.max(15, Math.min(85, pct));
-      panes.style.setProperty('--split', pct.toFixed(1) + '%');
-      splitter.setAttribute('aria-valuenow', String(Math.round(pct)));
-    }
-    anchors = null;
-    if (remember) store.set('texglass:split', pct == null ? '' : String(pct));
+  // --- the first-run tour (src/coach.js) ------------------------------------------
+  // A few cards that point at the main controls, once, the first time the viewer
+  // opens; again from Settings or "Show me around" in the … menu. On a phone the
+  // controls that moved into the … menu are pointed at there.
+  const Coach = window.TeXglassCoach || null;
+  const shownEl = (el) => (el && !el.hidden && el.offsetParent !== null ? el : null);
+  // a toolbar button, or "…" when a narrow window moved it into the menu
+  const orMore = (id) => (narrow.matches && $(id) && $(id).closest('#more-menu') ? $('more') : shownEl($(id)));
+  function coachSteps() {
+    const phone = narrow.matches;
+    const touch = coarse.matches;
+    const rest = touch ? 'Tap' : 'Rest on';
+    const key = (k) => (touch ? '' : ` (<kbd>${k}</kbd>)`);
+    let tocOpened = false;
+    return [
+      { target: () => orMore('open'), title: 'Open a paper',
+        body: `<p>${phone ? '<b>Open</b> is in the <b>…</b> menu. ' : ''}Search arXiv by words or an id, paste a GitHub link, or open a <code>.tex</code> file from this computer${key('Ctrl+K')}.</p>` },
+      { title: 'The side panel',
+        target: () => (phone ? (tocWanted ? tocPane : null) : (shownEl(tocPane) || orMore('toc-toggle'))),
+        before: () => { if (phone && !tocWanted && !tocToggle.hidden) { tocWanted = true; tocOpened = true; showToc(); } },
+        after: () => { if (tocOpened) { tocOpened = false; tocWanted = false; showToc(); } },
+        body: '<p><b>Contents</b>, the <b>Map</b> of which result uses which, your <b>Pins</b>, and the <b>Notation</b> index: where each symbol is defined.' +
+          (phone ? ' Swipe in from the edge of the screen to open it.' : '') + '</p>' },
+      { target: () => shownEl($('find')), title: 'Navigate',
+        body: `<p>Search the text${key('Ctrl+F')}, go to “Theorem 2.1”${key('Ctrl+G')}, or ask the <b>Uses</b> tab for “Lemma 2 but not Assumption A”.</p>` },
+      { title: 'Reading the paper', hot: true,
+        target: () => preview.querySelector('.theorem'),
+        body: `<p>${rest} a reference to preview it, or a formula to see where its symbols are defined. ` +
+          'By each result: a pin and <b>What does this use?</b>; by each proof, <b>Step through</b>.</p>' +
+          `<p>Select text to highlight it or write a note in the margin${phone ? ' (swipe in from the right to see your notes)' : ''}.</p>` },
+      { target: () => shownEl($('pins')), title: 'Pinned',
+        body: `<p>Pin results, equations and symbols${key('P')} and they gather here. <b>Show only these</b> hides the rest of the paper; “What does this use?” opens there too.</p>` },
+      { target: () => shownEl($('share')) || orMore('save-offline'), title: 'Share, save, go back',
+        body: '<p><b>Share</b> a link that opens this paper at the section you are reading. <b>Save offline</b> keeps it on this device. ' +
+          `After a jump, <b>Back</b>${key('Alt+←')} returns you to where you were.</p>` },
+      { target: () => shownEl($('settings')) || shownEl($('more')), title: 'Settings and “…”',
+        body: '<p>Switch reading aids on or off in <b>Settings</b>. Export, print and your notes are in the <b>…</b> menu, and so is this tour: <b>Show me around</b>.</p>' },
+    ];
   }
-
-  const isStacked = () => getComputedStyle(panes).flexDirection === 'column';
-
-  splitter.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    splitter.setPointerCapture(e.pointerId);
-    splitter.classList.add('dragging');
-    document.body.classList.add('resizing');
-    document.body.classList.toggle('stacked', isStacked());
-    const top = source.scrollTop;
-    const move = (ev) => {
-      const r = panes.getBoundingClientRect();
-      const pct = isStacked() ? ((ev.clientY - r.top) / r.height) * 100 : ((ev.clientX - r.left) / r.width) * 100;
-      setSplit(pct, false);
-      source.scrollTop = top;
-      syncFrom('src');
-    };
-    const up = () => {
-      splitter.releasePointerCapture(e.pointerId);
-      splitter.classList.remove('dragging');
-      document.body.classList.remove('resizing', 'stacked');
-      splitter.removeEventListener('pointermove', move);
-      splitter.removeEventListener('pointerup', up);
-      splitter.removeEventListener('pointercancel', up);
-      const v = parseFloat(panes.style.getPropertyValue('--split'));
-      setSplit(isNaN(v) ? null : v, true);
-    };
-    splitter.addEventListener('pointermove', move);
-    splitter.addEventListener('pointerup', up);
-    splitter.addEventListener('pointercancel', up);
-  });
-  splitter.addEventListener('dblclick', () => setSplit(null, true));
-  splitter.addEventListener('keydown', (e) => {
-    const cur = parseFloat(splitter.getAttribute('aria-valuenow')) || 50;
-    const step = e.shiftKey ? 10 : 2;
-    const keys = { ArrowLeft: -step, ArrowUp: -step, ArrowRight: step, ArrowDown: step };
-    if (e.key in keys) setSplit(cur + keys[e.key], true);
-    else if (e.key === 'Home') setSplit(15, true);
-    else if (e.key === 'End') setSplit(85, true);
-    else if (e.key === 'Enter') setSplit(null, true);
-    else return;
-    e.preventDefault();
-  });
-  {
-    const saved = parseFloat(store.get('texglass:split'));
-    if (!isNaN(saved)) setSplit(saved, false);
+  function startCoach() {
+    if (!Coach) return null;
+    setMenu(false);
+    store.set('texglass:coach', 'seen');
+    const onTour = fileName.textContent === 'tour.tex';
+    return Coach.start({
+      steps: coachSteps(),
+      finish: onTour ? null : { label: 'Try it on a paper', action: () => { loadTour(); } },
+    });
+  }
+  if ($('coach-open')) {
+    if (Coach) $('coach-open').addEventListener('click', () => startCoach());
+    else $('coach-open').hidden = true;
+  }
+  // once, after the first document is on screen; ?coach shows it again. Not in
+  // automated browsers (the tests), nor over a dialog the address asked for.
+  function maybeCoach() {
+    const asked = new URLSearchParams(location.search).has('coach');
+    if (!Coach || (!asked && (store.get('texglass:coach') || navigator.webdriver))) return;
+    setTimeout(() => {
+      if (document.querySelector('dialog[open]') || Coach.running()) return;
+      startCoach();
+    }, 700);
   }
 
   // --- light and dark theme ------------------------------------------------------
@@ -2961,14 +3743,16 @@
   const arxivDialog = $('arxiv-dialog');
   const arxivInput = $('arxiv-input');
   const arxivMessage = $('arxiv-message');
+  const arxivOriginalPdf = $('arxiv-original-pdf');
   const arxivGo = $('arxiv-go');
   const arxivResults = $('arxiv-results');
   let arxivBusy = false;
   let ghBusy = false; // opening from GitHub, in the same dialog
 
-  function arxivSay(text, warn) {
+  function arxivSay(text, warn, pdfId) {
     arxivMessage.textContent = text;
     arxivMessage.classList.toggle('warn', !!warn);
+    setPdfLink(arxivOriginalPdf, pdfId);
   }
 
   async function importArxiv(input) {
@@ -2991,9 +3775,7 @@
     try {
       const paper = await TeXglassArxiv.importPaper(id);
       fileHandle = null;
-      load(paper.source, paper.name, paper.images);
-      opened.arxiv = id;
-      updateLibraryButton();
+      load(paper.source, paper.name, paper.images, null, id);
       if (arxivDialog.open) arxivDialog.close();
       flashStatus(`Imported ${id} from arXiv`);
       return true;
@@ -3006,8 +3788,8 @@
       const blocked = e instanceof TypeError || /Failed to fetch|NetworkError|Load failed|Could not reach/.test(e.message);
       arxivSay(blocked
         ? `Could not download ${id}. This page may not be allowed to reach arxiv.org here. Download arxiv.org/src/${id}, unpack it and open the .tex file instead.`
-        : e.message, true);
-      showStatus(warningsText);
+        : e.message, true, id);
+      showStatus('');
       if (!arxivDialog.open) openArxivDialog(input);
       return false;
     } finally {
@@ -3015,6 +3797,197 @@
       arxivGo.disabled = false;
     }
   }
+
+  // --- comparing versions (src/diff.js) ------------------------------------------
+
+  // The open document is the newer version; the older one is rendered once,
+  // and every render of the newer one is compared with it block by block:
+  // changed blocks get a bar and their new words marked (the old version opens
+  // under them), new blocks a green bar, removed ones a folded box where they
+  // were. A bar at the bottom steps through the changes.
+
+  const Diff = window.TeXglassDiff || null;
+  const compareDialog = $('compare-dialog');
+  const compareOld = $('compare-old');
+  const compareNew = $('compare-new');
+  const compareMessage = $('compare-message');
+  let compareVersions = null; // [{ v, date }] for the open arXiv paper
+
+  function compareSay(text, warn) {
+    compareMessage.textContent = text || '';
+    compareMessage.classList.toggle('warn', !!warn);
+  }
+
+  function stopCompare() {
+    if (!comparing) return;
+    const c = comparing;
+    comparing = null;
+    c.view.destroy();
+    c.urls.forEach((u) => URL.revokeObjectURL(u));
+    document.documentElement.classList.remove('comparing');
+  }
+
+  /** Mark what changed in the blocks just shown, against the older version. */
+  function markChanges(blocks, source) {
+    if (!comparing) return;
+    const result = Diff.compareRenders(comparing.blocks, comparing.source, blocks, source);
+    comparing.view.apply(result);
+  }
+
+  /**
+   * Compare the open document with an older version: its source, figures
+   * ({ path: Blob }) and labels ({ old: 'v1', new: 'v2' }).
+   */
+  async function startCompare(oldSource, oldImages, labels) {
+    stopCompare();
+    if (!Diff) return false;
+    const source = String(oldSource).replace(/\r\n?/g, '\n');
+    const urls = [];
+    let map = null;
+    if (oldImages && Object.keys(oldImages).length) {
+      map = {};
+      for (const [path, blob] of Object.entries(oldImages)) urls.push((map[path] = URL.createObjectURL(blob)));
+    }
+    showStatus(`Rendering ${labels.old}…`);
+    let old;
+    try {
+      old = await convert(source, map);
+    } catch (e) {
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      flashStatus(`Could not render ${labels.old}: ${e.message}`);
+      return false;
+    }
+    await render(); // the newer version on screen before marking it
+    const view = Diff.view({
+      root: preview,
+      labels,
+      onExit: stopCompare,
+      jump: (el) => {
+        reveal(el);
+        TeXglassScroll.to(previewPane, el, { align: 'center' });
+      },
+    });
+    comparing = { source, blocks: old.blocks, urls, labels, view };
+    document.documentElement.classList.add('comparing');
+    markChanges(shownBlocks(), renderedDoc);
+    const c = view.counts;
+    const n = c.changed + c.added + c.removed + c.moved;
+    flashStatus(n ? `${labels.old} → ${labels.new}: ${n} change${n > 1 ? 's' : ''}` : `No changes between ${labels.old} and ${labels.new}`);
+    return true;
+  }
+
+  /** The HTML of the blocks on screen, as the last render gave them. */
+  function shownBlocks() {
+    return shown.map((e) => e.html).concat(editing && editing.inside ? editing.inside.map((e) => e.html) : []);
+  }
+
+  /** The arXiv id (no version) and version (null: the latest) of the open paper, or null. */
+  function openArxivPaper() {
+    if (!opened.arxiv || !window.TeXglassArxiv) return null;
+    return { base: TeXglassArxiv.baseId(opened.arxiv), v: TeXglassArxiv.versionOf(opened.arxiv) };
+  }
+
+  /**
+   * Compare two arXiv versions of a paper: `id` (with its version, or the
+   * latest) is opened, and `older` ('v1' or 1) is compared with it.
+   */
+  async function compareArxiv(id, older) {
+    const base = TeXglassArxiv.baseId(TeXglassArxiv.parseId(id) || '');
+    const oldV = Number(String(older).replace(/^v/i, ''));
+    if (!base || !(oldV > 0)) return false;
+    const newV = TeXglassArxiv.versionOf(id);
+    const cur = openArxivPaper();
+    if (!cur || cur.base !== base || cur.v !== newV) {
+      if (!(await importArxiv(id))) return false;
+    }
+    showStatus(`Downloading ${base}v${oldV}…`);
+    let paper;
+    try {
+      paper = await TeXglassArxiv.importPaper(`${base}v${oldV}`);
+    } catch (e) {
+      flashStatus(e.message);
+      return false;
+    }
+    let newLabel = newV ? `v${newV}` : 'latest';
+    if (!newV && compareVersions && compareVersions.length && compareVersions.base === base) newLabel = `v${compareVersions[compareVersions.length - 1].v}`;
+    return startCompare(paper.source, paper.images, { old: `v${oldV}`, new: newLabel });
+  }
+
+  function fillVersions(list, cur) {
+    const opt = (v, label) => `<option value="${v}">${label}</option>`;
+    const latest = list.length ? list[list.length - 1].v : null;
+    const name = (x) => `v${x.v}${x.date ? ` (${x.date})` : ''}`;
+    compareOld.innerHTML = list.map((x) => opt(x.v, name(x))).join('');
+    compareNew.innerHTML = list.map((x) => opt(x.v, name(x) + (x.v === latest ? ', latest' : ''))).join('');
+    const shownV = cur.v || latest;
+    compareNew.value = String(shownV);
+    compareOld.value = String(Math.max(1, shownV - 1));
+    $('compare-go').disabled = list.length < 2;
+    if (list.length < 2) compareSay('arXiv has only one version of this paper. You can still compare it with a file.');
+  }
+
+  async function openCompareDialog() {
+    if (!Diff) return;
+    const cur = openArxivPaper();
+    compareSay('');
+    $('compare-arxiv').hidden = !cur;
+    $('compare-go').hidden = !cur;
+    $('compare-go').disabled = !cur;
+    if (cur) {
+      $('compare-paper').textContent = cur.base;
+      compareOld.innerHTML = compareNew.innerHTML = '';
+      if (compareVersions && compareVersions.base === cur.base) fillVersions(compareVersions, cur);
+      else {
+        compareSay('Looking up the versions…');
+        TeXglassArxiv.versions(cur.base).then((list) => {
+          list.base = cur.base;
+          compareVersions = list;
+          compareSay('');
+          fillVersions(list, cur);
+        }, () => {
+          // No list (offline, or DataCite is down): offer v1 up to the version shown, or a few.
+          const n = Math.max(cur.v || 0, 2);
+          const list = Array.from({ length: n }, (_, k) => ({ v: k + 1, date: '' }));
+          fillVersions(list, cur);
+          compareSay('Could not look up the versions; pick them by number.', true);
+        });
+      }
+    }
+    if (!compareDialog.open) {
+      if (compareDialog.showModal) compareDialog.showModal();
+      else compareDialog.setAttribute('open', '');
+    }
+  }
+
+  if (compareDialog && Diff) {
+    $('compare-open').addEventListener('click', openCompareDialog);
+    $('compare-cancel').addEventListener('click', () => compareDialog.close());
+    $('compare-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cur = openArxivPaper();
+      if (!cur) return;
+      const a = Number(compareOld.value);
+      const b = Number(compareNew.value);
+      if (!a || !b || a === b) {
+        compareSay('Pick two different versions.', true);
+        return;
+      }
+      compareDialog.close();
+      const [older, newer] = a < b ? [a, b] : [b, a];
+      const latest = compareVersions && compareVersions.length ? compareVersions[compareVersions.length - 1].v : null;
+      await compareArxiv(newer === latest && !cur.v ? cur.base : `${cur.base}v${newer}`, older);
+    });
+    $('compare-file').addEventListener('click', () => $('compare-file-input').click());
+    $('compare-file-input').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      compareDialog.close();
+      const text = await file.text();
+      const here = fileName.textContent || 'this document';
+      await startCompare(text, null, { old: file.name === here ? `${file.name} (other)` : file.name, new: here });
+    });
+  } else if ($('compare-open')) $('compare-open').hidden = true;
 
   function openArxivDialog(value) {
     if (value != null) arxivInput.value = value;
@@ -3218,7 +4191,10 @@
     showArxivDialog();
   });
   $('arxiv-cancel').addEventListener('click', () => arxivDialog.close());
-  arxivInput.addEventListener('input', updateArxivButton);
+  arxivInput.addEventListener('input', () => {
+    setPdfLink(arxivOriginalPdf, null);
+    updateArxivButton();
+  });
   $('arxiv-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const v = arxivInput.value.trim();
@@ -3275,7 +4251,7 @@
       return true;
     } catch (e) {
       ghSay(e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message, true);
-      showStatus(warningsText);
+      showStatus('');
       if (!arxivDialog.open) openArxivDialog(input);
       return false;
     } finally {
@@ -3461,7 +4437,7 @@
       flashStatus(`Opened ${file.path.split('/').pop()} from openai/math${more}`);
     } catch (e) {
       failed = e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message;
-      showStatus(warningsText);
+      showStatus('');
     } finally {
       ppBusy = false;
       if (btn) btn.disabled = false;
@@ -3513,23 +4489,45 @@
         'Press \\textbf{Open} above (Ctrl+K) to search arXiv, type \\texttt{github} and words to search GitHub, ' +
         'paste an arXiv id or a GitHub link, or open a \\texttt{.tex} file from this computer. You can also drop one on this page, ' +
         'or browse \\textbf{OAI preprints}, OpenAI\'s mathematical preprints, and read one here.\n\n' +
-        'Math such as $\\int_0^1 x^2\\,dx = \\tfrac13$ is rendered with KaTeX.',
+        'Math such as $\\int_0^1 x^2\\,dx = \\tfrac13$ is rendered with KaTeX.\n\n' +
+        'New here? \\href{?tour}{\\textbf{Take the tour}}: a short paper with notes on what to try, from previews on hover ' +
+        'to the dependency map and stepping through a proof.',
       'welcome.tex'
     );
   }
 
+  // The tour (examples/tour.tex): a short paper that shows the features, with
+  // notes on what to try. Opened by ?tour, the welcome page and the … menu.
+  function loadTour() {
+    fileHandle = null;
+    return fetch('examples/tour.tex')
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.statusText))))
+      .then((text) => load(text, 'tour.tex'))
+      .catch(() => {
+        showStatus('The tour could not be loaded.', true);
+        return loadWelcome();
+      });
+  }
+
   function start() {
-    const saved = store.get('texglass:mode');
-    setMode(saved === 'edit' || saved === 'split' ? saved : 'preview');
+    setMode(store.get('texglass:mode'));
     let lastGh = null;
     try { lastGh = JSON.parse(store.get('texglass:last-gh') || 'null'); } catch (e) { /* ignore */ }
-    const loadLast = () => load(last, store.get('texglass:last-name'), null, lastGh);
     const last = store.get('texglass:last');
+    const lastName = store.get('texglass:last-name');
+    let lastArxiv = store.get('texglass:last-arxiv');
+    // Older versions kept the imported filename but did not store the arXiv ID.
+    if (lastArxiv === null && !lastGh && window.TeXglassArxiv) {
+      const legacy = /^arXiv-(.+)\.tex$/i.exec(lastName || '');
+      if (legacy) lastArxiv = TeXglassArxiv.parseId(legacy[1].replace(/-(?=\d{7}(?:v\d+)?$)/i, '/'));
+    }
+    const loadLast = () => load(last, lastName, null, lastGh, lastArxiv);
     // ?arxiv=2301.00001 opens that paper (a bare ?arxiv, the arXiv dialog); ?gh=<GitHub link> opens that file;
     // ?preprint=<folder> opens that manuscript from github.com/openai/math.
     const params = new URLSearchParams(location.search);
     // ?file=<file:// address>: a .tex file on this computer (the browser extension, allowed to read file URLs);
     // a bare ?open shows the dialog for choosing a file or folder from this computer.
+    if (params.has('tour')) return loadTour();
     const fileUrl = params.get('file');
     if (fileUrl && Local) return openFileUrl(fileUrl);
     if (params.has('open')) {
@@ -3543,7 +4541,12 @@
       if (last) loadLast();
       // &goto=Theorem 4.1 (from a cited result's preview): show that result once the paper is in
       const goto = params.get('goto');
-      return importArxiv(arxiv).then((ok) => (ok && goto ? render().then(() => goToNamed(goto)) : ok));
+      // &compare=v1: mark what changed since that version (src/diff.js)
+      const older = params.get('compare');
+      if (older && Diff) return compareArxiv(arxiv, older);
+      // &view=…: the view the sharer had on screen (Show only these, What does this use?…)
+      const view = params.get('view');
+      return importArxiv(arxiv).then((ok) => (ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok));
     }
     // A bare ?arxiv (the browser extension's toolbar button away from a paper)
     // opens the arXiv dialog over the last document.
@@ -3554,7 +4557,8 @@
     }
     if (gh && window.TeXglassGitHub) {
       if (last) loadLast();
-      return importGitHub(gh);
+      const view = params.get('view');
+      return importGitHub(gh).then((ok) => (ok && view ? render().then(() => showSharedView(view)) : ok));
     }
     const preprint = params.get('preprint');
     if (preprint && window.TeXglassOpenAIMath) {
@@ -3569,8 +4573,72 @@
     return loadWelcome();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
+  const begin = () => Promise.resolve(start()).catch(() => {}).then(maybeCoach);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', begin);
+  else begin();
+
+  // --- an API for apps that host the viewer -----------------------------------
+  // FlexTeX (a desktop editor built around this page) opens files from disk,
+  // saves them and makes slides from the pins and notes through this. Each
+  // handle is a File System Access file handle, or anything with getFile()
+  // and createWritable(): it is watched for changes and saved in place.
+  // A host with TeX on the reader's computer (FlexTeX) draws the pieces TeXglass cannot.
+  function setTexFallback(fn) {
+    if (texFallback) texFallback.reset();
+    texFallback = null;
+    if (typeof fn !== 'function' || !window.TeXglassTexFallback) {
+      if (renderedDoc !== null && preview.querySelector('[data-tg-texfallback]')) {
+        clearPreview(); // TeXglass's own rendering again
+        render();
+      }
+      return;
+    }
+    texFallback = TeXglassTexFallback.create({
+      root: preview,
+      preamble: () => TeXglassTexFallback.preamble(latexOf(renderedDoc || '')) || '',
+      request: (pieces) => {
+        const preamble = TeXglassTexFallback.preamble(latexOf(renderedDoc || '')) || '';
+        return fn(pieces.map((p) => Object.assign({ preamble }, p)));
+      },
+      onChange: () => {
+        if (insight) insight.invalidate();
+        updateRenderWarnings();
+      },
+    });
+    texFallback.refresh();
+  }
+
+  window.TeXglassViewer = Object.freeze({
+    version: 1,
+    openHandle: (handle) => openHandle(handle),
+    save: () => save(),
+    dirty: () => dirty,
+    source: () => doc,
+    name: () => fileName.textContent,
+    /** Show this source in place of the open one, keeping the scroll (as live reload does). */
+    reshow: (text) => reshow(String(text)),
+    setMode: (m) => setMode(m),
+    insight: () => insight,
+    margin: () => margin,
+    /** The document's labels: { key: { num, kindName } }, as \ref shows them. */
+    labels: () => lastLabels,
+    /** The open paper's highlights and notes (src/margin.js records). */
+    notes: () => (paper ? paper.record.notes.slice() : []),
+    /**
+     * Let the host draw what TeXglass cannot (src/texfallback.js): fn(pieces) is
+     * called after each render with the formulas and pictures that failed,
+     * [{ key, tex, display, kind, preamble }], and resolves to one result per
+     * piece ({ pdf, page, depth, fontSize } or null), for example from
+     * src/texfallback-node.js's draw() in a desktop app. null turns it off.
+     */
+    setTexFallback: (fn) => setTexFallback(fn),
+    /** Render a piece of LaTeX with the document's preamble: a promise of HTML. */
+    renderTex: (tex) => {
+      const at = doc.indexOf('\\begin{document}');
+      const preamble = at >= 0 ? doc.slice(0, at) : '';
+      return Promise.resolve(TeXglass.render(`${preamble}\\begin{document}\n${String(tex)}\n\\end{document}`).html);
+    },
+  });
 
   // Keep the viewer's files and KaTeX in the browser's cache (sw.js), so the
   // site opens and renders offline after one visit. Only on a web page: the

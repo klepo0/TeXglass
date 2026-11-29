@@ -94,6 +94,9 @@
       blocks: () => allAnchors,
       files: () => sourceFiles,
       save: (list) => vscode.postMessage({ type: 'annotations', list }),
+      // text pinned from the selection bar shows in the Pinned list (the pin at the top right)
+      // the pins changed: the pin list and the Pins tab follow (through insight), and Show only these
+      onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); } catch (e) { /* not set up yet */ } },
       renderNote: (text) => new Promise((resolve) => {
         const id = ++noteSeq;
         noteWaiting.set(id, resolve);
@@ -154,7 +157,7 @@
       if (isFolded && !hideAt) hideAt = lvl;
     }
     // Proofs: fold down to their first line.
-    const proofs = preview.querySelectorAll('.proof');
+    const proofs = Array.from(preview.querySelectorAll('.proof')).filter((p) => !p.closest('.diff-old')); // not an older version's, while comparing
     let n = 0;
     for (const proof of proofs) {
       let btn = proof.querySelector(':scope > p:first-child > .fold-toggle');
@@ -342,7 +345,7 @@
   pane.addEventListener('scrollend', () => { tocJump = 0; spyToc(); });
   // On a narrow preview the contents open as a drawer; a click elsewhere closes it.
   document.addEventListener('pointerdown', (e) => {
-    if (narrow.matches && tocWanted && !tocPane.contains(e.target)) {
+    if (narrow.matches && tocWanted && !tocPane.contains(e.target) && !e.target.closest('#pins-float')) {
       tocWanted = false;
       showToc();
       vscode.postMessage({ type: 'toc', on: false });
@@ -641,6 +644,31 @@
       }),
     })
     : null;
+  // Formulas and pictures TeXglass could not draw, drawn by the reader's own LaTeX:
+  // the extension compiles them (texglass.localTex) and sends PDFs, shown as images.
+  const pendingTex = new Map();
+  let fallbackId = 0;
+  let texPreamble = ''; // the document's preamble, from the extension with each render
+  const texFallback = window.TeXglassTexFallback
+    ? window.TeXglassTexFallback.create({
+      root: preview,
+      preamble: () => texPreamble,
+      request: (pieces) => new Promise((resolve) => {
+        const id = ++fallbackId;
+        pendingTex.set(id, resolve);
+        vscode.postMessage({ type: 'tex-fallback', id, pieces });
+      }),
+      onChange: () => { if (insight) insight.invalidate(); },
+    })
+    : null;
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (!m || m.type !== 'tex-fallback' || !pendingTex.has(m.id)) return;
+    const resolve = pendingTex.get(m.id);
+    pendingTex.delete(m.id);
+    const pdfs = m.pdfs || [];
+    resolve((m.results || []).map((r) => (r && pdfs[r.pdf] ? Object.assign({}, r, { pdf: pdfs[r.pdf] }) : null)));
+  });
   // .pdf and .eps figures, which the webview cannot show as they are: drawn (PDF
   // with pdf.js, EPS with the PostScript interpreter) and kept per file version.
   const drawnFigures = new Map(); // figure URL -> Promise of an object URL, or null
@@ -649,18 +677,52 @@
     for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
     return out;
   };
-  async function drawFigure(src, kind) {
+  /** A .pdf or .eps figure drawn as an image Blob, or null. */
+  async function figureImage(src, kind) {
     try {
       const blob = await (await fetch(src)).blob();
-      if (kind === 'pdf') {
-        const image = window.TeXglassPdf ? await window.TeXglassPdf.toImage(blob) : null;
-        return image ? URL.createObjectURL(image) : null;
-      }
+      if (kind === 'pdf') return window.TeXglassPdf ? await window.TeXglassPdf.toImage(blob) : null;
       const r = window.TeXglassEps ? window.TeXglassEps.toSvg(latin1(new Uint8Array(await blob.arrayBuffer()))) : null;
-      return r ? URL.createObjectURL(new Blob([r.svg], { type: 'image/svg+xml' })) : null;
+      return r ? new Blob([r.svg], { type: 'image/svg+xml' }) : null;
     } catch (e) {
       return null;
     }
+  }
+  async function drawFigure(src, kind) {
+    const image = await figureImage(src, kind);
+    return image ? URL.createObjectURL(image) : null;
+  }
+  /**
+   * A document's HTML ready for an e-book (src/epub.js): every figure as a
+   * data: URL, PDF and EPS figures drawn as images first, and the diagrams
+   * drawn, since e-readers do not run this page's scripts.
+   */
+  async function prepareEpub(html) {
+    const box = document.createElement('template');
+    box.innerHTML = html;
+    const toDataUrl = (blob) => new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
+    const done = new Map();
+    for (const img of box.content.querySelectorAll('img')) {
+      const src = img.getAttribute('src') || '';
+      if (!src || src.startsWith('data:')) continue;
+      if (!done.has(src)) {
+        done.set(src, (async () => {
+          const kind = /\.pdf(\?|$)/i.test(src) ? 'pdf' : /\.e?ps(\?|$)/i.test(src) ? 'eps' : null;
+          const blob = kind ? await figureImage(src, kind) : await (await fetch(src)).blob();
+          return blob ? toDataUrl(blob) : null;
+        })().catch(() => null));
+      }
+      const data = await done.get(src);
+      if (data) img.setAttribute('src', data);
+    }
+    let out = box.innerHTML;
+    if (window.TeXglassEpub && /class="tg-diagram/.test(out)) out = await window.TeXglassEpub.drawDiagrams(out, document);
+    return out;
   }
   function drawFigures() {
     for (const img of preview.querySelectorAll('img.graphic')) {
@@ -672,6 +734,29 @@
         if (url && img.getAttribute('src') === src) img.src = url;
       });
     }
+  }
+
+  // Comparing with an older version (TeXglass: Compare with Last Commit / Another
+  // Version…): the extension sends what changed with each render (src/diff.js).
+  let diffView = null;
+  let diffLabels = '';
+  function showChanges(c) {
+    const labels = c ? JSON.stringify(c.labels) : '';
+    if (diffView && (!c || labels !== diffLabels)) {
+      diffView.destroy();
+      diffView = null;
+    }
+    if (!c || !window.TeXglassDiff) return;
+    if (!diffView) {
+      diffLabels = labels;
+      diffView = TeXglassDiff.view({
+        root: preview,
+        labels: c.labels,
+        onExit: () => vscode.postMessage({ type: 'compare-stop' }),
+        jump: (el) => TeXglassScroll.to(pane, el, { align: 'center' }),
+      });
+    }
+    diffView.apply(c);
   }
 
   window.addEventListener('message', (e) => {
@@ -706,6 +791,9 @@
     if (Features && !featureOn(Features.previewKind(a))) return; // switched off in Settings
     const target = document.getElementById(a.getAttribute('href').slice(1));
     if (!target || target.contains(a)) return;
+    showPopover(a, target);
+  });
+  function showPopover(a, target) {
     clearTimeout(hideTimer);
     if (popoverLink === a && !popover.hidden) return;
     popoverLink = a;
@@ -735,6 +823,11 @@
       const split = hypotheses && featureOn('hypotheses') && hypotheses.viewFor(target, a, clone);
       body.appendChild(split || clone);
     }
+    // a result or numbered equation can be pinned from its preview (it joins the Pinned list)
+    const refPin = insight && insight.pinButtonFor && insight.pinButtonFor(target);
+    if (refPin) body.prepend(refPin);
+    const destination = insight && insight.setDestinationFor && insight.setDestinationFor(target);
+    if (destination) body.prepend(destination);
     const used = insight && insight.usedByNote(target);
     if (used) body.appendChild(used);
     // A citation: the cited paper's title and abstract, looked up by the extension now.
@@ -743,7 +836,7 @@
     popover.replaceChildren(body);
     popover.hidden = false;
     placePopover(a, body);
-  });
+  }
   function placePopover(a, body) {
     let width = Math.min(560, window.innerWidth - 32);
     popover.style.width = width + 'px';
@@ -805,9 +898,13 @@
       scroller: pane,
       reveal,
       onJump: hidePopover,
-      // Trace: pick a result, see only what it uses and what uses it
-      onFocus: (el) => { if (insight) insight.focus(el, 'both', { scroll: true, collapse: true }); },
-      related: (el) => (insight ? insight.related(el) : null),
+      // Uses tab: pick a result, see what it uses and what uses it, or show only one side
+      onFocus: (el, o) => { if (insight) insight.focus(el, (o && o.dir) || 'both', { at: o && o.at }); },
+      pinSet: (el) => (insight && insight.pinAsSet ? insight.pinAsSet(el, 'uses') : null),
+      related: (el, o) => (insight ? insight.related(el, o) : null),
+      // or search by use ("Lemma 2 but not Assumption A"), and show only what it finds
+      uses: (q) => (insight ? insight.searchUses(q) : null),
+      onUses: (q, el) => { if (insight) insight.showUses(q, { at: el }); },
     })
     : null;
 
@@ -830,6 +927,7 @@
         const sameDoc = (vscode.getState() || {}).uri === m.uri;
         if (!sameDoc) {
           if (viewHistory) viewHistory.clear();
+          if (texFallback) texFallback.reset();
           shown = [];
           allAnchors = [];
           anchors = [];
@@ -842,17 +940,30 @@
       case 'render': {
         sourceFiles = m.files || [];
         if (insight && m.defs !== undefined) insight.setDefinitions(m.defs);
+        if (diffView) diffView.clear(); // marks come off before the blocks change
+        if (texFallback && !m.texFallback && preview.querySelector('[data-tg-texfallback]')) {
+          // the reader's LaTeX was turned off: TeXglass's own rendering again, everywhere
+          texFallback.reset();
+          shown = [];
+          preview.replaceChildren();
+        }
         show(m.blocks, m.lines);
         drawFigures();
+        texPreamble = m.texPreamble || '';
+        if (texFallback && m.texFallback) texFallback.refresh();
         if (insight) insight.invalidate();
         if (picker) picker.refresh();
         if (cites) cites.decorate(preview); // "Open in TeXglass" on bibliography entries on arXiv
         updateToc(m.toc || []);
         if (progress) progress.refresh();
+        if (steps) steps.refresh();
+        if (params) params.refresh();
+        showChanges(m.compare || null);
         const n = m.warnings.length;
         setStatus(n ? `${n} warning${n > 1 ? 's' : ''}` : '');
         status.title = m.warnings.join('\n');
         vscode.postMessage({ type: 'shown', blocks: shown.length, math: preview.querySelectorAll('.katex').length });
+        if (coachWanted && shown.length) { coachWanted = false; setTimeout(startCoach, 700); }
         break;
       }
       case 'error':
@@ -875,12 +986,17 @@
         if (margin && m.notePad) margin.setPadAt(m.notePad);
         if (insight && m.notationOrder) insight.setNotationOrder(m.notationOrder);
         if (insight && typeof m.notationUsedPinned === 'boolean') insight.setUsedPinned(m.notationUsedPinned);
+        if (insight && typeof m.mapLocked === 'boolean') insight.setLocked(m.mapLocked);
         if (side) {
           if (m.sideWidth) side.setWidth(m.sideWidth);
           if (m.sideTab) side.show(m.sideTab);
         }
         applyFolds();
         showToc();
+        if (m.coach) coachWanted = true;
+        break;
+      case 'coach':
+        startCoach();
         break;
       case 'toggle-toc':
         tocWanted = !tocWanted;
@@ -929,7 +1045,12 @@
       case 'print':
         window.print();
         break;
+      case 'print-handout': // VS Code for the Web: print the handout here
+        if (picker) picker.printHandout(() => window.print());
+        break;
       case 'print-view': {
+        // Show only these prints its handout (the pins in order, with notes and what they rest on)
+        if (picker && picker.mode() === 'view') { handout('print'); break; }
         // Printing in the browser: which blocks show now (a selection, or Hide the rest)
         let view = null;
         try { view = window.TeXglassPick ? window.TeXglassPick.snapshot(preview) : null; } catch (e) { view = null; }
@@ -937,7 +1058,8 @@
         break;
       }
       case 'pick':
-        if (picker) picker.start();
+        // with pins: show them; without: pin some first
+        if (picker) { if (insight && insight.pinCount()) picker.show(); else picker.start(); }
         break;
       case 'toggle-theme':
         // Switch away from what is showing now, whatever chose it.
@@ -993,13 +1115,38 @@
       case 'study':
         if (margin) margin.setStudy(m.on);
         break;
+      case 'notes-summary':
+      case 'notes-cleared': {
+        // answers to the Settings panel's "Your notes" section (askHost)
+        const done = hostAnswers.get(m.id);
+        hostAnswers.delete(m.id);
+        if (done) done(m);
+        break;
+      }
       case 'progress':
         if (progress) progress.setMap(m.map);
+        break;
+      case 'map-edits':
+        // the reader's changes to the map, from paper.texglass.json or another machine
+        mapEdits = m.map && typeof m.map === 'object' ? m.map : {};
+        if (insight) insight.refreshEdits();
         break;
       case 'reading-progress':
         if (progress) progress.setEnabled(m.on);
         break;
+      case 'epub-prepare': // Export to EPUB: figures inside, diagrams drawn
+        prepareEpub(m.html).then(
+          (html) => vscode.postMessage({ type: 'epub-prepared', id: m.id, html }),
+          () => vscode.postMessage({ type: 'epub-prepared', id: m.id, html: null })
+        );
+        break;
       case 'note-html': {
+        const done = noteWaiting.get(m.id);
+        noteWaiting.delete(m.id);
+        if (done) done(m.html);
+        break;
+      }
+      case 'live-html': {
         const done = noteWaiting.get(m.id);
         noteWaiting.delete(m.id);
         if (done) done(m.html);
@@ -1023,6 +1170,8 @@
   // extension draws the index's symbols with the document's macros.
   const texWaiting = new Map();
   let texId = 0;
+  let mapEdits = {}; // the reader's changes to the map (pins, own links…), from the extension
+
   const insight = window.TeXglassInsight
     ? window.TeXglassInsight.attach({
       root: preview,
@@ -1041,24 +1190,86 @@
       },
       onUsedPinned: (on) => vscode.postMessage({ type: 'side-pref', key: 'texglass:notation-used-pinned', value: on }),
       statusOf: (el) => (progress ? progress.statusOf(el) : null),
-      print: () => vscode.postMessage({ type: 'print-request' }),
-      onFocusStart: () => { if (picker) picker.stop(); },
+      // "What does this use?" and a search by use show in Show only these, as a temporary pin set
+      picker: () => { try { return picker; } catch (e) { return null; } },
+      onEditSearch: () => { if (finder) finder.open('uses'); }, // "Change search" on a search by use
+      // pins, hidden results, own links, layout and saved maps: kept by the
+      // extension with the reader's notes (paper.texglass.json), synced with them
+      edits: {
+        get: () => mapEdits,
+        set: (map) => { mapEdits = map; vscode.postMessage({ type: 'map-edits', map }); },
+      },
+      onLock: (on) => vscode.postMessage({ type: 'side-pref', key: 'texglass:map-locked', value: on }),
+      showPinned: () => { if (picker) picker.show(); },
+      onPinsChange: () => { if (picker) picker.pinsChanged(); },
     })
     : null;
 
-  // Show selected results (TeXglass: Show Selected Results…): tick results and
+  // Show pinned results (TeXglass: Show Pinned Results…): pin results and
   // numbered equations, see only those. Print asks the extension, which prints
   // in the browser what is shown here (see 'print-view').
   const picker = window.TeXglassPick
     ? window.TeXglassPick.attach({
       root: preview,
       jump: (el) => jumpTo(el),
+      // pinned results and equations (with what their pins bring along), and the paragraphs holding pinned text
+      items: insight ? () => insight.pinnedEls().concat(margin && margin.pinnedTextEls ? margin.pinnedTextEls() : []) : undefined,
+      isOn: insight ? (el) => insight.isPinned(el) : undefined,
+      toggle: insight ? (el) => insight.togglePin(el) : undefined,
+      clear: insight ? () => insight.unpinAll() : undefined,
+      sheet: insight && window.TeXglassPins ? () => TeXglassPins.sheet(insight, margin) : undefined,
+      hasOrder: insight ? () => insight.hasPinOrder() : undefined,
+      onVisit: insight ? (el, key) => insight.visitPin(key || insight.keyOfEl(el)) : undefined,
       proofsOf: (el) => {
         const n = insight && insight.graph().byEl.get(el);
         return n ? n.proofs : null;
       },
-      print: () => vscode.postMessage({ type: 'print-request' }),
-      onStart: () => { if (insight) insight.unfocus(); hidePopover(); },
+      // what a pinned result rests on: definitions and notation, folded under it
+      context: insight && insight.contextOf ? (el) => insight.contextOf(el) : undefined,
+      renderSymbols: insight ? (box) => insight.renderSymbols(box) : undefined,
+      // Print and EPUB make a handout of the view (the pins in order, with notes and what
+      // they rest on); the extension prints it in the browser, or saves the e-book
+      print: () => handout('print'),
+      epub: window.TeXglassEpub ? () => handout('epub') : undefined,
+      onStart: () => hidePopover(),
+      // the Pins tab (and the pin's list) follow the view on screen
+      onView: () => { try { if (pinsTabPanel) pinsTabPanel.refresh(); if (pinsButton) pinsButton.refresh(); } catch (e) { /* not set up yet */ } },
+    })
+    : null;
+  let pinsTabPanel = null; // the side panel's Pins tab
+  /** Send the handout of Show only these to the extension: figures inside, diagrams drawn. */
+  async function handout(as) {
+    if (!picker) return;
+    try {
+      const h = await picker.handout({ ids: as === 'epub' });
+      const html = await prepareEpub(h.html);
+      vscode.postMessage({ type: 'handout', as, html, title: h.title });
+    } catch (e) {
+      vscode.postMessage({ type: 'print-request' }); // print the view as it shows instead
+    }
+  }
+
+  // Once something is pinned, a pin at the top right shows how many, and lists them
+  // all (results and equations on the map, rows in the Notation tab) to jump to.
+  const pinsButton = window.TeXglassPins && insight
+    ? window.TeXglassPins.attach({
+      button: document.getElementById('pins-float'),
+      insight,
+      margin,
+      root: preview,
+      toc: tocList,
+      jump: (el) => jumpTo(el),
+      showPinned: picker ? () => picker.show() : undefined,
+      view: () => TeXglassPins.viewOf(picker),
+      viewAct: (a, el) => TeXglassPins.viewAct(picker, a, el),
+      hideWhenEmpty: true,
+      onOpen: () => hidePopover(),
+      // the pin opens the side panel's Pins tab (the list under the pin only when the panel cannot show)
+      openTab: window.TeXglassPins.tabOpener ? window.TeXglassPins.tabOpener({
+        get side() { return side; },
+        shown: () => !tocPane.hidden,
+        setShown: (on) => { tocWanted = on; showToc(); return !tocPane.hidden === on; },
+      }) : undefined,
     })
     : null;
 
@@ -1096,6 +1307,16 @@
       },
       onJump: () => { if (narrow.matches) { tocWanted = false; showToc(); } },
       onTab: (tab) => { if (tab === 'toc') spyToc(); },
+      // the Pins tab: the pin sets on top, the pin list under them (shared/pins.js)
+      pinsTab: window.TeXglassPins && insight ? (body) => (pinsTabPanel = window.TeXglassPins.panel({
+        body, insight, margin, jump: (el) => jumpTo(el),
+        // while What does this use? is on, the tab shows what it shows
+        view: () => TeXglassPins.viewOf(picker),
+        viewAct: (a, el) => TeXglassPins.viewAct(picker, a, el),
+        showPinned: picker ? () => picker.show() : undefined,
+        pinMore: picker ? () => picker.start() : undefined,
+        onJump: () => { if (narrow.matches) { tocWanted = false; showToc(); } },
+      })) : undefined,
     })
     : null;
 
@@ -1112,17 +1333,60 @@
     })
     : null;
 
+  // Stepping through a proof (shared/steps.js): "Step through" by each proof, one
+  // piece at a time. Esc closes a preview before it stops the stepping.
+  var steps = window.TeXglassSteps
+    ? window.TeXglassSteps.attach({
+      root: preview,
+      enabled: featureOn('proofSteps'),
+      reveal,
+      previewOpen: () => !popover.hidden,
+      dismissPreview: hidePopover,
+    })
+    : null;
+  // Live parameters (shared/params.js): sliders for a paper's \tgparam. The
+  // extension draws each formula or picture again with the new values.
+  var params = window.TeXglassParams
+    ? window.TeXglassParams.attach({
+      root: preview,
+      render: (piece, values) => new Promise((resolve) => {
+        const id = ++noteSeq;
+        noteWaiting.set(id, resolve);
+        vscode.postMessage({ type: 'render-live', id, piece, values });
+      }),
+    })
+    : null;
+
   // --- settings: switching reading aids on or off ------------------------------------
   // The panel changes the texglass.* settings; the extension sends them back ('features').
 
   function applyFeatures() {
     if (Features && insight) insight.setFeatures(Features.insightParts(features));
     if (Features && side && side.setTabs) side.setTabs(Features.sideTabs(features));
+    if (steps) steps.setEnabled(featureOn('proofSteps'));
     if (popoverLink && !popover.hidden && Features && !featureOn(Features.previewKind(popoverLink))) hidePopover();
     if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
   }
+  // Asking the extension and waiting for its answer (it posts back the same id).
+  const hostAnswers = new Map();
+  let hostAsked = 0;
+  function askHost(msg) {
+    const id = ++hostAsked;
+    return new Promise((resolve) => {
+      hostAnswers.set(id, resolve);
+      vscode.postMessage(Object.assign({}, msg, { id }));
+    });
+  }
   const settingsPanel = Features
     ? Features.panel({
+      // clearing the reader's notes: the extension keeps them, so it does the work
+      notes: {
+        summary: (scope) => askHost({ type: 'notes-summary', scope }).then((a) => a.text || ''),
+        clear: (scope, parts) => askHost({ type: 'clear-notes', scope, parts }).then((a) => {
+          if (a.error) throw new Error(a.error);
+          return a.text;
+        }),
+      },
       get: () => features,
       set: (id, on) => {
         features = Object.assign({}, features, { [id]: on });
@@ -1132,12 +1396,42 @@
       footer: (() => {
         const p = document.createElement('p');
         p.className = 'features-extra';
-        p.innerHTML = 'These are VS Code settings (texglass.*), kept with your other settings. <button type="button" class="link-button">Open in Settings</button>';
+        p.innerHTML = 'These are VS Code settings (texglass.*), kept with your other settings. <button type="button" class="link-button">Open in Settings</button>' +
+          (window.TeXglassCoach ? ' · <button type="button" class="link-button" data-coach-open>Show me around</button>' : '');
         p.querySelector('button').addEventListener('click', () => vscode.postMessage({ type: 'open-settings' }));
+        const tour = p.querySelector('[data-coach-open]');
+        if (tour) tour.addEventListener('click', () => startCoach());
         return p;
       })(),
     })
     : null;
+
+  // --- the first-run tour (shared/coach.js) ------------------------------------------
+  // Once, the first time a preview opens (the extension remembers it), and again
+  // from "TeXglass: Show Me Around" or Settings. The preview has no toolbar, so
+  // the cards point at the side panel, a result and the pin, then name the commands.
+  let coachWanted = false;
+  function startCoach() {
+    if (!window.TeXglassCoach) return;
+    vscode.postMessage({ type: 'coach-seen' });
+    if (settingsPanel && settingsPanel.isOpen()) settingsPanel.close();
+    TeXglassCoach.start({
+      steps: [
+        { title: 'Welcome to TeXglass', target: () => null,
+          body: '<p>A quick look at the reading tools in this preview. It updates as you type; Ctrl+click or double-click in it jumps to that line of the source.</p>' },
+        { title: 'The side panel', optional: true, target: () => (tocPane.hidden ? null : tocPane),
+          body: '<p><b>Contents</b>, the <b>Map</b> of which result uses which, your <b>Pins</b>, and the <b>Notation</b> index: where each symbol is defined. The Contents button above the preview shows or hides it.</p>' },
+        { title: 'Reading the paper', optional: true, hot: true, target: () => preview.querySelector('.theorem'),
+          body: '<p>Rest on a reference to preview it, or on a formula to see where its symbols are defined. By each result: a pin and <b>What does this use?</b>; by each proof, <b>Step through</b>.</p>' +
+            '<p>Select text to highlight it or write a note in the margin.</p>' },
+        { title: 'Pinned', optional: true, target: () => document.getElementById('pins-float'),
+          body: '<p>What you pin gathers here. <b>Show only these</b> hides the rest of the paper.</p>' },
+        { title: 'Keys and commands', target: () => null,
+          body: '<p><kbd>Ctrl+F</kbd> finds, <kbd>Ctrl+G</kbd> goes to a theorem, equation or section, <kbd>Alt+←</kbd> goes back after a jump.</p>' +
+            '<p>Everything else is in the Command Palette under <b>TeXglass</b>, and in the preview’s … menu: export, print, notes, Settings, and this tour (<b>Show Me Around</b>).</p>' },
+      ],
+    });
+  }
 
   vscode.postMessage({ type: 'ready' });
 })();

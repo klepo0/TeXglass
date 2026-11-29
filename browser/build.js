@@ -8,10 +8,11 @@
  *   browser/dist/chrome/   and browser/dist/texglass-arxiv-chrome-<version>.zip   (Chrome, Edge)
  *   browser/dist/firefox/  and browser/dist/texglass-arxiv-firefox-<version>.zip  (Firefox)
  *
- * The version is the VS Code extension's (vscode/package.json): one number for
- * the whole release, bumped only by the Release workflow. A plain build is a dev
- * build, labelled <version>-dev.<commit> so it can't be mistaken for the release;
- * the Release workflow passes --release for the clean name.
+ * The version is the browser extension's own, in browser/package.json, raised
+ * only by the Browser release workflow (.github/workflows/browser-release.yml),
+ * separately from the VS Code extension's. A plain build is a dev build,
+ * labelled <version>-dev.<commit> so it can't be mistaken for the release; the
+ * Browser release workflow passes --release for the clean name.
  *
  * Each one bundles a copy of the web viewer (index.html, app.js, styles.css,
  * src/*.js) with KaTeX from node_modules, so `npm install` must have run.
@@ -27,7 +28,7 @@ const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(__dirname, 'src');
 const DIST = path.join(__dirname, 'dist');
 const KATEX = path.join(ROOT, 'vendor', 'katex');
-const VERSION = require('../vscode/package.json').version;
+const VERSION = require('./package.json').version;
 const RELEASE = process.argv.includes('--release');
 
 /** The commit this build comes from, for dev build names ("local" outside git). */
@@ -119,11 +120,15 @@ function manifest(target) {
     m.background = { scripts: ['src/arxiv.js', 'background.js'] };
     m.browser_specific_settings = { gecko: {
         id: 'texglass-arxiv@klepo0.github.io',
-        // 128 runs content scripts in the page's world ("world": "MAIN"), for Overleaf.
-        strict_min_version: '128.0',
+        // 140 (the current ESR) is the first to read data_collection_permissions below;
+        // 128 already ran content scripts in the page's world ("world": "MAIN"), for Overleaf.
+        // With an older minimum, addons.mozilla.org warns that the key is not supported.
+        strict_min_version: '140.0',
         // addons.mozilla.org asks every new extension to declare what it collects: nothing here.
         data_collection_permissions: { required: ['none'] },
       },
+      // Firefox for Android reads data_collection_permissions from 142.
+      gecko_android: { strict_min_version: '142.0' },
     };
   } else {
     m.background = { service_worker: 'background.js' };
@@ -181,11 +186,16 @@ function build(target) {
     if (fs.existsSync(path.join(ROOT, f))) copy(path.join(ROOT, f), path.join(out, f));
   }
   copyDir(path.join(ROOT, 'src'), path.join(out, 'src'), (name) => name.endsWith('.js') && name !== 'stats.js');
+  // The tour (Take the tour, ?tour).
+  copy(path.join(ROOT, 'examples/tour.tex'), path.join(out, 'examples/tour.tex'));
+  // the prompt behind "Copy AI prompt for authors" in the … menu
+  copy(path.join(ROOT, 'latex/AI-PROMPT.md'), path.join(out, 'latex/AI-PROMPT.md'));
   // The handwritten-notes look, shared with the VS Code extension; the viewer writes in Kalam.
   copy(path.join(ROOT, 'vscode/media/notes.css'), path.join(out, 'vscode/media/notes.css'));
   copy(path.join(ROOT, 'vscode/ink.js'), path.join(out, 'vscode/ink.js'));
   copyDir(path.join(ROOT, 'vscode/media/fonts'), path.join(out, 'vscode/media/fonts'), (name) => /^kalam-|OFL-kalam/.test(name));
   copyDir(KATEX, path.join(out, 'vendor/katex'));
+  copyDir(path.join(ROOT, 'vendor/texmark'), path.join(out, 'vendor/texmark'));
   copyDir(path.join(ROOT, 'vendor/pdfjs'), path.join(out, 'vendor/pdfjs'));
 
   const zip = path.join(DIST, `texglass-arxiv-${target}-${LABEL}.zip`);

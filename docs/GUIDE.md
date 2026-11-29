@@ -9,19 +9,23 @@ TeXglass runs in four places that share one reader:
 | [Web viewer](#web-viewer) | [texglass.js.org](https://texglass.js.org/): open a `.tex` file, an arXiv paper or a GitHub repository in the browser. |
 | [Browser extension](#browser-extension) | Chrome, Edge and Firefox: open arXiv, alphaXiv, HAL and ResearchGate papers in TeXglass, and a live preview beside Overleaf's editor. |
 | [VS Code extension](#vs-code-extension) | A live preview beside your `.tex` file, with jump to source and notes saved beside the file. |
-| [Command line](#command-line) | `npx texglass paper.tex -o paper.html` makes a standalone page; `--reader` adds the reading tools. |
+| [Command line](#command-line) | `npx texglass paper.tex -o paper.html` makes a standalone page; `--reader` adds the reading tools; `--epub` makes an e-book. |
 
 Most features below work in all of them. Where one is missing somewhere, the
 section says so. On a Mac, read <kbd>Cmd</kbd> for <kbd>Ctrl</kbd> throughout.
 
 **Contents**
 
+- [First-run tour: Show me around](#first-run-tour-show-me-around)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Reading a paper](#reading-a-paper)
 - [Previews on hover](#previews-on-hover)
-- [Finding your way: Navigate, Go to, Trace](#finding-your-way-navigate-go-to-trace)
-- [The side panel: Contents, Map, Notation](#the-side-panel-contents-map-notation)
+- [Finding your way: Navigate, Go to, Uses](#finding-your-way-navigate-go-to-uses)
+- [The side panel: Contents, Map, Pins, Notation](#the-side-panel-contents-map-pins-notation)
+  - [Pins and your own map](#pins-and-your-own-map)
+  - [Everything pinned in one place](#everything-pinned-in-one-place)
 - [Understanding the logic](#understanding-the-logic)
+- [Comparing versions](#comparing-versions)
 - [Your own highlights and notes](#your-own-highlights-and-notes)
 - [Looks: themes, handwritten notes, zoom](#looks-themes-handwritten-notes-zoom)
 - [Settings: switching features on or off](#settings-switching-features-on-or-off)
@@ -31,8 +35,29 @@ section says so. On a Mac, read <kbd>Cmd</kbd> for <kbd>Ctrl</kbd> throughout.
 - [Command line](#command-line)
 - [On phones and tablets](#on-phones-and-tablets)
 - [Offline and privacy](#offline-and-privacy)
+- [TeXmark: LaTeX without the preamble](#texmark-latex-without-the-preamble)
 - [What LaTeX it understands](#what-latex-it-understands)
+- [Hints for TeXglass in your own papers](#hints-for-texglass-in-your-own-papers)
 - [Render dashboard](#render-dashboard)
+
+## First-run tour: Show me around
+
+The first time you open TeXglass (the web viewer, the browser extension's
+viewer, or a VS Code preview), a few cards point out where things are: **Open**,
+the side panel (Contents, Map, Pins, Notation), **Navigate**, what you can do in
+the text (previews, pins, What does this use?, Step through, notes), the **pin**
+with Show only these, **Share**, **Save offline** and **Back**, and **Settings**
+and the **…** menu. On a phone the cards sit at the bottom of the screen (or the
+top) and point at the compact toolbar; the side panel opens as its drawer while
+its card shows.
+
+**Next**, **Back** and **Skip the tour** are on each card; <kbd>→</kbd> or
+<kbd>Enter</kbd> goes on, <kbd>←</kbd> back, <kbd>Esc</kbd> ends it. It shows
+only once. To see it again: **Show me around** in the **…** menu, or at the foot
+of **Settings**; in VS Code the **TeXglass: Show Me Around** command (also in
+the preview's `…` menu). Adding `?coach` to the web viewer's address shows it
+too. Away from the tour paper, its last card offers **Try it on a paper**, which
+opens the tour paper (**Take the tour**, see [Web viewer](#web-viewer)).
 
 ## Keyboard shortcuts
 
@@ -48,11 +73,16 @@ letters are ignored while you type in a text field.
 | <kbd>Ctrl+G</kbd> | Go to a theorem, equation, section, figure or table by number (**Navigate** on **Go to**). |
 | <kbd>F3</kbd> / <kbd>Shift+F3</kbd> | Next / previous match while the bar is open. In the Find box, <kbd>Enter</kbd> and <kbd>Shift+Enter</kbd> do the same. |
 | <kbd>Alt+Left</kbd> / <kbd>Alt+Right</kbd> | [Back](#back-to-where-you-were) to where you were before a jump, and forward again (<kbd>Option</kbd> on a Mac). Not while you type in a text field. |
-| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | In **Go to** and **Trace**: move through the list and pick. |
-| <kbd>Esc</kbd> | Close the Navigate bar, a hover preview, "What does this use?", or the contents drawer on a narrow window. |
+| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | In **Go to** and **Uses**: move through the list and pick. |
+| <kbd>Esc</kbd> | Close the Navigate bar, a hover preview, "What does this use?", stepping through a proof, or the contents drawer on a narrow window. |
 | <kbd>M</kbd> | Open or close the larger dependency map. |
+| <kbd>Alt</kbd> + arrow keys | On the map: move the focused result (unless the map is locked). |
+| <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd> | On the map: undo / redo the last change to it (also <kbd>Ctrl+Y</kbd>). |
 | <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> <kbd>F</kbd> | In the larger map: zoom in, zoom out, 100%, fit the whole map. Ctrl + scroll or a pinch zooms at the pointer; drag the background to move. |
+| <kbd>→</kbd> / <kbd>←</kbd> | While [stepping through a proof](#understanding-the-logic): the next / previous piece. <kbd>Space</kbd> and <kbd>Shift+Space</kbd>, <kbd>PageDown</kbd> and <kbd>PageUp</kbd> do the same; <kbd>Home</kbd> / <kbd>End</kbd> go to the first / last piece; <kbd>Esc</kbd> stops. |
 | <kbd>N</kbd> / <kbd>Shift+N</kbd> | Jump to the next / previous margin note (the author's and your own). |
+| <kbd>P</kbd> | [Pin](#everything-pinned-in-one-place) or unpin what is under the pointer (a result, proof, equation or figure), or the selected text. |
+| <kbd>J</kbd> / <kbd>K</kbd> | Go to the next / previous pin, in your reading order (the paper's order until you reorder). In **Show only these**, the next / previous item it shows (like **‹** **›** on its bar). |
 | <kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd> | Zoom the document in / out / back to 100%. Ctrl + mouse wheel or a pinch zooms too. |
 | Click a formula | Copy its LaTeX. |
 | <kbd>←</kbd> <kbd>→</kbd> on a divider | Resize the side panel, the margin column or the [text width](#looks-themes-handwritten-notes-zoom) from the keyboard. |
@@ -67,11 +97,9 @@ letters are ignored while you type in a text field.
 | <kbd>Ctrl+S</kbd> | Save back to the file. |
 | <kbd>Ctrl+P</kbd> | Print, or save as PDF. |
 | <kbd>Ctrl+E</kbd> | Switch between **Preview** and **Edit**. |
-| <kbd>Ctrl+Shift+E</kbd> | Switch between **Preview** and **Split**. |
 | <kbd>Ctrl+Space</kbd> | In the editor: show autocomplete. |
 | <kbd>Tab</kbd> | In the editor: next snippet field, or step out of brackets. |
 | <kbd>Esc</kbd> or <kbd>Ctrl+Enter</kbd> | In Edit mode: finish editing a paragraph. <kbd>↑</kbd> at its start or <kbd>↓</kbd> at its end moves to the neighbouring one. |
-| <kbd>←</kbd> <kbd>→</kbd>, <kbd>Home</kbd>, <kbd>End</kbd>, <kbd>Enter</kbd> | On the Split divider: move it (with <kbd>Shift</kbd> in bigger steps), to either end, or back to the middle (double-click too). |
 
 ### Browser extension
 
@@ -104,13 +132,18 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   figures and tables numbered the way LaTeX numbers them; `\ref`, `\eqref`,
   `\cref`, `\autoref`, `\nameref` resolve and are links; bibliographies from
   `.bbl`, `.bib` (BibTeX and biblatex) or amsrefs.
+- **Render warnings** open a list of issues. Select one to jump to its equation,
+  figure or reference. For arXiv papers, **Open original PDF** appears beside the
+  warnings and in the Open dialog if an import fails. On a phone, use the **…**
+  menu for both controls.
 - **Click a formula** to copy its LaTeX, as written (labels left out).
   "Copied LaTeX" shows by the pointer. VS Code: `texglass.clickToCopyMath`.
 - **Fold** a section or a proof with the arrow beside it, or by clicking a
-  section heading or a folded proof. **Hide proofs** folds or unfolds every
-  proof at once. Folds are remembered.
-- **Diagrams** are drawn: `tikz-cd`, `xymatrix` and TikZ pictures (heavier
-  TikZ shows its source). Pictures wider than the column shrink to fit.
+  section heading or a folded proof. **Hide proofs** (the toolbar button with
+  two arrows meeting at a line) folds or unfolds every proof at once; its
+  tooltip says which it will do. Folds are remembered.
+- **Diagrams** are drawn, including `tikz-cd`, `xymatrix`, grids with labelled
+  arrows from `diagrams.sty` and TikZ pictures. Pictures wider than the column shrink to fit.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line (`\todo[inline]` stays in the line).
   - Drag the line between the text and the margin to resize it, or use
@@ -148,7 +181,9 @@ scroll it. It stays inside the window and closes with <kbd>Esc</kbd>.
 
 - **References** (`\ref`, `\eqref`, …): the theorem, equation, figure or
   section they point to, and for a result also what it **uses** and where it
-  is **used in**. Click to jump there.
+  is **used in**. Click to jump there. For a result, a numbered equation or a
+  figure, the **pin** at the preview's top right pins it (see
+  [Everything pinned in one place](#everything-pinned-in-one-place)).
 - **Footnotes**: the footnote text.
 - **Citations**: the bibliography entry, then the cited paper's title and
   abstract, looked up on DataCite and Crossref only when you hover, and kept
@@ -172,12 +207,13 @@ scroll it. It stays inside the window and closes with <kbd>Esc</kbd>.
   from: the paper's own macros (`\newcommand`, with their definition and
   first use), symbols defined with `:=`, and symbols the text introduces in
   words ("let X be", "denote by X", "where X is"), with a link to the
-  definition. Turn it off with the checkbox in the **Notation** tab, or
-  `texglass.notationHover` in VS Code.
+  definition. The **pin** beside each symbol or macro pins it to the top of the
+  **Notation** tab and to the **Pinned** list. Turn it off with the checkbox in
+  the **Notation** tab, or `texglass.notationHover` in VS Code.
 - **Map nodes**: resting on a result in the map (small or large) previews its
   statement.
 
-## Finding your way: Navigate, Go to, Trace
+## Finding your way: Navigate, Go to, Uses
 
 The **Navigate** button (<kbd>Ctrl+F</kbd> / <kbd>Ctrl+G</kbd>) opens a bar
 with three tabs:
@@ -187,9 +223,40 @@ with three tabs:
   short selection is used as the search when you open it.
 - **Go to**: type `Lemma 4.1`, `(3.2)`, `§2`, `Fig. 3` or part of a name and
   pick from the list.
-- **Trace**: pick a theorem, lemma or definition (the list shows "uses 3 ·
-  used in 5") to see only what it uses and what uses it. It starts
-  [What does this use?](#understanding-the-logic) on that result.
+- **Uses**: what a result uses and what uses it, or a search by structure.
+  - With nothing typed it lists every theorem, lemma and definition ("uses 3 ·
+    used in 5"). Pick one, or type its number or part of its name (`Lemma 2`,
+    `(3.1)` for an equation), and you get two lists: **Uses** (what it rests
+    on, directly or through other results) and **Used by** (everything that
+    rests on it). Other results that match what you typed are listed below;
+    pick one to see its lists instead.
+  - Picking the result itself starts
+    [What does this use?](#understanding-the-logic) on it, both ways. Picking
+    one from **Uses** shows only what the result uses, starting at the one you
+    picked; picking one from **Used by** shows only everything that uses it,
+    starting there.
+  - Combine names to search by structure, for every result that uses them:
+    several, separated by commas or `and`, for results that use all of them;
+    `Lemma 2 or Lemma 3` for either; `but not`, `not`, `without` or `except`
+    leaves out every result that uses what follows:
+    `Theorem 1 but not Assumption A`. A single term can be left out as
+    `-Lemma 3`, and `not Assumption A` alone lists every result that doesn't
+    need the assumption.
+  - **Directly** (or typing `directly`) counts only the links written in a
+    result itself, not what it uses through other results.
+  - **Pin as a set** (by a result that uses something) pins it with
+    everything it uses, kept as a pin set of its own, as **+ uses, as a set**
+    on the map does.
+
+  A search counts what it found ("3 results use Lemma 2 but not Assumption
+  A"). Picking one shows only them (and what you searched for) in
+  [Show only these](#everything-pinned-in-one-place), as a temporary set like
+  [What does this use?](#understanding-the-logic), starting at the one you
+  picked; the bar steps through them, **Change search** reopens the search,
+  **Keep** saves them as a pin set or adds them to your pins, **Done** or
+  <kbd>Esc</kbd> ends it. A map on show lights up the same results. The search follows the same links as the
+  [Map](#the-side-panel-contents-map-pins-notation): your own links and
+  `\tguses` hints count, links you took away don't.
 
 Web viewer links can go straight to a result: `?arxiv=<id>&goto=Theorem 4.1`.
 
@@ -198,7 +265,7 @@ Web viewer links can go straight to a result: `?arxiv=<id>&goto=Theorem 4.1`.
 Every jump remembers where you were reading: clicking a reference or a
 citation, an entry in **Contents**, a result on the **Map** (double-click, or
 **Go there**) or in the notation
-index, **Go to**, **Trace**, the first match of **Find**, **Go there** in a
+index, **Go to**, **Uses**, the first match of **Find**, **Go there** in a
 preview, and the next or previous margin note. A jump to something already on
 screen doesn't count.
 
@@ -213,16 +280,17 @@ screen doesn't count.
   web page. In VS Code it goes back in the preview while the preview has
   focus, and is VS Code's own **Go Back** everywhere else.
 
-## The side panel: Contents, Map, Notation
+## The side panel: Contents, Map, Pins, Notation
 
-**Contents** (toolbar button; VS Code: **TeXglass: Show or Hide Contents**)
+**Contents** (the toolbar button with three lines; VS Code: **TeXglass: Show or Hide Contents**)
 opens the side panel. Drag its edge, or use <kbd>←</kbd> <kbd>→</kbd> on it, to
 resize; the width and tab are remembered, and on a narrow panel the tabs stack.
 The button at its top moves it to the other side (VS Code: **TeXglass: Move
 Contents to the Other Side**, `texglass.contentsPosition`).
 
 - **Contents**: the sections, highlighting the one you are reading, plus the
-  reading progress summary.
+  reading progress summary. A small count by a section says how many things
+  you pinned in it.
 - **Map**: which results each theorem uses, read from the `\ref`s in its
   statement and proof.
   - Solid lines: used in a proof. Dotted: only named in a statement. Dashed:
@@ -235,11 +303,39 @@ Contents to the Other Side**, `texglass.contentsPosition`).
   - Click a result to light up what it uses and what uses it; double-click
     (double-tap on a touch screen) to jump to it in the text, which also
     closes the larger map. **Back** returns you.
-  - Drag to pan. **Show what it uses** starts "What does this use?" there.
+  - Drag the background to pan. **Show what it uses** starts "What does this
+    use?" there.
   - <kbd>M</kbd> (or **Larger map**; VS Code: **TeXglass: Show Larger
     Dependency Map**) opens the map filling the window: drag to move, Ctrl +
     scroll or pinch to zoom, or **−**, **100%**, **+**, **Fit** (keys
     <kbd>−</kbd> <kbd>+</kbd> <kbd>0</kbd> <kbd>F</kbd>).
+  - **Editing the map** (see [Pins and your own map](#pins-and-your-own-map)):
+    drag a result to move it, pin results and equations, hide results, and
+    draw your own links or take wrong ones away. **Lock** stops all of that
+    (pins still work).
+- **Pins**: your pin sets and pins, in one place. **Saved sets** stay fixed at
+  the top of the tab while you scroll: click one to pin exactly what it holds,
+  in its order (the set pinned now is highlighted, marked "pinned"); **×**
+  deletes a set (the pins stay). **+ Suggest a set: main results** (offered
+  until you have it) makes a set of the paper's theorems (or, without any, its
+  propositions) with the definitions they rest on, in the paper's order; it is
+  pinned at once when nothing else is, and you change it like any set. Under
+  them is the [pin list](#everything-pinned-in-one-place): **By kind** or **In order** (drag or
+  <kbd>↑</kbd> <kbd>↓</kbd> to reorder), the pencil for a one-line note, **×** to
+  unpin, **Add all to…** and **Update “name”**, **Show only these** and
+  **Clear all** (with nothing pinned, **Pin results…** lets you tick results
+  and equations in the text). Click an item to go to it. Next to the count
+  ("Pinned 11"), the name of the pin set your pins are now shows ("Set 2"; with
+  "(changed)" once you change them after opening it).
+  While [What does this use?](#understanding-the-logic), a search by use or a
+  shared view is on, the tab follows it: **Showing** lists what is on screen,
+  with its name ("Theorem 2.1 with what it uses"); **×** takes one out of the
+  view. **Add all to…** sends the listed pins to a pin set or collection.
+  Choose an existing destination or create one under **Pin sets** or
+  **Collections**. **Done** shows your own pins again.
+  The **pin** in the toolbar opens this tab. Below them, **Across papers**
+  holds your [collections](#collections-pins-from-several-papers). Not in the
+  exported reader page.
 - **Notation**: an index of the paper's macros and defined symbols, with
   their meaning in words where the text gives one and a link to the first use.
   The checkbox turns notation on hover off and on.
@@ -263,42 +359,350 @@ Contents to the Other Side**, `texglass.contentsPosition`).
     is kept with the pins. The pin by
     **Used in …** keeps that strip in view too.
 
+### Pins and your own map
+
+The map is drawn from the paper, but you can make it yours. Everything below is
+kept per paper with your notes, so it is exported, imported and synced with them
+(gist, browser sync, VS Code's `paper.texglass.json` and Settings Sync).
+
+- **Undo** and **Redo** (the ↶ ↷ buttons above the map, or <kbd>Ctrl+Z</kbd>
+  and <kbd>Ctrl+Shift+Z</kbd>) take back or redo each change: a drag, a pin,
+  a hidden result, a link, a pin set. After each change a short note says
+  what happened ("Hid Lemma 2") with an **Undo** button.
+- **Reset map…** puts the map back as the paper has it: TeXglass's layout,
+  nothing hidden or pinned, only the paper's links. It asks first, **saved
+  maps stay** as they are, and Undo brings everything back.
+- **Move**: drag a result (or a cited work) to where you want it; on a touch
+  screen hold your finger still for a moment first, so a swipe still scrolls.
+  <kbd>Alt</kbd> + arrow keys move the focused result. **Reset layout** puts
+  everything back.
+- **Pin**: pick a result on the map and choose under **Pin**: **Just this** (just
+  the result), **+ uses** (with everything it uses, directly or not), **+ used
+  in** (with everything that uses it) or **+ both**. Pinned results get a pin on
+  the map; what a pin brings along gets a dashed outline. You can also pin from
+  the text: a pin appears by a result's heading when you rest on it, and
+  **Keep** → **Add to my pins** on the "What does this use?" bar pins the
+  result with what it shows.
+  **+ uses, as a set** pins the result with everything it uses and keeps that
+  as a [pin set](#everything-pinned-in-one-place) of its own ("Lemma 2 with
+  what it uses"); your other pins stay pinned.
+- **Pin an equation**: rest on a numbered equation and click the pin that
+  appears at its left (or tick it after **Pin results…** or **Change**). A pinned equation
+  shows on the map as a small round node, linked to the results that refer to
+  it. Equations a result's statement or proof refers to come along with a
+  **+ uses** pin anyway.
+- **Show only these**: on the map, or in the [Pins tab](#the-side-panel-contents-map-pins-notation)
+  (VS Code also: **TeXglass: Show Pinned Results…**), shows only what is pinned,
+  with the headings of their sections and the title; the rest is hidden. Proofs
+  come along folded to their first line; click one to open it. Under each
+  pinned result, **Rests on** lists what it rests on, folded (see
+  [Handouts](#handouts-print-or-epub)). **‹** and **›** on its bar (or
+  <kbd>J</kbd> and <kbd>K</kbd>) go to the next and previous pinned item, in
+  your reading order, with a count such as 2/5. **Print or share** opens a small
+  menu: **Print or save as PDF** and **EPUB e-book** make a handout of the view,
+  **Share a link** shares it. **Change** lets you pin or unpin by ticking results and
+  equations in the text; **Done** or <kbd>Esc</kbd> shows the whole paper.
+- **Save** the pins as a [pin set](#everything-pinned-in-one-place) (**Save as
+  set…** in the Pins tab, or above the larger map; a name is suggested, such as "Theorem 2 with what it
+  uses", which you can type over): the sets are listed beside **Sets**; click
+  one to pin exactly those again, **×** deletes it. The set whose pins are
+  showing is highlighted; once you change those pins, **Update “name”** keeps
+  the new pins under the same name. **Clear all** clears every pin (symbols
+  too), not the sets. In the side panel the Map tab keeps only the count,
+  **Show only these** and **Pins tab** (the sets and the rest are one click
+  away); the larger map has them all, since the side panel is out of reach there. **Reset map…** leaves the symbols you pinned and the sets alone.
+- **Hide**: **Hide from map** leaves a result off the map. **Hidden (n)**
+  above the map draws the hidden ones faded, so you can pick one and **Show on
+  map** again.
+- **Your own links**: pick a result, then **+ It uses…** or **+ Used in…** and
+  pick the other result on the map (every result shows while you do, linked or
+  not). Your links are drawn in a dashed accent line and count everywhere a
+  link counts: "What does this use?", **Uses**, previews and pins. **Remove…**
+  puts a **×** by each link to take it away (the paper's links come back with
+  **Restore**).
+- **Lock** (checkbox above the map) stops dragging, hiding and link changes
+  until you untick it; it is remembered for every paper.
+
+### Everything pinned in one place
+
+The **pin** in the toolbar (web viewer, browser extension and the Overleaf
+panel; in VS Code it floats at the top right of the preview once something is
+pinned) shows how many things are pinned, and a click opens the side panel's
+**Pins** tab, which lists them all, grouped by kind (**By kind**) or in your
+own reading order (**In order**). A second click goes back to the tab you were
+on, or closes the panel if the pin opened it. A document with no sections has
+no side panel: there the list opens under the pin instead.
+
+- **Results** and **Equations** pinned on the map, from the text, or with the
+  pin on a reference's preview (a result pinned with what it uses says so).
+  Unnumbered displayed equations have a pin at their left too (listed as
+  "Unnumbered equation" with the start of the formula; they are not drawn on
+  the map);
+- **Proofs**: rest on a proof and click the pin just after its title
+  (**Proof.**), on the left like a result's pin by its heading; under
+  **Show only these** a pinned proof shows in full, not folded;
+- **Figures** (and tables with a caption): rest on one and click the pin at its
+  top right, or the pin on its reference's preview;
+- **Notation**: symbols and macros pinned in the **Notation** tab or with the
+  pin on a notation preview;
+- **Text**: passages pinned with the pin on the bar that appears when you
+  select text (see [Your own highlights and notes](#your-own-highlights-and-notes)).
+
+Last in Settings, **About TeXglass** shows the version and links to the source
+code on GitHub, this guide, the issue tracker (to report a problem or ask for a
+feature), the license and the support page. On a phone, this is where to find
+the GitHub repository.
+
+On a phone Settings fills the screen. The **‹** arrow before its title stays at
+the top while the list scrolls, and it, **Done**, or the phone's own Back
+(button or swipe) close it and return you to the paper.
+
+Click an item to jump to it, **×** to unpin it. **Clear all** unpins
+everything, after asking (your pin sets and notes stay, so a saved set brings
+them back; the reading order goes, so new pins start in the paper's order).
+<kbd>P</kbd> pins (or unpins) what is under the pointer, or the selected text;
+<kbd>J</kbd> and <kbd>K</kbd> go to the next and previous pin. **Show only these** shows only
+the pinned results, proofs, equations and figures and the
+paragraphs holding pinned text, with what each pinned result rests on folded
+under it; **‹** **›** on its bar step from one pinned item to the next, and
+**Print or share** makes a handout of it or shares it. With nothing pinned
+the list says how to pin. On a phone the pin sits in the toolbar and opens the
+side panel as a drawer on the Pins tab.
+
+**Add to set…** on a preview or pin row sends the item directly to a named
+set. Recent sets appear first, and **New set…** starts a set from that item.
+To find pins in the **Pins** tab, type a theorem number, symbol or note into
+**Search pins**. Check individual rows or use **Select matches** to select
+them together. Use **Add to…** to send the selection to a pin set or
+collection, or choose **Unpin selected**. Checked rows stay selected as you
+change the search.
+
+### Collections: pins from several papers
+
+A collection gathers results from several papers in one list, for a talk or a
+literature review ("Mixing times": Theorem 2 of one paper, Lemma 4.1 of
+another). It lives under **Across papers** at the bottom of the side panel's
+**Pins** tab (web viewer and browser extension):
+
+- Pin things in a paper, then **+ Add the N pins here to a collection…**, type
+  a name (or pick one you have) and **Add**. Results, equations, figures and
+  proofs go in, with their pin notes; symbols and text passages stay out.
+  Open the next paper and do the same with the same name.
+- To collect a subset, check those rows in the **Pins** tab, open **Add to…**,
+  and pick a destination under **Collections**. **New collection…** starts one
+  from the selection.
+- Click a collection to open it: its items are grouped by paper, the open paper
+  marked "open". Click an item to go to it, in this paper or in its own (from
+  your [saved copy](#web-viewer) if you have one, else from
+  arXiv or GitHub; a paper from your computer that is not saved can't be opened
+  from here). **×** by an item takes it out; **×** by a collection deletes it.
+  The pins in the papers stay either way.
+- Collections follow you to your other devices with
+  [notes sync](#your-own-highlights-and-notes), like the saved-papers list.
+
+All pins are one kind of thing: a symbol pinned in the **Notation** tab is in the
+same list, the same sets and the same order as a pinned lemma, and unpinning it
+anywhere unpins it everywhere. Symbols pinned before this were moved over
+the first time the paper is opened.
+
+**A study sheet: order and notes.**
+
+- Until you reorder them, pins come in the order they appear in the paper, not
+  the order you pinned them in.
+- **In order** shows one list with a handle on each row: drag a handle (mouse,
+  pen or finger) to put the pins in the order you want to read them, or focus a
+  handle and press <kbd>↑</kbd> <kbd>↓</kbd>. Once there is an order, the list
+  opens in it; **By kind** groups the pins again (the order stays). Dragging
+  pinned rows in the **Notation** tab changes the same order.
+- The **pencil** on a row (shown when you rest on the row; always on touch
+  screens) adds a one-line note, such as "start the talk here". <kbd>Enter</kbd>
+  keeps it, <kbd>Esc</kbd> leaves it as it was; clear the text to take it off.
+  The note shows under the item; click it to change it.
+- **Show only these** then opens with a **Reading order** box at the top,
+  listing the pins in your order with their notes (click one to go to it), and
+  each pin's number and note just above it in the text. Use **Read in this
+  order** to arrange the blocks on screen in the same sequence as the
+  [handout](#handouts-print-or-epub). Click it again for the paper's order.
+  With notes and no custom order, the box lists the notes.
+
+
+**Pin sets.** A set is a named group of pins to switch between, such as "For
+the talk" and "For the referee report".
+
+- With the search clear and no rows selected, **Add all to…** → **New set…**
+  saves everything pinned now with its order under a name and opens that set.
+- Open any saved set to work with its pins. **My pins** takes you back to the
+  pins you had when you first opened a set. When you switch, TeXglass remembers
+  membership and order changes for this visit, along with the last pin you
+  jumped to. Return to a set marked **Draft** to pick up where you left off.
+- **Update “name”** saves the draft under the same name. **Revert draft**
+  reloads the saved membership and order. Use **Add all to…** → **New set…**
+  to save the draft under a new name. **×** deletes a set (the pins stay).
+- Sets are the same thing as the map's saved maps: they are listed above the
+  map too (**Sets**, **Save as set…**). Maps saved before sets held only the
+  map's pins; opening one leaves your symbols and passages as they are.
+- The **Pins** tab of the [side panel](#the-side-panel-contents-map-pins-notation)
+  keeps the sets listed at the top, with this whole list under them.
+
+Pins, their order and notes and the sets are kept with your notes, so they
+sync with them and go into exported notes files. A document typed into the web
+viewer keeps them in this browser, under its name. In the Overleaf panel they
+stay in this browser.
+
+**Share** in **Show only these** carries the order, the notes and the set's
+name in the link: the person who opens it sees the same reading order box.
+**Keep these pins** adds the notes too (where they have none of their own) and
+the order (when they have no order yet).
+
+#### What a pin rests on
+
+Under each pinned result (and numbered equation) in **Show only these**, a
+folded line **Rests on** names the definitions it refers to and the notation its
+formulas use, such as "Definition 2.1, Definition 2.3 · notation 𝓕, μ". Click it
+to open: each definition is shown in full (or marked "shown in this view" when
+it is pinned too), and each symbol with the sentence (or the author's
+`\tgdefine` words) that introduces it. The names link to where they are. The
+definitions come from the map's links (a definition a pinned result refers to,
+and the definitions that one refers to); the notation from the
+**Notation** tab, as on hover.
+
+#### Handouts (print or EPUB)
+
+**Print or share** on the bar of **Show only these** opens a small menu whose
+**Print or save as PDF** and **EPUB e-book** turn the view into a short handout:
+
+- the title, then your **Reading order** with the notes (when you made an order
+  or wrote notes);
+- each pin in your order (else the paper's), with its number and note, the
+  section it comes from, and its proofs that you opened;
+- what the pins brought along (a pin **+ uses**) under **Also in this view**;
+- at the end, **Definitions and notation used**: every definition and symbol
+  the pins rest on, once.
+
+**Print** prints it, or saves it as a PDF from the print dialog (in VS Code it
+opens in the browser, ready to print); **EPUB** downloads it as a short e-book
+named after the paper, `…-handout.epub` (in VS Code, a save dialog). A
+shared view makes the same handout.
+
 ## Understanding the logic
 
-- **What does this use?** The small button by a theorem's heading lights up
-  the results it rests on, directly or not, its proof and the equations it
-  cites, and fades the rest of the page.
-  - Switch to **Used in** for the other direction, and step through the
-    results with the arrows in the bar.
-  - Results reached only through a guessed link get a dashed outline; cited
-    works light up in the bibliography.
-  - **Hide the rest** folds everything else away (headings stay). The proofs
-    of the shown results stay folded until you click them.
+- **What does this use?** The small button by a theorem's heading shows only
+  that result, the results it rests on (directly or not), the equations they
+  refer to and the works they cite, with the rest of the paper hidden
+  (section headings stay). It opens in
+  [Show only these](#everything-pinned-in-one-place) as a **temporary pin
+  set**: your own pins stay as they are, and nothing is kept unless you say so.
+  - The result's own proof is open; the proofs of the others stay folded to
+    their first line until you click them.
+  - Switch to **Used in** (or **Both**) for the other direction, and step
+    through the results with **‹** **›** in the bar (or <kbd>J</kbd> /
+    <kbd>K</kbd>).
+  - Choose **Direct** to start with one level of links. **Expand branch**
+    beside a result shows the next level for that result, and **Collapse
+    branch** folds it back. **All levels** shows the full dependency chain.
+    TeXglass uses your last choice when you open another dependency view.
+  - Results reached only through a guessed link get a dashed outline.
+  - **Change** lets you take results away from the view or add others
+    (click them), without touching your own pins.
+  - **Keep** → **Save as pin set** keeps what is shown as a
+    [pin set](#everything-pinned-in-one-place) of its own ("Lemma 2 with what
+    it uses"), to open later; **Keep** → **Add to my pins** pins it along with
+    your other pins.
+  - **Print or share** makes a handout of what is shown, as an EPUB too, or
+    copies a link to this view; the **Rests on** line under each result
+    folds out the definitions and notation it uses.
   - A map on show lights up the same results, and picking a result on the map
-    moves the focus to it.
-  - **Done** or <kbd>Esc</kbd> ends it.
-  - **Print** on the bar prints what is shown: with **Hide the rest** on, only
-    the lit results, and of their proofs only the ones you opened.
-- **Trace**: the same, chosen by name from the Navigate bar.
-- **Show selected results**: pick theorems, lemmas, definitions and numbered
-  equations, and see only those. Start it from the … menu (web viewer) or
-  **TeXglass: Show Selected Results…** (VS Code, also in the preview's `…`
-  menu).
-  - Every result and numbered equation gets a tick box; click a result or an
-    equation to tick it, again to untick it. **Show selected** shows only the
-    ticked ones, with the headings of their sections and the paper's title.
-  - The proof of a selected result comes along folded to its first line.
-    Click it to open it; its fold arrow folds it again.
-  - **Print** on the bar prints exactly that view, to a printer or as a PDF:
-    the selected results and equations, and only the proofs you opened. For
-    example, tick Theorem 1, (1.1) and (3.4), open the proof of Theorem 1, and
-    print. <kbd>Ctrl+P</kbd> (web viewer) and **TeXglass: Print / Save as
-    PDF** print the view too.
+    moves the view to it.
+  - **Done** or <kbd>Esc</kbd> ends it and throws the temporary set away;
+    your own pins are back as they were.
+- **Uses** in the Navigate bar: the same, chosen by name, with what a result
+  uses and what uses it as two lists; or every result that uses a given
+  lemma, assumption or equation, and not another; see
+  [Uses](#finding-your-way-navigate-go-to-uses).
+- **Step through a proof.** The **Step through** button by a proof's heading
+  shows the proof one sentence at a time, like a slide reveal (a list item
+  is a piece of its own too). Works on any paper; the author changes
+  nothing.
+  - <kbd>→</kbd>, <kbd>Space</kbd>, **Next** or a click (a tap) on the proof's
+    text shows the next piece; <kbd>←</kbd> or **Back** goes back. The bar
+    under the proof stays in view and counts the pieces ("5 / 20").
+  - The piece just shown is highlighted; the rest of the proof is hidden until
+    you get there.
+  - **Nested parts** open while you step through them and fold to their first
+    line once you are past them: a claim with its own proof, a proof inside
+    the proof, a paragraph starting "Case 1.", "Step 2:", "Part (ii)." and
+    what follows it, a long list item. **▸ 3 more** opens a folded part
+    again; **▾ fold** folds it.
+  - References and citations show their usual previews while you step
+    (on hover, or a bottom sheet when you tap one on a phone), so you can
+    look up a lemma without leaving your place. <kbd>Esc</kbd> closes an open
+    preview first.
+  - **Show all**, <kbd>Esc</kbd>, **Stop** on the heading, or **Done** after
+    the last piece ends it and shows the whole proof again. Folding the proof
+    ends it too. Proofs with fewer than three pieces have no button.
+  - A piece ends only at a full stop (or ! or ?), never at a comma or a
+    formula: a displayed equation stays with the sentence it belongs to, and
+    so does the text after it ("…, where …") until the full stop, which may
+    be the one ending the equation. Full stops after "e.g.", "Lemma 2.",
+    initials and the like don't count. An author using `texglass.sty` can
+    mark the pieces with `\tgstep`; a proof with such marks is cut only
+    there.
+  - Settings: **Step through proofs**. VS Code: `texglass.stepThroughProofs`.
+- **Show only these**: see only the results and numbered equations you
+  pinned (see [Pins and your own map](#pins-and-your-own-map)). Start it from
+  the Pins tab or the map's **Show only these**, or **TeXglass: Show
+  Pinned Results…** (VS Code, also in the preview's `…` menu).
+  - With nothing pinned yet, **Pin results…** in the Pins tab gives every
+    result and numbered equation a tick box; click one to pin it, again to
+    unpin it. **Show only these** shows only
+    those, with the headings of their sections and the paper's title.
+  - The proof of a shown result comes along folded to its first line. Click
+    it to open it; its fold arrow folds it again.
+  - **‹** **›** (or <kbd>J</kbd> / <kbd>K</kbd>) go from one pinned item to the next.
+  - **Print or share** → **Print or save as PDF** on the bar prints exactly that view, to a printer or as a PDF:
+    the pinned results and equations, and only the proofs you opened. For
+    example, pin Theorem 1 with what it uses and (3.4), open the proof of
+    Theorem 1, and print. <kbd>Ctrl+P</kbd> (web viewer) and **TeXglass:
+    Print / Save as PDF** print the view too.
   - **Change** goes back to ticking; **Done** or <kbd>Esc</kbd> shows the
     whole document again.
 - **Hypothesis checker** and **cited theorems**: see
   [Previews on hover](#previews-on-hover).
 - **Reading progress**: see [Reading a paper](#reading-a-paper).
+
+## Comparing versions
+
+See what changed between two versions of a paper, block by block: theorems,
+proofs, equations, headings and paragraphs are matched by their `\label`, their
+heading or their place in the text, not line by line, so a result that moved
+or was renumbered is still the same result.
+
+- **Web viewer**: **… → Compare versions…**. For an arXiv paper, pick two
+  versions (v1, v2, … with their dates); the newer one opens and what changed
+  since the older one is marked. For any document, **choose the earlier
+  file** to compare with a `.tex` file from your computer, such as an earlier
+  draft. A link like `?arxiv=2106.10340v2&compare=v1` opens a comparison
+  straight away.
+- **Browser extension**: *Compare v1 → v2* on arXiv abstract pages of papers
+  with more than one version (the version shown against the one before it).
+- **VS Code**: **TeXglass: Compare with Last Commit** compares the preview
+  with the document (and its `\input` files) as it was in git `HEAD`, and
+  **TeXglass: Compare with Another Version…** with any `.tex` file. The marks
+  follow your edits as you type; **TeXglass: Stop Comparing** ends it.
+
+What you see:
+
+- **Changed** blocks get an amber bar, with the new words and formulas marked
+  in green. The tag on them (*Changed · show v1*) opens the old version
+  underneath, its removed words struck through in red.
+- **New** blocks get a green bar; **removed** ones stay where they were, as a
+  folded red box: click its tag to read it. **Moved** blocks (the same label
+  somewhere else) get a purple bar.
+- The **bar at the bottom** counts the changes; **‹ ›** step through them,
+  the list jumps to one by name (*Theorem 2.3 (changed)*, *Proof of Lemma 4.1
+  (changed)*, *Equation (3.2) (new)*, *Text in §2 (removed)*), **Only
+  changes** hides everything that did not change (headings stay), and **×**
+  stops comparing.
 
 ## Your own highlights and notes
 
@@ -310,6 +714,13 @@ Overleaf panel).
   or remove it. The bar stays clear of the system's own menu (copy, look up,
   share), which opens above the selection; on a phone or tablet it also sits
   below the selection handles, and appears once a long press has selected.
+- **Pin**: the pin on that bar pins the selected text (it is highlighted
+  yellow unless it already has a colour), so it shows under **Text** in the
+  toolbar's **Pinned** list; click there to come back to it. A selection over
+  several paragraphs is one pin, and **Show only these** and its handout keep
+  every paragraph it runs through. Click a pinned
+  highlight and the pin again to unpin it (the highlight stays). Pinned text
+  syncs with your notes.
 - **Note**: the note button on that bar writes a note on the selection; or
   drag the **note pad** (bottom right) onto any line. Drag the pad's dotted
   handle to move the pad itself (arrow keys on the handle work too). Drag a
@@ -352,6 +763,20 @@ Overleaf panel).
 - Changes on two devices are merged note by note: the later edit wins, and a
   deleted note stays deleted. Reading progress and hypothesis ticks travel
   with the notes.
+- **Clearing**: Settings (gear) has **Clear notes in this paper…** and **Clear
+  all TeXglass notes…** under *Your notes*. Each asks first, says what there is,
+  and has a box for each kind of thing to clear, all ticked: **Highlights and
+  notes** (with handwritten notes and pinned passages), **Pins and the map**
+  (pins, pin sets, the reading order and pin notes, and what you moved, hid or
+  linked on the dependency map) and **Reading progress** (with hypothesis
+  ticks). Clearing reaches your other devices through every kind of sync, the
+  same way a deleted note does, and cannot be undone, so export first to keep a
+  copy. **Clear all** also clears papers kept only in your GitHub gist; when you
+  are signed in to GitHub and it cannot be reached, it clears nothing. Your list
+  of saved papers and your settings stay. VS Code: the same in the preview's
+  Settings panel, or **TeXglass: Clear Notes in This Paper…** and **Clear All
+  TeXglass Notes…** (which clear everything); a `paper.texglass.json` next to a
+  .tex file that is not open is emptied when you next open it.
 
 ## Looks: themes, handwritten notes, zoom
 
@@ -376,9 +801,12 @@ Overleaf panel).
 
 ## Settings: switching features on or off
 
-The **gear** button (on a phone, **Settings** in the **…** menu) opens Settings, a list of TeXglass's reading aids with a
+The **gear** button (on a phone, the first button in the toolbar) opens Settings, a list of TeXglass's reading aids with a
 switch for each. Turn off what you don't use; **Turn everything back on**
-restores them. Choices apply to every paper at once.
+restores them. Choices apply to every paper at once. **Show me around** at the
+foot replays the [first-run tour](#first-run-tour-show-me-around). Under the switches, *Your
+notes* has **Clear notes in this paper…** and **Clear all TeXglass notes…** (see
+[Your own highlights and notes](#your-own-highlights-and-notes)).
 
 | Group | Switch | What it covers |
 | --- | --- | --- |
@@ -395,6 +823,7 @@ restores them. Choices apply to every paper at once.
 | | "What does this use?" buttons | The button by each result. |
 | Study | Highlights and notes | Same as the `…` menu item. |
 | | Reading progress | Same as the `…` menu item. |
+| | Step through proofs | The **Step through** button by each proof. |
 | Page | Click a formula to copy its LaTeX | |
 | | Handwritten notes look | Same as the pen button. |
 
@@ -416,16 +845,26 @@ one is kept:
 install; after the first visit it opens and renders offline.
 
 The viewer used to live at `klepo0.github.io/TeXglass`; that address and its
-links forward here. Notes, highlights, saved papers and settings stay with the
-address they were made at. If you used the old one with **Sync** on, sign in
-to Sync here and they come back. Otherwise, open the old address while offline
-(its saved copy still opens), use **Export notes**, then **Import notes…**
-here. A Home Screen app added from the old address should be added again from
-the new one.
+links forward here. What you kept in the browser stays with the address it was
+made at, so here is what comes with you:
+
+- **Notes, highlights, ticks and reading progress**: with **Sync** on at the
+  old address, sign in to Sync here and they come back, for every paper. Without
+  Sync, open each paper at the old address while offline (its saved copy still
+  opens), use **Export notes** (it saves that paper's notes), then **Import
+  notes…** with the same paper open here.
+- **Saved papers**: with Sync, the *list* comes back, but not the offline
+  copies themselves (source and figures). Open each paper here and save it for
+  offline again.
+- **Settings** (theme, zoom, text width, side panel, switched-off features)
+  don't move: set them again here.
+
+A Home Screen app added from the old address should be added again from the new
+one.
 
 **Opening a document**
 
-- **Open** (<kbd>Ctrl+K</kbd>) is one dialog for everything:
+- **Open** (the folder button, <kbd>Ctrl+K</kbd>) is one dialog for everything:
   - type words, a title or an author to **search arXiv** (through
     [DataCite](https://datacite.org), which holds every arXiv DOI, with
     OpenAlex and Semantic Scholar as fallbacks, since arXiv's own search can't
@@ -433,19 +872,30 @@ the new one.
     figures (including `.eps` and `.pdf`) come along;
   - type `github` and words to **search GitHub** for repositories with LaTeX,
     or paste a link to a public file, folder or repository (`github
-    owner/repo` works too);
+    owner/repo` works too). For a folder or repository TeXglass finds the
+    main file; when GitHub's hourly limit for listing repositories without
+    signing in has run out, or a very large repository (such as openai/math)
+    is listed only in part, it looks at the files the README links to and the
+    usual names (`main.tex`, `paper/main.tex`, …) instead;
   - or pick a file or folder from this computer.
-- <kbd>Ctrl+O</kbd> opens a `.tex` file; <kbd>Ctrl+Shift+O</kbd> (or Shift+click
+- <kbd>Ctrl+O</kbd> opens a `.tex` file (or a [TeXmark](#texmark-latex-without-the-preamble)
+  `.tmd` file); <kbd>Ctrl+Shift+O</kbd> (or Shift+click
   **Open**) a folder, so its `\input` files, local packages, bibliography and
   figures come too. Several files at once work as well, and so does dropping
   a file or folder on the page. TeXglass finds the main file. In Chrome and
   Edge a folder chosen this way re-renders when you save any of its files.
-- **OAI preprints** lists the manuscripts in
+- **OAI preprints…** (at the top of the **…** menu) lists the manuscripts in
   [openai/math](https://github.com/openai/math), searchable and filtered by
   discipline.
+- **Take the tour**: on the welcome page, at the end of the **…** menu, or
+  `?tour`. It opens [`examples/tour.tex`](../examples/tour.tex), a short paper
+  on Grönwall's inequality whose **Try it** notes say what to try at each step:
+  previews, the hypothesis checker, stepping through proofs, What does this
+  use?, the map, notation, cited theorems, margin notes and the
+  `texglass.sty` hints. It also compiles with pdfLaTeX, without the notes.
 - **Links**: `?arxiv=2301.00001` (add `&goto=Theorem 4.1` to land on a
   result), a bare `?arxiv` for the search dialog, `?gh=<GitHub link>`,
-  `?preprint=<folder>`. A **bookmarklet** in the Open dialog opens the GitHub
+  `?preprint=<folder>`, `?tour`. A **bookmarklet** in the Open dialog opens the GitHub
   page you are on.
 
 **Sharing a paper**
@@ -459,11 +909,23 @@ the new one.
   or in the browser extension's own viewer (the link always points at the
   website). A file from this computer has no public link, so the button is
   greyed out.
+- **Share what you see.** When a view is on, the link opens the paper with the
+  same view instead of at a section: **Show only these** with your pinned
+  results, equations, figures and text passages (and the proofs you opened in
+  it), **What does this use?** (or what uses it), or a search by use. Links
+  made before these opened in Show only these (with **Hide the rest** or
+  without) still work. The bar of **Show only these** has
+  **Share a link** under its **Print or share** button too. The view rides along in the link as `&view=…`.
+- Whoever opens such a link sees a **Shared view** bar. Their own pins stay as
+  they are: **Keep these pins** adds the shared ones to theirs, **Dismiss** (or
+  <kbd>Esc</kbd>) goes back to the whole paper. Sharing again from a shared view
+  passes it on unchanged. If the paper has changed so much that nothing in the
+  view is found, the whole paper opens.
 
 **Saving papers for offline reading**
 
-- **Save offline** (the bookmark in the toolbar, also **Save for offline** in
-  the **…** menu) keeps the open paper on this device: its source, figures and
+- **Save offline** (the bookmark in the toolbar; on a phone, at the top of the
+  **…** menu) keeps the open paper on this device: its source, figures and
   where it came from. Once saved the bookmark fills in and reads **Saved
   offline**; press it again to remove the paper.
 - The **Open** dialog lists your five most recently saved or opened saved
@@ -481,29 +943,38 @@ the new one.
 
 **Editing**
 
-- **Preview**, **Edit** and **Split** modes (<kbd>Ctrl+E</kbd>,
-  <kbd>Ctrl+Shift+E</kbd>). In Edit, click any paragraph, theorem or equation
-  to edit its LaTeX in place; **+ Add text at the end** adds a new one. Split
-  shows the source beside the preview, scrolling together, with a draggable
-  divider.
+- <kbd>Ctrl+E</kbd> switches between **Preview** and **Edit**. In Edit, click
+  any paragraph, theorem or equation to edit its LaTeX in place. Use
+  **+ Add text at the end** to add a new block.
 - The editor colours LaTeX, autocompletes commands, snippets, environments
   (your `\newtheorem`s too) and labels with their numbers
   (<kbd>Ctrl+Space</kbd>), closes `$`, `\(` and `\[` for you, and
   <kbd>Tab</kbd> steps out of brackets.
 - **Edit on GitHub** appears for a document opened from GitHub.
 
-**The … menu**: **Save** (<kbd>Ctrl+S</kbd>, back to the file, with live
-reload when it changes on disk in Chrome and Edge), **Export as HTML** (one
-standalone page that works offline), **Export with reading tools** (the same
-page with reference previews, notation on hover, the side panel and Navigate;
-see [Command line](#command-line) for what it holds), **Show selected results…** (see
-[Understanding the logic](#understanding-the-logic)), **Print or save as PDF**
-(<kbd>Ctrl+P</kbd>; prints what the page shows, so a selection or **Hide the
-rest** prints as shown), **Save for offline** and **Saved papers…** (see
-above), **Highlights and notes**, **Export notes**, **Import notes…**, **Sync
-notes with GitHub…** (**Syncing with GitHub…** once signed in) and **Reading progress**. At the very end, **Support
-TeXglass ☕** opens its [Buy Me a Coffee](https://buymeacoffee.com/texglass)
-page.
+**The … menu**, in groups:
+
+- **Papers**: **OAI preprints…**, **Saved papers…** (see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
+- **Save and export**: **Save** (<kbd>Ctrl+S</kbd>, back to the file, with live
+  reload when it changes on disk in Chrome and Edge), **Print or save as PDF**
+  (<kbd>Ctrl+P</kbd>; prints what the page shows, so pinned results or **Hide the
+  rest** prints as shown), **Export as HTML** (one standalone page that works
+  offline), **Export with reading tools** (the same page with reference previews,
+  notation on hover, the side panel and Navigate; see [Command line](#command-line)
+  for what it holds) and **Export as EPUB** (an e-book for e-readers; see
+  [E-books (EPUB)](#e-books-epub)).
+- **Reading**: **Highlights and notes** and **Reading progress**. (Show only
+  these is in the Pins tab, which the toolbar's pin opens.)
+- **Your notes**: **Sync notes with GitHub…** (**Syncing with GitHub…** once
+  signed in), **Export notes** and **Import notes…**.
+- **For authors**: **Copy AI prompt for authors** (see
+  [Let an AI chatbot suggest the hints](#let-an-ai-chatbot-suggest-the-hints)).
+- At the very end, **Show me around** (the [first-run tour](#first-run-tour-show-me-around)
+  of the controls) and **Take the tour** (see above).
+
+**☕ Support** beside the TeXglass name in the toolbar opens its
+[Buy Me a Coffee](https://buymeacoffee.com/texglass) page (on a phone, where the
+name is hidden, it is **Support TeXglass ☕** at the end of the **…** menu).
 
 **Status** at the top counts undefined references and duplicate labels.
 
@@ -512,7 +983,7 @@ with no build step.
 
 ## Browser extension
 
-For Chrome, Edge (111 or later) and Firefox (128 or later). Install steps:
+For Chrome, Edge (111 or later) and Firefox (140 or later). Install steps:
 [browser/README.md](../browser/README.md).
 
 - **Toolbar button** or <kbd>Alt+Shift+K</kbd>: on an arXiv abstract, PDF or
@@ -521,8 +992,10 @@ For Chrome, Edge (111 or later) and Firefox (128 or later). Install steps:
 - **Right-click menu**: *Open arXiv paper in TeXglass* on any link to an arXiv
   paper, *View this paper in TeXglass* on arXiv pages, and on the toolbar
   button *Open a .tex file from this computer…*.
-- **On arxiv.org**: *View in TeXglass* on abstract pages, a *texglass* link in
-  listings, and a floating button on HTML papers.
+- **On arxiv.org**: *View in TeXglass* on abstract pages (and *Compare v1 →
+  v2* when the paper has more than one version, see
+  [Comparing versions](#comparing-versions)), a *texglass* link in listings,
+  and a floating button on HTML papers.
 - **alphaXiv, HAL and ResearchGate**: a *View in TeXglass* button on paper
   pages whose paper is also on arXiv (the id in the address or metadata, HAL's
   own record, or an exact title match on arXiv).
@@ -546,9 +1019,11 @@ editor.
 - **Follow**: scrolls along with the editor (turn it off to read on your own)
   and marks the paragraph holding the cursor.
 - Click in the preview to move the editor's cursor there (a formula: Ctrl+click
-  or double-click); text from an `\input` file opens that file first.
-- Click a formula to copy it, hover previews, folding and **Proofs**,
-  **Contents** (left or right), **Navigate** (<kbd>Ctrl+F</kbd>,
+  or double-click); the preview stays put while the editor scrolls to it. Text
+  from an `\input` file opens that file first.
+- Click a formula to copy it, hover previews, folding and **Hide proofs**,
+  **Contents** (left or right), the **pin** with everything pinned (see
+  [Everything pinned in one place](#everything-pinned-in-one-place)), **Navigate** (<kbd>Ctrl+F</kbd>,
   <kbd>Ctrl+G</kbd>), [Back](#back-to-where-you-were) after a jump
   (<kbd>Alt+Left</kbd>), the map and notation, light and dark.
 - **Text width**: drag either edge of the text (double-click for the usual
@@ -579,10 +1054,31 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
   document (`% !TEX root`, subfiles, or the file that includes it).
 - **Bibliographies** from `.bib`, `.bbl` or amsrefs; **figures** in PNG, JPEG,
   SVG, GIF, WebP, PDF and EPS, with `\graphicspath`.
+- **Your own LaTeX for what TeXglass can't draw**: if TeX is installed
+  (TeX Live, MiKTeX, MacTeX), formulas KaTeX can't render (an error, or a
+  command it doesn't know) and pictures drawn only in part (TikZ features or
+  pgfplots it doesn't draw) are compiled in the background with your
+  `pdflatex` (or `xelatex`/`lualatex` when the preamble needs them) and the
+  document's preamble, and shown in their place. Only those pieces are
+  compiled, all at once, and kept, so a piece compiles again only when it or
+  the preamble changes. Your own `.sty` files and figures in the document's
+  folder are found. Hover one to see "Drawn by the LaTeX on this computer". Without
+  TeX nothing changes. It needs the `preview` package (in MiKTeX and full TeX
+  Live; on Debian/Ubuntu `texlive-latex-extra`); VS Code tells you if it's missing. TeX runs without shell escape, only in trusted
+  workspaces, and not in VS Code for the Web. Settings
+  `texglass.localTex.enabled`, `texglass.localTex.engine` and
+  `texglass.localTex.path` (the TeX folder, if it isn't on your PATH).
+- **TeXmark files**: `.tmd` files ([TeXmark](#texmark-latex-without-the-preamble))
+  preview like `.tex` files, with scroll sync and jump to source on the
+  `.tmd` lines, and their `.bib` file. **Convert TeXmark to .tex** (title-bar
+  `…` menu or the Command Palette) saves an ordinary LaTeX file beside it.
 - **Export to HTML**: one standalone page that works offline
-  (`texglass.exportEmbedFonts`). **Print / Save as PDF**, laid out like a paper.
+  (`texglass.exportEmbedFonts`). **Export to EPUB**: an e-book (see
+  [E-books (EPUB)](#e-books-epub)). **Print / Save as PDF**, laid out like a paper.
 - Title-bar buttons: Navigate, Contents, Hide/Show proofs, handwriting,
-  Settings (gear), light/dark, scroll sync; the `…` menu has the rest.
+  Settings (gear), light/dark, scroll sync; the `…` menu has the rest. Once
+  something is pinned, a **pin** at the top right of the preview lists it all
+  (see [Everything pinned in one place](#everything-pinned-in-one-place)).
 
 ### Commands
 
@@ -610,22 +1106,30 @@ All in the Command Palette under **TeXglass:**.
 | Import Highlights and Notes… | Add them from a file. |
 | Sync Highlights and Notes with GitHub | Private gist sync. |
 | Stop Syncing Highlights and Notes with GitHub | End it. |
+| Clear Notes in This Paper… | Clear your highlights, notes, pins and progress in this paper, everywhere it syncs (asks first). |
+| Clear All TeXglass Notes… | The same for every paper. |
 | Find in Preview | <kbd>Ctrl+F</kbd>. |
 | Find Next in Preview | <kbd>F3</kbd>. |
 | Find Previous in Preview | <kbd>Shift+F3</kbd>. |
 | Go to Theorem, Equation or Section… | <kbd>Ctrl+G</kbd>. |
+| Compare with Last Commit | Mark what changed since git `HEAD` (see [Comparing versions](#comparing-versions)). |
+| Compare with Another Version… | Mark what changed since another `.tex` file. |
+| Stop Comparing | Remove the marks. |
 | Go Back in Preview | Back to where the preview was before a jump (<kbd>Alt+Left</kbd>). |
 | Go Forward in Preview | Forward again (<kbd>Alt+Right</kbd>). |
 | Show Notation Index | The Notation tab. |
 | Show Dependency Map of the Results | The Map tab. |
 | Show Larger Dependency Map | <kbd>M</kbd> in the preview. |
-| Show Selected Results… | Tick results and numbered equations, then show (and print) only those. |
+| Show Pinned Results… | Show only the pinned results and equations, with what each rests on; **Print** and **EPUB** on its bar make a handout. With none pinned, tick some first. |
 | Export to HTML | A standalone page. |
-| Print / Save as PDF | Laid out like a paper, in the browser; prints what the preview shows (a selection, or **Hide the rest**). |
+| Export to EPUB | An e-book for e-readers; with the preview open, its diagrams and PDF and EPS figures come along everywhere. |
+| Convert TeXmark to .tex | Save a `.tmd` file as an ordinary `.tex` file with a standard preamble. |
+| Print / Save as PDF | Laid out like a paper, in the browser; prints the preview, or under **Show only these** (and **What does this use?**) its handout. |
 | Zoom In | <kbd>Ctrl+=</kbd>. |
 | Zoom Out | <kbd>Ctrl+-</kbd>. |
 | Reset Zoom | <kbd>Ctrl+0</kbd>. |
 | Support TeXglass ☕ | Opens its [Buy Me a Coffee](https://buymeacoffee.com/texglass) page (also at the end of the preview's `…` menu). |
+| Show Me Around | The [first-run tour](#first-run-tour-show-me-around) again (also in the preview's `…` menu). |
 
 ### Settings
 
@@ -639,6 +1143,7 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.notationIndex` | `true` | The Notation tab. |
 | `texglass.dependencyMap` | `true` | The Map tab, larger map and "Uses / Used in" under previews. |
 | `texglass.whatDoesThisUse` | `true` | "What does this use?" buttons. |
+| `texglass.stepThroughProofs` | `true` | The "Step through" button by each proof. |
 | `texglass.previews.references` | `true` | Previews of references. |
 | `texglass.previews.footnotes` | `true` | Previews of footnotes. |
 | `texglass.previews.citations` | `true` | Previews of citations (the bibliography entry). |
@@ -655,6 +1160,9 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.notes.realisticInk` | `true` | Ragged, pooling ink; off for flat strokes. |
 | `texglass.contentsPosition` | `left` | Side of the contents: `left` or `right`. |
 | `texglass.exportEmbedFonts` | `true` | Put KaTeX fonts inside exported HTML (off: load from a CDN). |
+| `texglass.localTex.enabled` | `true` | Draw formulas and pictures TeXglass can't with your installed LaTeX. |
+| `texglass.localTex.engine` | `auto` | `auto`, `pdflatex`, `xelatex` or `lualatex`. |
+| `texglass.localTex.path` | (empty) | The folder with `pdflatex` and the others, if not on your PATH. |
 
 ## Command line
 
@@ -664,7 +1172,11 @@ npx texglass paper.tex -o paper.html
 
 Writes the same standalone page as **Export**. `--link-katex` loads KaTeX's
 stylesheet and fonts from a CDN instead of embedding them (about 350 KB).
-`-h` or `--help` prints the usage.
+`-h` or `--help` prints the usage. `npx texglass --sty` copies
+[`texglass.sty`](#hints-for-texglass-in-your-own-papers) into the current
+folder, and `npx texglass --ai-prompt` prints the
+[prompt for an AI chatbot](#let-an-ai-chatbot-suggest-the-hints) that suggests
+its hints.
 
 `--reader` (or **Export with reading tools** in the web viewer's **…** menu)
 adds the reading tools to the page, about 650 KB more, still one file that
@@ -673,15 +1185,44 @@ works offline:
 - previews of references, citations and footnotes on hover (a sheet on touch
   screens), with what each result uses and where it is used;
 - notation on hover and **What does this use?** by each result;
-- the side panel with **Contents**, **Map** and **Notation**;
+- the side panel with **Contents**, **Map** and **Notation** (not **Pins**);
 - **Navigate**: <kbd>Ctrl+F</kbd> to find, <kbd>Ctrl+G</kbd> to go to a
-  number, **Trace**; **Back** and **Forward** after a jump;
+  number, **Uses** (what a result uses and what uses it, or search by what results use); **Back** and **Forward** after a jump;
 - click a formula to copy its LaTeX; light and dark.
 
 Cited papers' titles and abstracts show when the page is online. Your own
 highlights and notes, saved papers, cited-theorem previews and the hypothesis
 checker stay in the viewer. The page remembers only the side panel's choices,
 in the browser that opens it.
+
+## E-books (EPUB)
+
+**Export as EPUB** (web viewer, **…** menu), **TeXglass: Export to EPUB** (VS
+Code) and `npx texglass paper.tex --epub` (command line, writes `paper.epub`)
+make an EPUB 3 e-book for Apple Books, Kobo, Thorium, Calibre, Google Play
+Books or a Kindle (send it with Send to Kindle). **EPUB** on the bar of **Show
+only these** makes a short one of the pinned view (see
+[Handouts](#handouts-print-or-epub)).
+
+- Formulas are MathML, which is text: they grow with the e-reader's font size
+  and stay sharp. Letters in `\mathbb`, `\mathcal`, `\mathbf` and the like
+  become Unicode's maths letters, which every reader has.
+- Each top-level section is a chapter, and the e-reader's contents list the
+  sections. References, citations and footnotes stay links; footnotes open as
+  pop-ups in readers that do that.
+- Figures go inside the book (PNG, JPEG, GIF, SVG and WebP; PDF and EPS ones
+  are drawn as images first, in the web viewer and in VS Code with the preview
+  open).
+- Diagrams (`tikzcd`, `xymatrix`, TikZ) are drawn as in the viewer and scale
+  with the text. The web viewer, and VS Code with the preview open, draw them
+  before they go in, so they show in any reader; the command line and VS Code
+  without the preview leave the drawing to a script, which Apple Books,
+  Thorium and Calibre run.
+- Colours are left to the e-reader, so its day, sepia and night modes work.
+
+MathML shows best in Apple Books, Thorium, Calibre and most EPUB 3 apps.
+E-ink readers (Kobo, Kindle) have weaker MathML support, so formulas may look
+plainer there; try a short paper first.
 
 ## On phones and tablets
 
@@ -694,18 +1235,30 @@ from the home screen it has no browser bars and works offline after the first
 visit, like the web viewer anywhere.
 
 **Sharing.** **Share** in the toolbar opens the phone's share sheet with a link
-that opens the paper in TeXglass, at the section you are reading.
+that opens the paper in TeXglass, at the section you are reading, or with the
+view you have on (**Show only these**, **What does this use?**).
 
-**Papers to read offline.** Before a trip, open each paper and tap the bookmark
-in the toolbar (**Save offline**). The **Open** dialog lists the recent ones and
+**Papers to read offline.** Before a trip, open each paper and tap **Save
+offline** (the bookmark) at the top of the **…** menu. The **Open** dialog (also in the **…** menu) lists the recent ones and
 **Saved papers…** in the **…** menu lists them all; they open with no connection, figures included (see [Saving papers for
 offline reading](#web-viewer)).
 
+**Long papers.** A paper with thousands of formulas (a few hundred pages)
+draws its formulas only near the part on screen, so the phone's browser does
+not run out of memory and close the page. Search, **Navigate**, the notation
+index, the map and your notes still see the whole paper. Scrolling fast, a
+formula can appear a moment after the text around it.
+
+**The first-run tour** works here too: its cards sit at the bottom of the
+screen and point at the compact toolbar (see
+[First-run tour](#first-run-tour-show-me-around)).
+
 **A compact toolbar (windows up to 760px wide).** The toolbar is one row of
-large buttons: **Open**, the side panel (the three lines), **Navigate** (the
-magnifier), **Save offline** (the bookmark), **Share**, the theme toggle
-and **…**. The mode switch (Preview, Edit, Split), **OAI preprints**, zoom,
-**Hide proofs**, **Edit on GitHub**, **Settings** and **Handwritten notes** move to the top of the
+large buttons: **Settings** (the gear, where **Open** is on a wider screen), **Navigate** (the magnifier), the **pin** (it opens
+the side panel on the Pins tab), **Share**, the theme toggle and **…**. The mode switch (Preview,
+Edit), zoom, **Contents** (the side panel; a swipe in from the edge opens
+it too), **Hide proofs**,
+**Save offline** (the bookmark), **Edit on GitHub**, **Open** (<kbd>Ctrl+K</kbd> still opens it) and **Handwritten notes** move to the top of the
 **…** menu. They move back when the window is
 wider.
 
@@ -714,7 +1267,7 @@ are drawers over the text, so the text keeps the whole width (a text width set
 on a computer does not apply on a phone):
 
 - Swipe in from the left edge to open the side panel (from the right edge if you
-  moved it to the right). Its button opens it too.
+  moved it to the right). **Contents** in the **…** menu opens it too.
 - Swipe in from the right edge to open the margin. Its small arrow button, or a
   tap on a note's dot at the right edge of the text, opens it too.
 - Swipe a drawer back toward its edge, tap outside it, or press <kbd>Esc</kbd>
@@ -725,7 +1278,9 @@ it on a computer.
 
 **Previews open on a tap.** On a touch screen, the previews that a mouse shows
 on hover open as a sheet at the bottom of the screen. That covers references,
-citations, footnotes, notation and the map's results.
+citations, footnotes, notation and the map's results. When you step through a
+proof, tap its text to show the next piece; a tap on a reference opens its
+preview instead.
 
 - A tap on a reference or citation shows it, without leaving your place.
   **Go there** in the sheet jumps to it, and the **Back** button at the top
@@ -766,7 +1321,9 @@ text still works as usual.
 - Your files and the papers you open never leave your browser or editor.
   Citation previews ask DataCite and Crossref about a citation only when you
   hover it; switch **Look up cited papers online** off in
-  [Settings](#settings-switching-features-on-or-off) to stop that. Notes sync goes only to your own GitHub gist.
+  [Settings](#settings-switching-features-on-or-off) to stop that. Notes sync goes only to your own GitHub gist. **Compare
+  versions** asks DataCite for the list of a paper's arXiv versions when you
+  open its dialog.
 - The public website counts visits with [GoatCounter](https://www.goatcounter.com),
   a cookieless counter: one request per visit with the site's path, the
   referring site and the screen width, never a paper, file name or arXiv id.
@@ -774,37 +1331,200 @@ text still works as usual.
   Not Track or Global Privacy Control. Local copies, the browser extension, the
   VS Code extension and the command line count nothing.
 
+## TeXmark: LaTeX without the preamble
+
+[TeXmark](https://github.com/klepo0/texmark) is Markdown that's secretly
+LaTeX. A `.tmd` file has no preamble and no `\begin{document}`: Markdown
+shortcuts cover the boilerplate, and every LaTeX command, macro, package and
+environment still works anywhere.
+
+```markdown
+---
+title: Heat flow on a toy surface
+author: A. N. Author
+---
+
+\newcommand{\R}{\mathbb{R}}
+
+# Introduction {#sec:intro}
+
+Let $u : [0,T] \times M \to \R$ solve the *heat equation*
+$$ \partial_t u = \Delta u . $$ {#eq:heat}
+
+::: theorem [Convergence] {#thm:main}
+If $M$ is compact, then $u(t) \to \bar u$.
+:::
+
+::: proof
+Multiply @eq:heat by $u$ and integrate, as in [@evans2010, Ch. 7].
+:::
+```
+
+- `#` headings (`{#label}` names them, `{-}` leaves them unnumbered),
+  `*emphasis*`, `**bold**`, `` `code` ``, `-` and `1.` lists, `>` quotes,
+  `^[footnotes]`, `[links](https://…)` and `![figures](file.pdf){#fig:x}`.
+- `$…$` and `$$…$$` maths, untouched; `$$…$$ {#eq:x}` is a numbered equation.
+- `::: theorem [Title] {#thm:x}` … `:::` for theorems, lemmas, definitions,
+  remarks, proofs and the rest. They are declared for you.
+- `@thm:x` gives "Theorem 1.1" (`\cref`); `[@key, p. 3]` cites.
+- An optional header at the top sets the title, authors, abstract, extra
+  packages and the `.bib` file. Each author can have one or more institutes,
+  an email, an ORCID iD and a `thanks` footnote; institutes shared by several
+  authors are listed once.
+
+```yaml
+author:
+  - name: Ann Smith
+    affiliation: [University of Leeds, University of Oxford]
+    email: ann@example.org
+  - name: Bob Jones
+    affiliation: University of Leeds
+```
+
+The web viewer opens `.tmd` files like `.tex` files: with **Open**,
+<kbd>Ctrl+O</kbd> or by dropping one on the page. Everything works on them:
+previews, the map, pins, notes and editing in place (which edits the `.tmd`
+text). **Convert to .tex** in the **…** menu (shown for `.tmd` files)
+downloads an ordinary LaTeX file with a standard preamble, ready for arXiv
+or a journal. In VS Code, `.tmd` files get the live preview too, and
+**TeXglass: Convert TeXmark to .tex** saves the `.tex` file beside them. The full syntax is in the
+[TeXmark spec](https://github.com/klepo0/texmark/blob/main/SPEC.md).
+
 ## What LaTeX it understands
 
 - **Math**: `$…$`, `\(…\)`, `\[…\]`, `equation`, `align`, `gather`,
   `multline`, `alignat`, `eqnarray`, mhequ's `equ` and `equs`, with `\tag`,
   `\nonumber`, `\notag`. The physics package's macros (`\abs`, `\norm`,
-  `\qty`, `\dv`, …) work out of the box.
+  `\qty`, `\dv`, …) work out of the box, and so does amsmath's `\sideset`
+  (`\sideset{}{'}\sum`). Common symbols from other packages that KaTeX lacks
+  (`\centernot`, `\bigtimes`, `\longhookrightarrow`, `\lightning`, `\agt`, …)
+  are drawn too.
 - **Macros**: `\newcommand`, `\renewcommand`, `\def` (delimited parameters
   too), `\let`, `\DeclareMathOperator`, in math and text, and those in a
-  paper's own `.sty` files when imported from arXiv.
+  paper's own `.sty` files when imported from arXiv. Shortcuts for half an
+  environment (`\def\be{\begin{equation}}` … `\ee`) work, and TeX
+  conditionals in macros (`\ifx`, `\ifmmode`, `\ifnum`, flags made with
+  `\newif`, `\iffalse … \fi` around text) show only the branch TeX would
+  take. A paper's own environments (`\newenvironment`) work inside formulas
+  too. A paper that redefines a standard symbol with low-level TeX keeps the
+  usual symbol. Plain TeX fonts made with `\font` work for sans serif
+  (`cmss`) and the Washington Cyrillic fonts (`wncyr`, as in
+  `\font\cyr=wncyr10` and `\text{\cyr SH}` for Ш).
+- **Text in formulas**: `\mbox`, `\text`, `\parbox`, `\textsc` and
+  `\footnote` inside maths, with `$…$` of their own. A `tabular` written
+  inside a formula becomes a table of text with maths in its cells, and
+  `\includegraphics` inside a formula (such as
+  `\vcenter{\hbox{\includegraphics[height=2cm]{fig}}}` or
+  `\raisebox{-0.5\height}{…}`, also from a macro) shows the figure in place.
+  `\ref` and `\eqref` give their numbers even when a macro brings them into
+  a formula.
+- **Plain TeX**: `\eqno` and `\leqno`, `\buildrel … \over`, `\eqalign`,
+  `\displaylines`, `\centerline`, `\romannumeral`, names made with
+  `\csname … \endcsname`, rules drawn with `\vrule height … depth … width …`
+  (as in hand-made restriction signs), boxes kept with `\setbox` and
+  stacked with `\vtop`, and blackboard letters drawn by hand from a letter
+  and a rule (shown as `\mathbb`); page sizes and spacing (`\textwidth 16cm`,
+  `\vskip 2pt plus 1pt`) are skipped without leaving their sizes in the text.
 - **Theorems**: `\newtheorem` in all its forms, `\theoremstyle`, `proof` ∎.
 - **Numbering and references**: sections, `\appendix`, `\numberwithin`,
-  enumerate and enumitem labels, figures, tables; `\ref`, `\eqref`, `\cref`,
-  `\Cref`, `\autoref`, `\nameref`.
-- **Structure**: `\maketitle`, abstract, lists, footnotes, `tabular`,
+  enumerate and enumitem labels, figures, tables; `\ref`, `\eqref`, `\cref`
+  (capitalised with cleveref's `capitalise` option), `\Cref`, `\autoref`,
+  `\nameref`.
+- **Structure**: `\maketitle`, abstract (placed under the title in `amsart`, as LaTeX does), lists, footnotes, `tabular`,
   `verbatim`, links, ulem underlines.
 - **Bibliographies**: `thebibliography`, `.bbl` (BibTeX or biber), `.bib`
   files (BibTeX and biblatex) and amsrefs records
   (`\begin{bibdiv}…\bib{key}{article}{…}`).
 - **Figures**: PNG, JPEG, SVG, GIF and WebP, with `\graphicspath`. `.eps`
   figures (common in older papers) are drawn as SVG by a small PostScript
-  interpreter, pictures inside them included, and `.pdf` figures with pdf.js,
-  loaded only for papers that have them.
+  interpreter. PDF figures and single-raster EPS from Ghostscript or Cairo
+  are drawn with pdf.js, which loads only when needed.
 - **Diagrams**: `tikzcd` and `\xymatrix` (bends, shifts, 2-cells, arrow
-  styles) and `tikzpicture`s, including `\clip`, hatching patterns, braces,
+  styles), labelled-arrow grids from Paul Taylor's `diagrams.sty` and
+  `tikzpicture`s, including `\clip`, hatching patterns, braces,
   pictures inside nodes, macros that hold paths, and `\resizebox` to the
   column width (pictures wider than the column shrink to fit). Tree symbols
   declared with `\DeclareSymbol` (as in regularity structures papers) are
-  drawn inside formulas. Heavier TikZ shows its source.
+  drawn inside formulas. Common horizontal arrow styles declared with
+  `\newarrow` (heads such as `>`, `{->}` or `>>`) also work in formulas, and a
+  grid cell that holds an object next to an arrow (`A \rTo^f`) is drawn as a
+  formula. Old-style `\tikzstyle{name}=[…]` and `\foreach` loops that set
+  values with `\pgfmathsetmacro` work; a `\shade` is filled with its colour.
+  Heavier TikZ shows its source.
 
 Anything unknown is skipped gracefully. There is no TeX install and no compile
-step, and long papers stay fast.
+step, and long papers stay fast. In VS Code (and FlexTeX), if you do have TeX
+installed, what TeXglass can't draw is drawn by your own LaTeX instead (see
+[VS Code extension](#vs-code-extension)).
+
+## Hints for TeXglass in your own papers
+
+TeXglass reads any paper as it is. If you write papers, lecture notes or
+notes for a reading group, the optional package `texglass.sty` lets you tell
+it a little more. Ordinary LaTeX (pdfLaTeX, LuaLaTeX, XeLaTeX) ignores every
+command in it, so your PDF comes out exactly as without the package.
+
+To use it, put [`texglass.sty`](../latex/texglass.sty) next to your `.tex` file
+(`npx texglass --sty` copies it into the current folder) and add
+`\usepackage{texglass}`. When you post to arXiv, upload it with the paper;
+TeXglass reads the commands itself either way.
+
+| Command | In TeXglass | In LaTeX |
+| --- | --- | --- |
+| `\tgdefine{L^p}{the space of $p$-integrable functions}` | What a symbol means: notation on hover shows it (as **The author's description**) and the **Notation** tab lists it, searchable by its words. It comes before what TeXglass reads from the text. In the preamble it holds for the whole paper; in the text, from that point on (inside a proof, for that proof). The symbol is TeX, with or without `$…$`. | Nothing |
+| `\tguses{lem:key}` or `\tguses{lem:a,thm:b}` | Links on the **Map** that the text doesn't state: put it in a result's statement or proof, and that result uses the labelled ones (also in **Uses** searches). | Nothing |
+| `\tgstep` or `\tgstep[title]` | Marks where a new step of a proof starts, with an optional title, for stepping through the proof: a proof with these marks is split at them (and at displayed equations, list items and claims) rather than at sentences. | Nothing |
+| `\tghide{…}`, `\begin{tghide}…\end{tghide}` | Left out. | Shown |
+| `\tgonly{…}`, `\begin{tgonly}…\end{tgonly}` | Shown. | Left out, unread (so it may hold commands LaTeX doesn't know; a `tgonly` can't hold another) |
+| `\iftexglass … \else … \fi` | The first branch. | The `\else` branch |
+| `\tgparam[start]{p}{1}{4}`, `\tgvalue{p}` | A parameter readers may vary between 1 and 4 with a slider: see [Live parameters](#live-parameters). | `\p` and `\tgvalue{p}` print the start value |
+
+The package is free to share under the LaTeX Project Public License, so it can
+go into your paper's sources and onto arXiv with them.
+
+[`examples/tour.tex`](../examples/tour.tex), the paper behind **Take the
+tour**, uses every command above: its **Try it** notes are `tgonly`, its
+pointer to the viewer is `tghide`, and it has `\tgdefine`, `\tguses`,
+`\tgstep` and `\tgparam` in place.
+
+### Live parameters
+
+Declare a parameter with `\tgparam[start]{name}{min}{max}`, for example
+`\tgparam[2]{p}{1}{4}`, and TeXglass shows a slider for it by every
+paragraph, formula and TikZ picture that uses it. Dragging it changes the
+value everywhere at once and redraws those formulas and pictures; works in
+the web viewer, the VS Code preview and the Overleaf panel.
+
+- **Using the value**: write `\p` (`\tgparam` defines it as the start value
+  at `\begin{document}` unless you define `\p` yourself), or `\tgvalue{p}`,
+  which always works, also in `\pgfmathsetmacro` and TikZ coordinates.
+  Macros of yours built on them count too: with
+  `\newcommand\norm[1]{\|#1\|_{L^{\p}}}`, every `\norm{f}` follows the slider.
+- **TikZ pictures** that use `\p` are drawn again as you drag, including
+  `\pgfmathsetmacro{\b}{2*\p}`, `plot` functions and node labels. A
+  picture's own `\def\p{1.5}` sets where the slider starts; the slider then
+  overrides it.
+- **Options**: `\tgparam[start=2, step=0.5, label={$p$}]{p}{1}{4}` sets the
+  slider's step (by default about a hundredth of the range) and its label
+  (by default the name, in maths).
+- **Reset** on a row of sliders puts the paper's values back. Moved values
+  stay while you edit the document.
+- **In the PDF** every use shows the start value (the minimum if there is
+  none), the same as TeXglass before you touch a slider. Pick a name LaTeX
+  doesn't already use (not `\a`, `\r`, `\alpha` …), or use `\tgvalue`.
+- Exported HTML pages, EPUB and print show the start values, without sliders.
+
+### Let an AI chatbot suggest the hints
+
+[`latex/AI-PROMPT.md`](../latex/AI-PROMPT.md) holds a ready-made prompt: paste
+it into an AI chatbot (Claude, ChatGPT, Gemini, …) with your `.tex` file, and
+it answers with a block of `\tgdefine` lines for your preamble and a numbered
+list of `\tguses` and `\tgstep` commands, each with the exact place it goes
+("right after `\label{lem:young}`"). It is told not to touch your maths or
+wording and to leave out anything it would have to guess, so your PDF stays
+the same; read its suggestions before you paste them. Get the prompt from
+**Copy AI prompt for authors** in the web viewer's **…** menu, from that page,
+or with `npx texglass --ai-prompt`.
 
 ## Render dashboard
 

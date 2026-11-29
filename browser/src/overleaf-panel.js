@@ -62,9 +62,14 @@
   // editor scrolls again.
   let held = false;
   const hold = () => { held = true; };
+  // A click in the preview moves the editor's cursor, and the editor scrolls to
+  // show it: that scroll must not drag the preview away from what was clicked.
+  let quietUntil = 0;
   let lastToc = [];
   let cursor = -1;
   let insight = null; // notation on hover, notation index, dependency map (src/insight.js)
+  let picker = null; // Show only these: where "What does this use?" shows (src/pick.js)
+  let params = null; // sliders for \tgparam (src/params.js)
   let cites = null; // citation previews (src/cite.js)
 
   function post(msg) {
@@ -164,6 +169,8 @@
         lastToc = result.toc || [];
         updateToc();
         if (insight) insight.invalidate(); // read the page again when next needed
+        if (picker) picker.refresh(); // the same view, on the new page
+        if (params) params.refresh(); // sliders for \tgparam; moved values stay
         if (cites) cites.decorate(preview); // "Open in TeXglass" on bibliography entries on arXiv
         explain(c);
       }, (e) => {
@@ -310,7 +317,8 @@
     const proofs = preview.querySelectorAll('.proof').length;
     const allFolded = proofs > 0 && preview.querySelectorAll('.proof.folded').length === proofs;
     foldProofs.setAttribute('aria-pressed', String(allFolded));
-    foldProofs.title = proofs === 0 ? 'This file has no proofs' : allFolded ? 'Unfold every proof' : 'Fold every proof';
+    foldProofs.title = proofs === 0 ? 'This file has no proofs' : allFolded ? 'Show proofs: unfold every proof' : 'Hide proofs: fold every proof to its first line';
+    foldProofs.setAttribute('aria-label', allFolded ? 'Show proofs' : 'Hide proofs');
     foldProofs.disabled = proofs === 0;
   }
 
@@ -511,8 +519,14 @@
     // Text pulled in from another file (\input, or a chapter's main file) goes to that file.
     const c = offsetOf(block, e.target, e.clientX, e.clientY);
     const src = composed.sourceAt(c);
-    if (src.file && src.file !== composed.path) post({ type: 'jump', at: src.at, file: src.file });
-    else post({ type: 'jump', at: composed.toOpen(c) });
+    if (src.file && src.file !== composed.path) {
+      post({ type: 'jump', at: src.at, file: src.file });
+      return;
+    }
+    // Same file: the preview already shows the spot, so it stays where it is.
+    hold();
+    quietUntil = performance.now() + 600;
+    post({ type: 'jump', at: composed.toOpen(c) });
   }
 
   /** Go to `target` in the preview (a reference, the contents, Go to), unfolding what hides it. */
@@ -570,6 +584,11 @@
       body.appendChild(clone);
     }
     // What the result uses and where it is used (src/insight.js).
+    // a result or numbered equation can be pinned from its preview (it joins the Pinned list)
+    const refPin = insight && insight.pinButtonFor && insight.pinButtonFor(target);
+    if (refPin) body.prepend(refPin);
+    const destination = insight && insight.setDestinationFor && insight.setDestinationFor(target);
+    if (destination) body.prepend(destination);
     const used = insight && insight.usedByNote(target);
     if (used) body.appendChild(used);
     // A citation: the cited paper's title and abstract, looked up now (never while rendering).
@@ -748,7 +767,7 @@
   });
   // When the panel is narrow the contents are a drawer: a click elsewhere or Escape closes it.
   document.addEventListener('pointerdown', (e) => {
-    if (narrow.matches && tocWanted && !tocPane.contains(e.target) && !tocToggle.contains(e.target)) { tocWanted = false; showToc(); }
+    if (narrow.matches && tocWanted && !tocPane.contains(e.target) && !tocToggle.contains(e.target) && !e.target.closest('#pins')) { tocWanted = false; showToc(); }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && narrow.matches && tocWanted) { tocWanted = false; showToc(); }
@@ -780,6 +799,15 @@
     })
     : null;
 
+  // Sliders for the parameters the paper declares with \tgparam (src/params.js):
+  // formulas and pictures that use one are drawn again as a slider moves.
+  params = window.TeXglassParams
+    ? window.TeXglassParams.attach({
+      root: preview,
+      render: (piece, values) => Promise.resolve(composed ? TeXglass.renderLive(composed.text, piece, values) : null),
+    })
+    : null;
+
   // Resting on a formula shows where its notation comes from, and each result gets a
   // "What does this use?" button. All of it is read from the page when first needed,
   // never while rendering, so typing in Overleaf stays as quick as before.
@@ -790,8 +818,49 @@
       renderTex: (texs, defs) => (TeXglass.renderSnippets ? TeXglass.renderSnippets(defs, texs) : null),
       hover: featureOn('notationHover'),
       onHoverChange: (on) => setFeature('notationHover', on),
+      // the reader's pins, hidden results, own links and layout on the map, kept
+      // in this browser for this Overleaf project
+      edits: {
+        get: () => { try { return JSON.parse(store.get('texglass:overleaf-map:' + location.pathname) || '{}'); } catch (e) { return {}; } },
+        set: (m) => store.set('texglass:overleaf-map:' + location.pathname, JSON.stringify(m)),
+      },
+      locked: store.get('texglass:map-locked') === '1',
+      onLock: (on) => store.set('texglass:map-locked', on ? '1' : ''),
+      onEditSearch: () => { if (finder) finder.open('uses'); }, // "Change search" on a search by use
+      // "What does this use?" and a search by use show in Show only these (src/pick.js)
+      picker: () => picker,
     })
     : null;
+  // Show only these: what "What does this use?" shows, the rest hidden, with a handout to print
+  picker = window.TeXglassPick && insight
+    ? TeXglassPick.attach({
+      root: preview,
+      jump: (el) => jumpTo(el),
+      proofsOf: (el) => { const n = insight.graph().byEl.get(el); return n ? n.proofs : null; },
+      context: insight.contextOf ? (el) => insight.contextOf(el) : undefined,
+      renderSymbols: (box) => insight.renderSymbols(box),
+      print: () => picker.printHandout(() => window.print()),
+      onStart: () => hidePopover(),
+      // the Pins tab (and the pin's list) follow the view on screen
+      onView: () => { try { if (pinsTabPanel) pinsTabPanel.refresh(); if (pinsButton) pinsButton.refresh(); } catch (e) { /* not set up yet */ } },
+    })
+    : null;
+  let pinsTabPanel = null; // the side panel's Pins tab
+  // The pin in the toolbar: how many things are pinned on the map, and a list to jump to.
+  const pinsButton = window.TeXglassPins && insight
+    ? TeXglassPins.attach({
+      button: $('pins'), insight, root: preview, toc: tocList, jump: (el) => jumpTo(el), onOpen: () => hidePopover(),
+      view: () => TeXglassPins.viewOf(picker),
+      viewAct: (a, el) => TeXglassPins.viewAct(picker, a, el),
+      // the pin opens the side panel's Pins tab (the list under the pin only when the panel cannot show)
+      openTab: TeXglassPins.tabOpener ? TeXglassPins.tabOpener({
+        get side() { return sideView; },
+        shown: () => !tocPane.hidden,
+        setShown: (on) => { tocWanted = on; showToc(); spyToc(); return !tocPane.hidden === on; },
+      }) : undefined,
+    })
+    : null;
+  if (!pinsButton) $('pins').hidden = true;
   // The side panel's tabs (Contents, Map, Notation) and its divider. The panel's tab and
   // width are kept apart from the full viewer's, since this panel is usually narrower.
   let sideView = null;
@@ -808,6 +877,14 @@
       store: sideStore,
       onJump: () => { hold(); if (narrow.matches) { tocWanted = false; showToc(); } },
       onTab: (tab) => { if (tab === 'toc') spyToc(); },
+      // the Pins tab: the pin sets on top, the pin list under them (src/pins.js)
+      pinsTab: window.TeXglassPins ? (body) => (pinsTabPanel = TeXglassPins.panel({
+        body, insight, jump: (el) => jumpTo(el),
+        // while What does this use? is on, the tab shows what it shows
+        view: () => TeXglassPins.viewOf(picker),
+        viewAct: (a, el) => TeXglassPins.viewAct(picker, a, el),
+        onJump: () => { hold(); if (narrow.matches) { tocWanted = false; showToc(); } },
+      })) : undefined,
     });
   }
 
@@ -820,15 +897,20 @@
   // --- find and go to ----------------------------------------------------------------
 
   // Ctrl+F searches the preview; Ctrl+G goes to "Lemma 4.1", "(3.2)", "§2" (src/find.js).
+  let finder = null;
   if (window.TeXglassFind) {
-    const finder = TeXglassFind.attach({
+    finder = TeXglassFind.attach({
       root: preview,
       scroller: pane,
       reveal,
       onJump: () => { hold(); hidePopover(); },
-      // Trace: pick a result, see only what it uses and what uses it
-      onFocus: (el) => { if (insight) insight.focus(el, 'both', { scroll: true, collapse: true }); },
-      related: (el) => (insight ? insight.related(el) : null),
+      // Uses tab: pick a result, see what it uses and what uses it, or show only one side
+      onFocus: (el, o) => { if (insight) insight.focus(el, (o && o.dir) || 'both', { at: o && o.at }); },
+      pinSet: (el) => (insight && insight.pinAsSet ? insight.pinAsSet(el, 'uses') : null),
+      related: (el, o) => (insight ? insight.related(el, o) : null),
+      // or search by use ("Lemma 2 but not Assumption A"), and show only what it finds
+      uses: (q) => (insight ? insight.searchUses(q) : null),
+      onUses: (q, el) => { if (insight) insight.showUses(q, { at: el }); },
     });
     TeXglassFind.bindKeys(window, finder);
     $('find').addEventListener('click', () => finder.open('find'));
@@ -977,6 +1059,7 @@
       } else renderTimer = setTimeout(render, 120);
     } else if (d.type === 'scroll' && typeof d.top === 'number') {
       editorTop = d.top;
+      if (performance.now() < quietUntil) return; // the editor answering our own click
       held = false;
       if (follow) showOffset(editorTop);
     } else if (d.type === 'cursor' && typeof d.at === 'number') {

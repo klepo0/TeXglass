@@ -13,6 +13,12 @@ let chromium = null;
 try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
 
 const ROOT = path.join(__dirname, '..');
+
+/** The pin opens the side panel's Pins tab; a second click would close it again. */
+async function openPins(page) {
+  if (!(await page.isVisible('.side-pins'))) await page.click('#pins');
+  await page.waitForSelector('.side-pins', { state: 'visible' });
+}
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 test('kinds, A–Z places and Greek searches', () => {
@@ -67,10 +73,8 @@ test('the Notation tab: search, Section / Kind / A–Z, and Used in …', { skip
     const load = async () => {
       await page.goto('http://texglass.test/index.html');
       await page.waitForSelector('#preview h1, #preview h2, #preview .section');
-      await page.click('#mode-split');
-      await page.fill('#source', DOC);
+      await page.evaluate((doc) => window.TeXglassViewer.reshow(doc), DOC);
       await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 1 && document.querySelectorAll('#preview h2').length >= 2);
-      await page.click('#mode-preview');
       await page.click('[data-side-tab="notation"]');
       await page.waitForSelector('.side-insight .insight-group');
     };
@@ -152,20 +156,25 @@ test('the Notation tab: search, Section / Kind / A–Z, and Used in …', { skip
     await page.click('.side-insight .insight-group:not(.insight-group-pinned) [data-pin="s:\\\\Gamma"]');
     await page.waitForSelector('.side-insight .insight-pin-item:nth-child(2)');
     const pinOrder = () => page.locator('.side-insight .insight-pin-item').evaluateAll((els) => els.map((e) => e.dataset.pinItem));
-    assert.deepEqual(await pinOrder(), ['m:Var', 's:\\Gamma']);
-    const handle = page.locator('.side-insight .insight-pin-item[data-pin-item="s:\\\\Gamma"] .insight-drag');
+    // before any reordering, pins come in the paper's order (Γ is used before \\Var)
+    assert.deepEqual(await pinOrder(), ['s:\\Gamma', 'm:Var']);
+    const handle = page.locator('.side-insight .insight-pin-item[data-pin-item="m:Var"] .insight-drag');
     const hb = await handle.boundingBox();
     const first = await page.locator('.side-insight .insight-pin-item').first().boundingBox();
     await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
     await page.mouse.down();
     await page.mouse.move(hb.x + hb.width / 2, first.y + 4, { steps: 8 });
     await page.mouse.up();
-    await page.waitForFunction(() => document.querySelector('.side-insight .insight-pin-item').dataset.pinItem === 's:\\Gamma');
-    assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('texglass:notation-pins:' + document.getElementById('file-name').textContent))), ['s:\\Gamma', 'm:Var']);
+    await page.waitForFunction(() => document.querySelector('.side-insight .insight-pin-item').dataset.pinItem === 'm:Var');
+    // pins of the Notation tab are pins like the others now: the order is the reading order of the Pinned list
+    await openPins(page);
+    assert.deepEqual(await page.$$eval('.side-pins [data-pins-view="order"]', (b) => b.map((x) => x.getAttribute('aria-pressed'))), ['true'], 'an order shows the list in order');
+    assert.deepEqual(await page.$$eval('.side-pins .tg-pins-row', (rows) => rows.map((r) => r.dataset.key)), ['m:Var', 's:\\Gamma']);
+    await page.click('[data-side-tab="notation"]'); // back from the Pins tab
     await page.locator('.side-insight .insight-pin-item').first().locator('.insight-drag').focus();
     await page.keyboard.press('ArrowDown');
-    await page.waitForFunction(() => document.querySelector('.side-insight .insight-pin-item').dataset.pinItem === 'm:Var');
-    assert.equal(await page.evaluate(() => document.activeElement.closest('.insight-pin-item').dataset.pinItem), 's:\\Gamma', 'the moved row keeps the focus');
+    await page.waitForFunction(() => document.querySelector('.side-insight .insight-pin-item').dataset.pinItem === 's:\\Gamma');
+    assert.equal(await page.evaluate(() => document.activeElement.closest('.insight-pin-item').dataset.pinItem), 'm:Var', 'the moved row keeps the focus');
     await page.click('.side-insight .insight-group-pinned [data-pin="s:\\\\Gamma"]');
     await page.waitForFunction(() => document.querySelectorAll('.side-insight .insight-pin-item').length === 1);
 

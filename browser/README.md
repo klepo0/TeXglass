@@ -16,7 +16,8 @@ renders their LaTeX source as a readable page: math, numbered theorems and equat
   arXiv paper, on any site, and *View this paper in TeXglass* on arXiv pages.
 - **Links on arxiv.org**: *View in TeXglass* under "Access Paper" on abstract
   pages, a *texglass* link beside pdf/html/other on listing pages, and a
-  floating button on HTML papers.
+  floating button on HTML papers. Papers with more than one version also get
+  *Compare v1 → v2*, which marks what changed since the version before.
 - **Other sites**: a floating *View in TeXglass* button on paper pages of
   - **alphaXiv** (`alphaxiv.org/abs/…`, `/overview/…`), whose addresses carry
     the arXiv id;
@@ -43,6 +44,8 @@ renders their LaTeX source as a readable page: math, numbered theorems and equat
   - **follows the editor**: the preview scrolls to what is at the top of the
     editor (turn *Follow* off to read on your own);
   - **marks** the paragraph that holds the cursor;
+  - shows **sliders** for the parameters a paper declares with `texglass.sty`'s
+    `\tgparam`, redrawing the formulas and TikZ pictures that use them;
   - **moves the cursor** to what you click in the preview: a word or the
     start of a paragraph, or a formula with Ctrl/Cmd+click or a double-click;
     text from another file (an `\input` file, with *Files* loaded) opens that
@@ -51,8 +54,9 @@ renders their LaTeX source as a readable page: math, numbered theorems and equat
     LaTeX**, **hovering a reference or citation previews** what it points to,
     and **sections and proofs fold** (click a heading or the arrow; *Proofs*
     folds or unfolds every proof);
-  - has a **table of contents** (*Contents*, on the left or the right), **Navigate**: find (Ctrl+F) and go to
-    (Ctrl+G: "Lemma 4.1", "(3.2)", "§2"), and a **light or dark theme** (the
+  - has a **table of contents** (*Contents*, on the left or the right), **Navigate**: find (Ctrl+F), go to
+    (Ctrl+G: "Lemma 4.1", "(3.2)", "§2") and search by what results use
+    ("Lemma 2 but not Assumption A"), and a **light or dark theme** (the
     moon button; it follows your system until you choose). Scrolling the
     preview yourself or jumping with these holds it in place until the editor
     scrolls again;
@@ -71,8 +75,8 @@ renders their LaTeX source as a readable page: math, numbered theorems and equat
   Drag the panel's left edge to resize it; the page narrows to make room.
 
   How it reads the editor: `overleaf-page.js` runs in the page itself (a
-  `"world": "MAIN"` content script, hence Chrome 111 and Firefox 128 or
-  later) and finds Overleaf's CodeMirror 6 editor through CodeMirror's own
+  `"world": "MAIN"` content script, hence Chrome 111 or
+  later; Firefox needs 140 or later for its data-collection declaration) and finds Overleaf's CodeMirror 6 editor through CodeMirror's own
   handle on its DOM (`.cm-content`), or through the
   `UNSTABLE_editor:extensions` event Overleaf sends for extensions, rather
   than through Overleaf's page layout. It sends the text to the panel

@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/texglass"><img src="https://img.shields.io/npm/v/texglass?logo=npm" alt="TeXglass version on npm"></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=klepo1.texglass"><img src="https://vsmarketplacebadges.dev/version-short/klepo1.texglass.svg" alt="VS Code Marketplace version"></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=klepo1.texglass"><img src="https://vsmarketplacebadges.dev/installs-short/klepo1.texglass.svg" alt="VS Code Marketplace installs"></a>
   <a href="https://open-vsx.org/extension/klepo1/texglass"><img src="https://img.shields.io/open-vsx/dt/klepo1/texglass?label=Open%20VSX" alt="Open VSX downloads"></a>
@@ -24,7 +25,8 @@
 </p>
 
 <p align="center">
-  <a href="https://texglass.js.org/?arxiv=2106.10340"><b>▶ Try it now</b></a>: <i>Rough stochastic differential equations</i> from arXiv, opened in the web viewer.
+  <a href="https://texglass.js.org/?gh=https://github.com/jimjamzola/RH-Alpoge-Reconstruction/blob/main/manuscript/main.tex"><b>▶ Try it now</b></a>: <i>The Alpöge Proof of the Riemann Hypothesis</i> by Jimmie Adriazola, a 287-page reconstruction of the proof by Levent Alpöge and Claude, opened from GitHub in the web viewer, or <a href="https://texglass.js.org/?gh=https://github.com/jimjamzola/RH-Alpoge-Reconstruction/blob/main/manuscript/main.tex&amp;view=1eyJtIjoicCIsInAiOltbImxhYmVsOnJlbTpzdGVwYW5vdiIsInVzZXMiXV19">a slice of the paper</a>, whatever matters most, in a chosen style, and share your slice with others, or print or export it as a handout.<br>
+  <a href="https://texglass.js.org/?tour"><b>▶ Take the tour</b></a>: a short paper with notes on what to try, from hover previews to the dependency map.
 </p>
 
 <p align="center">
@@ -55,9 +57,7 @@
 | **[VS Code extension](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)** | `ext install klepo1.texglass`, open a `.tex` file, press **Ctrl+K V**. Also on [Open VSX](https://open-vsx.org/extension/klepo1/texglass). | Writing LaTeX with a live preview |
 | **[Home Screen app](docs/GUIDE.md#on-phones-and-tablets)** | On a phone or tablet, open the [web viewer](https://texglass.js.org/), then Share → **Add to Home Screen** (iPhone, iPad) or **Install TeXglass as an app** in the **…** menu (Android). | Reading on the go, offline too |
 | **[arXiv browser extension](browser/README.md)** | For **Chrome, Edge and Firefox**. Download the zips from the [latest release](https://github.com/klepo0/TeXglass/releases/latest) and follow the install steps. | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
-
-There is also a command line tool: `npx texglass paper.tex -o paper.html`
-writes one standalone page.
+| **[npm package](https://www.npmjs.com/package/texglass)** | Run `npx texglass paper.tex -o paper.html` to create a standalone HTML page, or `npm install texglass` to use the library. | Command-line conversion and JavaScript projects |
 
 ## Features
 
@@ -67,7 +67,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ### Read
 
 - **Rendered like the paper**: KaTeX math, numbered theorems, equations and sections, BibTeX, biblatex and amsrefs bibliographies.
-- **Diagrams drawn**: `tikz-cd`, `xymatrix` and TikZ pictures.
+- **Diagrams drawn**: `tikz-cd`, `xymatrix`, `diagrams.sty` grids and TikZ pictures.
 - **Hover previews** of references, footnotes, citations (with the cited paper's abstract) and cited theorems.
 - **Go to** any theorem, equation or section by number, and **Back** to where you were after any jump.
 - **Contents** that follows you, folding sections and proofs, search, zoom, a text width you drag, light and dark.
@@ -76,28 +76,35 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ### Understand
 
 - **Dependency map** of which results each theorem uses, read from the paper's own references; double-click a result to jump to it.
-- **What does this use?** lights up everything a result rests on, or everything that uses it.
+- **What does this use?** shows direct links or all levels, and lets you expand individual branches.
+- **Search by structure**: every result that uses a lemma, an assumption or an equation, and not another ("Theorem 1 but not Assumption A").
 - **Hypothesis checker**: a cited lemma's hypotheses split out, each with a box to tick.
+- **Step through a proof** one sentence, equation or list item at a time, like a slide reveal.
 - **Notation on hover** and a **notation index** of the paper's macros and defined symbols.
 - **Reading progress** per result and section, with **What should I read next?**
+- **Compare versions**: arXiv v1 against v2 (or any two drafts), with changed, new and removed theorems, proofs, equations and text marked, matched by label rather than by line.
 
 ### Study
 
 - **Highlights and margin notes** of your own, anchored to the text so they survive a revised version.
 - **Handwritten notes look**: ink on squared paper, or chalk on a board in dark mode.
 - **Write with a pen** in the margin on a tablet.
-- **Show selected results** and **print** exactly that view.
+- **Pin** results and equations on an **editable dependency map**, show only the pinned ones, and **print** exactly that view.
+- **Pins** lets you search and select results, equations, symbols and passages. Add items to named sets from previews and pin rows, switch sets and resume your drafts, or open an on-screen **study sheet** in your reading order.
 - **Save for offline**: keep papers on your device and find them under **Saved papers**.
-- **Share** a link that opens the paper in TeXglass at the section you are reading.
+- **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Show only these**, **What does this use?**).
+- **Show me around**: a short first-run tour of the controls, on phones too, replayable from Settings or the **…** menu.
 - **Sync** notes automatically through a private GitHub gist (sign in once), your browser's sync or VS Code Settings Sync.
 
 ### Write
 
-- **Live preview in VS Code** as you type, without saving, across multi-file documents.
+- **Live preview in VS Code** as you type, without saving, across multi-file documents; what TeXglass can't draw is drawn by your own LaTeX, if installed.
 - **Scroll sync** both ways and **jump to source** from the preview.
 - **Live preview beside Overleaf's editor** from the browser extension.
-- **Edit in the web viewer** with in-place editing, a split view and LaTeX autocomplete.
-- **Export** a standalone offline HTML page, with or without the reading tools, or **print** to PDF laid out like a paper.
+- **Edit in the web viewer** with in-place editing and LaTeX autocomplete.
+- **Export** a standalone offline HTML page, with or without the reading tools, an **EPUB** e-book, or **print** to PDF laid out like a paper.
+- **Live parameters**: declare `\tgparam{p}{1}{4}` with the optional [`texglass.sty`](latex/README.md) and readers get a slider that redraws the formulas and TikZ pictures using `p`; the PDF shows the start value.
+- **[texglass.sty](latex/README.md)**: optional hints for TeXglass (notation, dependency links, proof steps, live parameters) that LaTeX ignores.
 
 ## A closer look
 

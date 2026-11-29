@@ -135,12 +135,166 @@ test('user macros reach KaTeX and expand in text', () => {
 // user macros can be compared with the same formula written out by hand.
 const katexOpts = { throwOnError: true, strict: 'ignore' };
 const dropAnnotation = (html) => html.replace(/<annotation[^]*?<\/annotation>/g, '');
-const realMath = (src) =>
-  TeXglass.render(src, {
-    renderMath: (tex, displayMode, macros) =>
-      dropAnnotation(katex.renderToString(tex, Object.assign({ displayMode, macros }, katexOpts))),
-  });
+const renderKaTeX = (tex, displayMode, macros) =>
+  dropAnnotation(katex.renderToString(tex, Object.assign({ displayMode, macros }, katexOpts)));
+// the drawn part of KaTeX's output, without its MathML
+const visible = (html) => html.replace(/<span class="katex-mathml">[\s\S]*?<\/math><\/span>/g, '');
+const realMath = (src) => TeXglass.render(src, { renderMath: renderKaTeX });
 const handMath = (tex) => dropAnnotation(katex.renderToString(tex, Object.assign({ displayMode: false }, katexOpts)));
+
+test('rules inside text boxes render without changing the surrounding math shifts', () => {
+  const src = String.raw`\Gamma\mbox{$\,$\rule[2pt]{11pt}{0.2pt}$\triangleright\,$}\Gamma`;
+  const expected = String.raw`\Gamma\text{$\,$$\rule[2pt]{11pt}{0.2pt}$$\triangleright\,$}\Gamma`;
+  assert.ok(realMath('$' + src + '$').html.includes(handMath(expected)));
+  const rule = String.raw`\rule{1em}{1pt}`;
+  assert.ok(realMath('$' + rule + '$').html.includes(handMath(rule)));
+});
+
+test('a paper\'s own \\newarrow command is not read as diagrams.sty', () => {
+  const t = text(plain(String.raw`\newcommand{\newarrow}[1]{\textbf{#1}}\begin{document}\newarrow{go} Next sentence.\end{document}`).html);
+  assert.match(t, /go Next sentence\./);
+});
+
+test('diagrams.sty arrows keep both labels outside a diagram', () => {
+  const pre = String.raw`\usepackage{amsmath, diagrams}
+\newarrow{Mono}>--->
+\newarrow{Epic}----{>>}
+\begin{document}`;
+  const texs = [
+    String.raw`A\rTo^{f}_{g}B`,
+    String.raw`B\lTo{u}{v}A`,
+    String.raw`A\rMono^{f}_{g}B`,
+    String.raw`B\lMono A`,
+    String.raw`B\lEpic^{h}A`,
+  ];
+  const expected = [
+    String.raw`A\xrightarrow[{g}]{f}B`,
+    String.raw`B\xleftarrow[{v}]{u}A`,
+    String.raw`A\mathrel{\overset{f}{\underset{g}{\rightarrowtail}}}B`,
+    String.raw`B\leftarrowtail A`,
+    String.raw`B\xtwoheadleftarrow{h}A`,
+  ].map(handMath);
+  const { html, defs } = realMath(pre + texs.map((tex) => '$' + tex + '$').join(' and ') + '\\end{document}');
+  for (const arrow of expected) assert.ok(html.includes(arrow));
+  assert.doesNotMatch(html, /math-error/);
+  assert.deepEqual(TeXglass.renderSnippets(JSON.parse(JSON.stringify(defs)), texs, { renderMath: renderKaTeX }), expected);
+});
+
+test('diagrams.sty arrows defined with braced heads such as {->} work in ordinary math and in diagrams', () => {
+  const pre = String.raw`\usepackage{diagrams}
+\newarrow{To}----{->}
+\newarrow{Inj}>---{->}
+\begin{document}`;
+  const { html } = realMath(pre + String.raw`$A\rTo^{f}B$ and $A\rInj B$
+\begin{diagram} A & \rTo^{f} & B \\ \dInj && \dTo \\ C & \rTo & D \end{diagram}\end{document}`);
+  assert.ok(html.includes(handMath(String.raw`A\xrightarrow{f}B`)));
+  assert.ok(html.includes(handMath(String.raw`A\rightarrowtail B`)));
+  assert.doesNotMatch(html, /math-error|graphic-placeholder/);
+});
+
+test('a diagrams.sty cell with an arrow next to an object is drawn as maths, not as source', () => {
+  const { html } = realMath(String.raw`\usepackage{diagrams}\begin{document}
+\begin{diagram} & X \rTo^{f} & Y & \rTo^{g} Z & \end{diagram}\end{document}`);
+  assert.doesNotMatch(html, /math-error|graphic-placeholder/);
+  assert.ok(html.includes(handMath(String.raw`\displaystyle X \xrightarrow{f}`).replace(/^<span class="katex">/, '')));
+});
+
+test('a paper\'s own environments are written out inside a formula', () => {
+  const { html } = realMath(String.raw`\newenvironment{stackAux}[2]{\setlength{\arraycolsep}{0pt}\begin{array}[#1]{#2}}{\end{array}}
+\newenvironment{stackTL}{\begin{stackAux}{t}{l}}{\end{stackAux}}
+\begin{document}$x = \begin{stackTL} a \\ b \end{stackTL}$\end{document}`);
+  assert.doesNotMatch(html, /math-error/);
+  assert.ok(visible(html).includes(visible(handMath(String.raw`x = \begin{array}{l} a \\ b \end{array}`))));
+});
+
+test('a paper\'s environment in a formula is a group, and its \\ref and token edges are kept', () => {
+  const { html } = realMath(String.raw`\newenvironment{colored}{\color{red}}{}
+\newenvironment{al}{\alpha}{}
+\newenvironment{see}{\text{see \eqref{eq:a}}}{}
+\begin{document}\begin{equation}\label{eq:a}a=b\end{equation}
+$a+\begin{colored}b\end{colored}+c$ and $\begin{al}x\end{al}$ and $\begin{see}\end{see}$\end{document}`);
+  assert.doesNotMatch(html, /math-error|eq:a/);
+  assert.ok(visible(html).includes(visible(handMath(String.raw`a+\begingroup\color{red}b\endgroup+c`))));
+  assert.ok(visible(html).includes(visible(handMath(String.raw`\alpha x`))));
+  // relations keep their spacing across the environment's edges
+  const { html: rel } = realMath(String.raw`\newenvironment{rel}{}{}\begin{document}$A\begin{rel}=\end{rel}B$\end{document}`);
+  assert.ok(visible(rel).includes(visible(handMath('A=B'))));
+});
+
+test('\\scalerel keeps the second object unless starred, and skips a width', () => {
+  const { html } = realMath(String.raw`\begin{document}$\scalerel{X}{Y}$ and $\scalerel*[2ex]{X}{Y}$\end{document}`);
+  assert.doesNotMatch(html, /math-error/);
+  assert.ok(html.includes(handMath(String.raw`{\large X} Y`)));
+  // an operator reference keeps its limits
+  const { html: sum } = realMath(String.raw`\begin{document}\[\scalerel{X}{\sum}_{i=1}^n\]\end{document}`);
+  assert.match(sum, /<munderover>/);
+  assert.ok(html.includes(handMath(String.raw`{\large X}`)));
+});
+
+test('a diagrams.sty cell reads TeX commands: a row break before letters is no arrow', () => {
+  const { html } = realMath(String.raw`\usepackage{diagrams}\begin{document}
+\begin{diagram} A & \rTo & \begin{matrix}1\\dTo\end{matrix} \end{diagram}\end{document}`);
+  assert.doesNotMatch(html, /graphic-placeholder/);
+});
+
+test('a diagrams.sty cell is judged by what its macros expand to', () => {
+  const { html } = realMath(String.raw`\usepackage{diagrams}\newarrow{Dotted}....>
+\newcommand{\object}{\ifmmode B\else\rDotted^f\fi}\begin{document}
+\begin{diagram} A\object & \rTo & C \end{diagram}\end{document}`);
+  assert.doesNotMatch(html, /graphic-placeholder/);
+});
+
+test('a diagrams.sty grid falls back only for arrows it knows, named by KaTeX itself', () => {
+  for (const cell of [String.raw`A\rHeading`, String.raw`A\text{Undefined control sequence: \textbackslash rDotted}`,
+    String.raw`A\textcolor{#cc0000}{\text{\textbackslash rDotted}}`]) {
+    const { html } = realMath(String.raw`\usepackage{diagrams}\newarrow{Dotted}....>\begin{document}
+\begin{diagram} ` + cell + String.raw` & \rTo & B \end{diagram}\end{document}`);
+    assert.doesNotMatch(html, /graphic-placeholder/, cell);
+  }
+});
+
+test('a diagrams.sty probe never replaces the paper\'s own paired delimiter', () => {
+  const { html } = realMath(String.raw`\usepackage{diagrams,mathtools}\DeclarePairedDelimiter{\dTo}{\langle}{\rangle}\begin{document}
+\begin{diagram} A\dTo{x} & \rTo & B \end{diagram}\end{document}`);
+  assert.doesNotMatch(html, /graphic-placeholder/);
+  assert.match(html, /⟨/);
+});
+
+test('a diagrams.sty grid that falls back to source takes back its footnotes', () => {
+  const { html } = realMath(String.raw`\usepackage{diagrams}\newarrow{Dotted}....>\begin{document}
+\begin{diagram} A\footnote{Diagram note} & \rTo & B\rDotted^f \end{diagram}
+Text.\footnote{Visible note}\end{document}`);
+  assert.match(html, /graphic-placeholder/);
+  assert.doesNotMatch(html, /Diagram note<\/|id="fn-2"/);
+  assert.match(html, /id="fnref-1"/);
+  // a label inside the discarded note is gone too
+  const { html: ref } = realMath(String.raw`\usepackage{diagrams}\newarrow{Dotted}....>\begin{document}
+\begin{diagram} A\footnote{Hidden note\label{fn:hidden}} & \rTo & B\rDotted^f \end{diagram}
+See \ref{fn:hidden}.\end{document}`);
+  assert.doesNotMatch(ref, /href="#label-/);
+});
+
+test('a diagrams.sty cell with an arrow that has no inline form keeps the diagram source', () => {
+  for (const cell of [String.raw`\rDotted^f B`, String.raw`B \rDotted^f`, String.raw`B\dotmap{f}`, String.raw`B\optmap`]) {
+    const { html } = realMath(String.raw`\usepackage{diagrams}\newarrow{Dotted}....>\newcommand{\dotmap}[1]{\rDotted^{#1}}
+\newcommand{\optmap}[1][\rDotted^f]{#1}\begin{document}
+\begin{diagram} A & ` + cell + String.raw` \end{diagram}\end{document}`);
+    assert.match(html, /graphic-placeholder/, cell);
+    assert.doesNotMatch(html, /math-error/, cell);
+  }
+});
+
+test('package symbols KaTeX lacks render', () => {
+  const { html } = realMath(String.raw`\begin{document}
+$x \centernot\equiv y$, $\bigtimes_i X_i$, $\bigsqcap_a C$, $a\cdotp b$, $A \longhookrightarrow B$,
+$f\arrowvert_U$, $a \varolessthan b$, $\checked \lightning \mathsection$, $T \agt 1$,
+$\textnormal{\mathversion{bold}$x$}$, $\scalerel*{\Huge K}{\big(}$
+\end{document}`);
+  assert.doesNotMatch(html, /math-error/);
+  assert.ok(html.includes(handMath(String.raw`x \not\equiv y`)));
+  assert.ok(html.includes(handMath(String.raw`T \gtrsim 1`)));
+});
+
 const MACRO_PREAMBLE = String.raw`
 \newcommand{\R}{\mathbb{R}}
 \newcommand{\pair}[2][x]{\langle #1, #2\rangle}
@@ -265,8 +419,8 @@ test('figures and tables get numbered captions', () => {
   assert.match(t, /1\/1/);
 });
 
-test('the sample document renders with KaTeX without warnings', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'examples', 'sample.tex'), 'utf8');
+test('the tour renders with KaTeX without warnings', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'examples', 'tour.tex'), 'utf8');
   const errors = [];
   const r = TeXglass.render(src, {
     renderMath: (tex, displayMode, macros) => {
@@ -280,8 +434,35 @@ test('the sample document renders with KaTeX without warnings', () => {
   });
   assert.deepEqual(errors, []);
   assert.deepEqual(r.warnings, []);
-  assert.match(text(r.html), /Theorem 2\.1 \(Hölder\)/);
-  assert.match(text(r.html), /\(2\.1\)/);
+  const t = text(r.html);
+  assert.match(t, /Theorem 2\.3 \(Stability\)/);
+  assert.match(t, /\(2\.1\)/);
+  // cleveref's [capitalise]: \cref says "Lemma 2.2", as LaTeX does
+  assert.match(t, /inequality \(Lemma 2\.2\)/);
+  // the "Try it" notes (tgonly) show; the PDF-only pointer (tghide) does not
+  assert.match(t, /Try it\./);
+  assert.doesNotMatch(t, /to see notes on what to try/);
+  // the texglass.sty hints the tour shows off
+  assert.match(r.html, /tg-define/);
+  assert.match(r.html, /tg-stepmark/);
+  assert.match(r.html, /tg-uses/);
+  assert.match(r.html, /tg-param/);
+});
+
+test('amsart: an abstract before \\maketitle goes under the title', () => {
+  const doc = (cls) => text(plain(String.raw`\documentclass{${cls}}\title{The Title}
+\begin{document}\begin{abstract}The abstract.\end{abstract}\maketitle\section{One}x\end{document}`).html);
+  assert.match(doc('amsart'), /The Title[\s\S]*The abstract[\s\S]*One/);
+  assert.match(doc('article'), /The abstract[\s\S]*The Title/);
+});
+
+test('cleveref with [capitalise] capitalises \\cref', () => {
+  const doc = (opt) => text(plain(String.raw`\usepackage${opt}{cleveref}
+\newtheorem{lemma}{Lemma}
+\begin{document}\begin{lemma}\label{a}x\end{lemma}See \cref{a}.\end{document}`).html);
+  assert.match(doc('[capitalise]'), /See Lemma 1\./);
+  assert.match(doc('[nameinlink,capitalize]'), /See Lemma 1\./);
+  assert.match(doc(''), /See lemma 1\./);
 });
 
 test('sourceMap marks each top-level block with its range in the original source', () => {
@@ -761,4 +942,451 @@ See \ref{p1}, \ref{p3}, \ref{s4}, \ref{r1}, \ref{r3}.`);
   assert.match(t, /3\.\s*three/); // plain resume keeps the count, not the label
   assert.match(t, /See \(1a\), \(1c\), S4, \(i\), 3\./);
   assert.deepEqual(warnings, []);
+});
+
+// Render with real KaTeX and fail on any formula it cannot draw.
+const strictKatex = (src) => TeXglass.render(src, {
+  renderMath: (t, d, m) => katex.renderToString(t, { displayMode: d, macros: m, throwOnError: true, strict: 'ignore' }),
+});
+const noMathErrors = (html) => assert.doesNotMatch(html, /math-error/);
+
+test('TeX conditionals in text run one branch', () => {
+  const { html } = plain(String.raw`
+\newif\ifdraft
+\newif\iflong \longtrue
+\makeatletter
+\def\pick{\ifx\opt\undefined NONE\else SOME\fi}
+\makeatother
+\begin{document}
+\iffalse hidden \else shown \fi
+\ifdraft DRAFT\else FINAL\fi, \iflong LONG\fi{} \pick; \def\opt{x}\pick{}
+\ifnum 3>2 big\else small\fi, \ifcase 2 zero\or one\or two\else many\fi
+\ifmmode MATH\else TEXT\fi \if@twocolumn TWO\fi \ifpdf PDF\fi
+\end{document}`);
+  const t = text(html);
+  assert.match(t, /shown FINAL, LONG NONE; SOME big, two TEXT PDF/);
+  assert.doesNotMatch(t, /hidden|DRAFT|small|zero|one|many|MATH|TWO/);
+});
+
+test('TeX conditionals in macros run one branch inside formulas', () => {
+  const { html } = strictKatex(String.raw`
+\newif\ifbold
+\def\vect#1{\ifbold\mathbf{#1}\else\vec{#1}\fi}
+\def\sym{\relax\ifmmode\alpha\else$\alpha$\fi}
+\def\opt#1{\ifx\relax#1\relax\emptyset\else#1\fi}
+\makeatletter
+\def\old{\if@compatibility X\else\beta\fi}
+\def\boxsize{\ifdim\wd0>1pt\mathrm{wide}\else\mathrm{narrow}\fi}
+\makeatother
+\begin{document}
+$\vect{v} + \sym + \opt{} + \opt{y} + \old + \boxsize$
+\end{document}`);
+  noMathErrors(html);
+  assert.match(text(html), /narrow/);
+  assert.doesNotMatch(text(html), /wide/);
+});
+
+test('a command KaTeX knows, redefined with TeX internals, keeps its KaTeX meaning', () => {
+  // Scientific WorkPlace's tcilatex: \def\delta{{\Greekmath 010E}}, \Greekmath built from \mathchar
+  const { html } = strictKatex(String.raw`
+\makeatletter
+\def\Greekmath#1#2#3#4{\if@compatibility\mathchar"#1#2#3#4\else\mathchar"#1#2#3#4\fi}
+\def\delta{{\Greekmath 010E}}
+\def\dint{\msi@int\displaystyle\int}
+\def\msi@int#1#2{\futurelet\@nextcs\@int}
+\let\oldcirc=\circ
+\renewcommand{\circ}{\mathchoice
+    {\mathbin{\scriptstyle\oldcirc}}{\mathbin{\scriptstyle\oldcirc}}
+    {\mathbin{\scriptscriptstyle\oldcirc}}{\mathbin{\scriptscriptstyle\oldcirc}}}
+\makeatother
+\begin{document}
+$\delta^{2} + \dint_0^1 f\circ g$
+\end{document}`);
+  noMathErrors(html);
+  assert.match(html, /δ/);
+  assert.match(html, /∘/);
+});
+
+test('macros for half an environment (\\be … \\ee) make the whole environment', () => {
+  const { html } = plain(String.raw`
+\def\beqa{\begin{eqnarray}}
+\def\eeqa{\end{eqnarray}}
+\newcommand{\newcom}{\newcommand}
+\newcom{\be}{\begin{equation}}
+\newcom{\ee}{\end{equation}}
+\def\f{\frac}
+\begin{document}
+p \beqa V=\f{1}{2} \eeqa q
+\be\label{e} x=1 \ee
+See (\ref{e}).
+\end{document}`);
+  const t = text(html);
+  assert.match(t, /\[D:\\begin\{align\*\} V=\\f\{1\}\{2\} \\tag\{1\}\\end\{align\*\}\]\s*q/);
+  assert.match(t, /\[D:x=1\s*\\tag\{2\}\]/);
+  assert.match(t, /See \(2\)\./);
+});
+
+test('text with $…$ in a formula: \\footnote, \\parbox, \\textsc, \\ooalign, \\tag*', () => {
+  const { html } = strictKatex(String.raw`
+\newcommand\preceqdot{\mathrel{\ooalign{$\preceq$\cr\hidewidth\raise0.225ex\hbox{$\cdot\mkern0.5mu$}\cr}}}
+\begin{document}
+\begin{equation} a = b,\footnote{Here $b$ is fixed.} \end{equation}
+$x\preceqdot y$, $\textsc{$\lambda$-terms}$, $\inf\{t;\ \parbox[t]{8em}{done in $t$ steps}\}$
+\[ z \tag*{$\mathsf{R_{ab}}(A)$} \]
+\end{document}`);
+  noMathErrors(html);
+  assert.match(text(html), /Here .* is fixed/);
+});
+
+test('plain TeX in formulas: \\eqno, \\buildrel, \\eqalign, corners after \\left, a space before ^', () => {
+  const { html } = strictKatex(String.raw`
+\newcommand{\fix}{\theta\,}
+\newcommand{\norm}[1]{\left\ulcorner #1\right\urcorner}
+\def\defemb#1#2{\expandafter\def\csname #1\endcsname{\relax\ifmmode #2\else\hbox{$#2$}\fi}}
+\defemb{cP}{{\cal P}}
+\begin{document}
+$\fix^{k}$, $x\,_{n}$, $\norm{t}$, $\cP$, $a \buildrel \rm def \over = b$, $\mspace{3mu} a \shortleftarrow b$
+\[ x = y \eqno(3.1) \]
+$$\eqalign{a&=b\cr c&=d\cr}$$
+$$\displaylines{a\cr b}$$
+regions $\uppercase\expandafter{\romannumeral4}$ and \uppercase\expandafter{\romannumeral2}
+\end{document}`);
+  noMathErrors(html);
+  assert.match(html, /mathrm[^]*IV|>IV</);
+  assert.match(html, /and II/);
+  assert.match(html, /\(3\.1\)/, 'the \\eqno number becomes the equation tag');
+});
+
+test('page sizes and plain TeX spacing leave no sizes in the text; \\centerline and \\newblock', () => {
+  const { html, unknownCommands } = plain(String.raw`
+\textwidth 16cm \oddsidemargin=-0.5in \topmargin -1in
+\begin{document}
+A \vskip 2pt plus 1pt minus 1pt B \hskip-.5\parindent C \kern 3pt D \textheight 20cm E.
+\centerline{Centred line}
+\begin{thebibliography}{9}\bibitem{a} X. \newblock Title.\end{thebibliography}
+\end{document}`);
+  assert.doesNotMatch(text(html), /\d(cm|pt|in)|plus|minus/);
+  assert.match(html, /class="center"[^>]*>Centred line/);
+  assert.deepEqual(unknownCommands, []);
+});
+
+test('listings leave percent signs, dollar signs and braces in code', () => {
+  const source = String.raw`\newtcblisting{example}{listing only}
+\begin{document}
+\lstinline[language=sh]|echo "$item" 100%| and \verb|a%b| and \lstinline{x%y}.
+\begin{example}
+  echo "$value" 42% {unmatched
+  \alpha
+\end{example}
+After the listing, $x+1$.
+\end{document}`;
+  const { html, blocks } = TeXglass.render(source, {
+    sourceMap: true,
+    renderMath: (tex) => katex.renderToString(tex),
+  });
+  assert.match(html, /<code>echo &quot;\$item&quot; 100%<\/code> and <code>a%b<\/code> and <code>x%y<\/code>\./);
+  assert.match(html, /<pre class="verbatim"><code>  echo &quot;\$value&quot; 42% \{unmatched\n  \\alpha<\/code>/);
+  assert.match(html, /After the listing/);
+  assert.equal((html.match(/class="katex"/g) || []).length, 1);
+  const listing = blocks.find((block) => block.includes('<pre'));
+  const [, start] = /data-s="(\d+)"/.exec(listing);
+  assert.equal(Number(start), source.indexOf('\\begin{example}'));
+});
+
+test('dashboard math renders braced delimiters, physics matrices and shifted TeX boxes', () => {
+  const { html } = strictKatex(String.raw`
+\def\shift{\lower\boxheight\hbox{$+$}}
+\font\smallSans=cmss8 scaled\magstep1
+\begin{document}
+\begin{equation}\label{display}
+\pmqty{a & b \\ c & d} \Bigg{|} f(x)$$
+$$\EuScript{F}\sp 2 \shift \mbox{\smallSans text}
+\end{equation}
+See \eqref{display}.
+\end{document}`);
+  noMathErrors(html);
+  assert.match(html, /class="ref"[^>]*>\(1\)<\/a>/);
+  assert.match(html, /text/);
+  assert.match(html, /<mtable/);
+});
+
+test('dashboard formulas preserve scripts, delimiters and citations inside math', () => {
+  const { html } = strictKatex(String.raw`
+\DeclareMathOperator{\op}{\hspace{-0.2em}^{\mathsf{op}}}
+\newcommand{\restr}[1]{\left.\kern-\nulldelimiterspace #1\right|}
+\begin{document}
+$x\, '$, $X\op$, $\restr{f}$ and $\text{see \cite[Ch.~2]{ref}}$.
+$\arraycolsep=1.5pt\begin{array}{c}a\\
+% blank lines before an inner math shift
+
+\text{for $b$}\end{array}$.
+\begin{thebibliography}{9}\bibitem{ref} A reference.\end{thebibliography}
+\end{document}`);
+  noMathErrors(html);
+  assert.match(text(html), /see\s*\[1,\s*Ch/);
+  assert.match(html, /<mtable/);
+});
+
+test('proof.sty and mathpartir rules render their premises and conclusions', () => {
+  const { html } = strictKatex(String.raw`
+\def\infer{\@infer}
+\def\@infer#1#2{\global\setbox0=\hbox{#2}}
+\def\mpr@inferrule#1#2{\setbox0=\hbox{#1}}
+\let\inferrule\mpr@inferrule
+\begin{document}
+$\infer[\text{rule}]{C}{A & B}$
+\begin{mathpar}
+\inferrule{P \\ Q}{R} \and \inferrule{H}{I}
+\end{mathpar}
+\end{document}`);
+  noMathErrors(html);
+  assert.equal((html.match(/<mfrac>/g) || []).length, 3);
+});
+
+test('plain TeX Cyrillic fonts (\\font\\cs=wncyr10) and amsmath \\sideset render', () => {
+  const { html } = strictKatex(String.raw`
+\font\cyr=wncyr10
+\newcommand{\Sha}{\text{\cyr SH}}
+\begin{document}
+The group $\Sha(E/K)$ and {\cyr Shch} in text.
+$$\sideset{}{^\ast}\sum_{n\le N} a_n \qquad \sideset{_a}{'}\prod_k b_k$$
+\end{document}`);
+  noMathErrors(html);
+  assert.doesNotMatch(html, /color:#cc0000/); // no undefined commands
+  const t = text(html);
+  assert.match(t, /Ш/);
+  assert.match(t, /Щ in text/);
+  assert.match(html, /∗/);
+});
+
+test('\\thanks in the title gets a symbol, not a number; affiliations after \\\\ are separate lines', () => {
+  const { html } = strictKatex(String.raw`\title{On Widgets}
+\author{Ann Smith$^{1}$\thanks{Funded by a made-up grant.}\\[6pt]
+\small $^1$Department of Widgets,\\[-2pt] \small Some Town \and Bob Jones\thanks{Also funded.}}
+\begin{document}
+\maketitle
+Text\footnote{The first real note.} and $x\footnote{A note in math.}$.
+\end{document}`);
+  noMathErrors(html);
+  const marks = (html.match(/<sup class="fn"><a [^>]*>([^<]*)<\/a><\/sup>/g) || []).map((m) => />([^<]*)<\/a>/.exec(m)[1]);
+  assert.deepEqual(marks, ['∗', '†', '1']); // the math note is a KaTeX superscript
+  assert.match(html, /<li id="fn-1" class="fn-symbol" data-mark="∗">Funded/);
+  assert.match(html, /<li id="fn-3" value="1">The first real note/);
+  assert.match(html, /<li id="fn-4" value="2">A note in math/);
+  const author = /<span class="author">(.*?)<\/span><span class="author">/.exec(html)[1];
+  assert.equal((author.match(/class="affil"/g) || []).length, 2);
+  assert.match(text(author), /Department of Widgets,/);
+  assert.doesNotMatch(text(author), /\[6pt\]|\[-2pt\]/);
+});
+
+test('a section title with a reference makes a contents entry without a link inside', () => {
+  const { toc } = strictKatex(String.raw`\begin{document}
+\begin{equation}\label{e1} a=b \end{equation}
+\subsection{How \texorpdfstring{\eqref{e1}}{(1)} is used}
+\end{document}`);
+  const entry = toc.find((t) => /How/.test(t.title));
+  assert.doesNotMatch(entry.title, /<a\b/);
+  assert.match(text(entry.title), /How \(1\) is used/);
+});
+
+test('\\fontsize{size}{skip} prints nothing, in the title or in the text', () => {
+  const { html } = plain(String.raw`\title{\fontsize{20}{24}\selectfont\bfseries Big title}\begin{document}\maketitle
+Some {\fontsize{9pt}{11pt}\selectfont small} words.\end{document}`);
+  assert.doesNotMatch(text(html), /20|24|9pt|11pt/);
+  assert.match(text(html), /Big title/);
+  assert.match(text(html), /Some small words\./);
+});
+
+test('math array spans preserve the cell content and following columns', () => {
+  const { html } = strictKatex(String.raw`
+\[\begin{array}{ccc}\multicolumn{2}{c}{x} & y\\ a & b & c\end{array}\]
+$\begin{array}{ccc}\multicolumn{2}{r}{z} & w\end{array}$`);
+  noMathErrors(html);
+  assert.match(html, /<td colspan="2" style="text-align:center">[^]*?data-tex="x"/);
+  const cells = [...html.matchAll(/<mtd[^>]*>(.*?)<\/mtd>/g)].map((m) => m[1]);
+  assert.equal(cells.length, 3);
+  assert.doesNotMatch(cells[0], /<mi>/);
+  assert.match(cells[1], /<mi>z<\/mi>/);
+  assert.match(cells[2], /<mi>w<\/mi>/);
+});
+
+test('bare alignment rows and Plain TeX aligned commands render inside displays', () => {
+  const { html } = strictKatex(String.raw`
+\[ a &:=& b\\ c &:=& d \]
+\begin{equation}\aligned x &= y\\ z &= 1 \endaligned \end{equation}`);
+  noMathErrors(html);
+  assert.equal((html.match(/<mtable rowspacing=/g) || []).length, 2);
+});
+
+test('text subscripts, upright operators, old Fraktur fonts and accent aliases render in formulas', () => {
+  const { html } = strictKatex(String.raw`
+\def\log{\mathop{\text{\upshape log}}}
+\def\frak#1{\hbox{\eufm#1}}
+$p\textsubscript{NMT}$, $\text{A\textsubscript{0}}$, $\log x$,
+$\frak{g} + \Tilde{\gamma} + \Bar{D} + \ifstrempty{}{u}{v}$.`);
+  noMathErrors(html);
+  assert.match(html, /<msub>/);
+  assert.match(html, /mathvariant="fraktur"/);
+  assert.match(html, /<mi>u<\/mi>/);
+});
+
+// KaTeX with throwOnError, so a formula it cannot read fails the test
+const strict = (src, options) => {
+  const warn = console.warn;
+  console.warn = () => {}; // KaTeX has no metrics for some text glyphs (·)
+  try {
+    return TeXglass.render(src, Object.assign({
+      renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+    }, options));
+  } finally {
+    console.warn = warn;
+  }
+};
+const mathErrors = (html) => (html.match(/class="math-error"[^>]*title="[^"]*"/g) || []);
+const redMacros = (html) => (html.match(/color:#cc0000[^>]*>[^<]*/g) || []).map((m) => m.replace(/.*>/, ''));
+
+test('plain TeX rules, boxes and hand-drawn letters in formulas', () => {
+  const { html } = strict(String.raw`
+\newcommand{\restr}{\mathbin{\vrule height 1.6ex depth 0pt width 0.13ex\vrule height 0.13ex depth 0pt width 1.3ex}}
+\def\K{{\mathchoice {\setbox0=\hbox{$\displaystyle\rm K$}\hbox{\hbox
+to0pt{\kern0.4\wd0\vrule height0.9\ht0\hss}\box0}}
+{\setbox0=\hbox{$\textstyle\rm K$}\hbox{\hbox to0pt{\kern0.4\wd0\vrule height0.9\ht0\hss}\box0}}
+{\setbox0=\hbox{$\scriptstyle\rm K$}\hbox{\hbox to0pt{\kern0.4\wd0\vrule height0.9\ht0\hss}\box0}}
+{\setbox0=\hbox{$\scriptscriptstyle\rm K$}\hbox{\hbox to0pt{\kern0.4\wd0\vrule height0.9\ht0\hss}\box0}}}}
+\def\wave#1{\setbox1=\hbox{$#1$}\hbox to\wd1{\hfil$\sim$\hfil}}
+{\catcode${'`'}\^^M=\active\gdef\eolpar{\catcode${'`'}\^^M=\active\let^^M=\par}}
+\def\code{\eolpar\tt}
+\begin{document}
+$\mu \restr A$, $\K^n$, $\wave{y}$, $\code f$ and $\vrule\,x$.
+\[ M = \left[\begin{array}{cc} 0&1\\ \noalign{\medskip}1&0 \end{array}\right] \]
+\end{document}`);
+  assert.deepEqual(mathErrors(html), []);
+  assert.deepEqual(redMacros(html), []);
+  // the two rules of the restriction sign, 0.13ex wide and 1.3ex long
+  assert.match(html, /border-right-width:0\.056em;border-top-width:0\.69em/);
+  assert.match(html, /border-right-width:0\.56em;border-top-width:0\.056em/);
+  // the hand-drawn K is the blackboard K
+  assert.match(html, /mathbb\{K\}|<span class="mord mathbb">K<\/span>/);
+});
+
+test('figures, tables and text environments inside formulas', () => {
+  const { html } = strict(String.raw`
+\newcommand{\pic}[1]{\includegraphics[height=1em]{#1}}
+\begin{document}
+\[ x = \raisebox{-0.5\height}{\includegraphics[height=2cm]{fig/a.png}} + \vcenter{\hbox{\includegraphics[width=1cm, angle=0]{b.png}}} + \pic{c.png} \]
+\[ \begin{tabular}{|c|c|} \hline \multicolumn{1}{l|}{} & $y_j$ \\ \hline $x_i$ & sum $z$ \\ \hline \end{tabular} \]
+\[ \begin{small} \begin{matrix} a & b \end{matrix} \end{small} \quad \text{\ensuremath{\vec\psi=}} \frac{\text{cells·mL}}{\text{day}} \]
+\end{document}`, { resolveImage: (p) => 'img/' + p });
+  assert.deepEqual(mathErrors(html), []);
+  assert.deepEqual(redMacros(html), []);
+  const figures = html.match(/<span class="mord tg-math-figure"><img class="graphic" src="img\/[^"]*"/g) || [];
+  assert.deepEqual(figures.map((f) => f.replace(/.*src="|"$/g, '')), ['img/fig/a.png', 'img/b.png', 'img/c.png']);
+  assert.match(html, /style="height:5\.691em"/); // height=2cm in em of a 10pt font
+  assert.doesNotMatch(html, /class="mord rule"/); // every marker swapped
+  // the tabular's cells: text, with the maths in it
+  assert.match(html, /sum/);
+  assert.doesNotMatch(html.replace(/data-tex="[^"]*"/g, ''), /tabular|multicolumn/);
+  assert.match(html, /<mtext>cells·<\/mtext>/);
+});
+
+test('references, proof marks and breaks reached through macros inside formulas', () => {
+  const { html } = strict(String.raw`
+\def\see#1{(see \eqref{#1})}
+\begin{document}
+\begin{equation}\label{first} a = b \end{equation}
+\begin{align*} a &= b \displaybreak[0] \\ c &= d \text{ \see{first}} \hspace*{\fill} \tag*{\qed} \end{align*}
+$\i^2 = -1$ and $\adjustbox{scale=0.5}{$y$}$.
+\end{document}`);
+  assert.deepEqual(mathErrors(html), []);
+  assert.deepEqual(redMacros(html), []);
+  assert.match(text(html), /\(see[\s\u00a0]*\(1\)\)/);
+});
+
+test('box registers stay in their formula and group; \\box empties, \\copy keeps', () => {
+  const draw = (src) => text(strict(`\\begin{document}\n${src}\n\\end{document}`).html);
+  assert.match(draw(String.raw`$\setbox87=\hbox{Q}\copy87\copy87$`), /QQ/);
+  assert.doesNotMatch(draw(String.raw`$\setbox87=\hbox{Q}\box87\box87$`), /QQ/);
+  // nothing left over from another formula or document
+  assert.doesNotMatch(draw(String.raw`$\copy87 R$`), /Q/);
+  // a group's assignment ends with the group
+  assert.match(draw(String.raw`$\setbox5=\hbox{A}{\setbox5=\hbox{B}}\copy5$`), /A/);
+});
+
+test('only the hand-drawn-letter idiom and setup-only macros are replaced', () => {
+  const { html } = strict(String.raw`
+\def\decorated{\setbox0=\hbox{$A$}\box0\vrule width0.5pt + B}
+\def\printed{\ifmmode X\else\catcode92=12\fi}
+\newcommand{\includegraphics}[1]{\boxed{#1}}
+\begin{document}
+$\decorated$ and $\printed+Y$ and $\includegraphics{Q}$
+\end{document}`);
+  assert.deepEqual(mathErrors(html), []);
+  const t = text(html);
+  assert.match(t, /\+B/);
+  assert.doesNotMatch(html, /mathbb/);
+  assert.match(t, /X\+Y/);
+  assert.match(html, /boxed|fbox/);
+  assert.doesNotMatch(html, /tg-math-figure/);
+});
+
+test('tabular cells keep their groups; macro references report misses; tinted rules stay rules', () => {
+  const { html } = strict(String.raw`
+\def\see#1{\eqref{#1}}
+\begin{document}
+\[ \begin{tabular}{l} \textbf{value $x^2$} \end{tabular} \]
+$\see{missing}$ and $\includegraphics{a.png}$ and $\textcolor{#a60000}{\rule{1em}{1em}}$
+\end{document}`, { sourceMap: true, resolveImage: (p) => p });
+  assert.deepEqual(mathErrors(html), []);
+  assert.match(html, /data-math-ref-missing="missing"/);
+  assert.equal((html.match(/tg-math-figure/g) || []).length, 1);
+});
+
+test('a box read in a group stays empty; a rule sized by a letter stays a rule; tables in inline maths; tinted rules of an image size', () => {
+  const draw = (src, options) => strict(`\\begin{document}\n${src}\n\\end{document}`, options).html;
+  assert.doesNotMatch(text(draw(String.raw`$\setbox6=\hbox{Q}{\box6}\copy6$`)), /QQ/);
+  assert.match(text(draw(String.raw`$\setbox6=\hbox{Q}{\setbox6=\hbox{R}\box6}\copy6$`)), /RQ/);
+  const rule = draw(String.raw`\def\justrule{\setbox0=\hbox{$A$}\hbox to0pt{\vrule height0.8\ht0\hss}}
+$\justrule$`);
+  assert.doesNotMatch(rule, /mathbb/);
+  const inline = draw(String.raw`$\begin{tabular}{l}$x$\end{tabular}$`);
+  assert.deepEqual(mathErrors(inline), []);
+  assert.equal((inline.match(/class="katex"/g) || []).length, 1);
+  const tinted = draw(String.raw`$\includegraphics[width=1em,height=1em]{a.png}+\textcolor{#a60000}{\rule{1em}{1em}}$`, { resolveImage: (p) => p });
+  assert.equal((tinted.match(/tg-math-figure/g) || []).length, 1);
+  assert.match(tinted, /class="mord rule" style="color:#a60000/);
+});
+
+test('the formula scanner skips \\verb and only closed tables; bare hex colours are kept apart from image markers', () => {
+  const draw = (src, options) => strict(`\\begin{document}\n${src}\n\\end{document}`, options).html;
+  const verb = draw(String.raw`$x^{\text{$a$}}\verb|\begin{tabular}|$ after`);
+  assert.equal((verb.match(/class="katex"/g) || []).length, 1);
+  const spaced = draw(String.raw`$\begin {tabular}{l}$x$\end {tabular}$`);
+  assert.equal((spaced.match(/class="katex"/g) || []).length, 1);
+  // a colour the paper writes without #, as KaTeX allows, is never a marker's
+  const src = String.raw`$\includegraphics[width=1em,height=1em]{a.png}+\textcolor{\shadecolor}{\rule{1em}{1em}}$`;
+  const first = draw(`\\def\\shadecolor{000000}\n${src}`, { resolveImage: (p) => p });
+  const marker = /mathcolor="#([0-9a-f]{6})"/.exec(first)[1]; // the image marker's colour for this formula
+  const tinted = draw(`\\def\\shadecolor{${marker}}\n${src}`, { resolveImage: (p) => p });
+  assert.equal((tinted.match(/tg-math-figure/g) || []).length, 1);
+  assert.match(tinted, new RegExp(`class="mord rule" style="color:#${marker}`));
+});
+
+test('\\verb in formulas: closed on its own line only, and literal inside a table', () => {
+  const draw = (src) => strict(`\\begin{document}\n${src}\n\\end{document}`).html;
+  const live = draw('$x\\verb|bad$.\nLater $y$ and $\\verb|ok|$.');
+  assert.ok((live.match(/class="katex"/g) || []).length >= 2, 'the later formulas still render');
+  assert.match(text(live), /Later/);
+  const table = draw(String.raw`$\begin{tabular}{ll}\verb|\end{tabular}| & $x$\end{tabular}$`);
+  assert.deepEqual(mathErrors(table), []);
+  assert.equal((table.match(/class="katex"/g) || []).length, 1);
+});
+
+test('\\verb* takes a letter delimiter; \\\\ before the text verb stays a row break', () => {
+  const draw = (src) => strict(`\\begin{document}\n${src}\n\\end{document}`).html;
+  const starred = draw(String.raw`$\begin{tabular}{ll}\verb*A\end{tabular}A & $x$\end{tabular}$`);
+  assert.deepEqual(mathErrors(starred), []);
+  assert.equal((starred.match(/class="katex"/g) || []).length, 1);
+  const rows = draw(String.raw`$\begin{tabular}{l} first\\verb|text|\\second \end{tabular}$`);
+  assert.deepEqual(mathErrors(rows), []);
+  assert.match(rows, /<mtr>(?:(?!<mtr>)[\s\S])*<mtr>(?:(?!<mtr>)[\s\S])*<mtr>/); // three rows
 });

@@ -1,6 +1,6 @@
 {
   "name": "texglass",
-  "version": "0.1.0",
+  "version": "1.1.2",
   "description": "Convert LaTeX papers to HTML in pure JavaScript: math, numbered theorems with working references, TikZ, bibliography. Library and CLI, with an optional interactive reader page.",
   "license": "PolyForm-Noncommercial-1.0.0",
   "author": "Khoa Le",
@@ -34,15 +34,19 @@
     "src/bib.js",
     "src/tikz.js",
     "src/export.js",
+    "src/epub.js",
     "src/diagrams.js",
     "src/popover.js",
     "src/scroll.js",
     "src/find.js",
     "src/copytex.js",
     "src/insight.js",
+    "src/pick.js",
     "src/cite.js",
     "src/reader.js",
-    "styles.css"
+    "styles.css",
+    "latex/texglass.sty",
+    "latex/AI-PROMPT.md"
   ],
   "scripts": {
     "start": "node bin/serve.js",

@@ -154,7 +154,7 @@
   // ---------------------------------------------------------------------------
 
   // Not part of the reading text: MathML copies of formulas, buttons, notes.
-  const SKIP = '.katex-mathml, .fold-toggle, .mnote, .sync-mark, .tg-margin, script, style, textarea';
+  const SKIP = '.katex-mathml, .fold-toggle, .mnote, .sync-mark, .tg-margin, .pick-sheet, .pick-memo, script, style, textarea';
   const BLOCKISH = 'p, li, h1, h2, h3, h4, h5, h6, div, figcaption, td, th, dd, dt, blockquote, pre, figure, .math-display, .katex-display';
   const isSpace = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f' || c === ' ';
 
@@ -274,6 +274,7 @@
 
   const ICONS = {
     note: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h10v7l-3.5 4H3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M9.5 13.5v-4H13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.5 5.5h5M5.5 8h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    pin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5h4l-.6 4.2 2.6 2.6v1.2H4V8.3l2.6-2.6z M8 9.5V14.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>',
     trash: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>',
     edit: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.6L10.5 3.5l2 2-6.9 6.9z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   };
@@ -1018,6 +1019,7 @@
       paintHighlights();
       build();
       if (opts.save) opts.save(list.map((a) => Object.assign({}, a)));
+      if (opts.onPins) opts.onPins();
     }
 
     function anchorFor(start, end) {
@@ -1048,6 +1050,7 @@
     bar.setAttribute('aria-label', 'Highlight');
     bar.innerHTML = COLORS.map((c) => `<button type="button" class="tg-swatch" data-color="${c}" style="--sw: var(--tg-hl-${c})" aria-label="Highlight ${c}" title="Highlight ${c}"></button>`).join('') +
       `<button type="button" class="tg-hlbar-note" aria-label="Add a note" title="Add a note">${ICONS.note}</button>` +
+      `<button type="button" class="tg-hlbar-pin" aria-pressed="false" aria-label="Pin this text" title="Pin this text: it joins the Pinned list in the toolbar, to come back to">${ICONS.pin}</button>` +
       `<button type="button" class="tg-hlbar-del" aria-label="Remove highlight" title="Remove highlight">${ICONS.trash}</button>`;
     pane.appendChild(bar);
     let barFor = null; // { start, end } of a selection, or { id } of a highlight
@@ -1077,6 +1080,11 @@
     function showBar(rect, target) {
       barFor = target;
       bar.classList.toggle('tg-hlbar-existing', !!target.id);
+      const pinOn = !!(target.id && byId(target.id) && byId(target.id).pin);
+      const pinB = bar.querySelector('.tg-hlbar-pin');
+      pinB.setAttribute('aria-pressed', String(pinOn));
+      pinB.setAttribute('aria-label', pinOn ? 'Unpin this text' : 'Pin this text');
+      pinB.title = pinOn ? 'Pinned: click to unpin (the highlight stays)' : 'Pin this text: it joins the Pinned list in the toolbar, to come back to';
       bar.hidden = false;
       const p = pane.getBoundingClientRect();
       const w = bar.offsetWidth;
@@ -1175,6 +1183,14 @@
         hideBar();
         changed();
         edit(a.id, true);
+      } else if (b.classList.contains('tg-hlbar-pin')) {
+        // a pinned passage is a highlight (yellow unless it has a colour) marked pin: it syncs with the notes
+        if (!a) a = add(target.start, target.end, { color: 'yellow', pin: true });
+        else if (a.pin) delete a.pin;
+        else a.pin = true;
+        win.getSelection().removeAllRanges();
+        hideBar();
+        changed();
       } else if (b.classList.contains('tg-hlbar-del') && a) {
         hideBar();
         remove(a.id);
@@ -1643,6 +1659,7 @@
       list = Array.isArray(next) ? next.filter((a) => a && typeof a.id === 'string' && a.anchor && a.kind !== 'check') : [];
       editing = null;
       refresh();
+      if (opts.onPins) opts.onPins();
     }
 
     function setStudy(on) {
@@ -1658,8 +1675,152 @@
       return list.map((a) => Object.assign({}, a));
     }
 
+    /** The passages pinned from the selection bar: [{ id, quote, placed }] in the order of the text. */
+    function pinnedTexts() {
+      const out = list.filter((a) => a.pin && a.anchor && a.anchor.quote).map((a) => ({ id: a.id, quote: a.anchor.quote, placed: placed.has(a.id), at: placed.has(a.id) ? placed.get(a.id).start : Infinity }));
+      return out.sort((x, y) => x.at - y.at).map(({ id, quote, placed: p }) => ({ id, quote, placed: p }));
+    }
+    /** Scroll to a note or highlight by its id, and light it up; false if it is not in the text. */
+    function goTo(id) {
+      const a = byId(id);
+      const at = a && placed.get(id);
+      const r = at && rangeOf(at.start, at.end);
+      if (!r) return false;
+      const t = { kind: 'mine', key: id, note: a, range: r };
+      current = { key: id, scroll: null };
+      const target = { getBoundingClientRect: () => rectOf(t) || { top: 0, height: 0 } };
+      if (win.TeXglassScroll) win.TeXglassScroll.to(pane, target, { align: 'center', smooth: true });
+      else {
+        const rr = target.getBoundingClientRect();
+        const p = pane.getBoundingClientRect();
+        pane.scrollTop += rr.top + rr.height / 2 - (p.top + pane.clientHeight / 2);
+      }
+      pulse(t);
+      return true;
+    }
+    /**
+     * The paragraphs (or list items, displays…) holding pinned passages, for
+     * "Show only these" (src/pick.js) to keep in view.
+     */
+    function blockAt(at) {
+      const r = at && rangeOf(at.start, at.end);
+      if (!r) return null;
+      let n = r.startContainer;
+      if (n.nodeType !== 1) n = n.parentElement;
+      const el = n && (n.closest('p, li, blockquote, pre, .math-display, figure, table, h1, h2, h3, h4, h5, h6, header') || n.closest('.theorem, .proof'));
+      return el && doc.contains(el) ? el : null;
+    }
+    const BLOCKS = 'p, li, blockquote, pre, .math-display, figure, table, h1, h2, h3, h4, h5, h6, header';
+    /**
+     * Every block a passage runs through, in order: one paragraph, or all of
+     * them when the selection spanned several (the outermost blocks, so an item
+     * comes whole, not paragraph by paragraph inside it).
+     */
+    function blocksAt(at) {
+      const first = blockAt(at);
+      const r = at && rangeOf(at.start, at.end);
+      if (!r) return first ? [first] : [];
+      let c = r.commonAncestorContainer;
+      if (c && c.nodeType !== 1) c = c.parentElement;
+      if (!c || (first && (first === c || first.contains(c)))) return first ? [first] : [];
+      const ends = (el) => {
+        // a selection that stops right at the start of a block does not take it
+        if (!el.contains(r.endContainer)) return false;
+        const pre = page.createRange();
+        pre.setStart(el, 0);
+        pre.setEnd(r.endContainer, r.endOffset);
+        return !pre.toString().trim();
+      };
+      let els = Array.from(c.querySelectorAll(BLOCKS)).filter((el) => r.intersectsNode(el) && !el.closest(SKIP) && !ends(el));
+      els = els.filter((el) => !els.some((o) => o !== el && o.contains(el)));
+      if (first && !els.some((el) => el === first || el.contains(first))) els.unshift(first);
+      return els.filter((el) => doc.contains(el));
+    }
+    function pinnedTextEls() {
+      const out = [];
+      for (const a of list) {
+        if (!a.pin) continue;
+        for (const el of blocksAt(placed.get(a.id))) if (!out.includes(el)) out.push(el);
+      }
+      return out;
+    }
+
+    // --- pinned text in a shared view (src/share.js) ---
+    const SHARE_QUOTE = 400; // longer passages are shared by their start
+    const SHARE_CONTEXT = 16;
+    /** The pinned passages as short anchors { q, a, b } (quote, text before, text after), to put in a link; id: the note's. */
+    function sharedTexts() {
+      const out = [];
+      for (const a of list) {
+        if (!a.pin || !a.anchor || !a.anchor.quote) continue;
+        out.push({ id: a.id, q: a.anchor.quote.slice(0, SHARE_QUOTE), a: (a.anchor.prefix || '').slice(-SHARE_CONTEXT), b: a.anchor.quote.length > SHARE_QUOTE ? '' : (a.anchor.suffix || '').slice(0, SHARE_CONTEXT) });
+      }
+      return out;
+    }
+    const findShared = (t) => (t && t.q ? locate(getIndex().text, { quote: String(t.q), prefix: String(t.a || ''), suffix: String(t.b || '') }, null) : null);
+    /** The paragraphs (or items, displays…) that hold these shared passages. */
+    function textElsFor(texts) {
+      const out = [];
+      for (const t of texts || []) {
+        for (const el of blocksAt(findShared(t))) if (!out.includes(el)) out.push(el);
+      }
+      return out;
+    }
+    /** Pin these shared passages here too (those not pinned already): the number pinned. ids (an array) gets each one's note id. */
+    function pinTexts(texts, ids) {
+      let n = 0;
+      (texts || []).forEach((t, i) => {
+        const at = findShared(t);
+        if (!at || at.end <= at.start) return;
+        const same = list.find((a) => { const p = placed.get(a.id); return p && p.start === at.start && p.end === at.end; });
+        if (same) {
+          if (ids) ids[i] = same.id;
+          if (!same.pin) { same.pin = true; n++; }
+          return;
+        }
+        const a = add(at.start, at.end, { color: 'yellow', pin: true });
+        if (ids && a) ids[i] = a.id;
+        n++;
+      });
+      if (n) changed();
+      return n;
+    }
+    /** Pin exactly these passages (by id; for a pin set): the others are unpinned, their highlights stay. */
+    function setPinnedTexts(ids) {
+      const want = new Set(ids || []);
+      let n = 0;
+      for (const a of list) {
+        if (!a.anchor || !a.anchor.quote) continue;
+        const on = want.has(a.id);
+        if (!!a.pin === on) continue;
+        if (on) a.pin = true;
+        else delete a.pin;
+        n++;
+      }
+      if (n) changed();
+      return n;
+    }
+    /** Unpin a passage (its highlight stays). */
+    function unpinText(id) {
+      const a = byId(id);
+      if (!a || !a.pin) return;
+      delete a.pin;
+      changed();
+    }
+
     return {
       refresh, setAnnotations, setStudy, layout, notes,
+      pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts,
+      /** The ids of the pinned passages. */
+      pinnedTextIds: () => list.filter((a) => a.pin && a.anchor && a.anchor.quote).map((a) => a.id),
+      /** The paragraph (or item, display…) holding one passage, by its id. */
+      textElOf: (id) => blockAt(placed.get(id)),
+      /** Every block a passage runs through (several when it spans paragraphs), by its id. */
+      textElsOf: (id) => blocksAt(placed.get(id)),
+      /** A passage by its id, pinned or not: { id, quote, placed } (null: none with a quote). */
+      textOf: (id) => { const a = byId(id); return a && a.anchor && a.anchor.quote ? { id, quote: a.anchor.quote, placed: placed.has(id) } : null; },
+      /** Pinned text in a shared view: anchors to put in a link, the blocks they are in, pin them here. */
+      sharedTexts, textElsFor, pinTexts,
       /** The margin's width in px (null: automatic). */
       setWidth: (w) => setUserW(w > 0 ? w : null, false),
       /** Fold the margin away (true) or bring it back. */

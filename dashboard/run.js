@@ -73,11 +73,15 @@ async function route(context, id, src) {
   });
 }
 
-// Counts DOM changes, so the run can wait until the page has settled.
+// Counts changes to the rendered paper, so the run can wait until it has settled.
+// Only the preview counts: status messages and toolbar buttons that change on
+// timers would otherwise add their delays to the paper's load time.
 const SETTLE = () => {
   window.__changed = performance.now();
-  new MutationObserver(() => { window.__changed = performance.now(); })
-    .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  const watch = new MutationObserver((records) => {
+    if (records.some((r) => r.target.closest && r.target.closest('#preview') || (r.target.parentElement && r.target.parentElement.closest('#preview')))) window.__changed = performance.now();
+  });
+  watch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 };
 
 async function renderOne(browser, paper, src, timeoutMs, shots) {
@@ -129,7 +133,11 @@ async function renderOne(browser, paper, src, timeoutMs, shots) {
     Object.assign(raw, seen);
     // Text commands the converter skipped are not on the page; render the source again to list them.
     const unknown = await withTimeout(page.evaluate(() => {
-      try { return TeXglass.render(document.getElementById('source').value).unknownCommands || []; } catch (e) { return []; }
+      // the open paper's source, from the viewer's API (the old #source box went with Split mode)
+      try {
+        const src = window.TeXglassViewer ? window.TeXglassViewer.source() : document.getElementById('source').value;
+        return TeXglass.render(src).unknownCommands || [];
+      } catch (e) { return []; }
     }), 30000);
     if (Array.isArray(unknown)) raw.warnings = raw.warnings.concat(unknown.map((c) => `Unknown command ${c}.`));
     if (shots) await withTimeout(page.screenshot({ path: path.join(shots, paper.id.replace(/\//g, '_') + '.png'), fullPage: false }), 15000);

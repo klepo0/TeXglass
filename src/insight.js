@@ -9,10 +9,11 @@
  *   - a notation index: the paper's macros and defined symbols, with first uses,
  *     arranged by section, by kind or A–Z, searchable by symbol or meaning, with
  *     the symbols of the section being read at the top (side panel);
- *   - "What does this use?": a button by each result's heading lights up the
- *     results it rests on (or that rest on it) in the text and fades the rest.
+ *   - "What does this use?": a button by each result's heading shows only the
+ *     results it rests on (or that rest on it), as a temporary pin set in Show
+ *     only these (the host's picker, src/pick.js); the reader's own pins stay.
  *     While it is on, a map on show (side panel or larger map) lights up the
- *     same results, and picking a result on the map moves the light to it.
+ *     same results, and picking a result on the map moves the view to it.
  *
  * None of this runs while a document renders. Everything is read from the
  * page the first time it is needed, kept until the page changes
@@ -27,8 +28,9 @@
  *     notationOrder: 'section',            // how the index is arranged: 'section' | 'kind' | 'az'
  *     onNotationOrder(order) { ... },      // the reader picked another arrangement (to keep it)
  *     statusOf(el) { ... },                // optional: reading progress { s, q } (src/progress.js)
- *     print() { ... },                     // optional: a Print button on the "What does this use?" bar
- *     onFocusStart() { ... },              // optional: "What does this use?" starts lighting up
+ *     picker,                              // the host's TeXglassPick (or a function returning it):
+ *                                          //   "What does this use?" shows in it (no picker: no button)
+ *     onEditSearch(q) { ... },             // optional: "Change search" on a search by use
  *   });
  *   insight.setDefinitions(result.defs);   // after each render: the paper's macros
  *   insight.invalidate();                  // after the page changed
@@ -36,7 +38,7 @@
  *   insight.setNotationOrder('kind');      // arrange the notation index
  *   insight.toggleMap();                   // open or close the larger map (also the M key)
  *   insight.usedByNote(target);            // "Used in …" for the reference popover, or null
- *   insight.focus(theoremEl, 'uses' | 'usedBy' | 'both', { scroll, collapse }); insight.unfocus();
+ *   insight.focus(theoremEl, 'uses' | 'usedBy' | 'both', { at }); insight.unfocus();
  *   insight.repaint();                     // reading statuses changed: recolour the maps
  */
 (function (root) {
@@ -49,7 +51,7 @@
   // Reading the page
   // ---------------------------------------------------------------------------
 
-  const INSIDE_POPOVER = '.ref-popover, .insight-popover, .insight-dialog';
+  const INSIDE_POPOVER = '.ref-popover, .insight-popover, .insight-dialog, .diff-old, .pick-context, .pick-handout';
 
   /** The formulas of the page, in document order (not the copies inside popovers). */
   function formulas(doc) {
@@ -560,6 +562,11 @@
     return m ? m[1] : 'theorem';
   };
 
+  /** A result that defines things: a definition, notation, convention or setting (not an example). */
+  function isDefinitionNode(n) {
+    return /^(def|dfn|notation|nota$|conv|setting|termin)/i.test(n.kind) || /^(Definitions?|Notations?|Conventions?|Settings?|Terminology)\b/i.test(n.name || '');
+  }
+
   function styleOf(el) {
     if (el.classList.contains('thm-definition')) return 'definition';
     if (el.classList.contains('thm-remark')) return 'remark';
@@ -737,6 +744,7 @@
         n = {
           el, id: el.id, name: thmName(el), note: thmNote(el), kind: kindOf(el), style: styleOf(el), uses: new Set(), usedBy: new Set(), order: nodes.length,
           proofs: [], refs: { statement: new Set(), proof: new Set() }, // its proofs, and the equations, figures… it refers to
+          eqs: new Set(), // every displayed equation it refers to, wherever it sits (search by use)
           edges: new Map(), cites: new Map(), section: null,
         };
         byEl.set(el, n);
@@ -831,6 +839,8 @@
         }
         if (!a.classList.contains('ref')) continue;
         const dep = resultOf(target);
+        const md = target.closest('.math-display');
+        if (md) owner.eqs.add(md);
         if (!target.closest('.theorem[id]') && !/^H[1-6]$/.test(target.tagName) && !target.closest('section > h1, section > h2')) {
           owner.refs[part].add(target); // an equation, a figure, a numbered item
         }
@@ -880,7 +890,89 @@
     cites.sort((a, b) => (a.el && b.el ? (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1) : a.el ? -1 : b.el ? 1 : a.order - b.order));
     cites.forEach((c, k) => { c.order = k; });
     const sections = sectionsOf(doc, nodes);
-    return { nodes, byEl, cites, sections };
+    // Keys that name each result (and cited work) on every device, as reading
+    // progress does (src/progress.js): its \label, else its name.
+    const seen = new Map();
+    const unique = (k) => {
+      const c = (seen.get(k) || 0) + 1;
+      seen.set(k, c);
+      return c > 1 ? k + '#' + c : k;
+    };
+    for (const n of nodes) {
+      const label = n.el.dataset.label;
+      n.key = unique(label ? 'label:' + label : 'name:' + n.name + (!/\d/.test(n.name) && n.note ? ' (' + n.note + ')' : ''));
+    }
+    for (const c of cites) c.key = unique('cite:' + (c.id || c.label));
+    return { nodes, byEl, cites, sections, byKey: new Map([...nodes, ...cites].map((x) => [x.key, x])) };
+  }
+
+  /**
+   * The reader's own links over the paper's: rebuild each result's edges, uses
+   * and usedBy from what the paper says (kept in paperEdges) and `link`, the
+   * reader's changes ({ "a > b": { s } }: 'add' an arrow from a to b, that is b
+   * uses a; 'del' take the paper's away). n.removed lists the links taken away.
+   */
+  function applyLinks(g, link) {
+    link = link || {};
+    for (const n of g.nodes) {
+      if (!n.paperEdges) n.paperEdges = new Map(n.edges);
+      n.edges = new Map();
+      n.uses.clear();
+      n.usedBy.clear();
+      n.removed = [];
+    }
+    const add = (n, dep, e) => {
+      n.edges.set(dep, e);
+      n.uses.add(dep);
+      dep.usedBy.add(n);
+    };
+    for (const n of g.nodes) {
+      for (const [dep, e] of n.paperEdges) {
+        const l = link[dep.key + ' > ' + n.key];
+        if (l && l.s === 'del') n.removed.push(dep);
+        else add(n, dep, e);
+      }
+    }
+    for (const [k, l] of Object.entries(link)) {
+      if (!l || l.s !== 'add') continue;
+      const [a, b] = k.split(' > ');
+      const dep = g.byKey.get(a);
+      const n = g.byKey.get(b);
+      if (!dep || !n || dep === n || dep.cite || n.cite || n.edges.has(dep)) continue;
+      add(n, dep, { statement: false, proof: false, guessed: false, mine: true, why: '' });
+    }
+    return g;
+  }
+
+  /** "eq:(3.4)": the key of a numbered equation, by its first number (or tag), or null. */
+  function eqKeyOf(el) {
+    if (!el || !el.classList || !el.classList.contains('math-display')) return null;
+    for (const t of el.querySelectorAll('.katex .tag, .diagram-tag')) {
+      const s = t.textContent.replace(/\s+/g, ' ').trim();
+      if (s) return 'eq:' + s;
+    }
+    return null;
+  }
+
+  /** An unnumbered display's TeX (from KaTeX's annotations), '' when there is none. */
+  function displayTex(el) {
+    return Array.from(el.querySelectorAll('annotation[encoding="application/x-tex"]')).map((a) => a.textContent).join(' ').replace(/\s+/g, ' ').trim();
+  }
+  /** An unnumbered display's key, by its formula: "eq:~" and a short hash (null: no formula). */
+  function displayKeyOf(el) {
+    if (!el || !el.classList || !el.classList.contains('math-display') || eqKeyOf(el)) return null;
+    const tex = displayTex(el);
+    if (!tex) return null;
+    let h = 5381;
+    for (let i = 0; i < tex.length; i++) h = ((h * 33) ^ tex.charCodeAt(i)) >>> 0;
+    return 'eq:~' + h.toString(36);
+  }
+  const isUnnumberedKey = (k) => k.startsWith('eq:~');
+
+  /** What a numbered equation is called: "(3.4)", or "(3.4), (3.5)" for several rows. */
+  function eqNameOf(el) {
+    const tags = Array.from(el.querySelectorAll('.katex .tag, .diagram-tag')).map((t) => t.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    return tags.length ? (tags.length > 2 ? `${tags[0]}–${tags[tags.length - 1]}` : tags.join(', ')) : 'Unnumbered equation';
   }
 
   /**
@@ -912,20 +1004,29 @@
         if (s) defs.push({ tex: s, key: texTokens(s).join(' '), el, pat: patternOf(s), scope: scopeOf(el, s, heads), text: false });
       }
     }
+    // what the author says a symbol means, with texglass.sty's \tgdefine
+    for (const el of doc.querySelectorAll('.tg-define[data-tg-sym]')) {
+      if (el.closest(INSIDE_POPOVER)) continue;
+      const d = authorDefinition(el);
+      if (d) defs.push(d);
+    }
     let inText = [];
     if (!(o && o.words === false)) {
       try { inText = textDefinitions(doc); } catch (e) { /* never let a reading aid break the page */ }
     }
-    if (inText.length) {
+    if (inText.length || defs.some((d) => d.author)) {
       defs.push(...inText);
       defs.sort((a, b) => (a.el === b.el ? 0 : a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1));
     }
     const symbols = [];
     const seen = new Set();
+    // the author's word on a symbol comes before what the text seems to say
+    const said = new Map();
+    for (const d of defs) if (d.author && !d.scope.within && !said.has(d.key)) said.set(d.key, d);
     for (const d of defs) {
       if (d.scope.within || seen.has(d.key)) continue;
       seen.add(d.key);
-      symbols.push(d);
+      symbols.push(said.get(d.key) || d);
     }
     // in the order a reader meets them
     return { macros: Array.from(byName.values()), symbols, defs, byName };
@@ -933,6 +1034,7 @@
 
   /** Whether definition d holds at formula el (which comes after it). */
   function holdsAt(d, el) {
+    if (d.everywhere) return true; // \tgdefine in the preamble
     if (d.el === el || !(d.el.compareDocumentPosition(el) & 4)) return false;
     if (d.scope.within && !d.scope.within.contains(el)) return false;
     if (d.scope.until && !(el.compareDocumentPosition(d.scope.until) & 4)) return false;
@@ -949,10 +1051,15 @@
     const own = definedSymbol(el.dataset.tex || '');
     const ownKey = own ? texTokens(own).join(' ') : null;
     const best = new Map(); // key -> { d, spans }
+    const has = new Set(f);
     for (const d of defs) {
-      if (d.key === ownKey || !holdsAt(d, el)) continue;
+      // first the tokens the symbol needs (cheap), then where the formula sits (a DOM
+      // comparison, which a long paper would otherwise make millions of times)
+      const need = d.pat.need || (d.pat.need = d.pat.toks.filter((t) => typeof t === 'string'));
+      if (d.key === ownKey || !need.every((t) => has.has(t)) || !holdsAt(d, el)) continue;
       const spans = occurrences(f, d.pat);
-      if (spans.length) best.set(d.key, { d, spans });
+      const had = best.get(d.key);
+      if (spans.length && !(had && had.d.author && !d.author)) best.set(d.key, { d, spans });
     }
     const found = Array.from(best.values());
     return found
@@ -1101,8 +1208,41 @@
     return c;
   }
 
+  /**
+   * A definition the author gave with texglass.sty's \tgdefine{symbol}{meaning}:
+   * the converter leaves <span class="tg-define" data-tg-sym data-tg-meaning>
+   * (meaning as HTML), with data-tg-scope="document" when it came from the preamble.
+   */
+  function authorDefinition(el) {
+    const tex = cleanSymbol(el.dataset.tgSym || '') || String(el.dataset.tgSym || '').trim();
+    if (!tex) return null;
+    const meaning = el.dataset.tgMeaning || '';
+    const everywhere = el.dataset.tgScope === 'document';
+    const proof = el.closest('.proof');
+    return {
+      tex, key: texTokens(tex).join(' '), el, pat: patternOf(tex), text: false, author: true, everywhere, meaning,
+      words: meaningText(el.ownerDocument, meaning),
+      scope: { within: !everywhere && proof ? proof : null, until: null },
+    };
+  }
+
+  /** The plain words of a meaning given as HTML. */
+  function meaningText(doc, html) {
+    const box = doc.createElement('div');
+    box.innerHTML = html;
+    box.querySelectorAll('.katex-mathml').forEach((x) => x.remove());
+    box.querySelectorAll('.math[data-tex]').forEach((x) => { x.textContent = x.dataset.tex; });
+    return box.textContent.replace(/\s+/g, ' ').trim();
+  }
+
   /** What shows a definition: the sentence that introduces the symbol, or the formula with :=. */
   function shownOf(d, marks) {
+    if (d.author) {
+      const box = d.el.ownerDocument.createElement('span');
+      box.className = 'insight-author-def';
+      box.innerHTML = d.meaning;
+      return box;
+    }
     if (d.text) {
       const box = sentenceOf(d, marks);
       if (box) return box;
@@ -1162,6 +1302,12 @@
    *   o.sections   group by section
    *   o.fold       fold chains of small lemmas into the result they serve
    *   o.expanded   Set of ids of results whose folded lemmas are shown anyway
+   *   o.eqs        numbered equations to draw (pinned ones), as leaves:
+   *                [{ eq: true, key, el, name, order, usedBy: Set(node) }]
+   *   o.hidden     Set of keys the reader hid; o.showHidden draws them anyway, faded
+   *   o.pos        { key: { x, y } } where the reader dragged things
+   *   o.all        draw every result, linked or not (while the reader draws a link)
+   *   o.pinned     Map(key → 'self' | 'uses' | 'usedBy' | 'both'), o.pinSub Set of keys a pin brings along
    */
   function layout(graph, o) {
     o = o || {};
@@ -1173,27 +1319,32 @@
     }
     const drawnOf = (n) => foldedInto.get(n) || n;
     const showCites = !!o.cites && graph.cites && graph.cites.length > 0;
+    const hidden = o.hidden || new Set();
+    const gone = (x) => !o.showHidden && hidden.has(x.key);
+    const eqList = (o.eqs || []).filter((e) => !gone(e));
 
     // the edges between what is drawn, merged: [{ a, b, statement, proof, guessed, cite }]
     const edgeMap = new Map();
-    const key = (x) => (x.cite ? 'c' + x.order : String(x.order));
+    const key = (x) => (x.cite ? 'c' + x.order : x.eq ? 'e' + x.order : String(x.order));
     const addEdge = (a, b, e, cite) => {
-      if (a === b) return;
+      if (a === b || gone(a) || gone(b)) return;
       const k = key(a) + '>' + key(b);
       let d = edgeMap.get(k);
       if (!d) {
-        d = { a, b, statement: false, proof: false, guessed: true, cite: !!cite };
+        d = { a, b, statement: false, proof: false, guessed: true, cite: cite === true, eq: cite === 'eq', mine: !!e.mine };
         edgeMap.set(k, d);
       }
       d.statement = d.statement || !!e.statement;
       d.proof = d.proof || !!e.proof;
       if (!e.guessed) d.guessed = false;
+      if (!e.mine) d.mine = false;
     };
     for (const n of graph.nodes) {
       const b = drawnOf(n);
       for (const [dep, e] of n.edges) addEdge(drawnOf(dep), b, e);
       if (showCites) for (const [c, e] of n.cites) addEdge(c, b, { statement: e.statement, proof: e.proof, guessed: false }, true);
     }
+    for (const q of eqList) for (const n of q.usedBy) addEdge(q, drawnOf(n), { proof: true, guessed: false }, 'eq');
     const edges = Array.from(edgeMap.values());
     const into = new Map(); // drawn thing → [edges into it]
     const has = new Set();
@@ -1203,15 +1354,17 @@
       if (!into.has(e.b)) into.set(e.b, []);
       into.get(e.b).push(e);
     }
-    const nodes = graph.nodes.filter((n) => has.has(n));
+    // drawing an arrow of the reader's own: every result can be its other end
+    const nodes = graph.nodes.filter((n) => has.has(n) || (o.all && drawnOf(n) === n && !gone(n)));
     const cites = showCites ? graph.cites.filter((c) => has.has(c)) : [];
+    const eqs = eqList; // drawn even when no result refers to them
 
     // columns
     const col = new Map();
     const visiting = new Set();
     const colOf = (n) => {
       if (col.has(n)) return col.get(n);
-      if (n.cite) { col.set(n, 0); return 0; }
+      if (n.cite || n.eq) { col.set(n, 0); return 0; }
       if (visiting.has(n)) return 0; // a cycle: break it here
       visiting.add(n);
       let c = 0;
@@ -1222,15 +1375,16 @@
     };
     nodes.forEach(colOf);
     cites.forEach(colOf);
+    eqs.forEach(colOf);
 
     // bands: one per section, in the paper's order, or one for everything
     const sectionOf = new Map();
     for (const n of nodes) sectionOf.set(n, n.section || null);
-    for (const c of cites) {
-      // a cited work sits with the first result that cites it
+    for (const c of [...cites, ...eqs]) {
+      // a cited work (or an equation) sits with the first result that cites it
       let first = null;
       for (const e of edges) if (e.a === c && (!first || e.b.order < first.order)) first = e.b;
-      sectionOf.set(c, first ? first.section || null : null);
+      sectionOf.set(c, first ? first.section || null : c.section || null);
     }
     const used = new Set(sectionOf.values());
     const grouped = !!o.sections && used.size > 1;
@@ -1240,14 +1394,14 @@
       for (const s of graph.sections || []) if (used.has(s)) bands.push({ section: s, items: [] });
     } else bands.push({ section: null, items: [] });
     const bandOf = new Map(bands.map((b) => [b.section, b]));
-    for (const x of [...cites, ...nodes]) (grouped ? bandOf.get(sectionOf.get(x)) : bands[0]).items.push(x);
+    for (const x of [...cites, ...eqs, ...nodes]) (grouped ? bandOf.get(sectionOf.get(x)) : bands[0]).items.push(x);
 
     const ROW = 34;
     const H = 24;
     const LABEL = grouped ? 20 : 0;
     const shownFold = new Map(); // result → the lemmas folded into it, on this map
     for (const [r, list] of groups) if (has.has(r) && !(o.expanded && o.expanded.has(r.id))) shownFold.set(r, list);
-    const width = (n) => (n.cite ? Math.min(150, 16 + (n.label.length + n.who.length + 1) * 6.6) : Math.min(190, 18 + n.name.length * 7.2) + (shownFold.has(n) ? 26 : 0));
+    const width = (n) => (n.eq ? Math.min(130, 18 + n.name.length * 6.6) : n.cite ? Math.min(150, 16 + (n.label.length + n.who.length + 1) * 6.6) : Math.min(190, 18 + n.name.length * 7.2) + (shownFold.has(n) ? 26 : 0));
     const ncols = Math.max(0, ...Array.from(col.values())) + 1;
     const colW = new Array(ncols).fill(0);
     for (const [n, c] of col) colW[c] = Math.max(colW[c], width(n));
@@ -1292,19 +1446,68 @@
         ? (band.section.num ? `§${band.section.num} ` : '') + band.section.title
         : grouped ? 'Before the first section' : '';
       if (band.label.length > 60) band.label = band.label.slice(0, 58) + '…';
-      delete band.items;
     }
+    // where the reader dragged things: there instead, and the bands and the
+    // map grow to hold them
+    let w = Math.max(x - 58, 200);
+    let h = Math.max(top + 4, 40);
+    const pos = o.pos || {};
+    let moved = false;
+    for (const it of xs.keys()) {
+      const p = it.key && pos[it.key];
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      xs.set(it, Math.max(2, p.x));
+      y.set(it, Math.max(2, p.y));
+      moved = true;
+    }
+    if (moved) {
+      for (const band of bands) {
+        if (!band.items.length) continue;
+        const ys = band.items.map((it) => y.get(it));
+        band.y0 = Math.min(band.y0, Math.min(...ys) - LABEL - 4);
+        band.y1 = Math.max(band.y1, Math.max(...ys) + ROW);
+      }
+      for (const [it, px] of xs) {
+        w = Math.max(w, px + width(it) + 30);
+        h = Math.max(h, y.get(it) + H + 10);
+      }
+      for (const band of bands) h = Math.max(h, band.y1 + 4);
+    }
+    for (const band of bands) delete band.items;
     return {
-      nodes, cites, edges, x: xs, y, width, H, bands: grouped ? bands : [], grouped,
-      drawnOf, foldedInto, groups, shownFold,
-      size: { w: Math.max(x - 58, 200), h: Math.max(top + 4, 40) },
+      nodes, cites, eqs, edges, x: xs, y, width, H, bands: grouped ? bands : [], grouped,
+      drawnOf, foldedInto, groups, shownFold, hidden, moved,
+      pinned: o.pinned || new Map(), pinSub: o.pinSub || new Set(),
+      size: { w, h },
     };
   }
+
+  /** The path of an arrow from a to b on a laid-out map. */
+  function edgePath(lay, a, b) {
+    const H = lay.H;
+    const x1 = lay.x.get(a) + lay.width(a);
+    const y1 = lay.y.get(a) + H / 2;
+    const x2 = lay.x.get(b);
+    const y2 = lay.y.get(b) + H / 2;
+    const back = x2 <= x1;
+    const dx = back ? 40 : Math.max(24, (x2 - x1) / 2);
+    return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2 - 4},${y2}`;
+  }
+
+  const PIN_PATH = 'M-2.6,-5.5 h5.2 l-0.9,3.6 l2.6,2.4 h-3.1 l-0.8,4.6 l-0.8,-4.6 h-3.1 l2.6,-2.4 z';
 
   function mapSvg(lay) {
     const parts = [];
     const { H } = lay;
-    const k = (x) => (x.cite ? 'c' + x.order : String(x.order));
+    const k = (x) => (x.cite ? 'c' + x.order : x.eq ? 'e' + x.order : String(x.order));
+    // what the reader did to a node: pinned (a pin by its corner), brought along by a pin, hidden
+    const marks = (x) => {
+      const d = lay.pinned.get(x.key);
+      return (d ? ' dep-pinned' + (d !== 'self' ? ' dep-pinned-' + d : '') : lay.pinSub.has(x.key) ? ' dep-pinned-sub' : '') +
+        (lay.hidden.has(x.key) ? ' dep-hidden' : '');
+    };
+    const pinMark = (x, px, py) => (lay.pinned.get(x.key) ? `<g class="dep-pin-mark" transform="translate(${px + 3},${py + 2})" aria-hidden="true"><circle r="6.5"/><path d="${PIN_PATH}" transform="scale(0.8)"/></g>` : '');
+    const said = (x) => (lay.pinned.get(x.key) ? ', pinned' : '') + (lay.hidden.has(x.key) ? ', hidden' : '');
     const w = lay.size.w + 12;
     lay.bands.forEach((b, i) => {
       parts.push(
@@ -1316,22 +1519,27 @@
       const d = e.a;
       const n = e.b;
       if (!lay.x.has(d) || !lay.x.has(n)) continue;
-      const x1 = lay.x.get(d) + lay.width(d);
-      const y1 = lay.y.get(d) + H / 2;
-      const x2 = lay.x.get(n);
-      const y2 = lay.y.get(n) + H / 2;
-      const back = x2 <= x1;
-      const dx = back ? 40 : Math.max(24, (x2 - x1) / 2);
-      const cls = 'dep-edge' + (e.cite ? ' dep-cite-edge' : e.proof ? ' dep-proof' : ' dep-stmt') + (e.guessed && !e.cite ? ' dep-guess' : '');
-      parts.push(`<path class="${cls}" data-from="${k(d)}" data-to="${k(n)}" d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2 - 4},${y2}" marker-end="url(#dep-arrow)"/>`);
+      const cls = 'dep-edge' + (e.cite ? ' dep-cite-edge' : e.eq ? ' dep-eq-edge' : e.mine ? ' dep-mine' : e.proof ? ' dep-proof' : ' dep-stmt') +
+        (e.guessed && !e.cite && !e.eq ? ' dep-guess' : '') + (lay.hidden.has(d.key) || lay.hidden.has(n.key) ? ' dep-hidden' : '');
+      parts.push(`<path class="${cls}" data-from="${k(d)}" data-to="${k(n)}" d="${edgePath(lay, d, n)}" marker-end="url(#dep-arrow)"/>`);
+    }
+    for (const q of lay.eqs) {
+      const qw = lay.width(q);
+      const qx = lay.x.get(q);
+      const qy = lay.y.get(q);
+      parts.push(
+        `<g class="dep-node dep-eqnode${marks(q)}" data-e="${q.order}" tabindex="0" role="button" aria-label="${esc('Equation ' + q.name + said(q))}">` +
+          `<rect x="${qx}" y="${qy}" width="${qw}" height="${H}" rx="${H / 2}"/>` +
+          `<text x="${qx + qw / 2}" y="${qy + H / 2 + 4.5}" text-anchor="middle">${esc(q.name)}</text>${pinMark(q, qx, qy)}</g>`
+      );
     }
     for (const c of lay.cites) {
       const cw = lay.width(c);
       const label = `${c.label} ${c.who}`.trim();
       parts.push(
-        `<g class="dep-node dep-citenode" data-c="${c.order}" tabindex="0" role="button" aria-label="${esc('Cited work ' + label)}">` +
+        `<g class="dep-node dep-citenode${marks(c)}" data-c="${c.order}" tabindex="0" role="button" aria-label="${esc('Cited work ' + label + said(c))}">` +
           `<rect x="${lay.x.get(c)}" y="${lay.y.get(c)}" width="${cw}" height="${H}" rx="${H / 2}"/>` +
-          `<text x="${lay.x.get(c) + cw / 2}" y="${lay.y.get(c) + H / 2 + 4.5}" text-anchor="middle">${esc(label.length > 22 ? label.slice(0, 21) + '…' : label)}</text></g>`
+          `<text x="${lay.x.get(c) + cw / 2}" y="${lay.y.get(c) + H / 2 + 4.5}" text-anchor="middle">${esc(label.length > 22 ? label.slice(0, 21) + '…' : label)}</text>${pinMark(c, lay.x.get(c), lay.y.get(c))}</g>`
       );
     }
     for (const n of lay.nodes) {
@@ -1343,9 +1551,9 @@
       const folded = lay.shownFold.get(n);
       const tw = folded ? nw - 26 : nw;
       parts.push(
-        `<g class="dep-node dep-${n.style}${main}${folded ? ' dep-has-fold' : ''}" data-n="${n.order}" tabindex="0" role="button" aria-label="${esc(n.name + (n.note ? ' (' + n.note + ')' : '') + (folded ? `, with ${folded.length} lemmas folded in` : ''))}">` +
+        `<g class="dep-node dep-${n.style}${main}${folded ? ' dep-has-fold' : ''}${marks(n)}" data-n="${n.order}" tabindex="0" role="button" aria-label="${esc(n.name + (n.note ? ' (' + n.note + ')' : '') + (folded ? `, with ${folded.length} lemmas folded in` : '') + said(n))}">` +
           `<rect x="${x}" y="${y}" width="${nw}" height="${H}" rx="5"/>` +
-          `<text x="${x + tw / 2}" y="${y + H / 2 + 4.5}" text-anchor="middle">${esc(label)}</text></g>`
+          `<text x="${x + tw / 2}" y="${y + H / 2 + 4.5}" text-anchor="middle">${esc(label)}</text>${pinMark(n, x, y)}</g>`
       );
       if (folded) {
         parts.push(
@@ -1375,9 +1583,11 @@
     const line = (cls) => `<svg width="34" height="10" aria-hidden="true"><path class="dep-edge ${cls}" d="M2,5 L32,5"/></svg>`;
     const items = [];
     const any = (f) => lay.edges.some(f);
-    if (any((e) => !e.cite && e.proof && !e.guessed)) items.push(`${line('dep-proof')} used in a proof`);
-    if (any((e) => !e.cite && !e.proof && !e.guessed)) items.push(`${line('dep-stmt')} named in a statement`);
-    if (any((e) => !e.cite && e.guessed)) items.push(`${line('dep-proof dep-guess')} guessed from the wording (no link)`);
+    if (any((e) => !e.cite && !e.eq && !e.mine && e.proof && !e.guessed)) items.push(`${line('dep-proof')} used in a proof`);
+    if (any((e) => !e.cite && !e.eq && !e.mine && !e.proof && !e.guessed)) items.push(`${line('dep-stmt')} named in a statement`);
+    if (any((e) => !e.cite && !e.eq && e.guessed)) items.push(`${line('dep-proof dep-guess')} guessed from the wording (no link)`);
+    if (any((e) => e.mine)) items.push(`${line('dep-mine')} your own link`);
+    if (lay.pinned.size) items.push(`<svg width="14" height="14" aria-hidden="true"><g class="dep-pin-mark" transform="translate(7,7)"><circle r="6.5"/><path d="${PIN_PATH}" transform="scale(0.8)"/></g></svg> pinned`);
     if (lay.cites.length) items.push('<span class="dep-key-cite" aria-hidden="true"></span> cited work');
     if (lay.shownFold.size) items.push('<span class="dep-key-fold" aria-hidden="true">+2</span> lemmas folded in (pick to show)');
     return items.length ? `<div class="dep-legend">${items.map((i) => `<span>${i}</span>`).join('')}</div>` : '';
@@ -1387,19 +1597,22 @@
    * Everything n uses, directly or not (dir 'uses'), everything that uses it
    * ('usedBy'), or both ('both').
    */
-  function closure(n, dir) {
-    if (dir === 'both') return new Set([...closure(n, 'uses'), ...closure(n, 'usedBy')]);
+  function closure(n, dir, expand) {
+    if (dir === 'both') return new Set([...closure(n, 'uses', expand), ...closure(n, 'usedBy', expand)]);
     const out = new Set();
     const stack = [n];
     while (stack.length) {
-      for (const m of stack.pop()[dir]) if (!out.has(m) && m !== n) { out.add(m); stack.push(m); }
+      for (const m of stack.pop()[dir]) if (!out.has(m) && m !== n) {
+        out.add(m);
+        if (!expand || expand(m)) stack.push(m);
+      }
     }
     return out;
   }
 
   /** As closure(), but only along links written in the text, not guessed ones. */
-  function explicitClosure(n, dir) {
-    if (dir === 'both') return new Set([...explicitClosure(n, 'uses'), ...explicitClosure(n, 'usedBy')]);
+  function explicitClosure(n, dir, expand) {
+    if (dir === 'both') return new Set([...explicitClosure(n, 'uses', expand), ...explicitClosure(n, 'usedBy', expand)]);
     const out = new Set();
     const stack = [n];
     const sure = (a, b) => { const e = a.edges && a.edges.get(b); return e && !e.guessed; }; // a uses b
@@ -1409,10 +1622,50 @@
         if (out.has(m) || m === n) continue;
         if (!(dir === 'uses' ? sure(x, m) : sure(m, x))) continue;
         out.add(m);
-        stack.push(m);
+        if (!expand || expand(m)) stack.push(m);
       }
     }
     return out;
+  }
+
+  /**
+   * The results that use `t`, directly (direct) or not: t is a result of the
+   * graph, or { eq: true, el } for a displayed equation, used by the results
+   * that refer to it and, unless direct, by whatever rests on those.
+   */
+  function usersOf(g, t, direct) {
+    const first = t.eq
+      ? g.nodes.filter((n) => n.eqs && Array.from(n.eqs).some((m) => m === t.el || t.el.contains(m) || m.contains(t.el)))
+      : Array.from(t.usedBy || []);
+    const out = new Set(first);
+    if (!direct) for (const n of first) for (const m of closure(n, 'usedBy')) out.add(m);
+    if (!t.eq) out.delete(t);
+    return out;
+  }
+
+  /**
+   * Search by structure: the results that use every one of q.inc (any one, with
+   * q.any) and none of q.exc, in document order. With no q.inc, every result
+   * that uses none of q.exc. q.direct counts only links written in the result
+   * itself, not what it uses through other results. Terms as for usersOf().
+   */
+  function searchByUse(g, q) {
+    const inc = (q && q.inc) || [];
+    const exc = (q && q.exc) || [];
+    const direct = !!(q && q.direct);
+    let pool;
+    if (!inc.length) pool = new Set(g.nodes);
+    else {
+      const sets = inc.map((t) => usersOf(g, t, direct));
+      pool = q.any
+        ? new Set(sets.flatMap((s) => Array.from(s)))
+        : new Set(Array.from(sets[0]).filter((n) => sets.every((s) => s.has(n))));
+    }
+    for (const t of exc) {
+      for (const m of usersOf(g, t, direct)) pool.delete(m);
+      if (!t.eq) pool.delete(t);
+    }
+    return Array.from(pool).sort((a, b) => a.order - b.order);
   }
 
   // ---------------------------------------------------------------------------
@@ -1432,8 +1685,9 @@
     // index, the "What does this use?" buttons and symbols introduced in words.
     const feats = { map: true, notation: true, uses: true, words: true };
     const symbolCache = new Map(); // tex -> html
+    let directDependencies = false;
 
-    const getGraph = () => graph || (graph = dependencyGraph(doc));
+    const getGraph = () => graph || (graph = applyLinks(dependencyGraph(doc), edits.link));
     const getIndex = () => index || (index = notationIndex(doc, defs, { words: feats.words }));
     const getLocate = () => locate || (locate = makeLocator(doc));
     const where = (el) => getLocate()(el, getGraph());
@@ -1443,6 +1697,9 @@
       graph = null;
       index = null;
       locate = null;
+      eqCache = null;
+      clearTimeout(marking);
+      if (Object.keys(edits.pin).length) marking = setTimeout(markPins, 400); // once the page has settled
       hidePop();
       refreshViews();
       refocus();
@@ -1464,8 +1721,8 @@
           if (h) { e.innerHTML = h; e.removeAttribute('data-sym'); }
         }
       };
-      if (!missing.length || !opts.renderTex) { put(); return; }
-      Promise.resolve(opts.renderTex(missing, defs))
+      if (!missing.length || !opts.renderTex) { put(); return Promise.resolve(); }
+      return Promise.resolve(opts.renderTex(missing, defs))
         .then((htmls) => {
           if (!htmls) return;
           missing.forEach((t, k) => { if (htmls[k] && !/math-error|katex-error/.test(htmls[k])) symbolCache.set(t, htmls[k]); });
@@ -1533,15 +1790,20 @@
     }
 
     function noteHtml(n, el) {
+      if (n.kind === 'symbol' && n.s.author) {
+        const sym = `<span class="insight-sym" data-sym="${esc(n.s.tex)}"><code>${esc(n.s.tex)}</code></span>`;
+        return `<div class="insight-note"><div class="insight-note-what">${sym}: </div>` +
+          `<div class="insight-note-where">The author's description${n.s.everywhere ? '' : `, in <a href="#" data-go="s">${esc(where(n.s.el))}</a>`}</div>${popPinBtn('s:' + n.s.key, n.s.tex)}</div>`;
+      }
       if (n.kind === 'symbol') {
         return `<div class="insight-note"><div class="insight-note-what"></div>` +
-          `<div class="insight-note-where">${n.s.text ? `${n.group.map((d) => `<span class="insight-sym" data-sym="${esc(d.tex)}"><code>${esc(d.tex)}</code></span>`).join(', ')} introduced in` : 'Defined in'} <a href="#" data-go="s">${esc(where(n.s.el))}</a></div></div>`;
+          `<div class="insight-note-where">${n.s.text ? `${n.group.map((d) => `<span class="insight-sym" data-sym="${esc(d.tex)}"><code>${esc(d.tex)}</code></span>`).join(', ')} introduced in` : 'Defined in'} <a href="#" data-go="s">${esc(where(n.s.el))}</a></div>${popPinBtn('s:' + n.s.key, n.s.tex)}</div>`;
       }
       const e = n.e;
       const sample = sampleOf(e);
       const first = e.first === el ? 'first used here' : `first used in <a href="#" data-go="m">${esc(where(e.first))}</a>`;
       return `<div class="insight-note"><div class="insight-note-what">${sample ? `<span class="insight-sym" data-sym="${esc(sample)}"></span> ` : ''}<code>${esc(definitionOf(e))}</code></div>` +
-        `<div class="insight-note-where">Macro, ${first}${e.count > 1 ? ` · ${e.count} formulas` : ''}</div></div>`;
+        `<div class="insight-note-where">Macro, ${first}${e.count > 1 ? ` · ${e.count} formulas` : ''}</div>${popPinBtn('m:' + e.name, '\\' + e.name)}</div>`;
     }
 
     function showNotes(el) {
@@ -1556,6 +1818,8 @@
         if (n.kind === 'symbol') box.querySelector('.insight-note-what').appendChild(shownOf(n.s, n.group.map((d) => d.el)));
         const go = box.querySelector('a[data-go]');
         if (go) go._target = n.kind === 'symbol' ? n.s.el : n.e.first;
+        const pin = box.querySelector('[data-pop-pin]');
+        if (pin && opts.edits) box.appendChild(setDestination([pin.dataset.popPin]));
       });
       renderSymbols(body);
       if (pop.parentNode !== document_.body) document_.body.appendChild(pop);
@@ -1600,6 +1864,14 @@
       hideTimer = setTimeout(() => hidePop(true), 250);
     });
     pop.addEventListener('click', (e) => {
+      const pin = e.target.closest('[data-pop-pin]');
+      if (pin) {
+        // pin a symbol or macro from its preview: it joins the Notation tab's pinned rows
+        e.preventDefault();
+        togglePin(pin.dataset.popPin);
+        setPinPressed(pin, allPins().has(pin.dataset.popPin), pin.dataset.what);
+        return;
+      }
       const a = e.target.closest('a[data-go]');
       if (!a || !a._target) return;
       e.preventDefault();
@@ -1620,7 +1892,9 @@
     // the rendered statement, made only when the pointer rests on a node.
 
     function showResult(g, view) {
-      const n = g.dataset.c != null ? view.body._cites && view.body._cites[Number(g.dataset.c)] : view.body._nodes && view.body._nodes[Number(g.dataset.n)];
+      const n = g.dataset.c != null ? view.body._cites && view.body._cites[Number(g.dataset.c)]
+        : g.dataset.e != null ? view.body._eqs && view.body._eqs[Number(g.dataset.e)]
+          : view.body._nodes && view.body._nodes[Number(g.dataset.n)];
       if (!n || !n.el || !n.el.isConnected) return;
       const body = document_.createElement('div');
       body.className = 'ref-popover-body dep-preview';
@@ -1637,6 +1911,7 @@
         text.appendChild(sec);
       } else text.appendChild(copyOf(n.el));
       body.appendChild(text);
+      if (n.key && opts.edits) body.prepend(setDestination([n.key]));
       // a modal dialog sits above the page, so the preview goes inside it there
       const host = g.closest('dialog') || document_.body;
       if (pop.parentNode !== host) host.appendChild(pop);
@@ -1766,6 +2041,8 @@
           unfocus();
           return;
         }
+        if (!e.target.closest('.dep-node')) view.lastNodeClick = null; // a double click is two on the node, nothing between
+        if (mapClick(view, e)) return;
         const fold = e.target.closest('[data-fold]');
         if (fold) {
           e.preventDefault();
@@ -1776,8 +2053,23 @@
         const node = e.target.closest('.dep-node, [data-pick]');
         if (node) {
           e.preventDefault();
+          if (view.dragged) return; // the end of a drag
+          if (view.linking && node.dataset.c == null && node.dataset.e == null) {
+            view.lastNodeClick = null;
+            // drawing the reader's own arrow: this is the other end
+            const other = view.body._nodes[Number(node.dataset.n != null ? node.dataset.n : node.dataset.pick)];
+            const from = getGraph().byKey.get(view.linking.key);
+            const dir = view.linking.dir;
+            view.linking = null;
+            if (other && from && other !== from) {
+              if (dir === 'uses') addLink(other.key, from.key);
+              else addLink(from.key, other.key);
+            } else fillDeps(view);
+            return;
+          }
           if (node.matches('.dep-node') && twice(view, node, e)) return;
           if (node.dataset.c != null) selectCite(view, Number(node.dataset.c));
+          else if (node.dataset.e != null) selectEq(view, Number(node.dataset.e));
           else pick(view, Number(node.dataset.n != null ? node.dataset.n : node.dataset.pick));
         }
       });
@@ -1789,6 +2081,7 @@
         if (!node) return;
         e.preventDefault();
         if (node.dataset.c != null) selectCite(view, Number(node.dataset.c));
+        else if (node.dataset.e != null) selectEq(view, Number(node.dataset.e));
         else pick(view, Number(node.dataset.n));
       });
       body.addEventListener('input', (e) => {
@@ -1796,6 +2089,7 @@
       });
       body.addEventListener('change', (e) => {
         if (e.target.matches('.insight-hover input')) setHover(e.target.checked, true);
+        if (e.target.matches('.dep-opts input[data-lock]')) { setLocked(e.target.checked, true); return; }
         if (e.target.matches('.dep-opts input[data-opt]')) {
           mapOpts[e.target.dataset.opt] = e.target.checked;
           if (e.target.dataset.opt === 'fold') for (const v of views) v.expanded = new Set();
@@ -1884,8 +2178,19 @@
           setTimeout(() => { queued = false; if (view.isShown() && view.tab === 'notation') fillUsed(view); }, 150);
         }, { passive: true });
       }
+      body.addEventListener('keydown', (e) => {
+        if (e.target.matches && e.target.matches('.dep-view-name')) {
+          if (e.key === 'Enter') { e.preventDefault(); if (saveView(e.target.value)) view.naming = false; else e.target.focus(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); view.naming = false; fillDeps(view); }
+          return;
+        }
+        if (e.key === 'Escape' && view.linking) { e.preventDefault(); e.stopPropagation(); view.linking = null; fillDeps(view); }
+        if (e.key === 'Escape' && view.confirmReset) { e.preventDefault(); e.stopPropagation(); view.confirmReset = false; fillDeps(view); }
+        if (mapUndoKey(e)) e.stopPropagation();
+      });
       wirePreviews(view);
       wireMapMoves(view);
+      wireNodeDrag(view);
       views.add(view);
     }
 
@@ -1950,25 +2255,25 @@
       if (idx.entries) return idx.entries;
       const secs = topSections();
       const byKey = new Map();
-      for (const s of idx.symbols) if (s.text && !byKey.has(s.key)) byKey.set(s.key, s);
+      for (const s of idx.symbols) if ((s.text || s.author) && !byKey.has(s.key)) byKey.set(s.key, s);
       const out = [];
       idx.macros.forEach((e, k) => {
         const said = byKey.get(texTokens('\\' + e.name).join(' '));
         const body = String(e.mac.body);
         out.push({
           id: 'm' + k, type: 'm', it: e, first: e.first, pin: 'm:' + e.name,
-          text: (e.name + ' ' + body + (said ? ' ' + sentenceText(said) : '')).toLowerCase(),
+          text: (e.name + ' ' + body + (said ? ' ' + (said.author ? said.words : sentenceText(said)) : '')).toLowerCase(),
           section: sectionOf(secs, e.first),
-          kind: kindOfSymbol('\\' + e.name, wordsNear(said), body, e.mac.nargs || 0, ''),
+          kind: kindOfSymbol('\\' + e.name, said && said.author ? [said.words, ''] : wordsNear(said), body, e.mac.nargs || 0, ''),
           alpha: ((a) => (a.group === 'Other' ? alphaOf('\\' + e.name) : a))(alphaOf(body)),
         });
       });
       idx.symbols.forEach((s, k) => {
         out.push({
           id: 's' + k, type: 's', it: s, first: s.el, pin: 's:' + s.key,
-          text: (s.text ? s.tex + ' ' + sentenceText(s) : s.el.dataset.tex).toLowerCase(),
+          text: (s.author ? s.tex + ' ' + s.words : s.text ? s.tex + ' ' + sentenceText(s) : s.el.dataset.tex).toLowerCase(),
           section: sectionOf(secs, s.el),
-          kind: kindOfSymbol(s.tex, wordsNear(s), '', 0, s.text ? '' : s.el.dataset.tex),
+          kind: kindOfSymbol(s.tex, s.author ? [s.words, ''] : wordsNear(s), '', 0, s.text || s.author ? '' : s.el.dataset.tex),
           alpha: alphaOf(s.tex.replace(/^\\([A-Za-z]+)(?![A-Za-z])/, (m, n) => (idx.byName.has(n) && !idx.byName.get(n).mac.nargs ? String(idx.byName.get(n).mac.body) : m))),
         });
       });
@@ -2000,32 +2305,66 @@
       return out;
     }
 
-    // Rows the reader pinned stay at the top of the tab (kept per paper by the host).
+    /** The pin on a notation preview: pins the symbol (or macro) to the Notation tab. */
+    function popPinBtn(key, what) {
+      const on = allPins().has(key);
+      return `<button type="button" class="insight-pin insight-pop-pin" data-pop-pin="${esc(key)}" data-what="${esc(what)}" aria-pressed="${on}" title="${on ? 'Pinned: click to unpin' : 'Pin it: it stays at the top of the Notation tab and joins the Pinned list'}" aria-label="${on ? 'Unpin' : 'Pin'} ${esc(what)}">${PIN_ICON}</button>`;
+    }
+    function previewPinTarget(target) {
+      return target && target.closest && target.closest('.theorem, .math-display, figure.float, .proof, .bibliography li[id]');
+    }
+    function setPinPressed(b, on, what) {
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Pinned: click to unpin' : 'Pin it';
+      b.setAttribute('aria-label', (on ? 'Unpin ' : 'Pin ') + (what || ''));
+    }
+    /**
+     * A pin for a reference's preview: pins the result or numbered equation
+     * `target` (as the map's pin does), or null if it is neither.
+     */
+    function pinButtonFor(target) {
+      const el = previewPinTarget(target);
+      const key = el && keyOfEl(el);
+      if (!key) return null;
+      const what = nameOfKey(key);
+      const b = document_.createElement('button');
+      b.type = 'button';
+      b.className = 'insight-pin insight-pop-pin tg-ref-pin';
+      b.innerHTML = PIN_ICON;
+      const sync = () => {
+        const on = pinMap().has(key);
+        setPinPressed(b, on, what);
+        b.title = on ? `${what} is pinned: click to unpin` : `Pin ${what}: it joins the Pinned list and the map`;
+      };
+      sync();
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setPin(key, pinMap().has(key) ? '' : 'self');
+        sync();
+      });
+      return b;
+    }
+
+    // Rows the reader pinned stay at the top of the tab (pins like any other, see allPins).
     const PIN_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5h4l-.6 4.2 2.6 2.6v1.2H4V8.3l2.6-2.6z M8 9.5V14.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
-    const readPins = () => {
-      try {
-        const v = opts.pins && opts.pins.get();
-        return new Set(Array.isArray(v) ? v : []);
-      } catch (e) { return new Set(); }
-    };
-    let pinned = readPins();
     const pinBtn = (key, what) => {
-      const on = pinned.has(key);
+      const on = allPins().has(key);
       return `<button type="button" class="insight-pin" data-pin="${esc(key)}" aria-pressed="${on}" title="${on ? 'Unpin' : 'Pin to the top of the list'}" aria-label="${on ? 'Unpin' : 'Pin'} ${esc(what)}">${PIN_ICON}</button>`;
     };
+    /** Pin or unpin a Notation row (its key). */
     function togglePin(key) {
-      if (pinned.has(key)) pinned.delete(key);
-      else pinned.add(key);
-      try { if (opts.pins) opts.pins.set(Array.from(pinned)); } catch (e) { /* keep it for this visit */ }
-      for (const v of views) if (v.tab === 'notation' && v.isShown()) fillNotation(v);
+      setPin(key, allPins().has(key) ? '' : 'self'); // the Notation tab fills again through editsChanged
     }
-    /** Keep the pinned rows in this order (keys; pins left out keep their place after them). */
+    /** Keep the pinned rows in this order (keys): they take the places in the reading order the rows had. */
     function orderPins(keys, focusKey) {
-      const next = new Set(keys.filter((k) => pinned.has(k)));
-      for (const k of pinned) next.add(k);
-      if (Array.from(next).join('\n') === Array.from(pinned).join('\n')) return;
-      pinned = next;
-      try { if (opts.pins) opts.pins.set(Array.from(pinned)); } catch (e) { /* keep it for this visit */ }
+      const was = Array.from(notationPins());
+      const next = keys.filter((k) => was.includes(k));
+      for (const k of was) if (!next.includes(k)) next.push(k);
+      if (next.join('\n') === was.join('\n')) return;
+      const all = inReadingOrder(allPinKeys());
+      let i = 0;
+      setPinOrder(all.map((k) => (isNotationKey(k) && was.includes(k) ? next[i++] : k)));
       for (const v of views) {
         if (v.tab !== 'notation' || !v.isShown()) continue;
         fillNotation(v);
@@ -2106,7 +2445,9 @@
       const secs = idx.secs;
       const k = secs.indexOf(sec);
       const start = sec.el;
-      const end = k >= 0 && k + 1 < secs.length ? secs[k + 1].el : null;
+      // (the opening pages, before the first section, are not in secs: they end where it starts)
+      const next = sec === OPENING ? secs[0] : k >= 0 ? secs[k + 1] : null;
+      const end = next ? next.el : null;
       const inside = (el) => (!start || start.compareDocumentPosition(el) & 4) && (!end || el.compareDocumentPosition(end) & 4);
       const names = new Set();
       const keys = new Set();
@@ -2141,7 +2482,7 @@
       const open = !(view.closedGroups && view.closedGroups.has('used'));
       const chip = (e) => {
         const tex = e.type === 'm' ? sampleOf(e.it) : e.it.tex;
-        const hint = e.type === 'm' ? `\\${e.it.name} → ${e.it.mac.body}` : e.it.text ? sentenceText(e.it) : e.it.el.dataset.tex;
+        const hint = e.type === 'm' ? `\\${e.it.name} → ${e.it.mac.body}` : e.it.author ? e.it.words : e.it.text ? sentenceText(e.it) : e.it.el.dataset.tex;
         const label = e.type === 'm' ? '\\' + e.it.name : e.it.tex;
         return `<button type="button" class="insight-chip" data-chip="${e.id}" title="${esc(hint.length > 160 ? hint.slice(0, 158) + '…' : hint)}" aria-label="${esc(label)}">` +
           (tex ? `<span class="insight-sym" data-sym="${esc(tex)}"><code>${esc(label)}</code></span>` : `<code>${esc(label)}</code>`) + '</button>';
@@ -2202,10 +2543,9 @@
         '<div class="insight-order" role="radiogroup" aria-label="Arrange the notation">' +
         ORDERS.map(([k, label, title]) => `<button type="button" role="radio" data-order="${k}" aria-checked="${k === notationOrder}" title="${esc(title)}">${label}</button>`).join('') +
         '</div></div>';
-      pinned = readPins();
       // in the reader's order (they drag the rows to change it)
       const byPin = new Map(entries.map((e) => [e.pin, e]));
-      const pins = Array.from(pinned).map((k) => byPin.get(k)).filter(Boolean);
+      const pins = Array.from(notationPins()).map((k) => byPin.get(k)).filter(Boolean);
       const pinnedHtml = pins.length ? `<div class="insight-pinned">${pinnedHtmlOf(view, pins)}</div>` : '';
       const usedHtml = view.side ? '<div class="insight-used"></div>' : '';
       // pinned rows (and "Used in …" when pinned) stay in view while the list scrolls
@@ -2261,6 +2601,1083 @@
       if (none) none.hidden = !q || any;
     }
 
+    // --- the reader's changes to the map ---------------------------------------------
+    // Kept per paper by the host with the paper's notes (record.map, see
+    // src/notes-sync.js), so they are exported and synced with them:
+    // { pos, pin, hide, link, view, note }, each entry stamped with when it was set.
+    // view holds the pin sets (named groups of pins, "saved maps" once); note each
+    // pin's one-line note and place in the reading order.
+
+    const EDIT_PARTS = ['pos', 'pin', 'hide', 'link', 'view', 'note'];
+    function readEdits() {
+      let m = null;
+      try { m = opts.edits ? opts.edits.get() : null; } catch (e) { m = null; }
+      const out = {};
+      for (const p of EDIT_PARTS) out[p] = m && m[p] && typeof m[p] === 'object' ? Object.assign({}, m[p]) : {};
+      return out;
+    }
+    let edits = readEdits();
+    // Notation rows pinned before the one pin model were kept by the host (opts.pins):
+    // they become pins like the others (synced with the notes), once.
+    function migrateNotationPins() {
+      let old = null;
+      try { old = opts.pins && opts.pins.get(); } catch (e) { old = null; }
+      if (!Array.isArray(old) || !old.length) return;
+      let n = 0;
+      for (const k of old) {
+        if (typeof k !== 'string' || !isNotationKey(k) || edits.pin[k]) continue; // an entry wins: it is newer
+        edits.pin = Object.assign({}, edits.pin, { [k]: { d: 'self', t: new Date().toISOString() } });
+        n++;
+      }
+      try { if (n && opts.edits) opts.edits.set(edits); } catch (e) { /* kept for this visit */ }
+      try { opts.pins.set([]); } catch (e) { /* the host keeps its copy; entries win next time */ }
+    }
+    migrateNotationPins();
+    let locked = !!opts.locked; // the reader locked the map: no dragging, hiding or link changes
+    let eqCache = null;
+
+    /** The numbered equations of the page: Map(key → element). */
+    function eqEls() {
+      if (eqCache) return eqCache;
+      eqCache = new Map();
+      const seen = new Map(); // the same unnumbered formula twice: "#2" on the second
+      for (const el of doc.querySelectorAll('.math-display')) {
+        if (el.closest(INSIDE_POPOVER)) continue;
+        let k = eqKeyOf(el);
+        if (!k) {
+          k = displayKeyOf(el);
+          if (k) { const n = (seen.get(k) || 0) + 1; seen.set(k, n); if (n > 1) k += '#' + n; }
+        }
+        if (k && !eqCache.has(k)) eqCache.set(k, el);
+      }
+      return eqCache;
+    }
+    // One pin model: everything pinned is an entry of edits.pin, results, equations,
+    // figures and proofs (the map's) and Notation rows ("m:<macro>", "s:<symbol>") alike.
+    const isNotationKey = (k) => /^[ms]:/.test(k);
+    const allPins = () => new Map(Object.entries(edits.pin).filter(([, e]) => e && e.d).map(([k, e]) => [k, e.d]));
+    /** The map's pins: results, cited works, equations, figures, proofs. */
+    const pinMap = () => new Map(Array.from(allPins()).filter(([k]) => !isNotationKey(k)));
+    /** The Notation tab's pinned rows, in the reading order. */
+    const notationPins = () => new Set(inReadingOrder(Array.from(allPins().keys()).filter(isNotationKey)));
+    const hiddenSet = () => new Set(Object.entries(edits.hide).filter(([, e]) => e && e.h).map(([k]) => k));
+    const posOf = () => {
+      const out = {};
+      for (const [k, e] of Object.entries(edits.pos)) if (e && Number.isFinite(e.x) && Number.isFinite(e.y)) out[k] = e;
+      return out;
+    };
+    /** How many things a pin set holds: map pins, Notation rows, passages. */
+    const setSize = (e) => (e && e.p ? Object.keys(e.p).length + (Array.isArray(e.x) ? e.x.length : 0) : 0);
+    const savedViews = () => Object.entries(edits.view).filter(([, e]) => e && e.p).sort((a, b) => a[0].localeCompare(b[0]));
+
+    /** The pinned equations, to draw on the map: [{ eq, key, el, name, order, usedBy }]. */
+    function pinnedEqs(g) {
+      const out = [];
+      for (const k of pinMap().keys()) {
+        if (!k.startsWith('eq:') || isUnnumberedKey(k)) continue; // an unnumbered one is not on the map
+        const el = eqEls().get(k);
+        if (!el) continue;
+        const usedBy = new Set();
+        for (const n of g.nodes) for (const r of [...n.refs.statement, ...n.refs.proof]) if (el === r || el.contains(r)) usedBy.add(n);
+        // the section it sits in: that of the result before it (or else after it)
+        let near = null;
+        for (const n of g.nodes) { if (n.el.compareDocumentPosition(el) & 4) near = n; else { if (!near) near = n; break; } }
+        out.push({ eq: true, key: k, el, name: eqNameOf(el), order: out.length, usedBy, section: near ? near.section : null });
+      }
+      return out;
+    }
+
+    /** The element a key names: a result, a cited work's entry, an equation. */
+    /** A figure (or table) float by its caption's name: key "fig:Figure 2". */
+    function figKeyOf(el) {
+      if (!el || !el.matches || !el.matches('figure.float')) return null;
+      const h = el.querySelector(':scope > .caption .caption-head, :scope .caption-head');
+      const t = h && h.textContent.replace(/\s+/g, ' ').replace(/[.:]\s*$/, '').trim();
+      return t ? 'fig:' + t : null;
+    }
+    function figEls() {
+      const out = new Map();
+      for (const f of doc.querySelectorAll('figure.float')) {
+        if (f.closest(INSIDE_POPOVER)) continue;
+        const k = figKeyOf(f);
+        if (k && !out.has(k)) out.set(k, f);
+      }
+      return out;
+    }
+    /** A proof by the result it proves: key "proof:" + that result's key (its first proof). */
+    function proofOwner(el) {
+      for (const n of getGraph().nodes) if (n.proofs && n.proofs.includes(el)) return n;
+      return null;
+    }
+    function proofKeyOf(el) {
+      if (!el || !el.classList || !el.classList.contains('proof') || (el.parentElement && el.parentElement.closest('.proof'))) return null;
+      const n = proofOwner(el);
+      return n && n.key && n.proofs[0] === el ? 'proof:' + n.key : null;
+    }
+    function proofOfKey(k) {
+      const n = getGraph().byKey.get(k.slice(6));
+      return n && n.proofs && n.proofs[0] ? n.proofs[0] : null;
+    }
+    function elOfKey(k) {
+      if (k.startsWith('eq:')) return eqEls().get(k) || null;
+      if (k.startsWith('proof:')) return proofOfKey(k);
+      if (k.startsWith('fig:')) return figEls().get(k) || null;
+      const x = getGraph().byKey.get(k);
+      return x ? x.el : null;
+    }
+    /** The key of a result or a numbered equation element, or null. */
+    function keyOfEl(el) {
+      if (!el) return null;
+      const n = getGraph().byEl.get(el);
+      if (n) return n.key;
+      const k = eqKeyOf(el);
+      if (k) return eqEls().get(k) === el ? k : null;
+      if (displayKeyOf(el)) { for (const [dk, e] of eqEls()) if (e === el) return dk; return null; }
+      const f = figKeyOf(el);
+      if (f) return figEls().get(f) === el ? f : null;
+      return proofKeyOf(el);
+    }
+
+    /** The keys a pin brings along: what a result pinned with its uses (or used in) rests on. */
+    function pinSubSet() {
+      const out = new Set();
+      const g = getGraph();
+      for (const [k, d] of pinMap()) {
+        if (d === 'self') continue;
+        const n = g.byKey.get(k);
+        if (!n || n.cite) continue;
+        for (const m of closure(n, d)) out.add(m.key);
+      }
+      return out;
+    }
+
+    /**
+     * What "Show pinned" shows: the pinned results and equations, and for a result
+     * pinned with what it uses (or is used in), those results too, with the
+     * equations, figures… it and their statements refer to, as "What does this use?" does.
+     */
+    function pinnedEls(entries) {
+      const g = getGraph();
+      const out = new Set();
+      for (const [k, d] of entries ? new Map(entries.filter((e) => e && e[0] && e[1])) : pinMap()) {
+        const x = k.startsWith('eq:') ? { el: eqEls().get(k) } : k.startsWith('fig:') ? { el: figEls().get(k) } : k.startsWith('proof:') ? { el: proofOfKey(k) } : g.byKey.get(k);
+        if (!x || !x.el || !doc.contains(x.el) || x.cite) continue;
+        out.add(x.el);
+        if (d === 'self' || !x.refs) continue;
+        const others = closure(x, d);
+        for (const m of others) out.add(m.el);
+        if (d !== 'usedBy') {
+          const refs = new Set([...x.refs.statement, ...x.refs.proof]);
+          for (const m of others) for (const r of m.refs.statement) refs.add(r);
+          for (const r of refs) {
+            const b = blockOf(r);
+            if (doc.contains(b) && !b.closest('.proof')) out.add(b);
+          }
+        }
+      }
+      return Array.from(out);
+    }
+
+    /** Keep a change: part 'pos' | 'pin' | 'hide' | 'link' | 'view', key, its new value. */
+    function setEdit(part, key, value, quiet) {
+      edits = Object.assign({}, edits, { [part]: Object.assign({}, edits[part], { [key]: Object.assign({}, value, { t: new Date().toISOString() }) }) });
+      if (!quiet) editsChanged(part);
+    }
+    function saveEdits() {
+      try { if (opts.edits) opts.edits.set(edits); } catch (e) { /* keep them for this visit */ }
+    }
+    // Undo and redo: each change the reader makes is one step (a drag, a pin, a
+    // reset…), kept for this visit. Undoing writes the old values again, with new
+    // stamps, so that the undo wins when copies merge on another device.
+    let committed = edits; // the changes as of the last step
+    const undoStack = []; // [{ edits, label }]
+    const redoStack = [];
+    let note = null; // { text, kind: 'undo' | 'redo' }: what just happened, shown for a moment
+    let noteTimer = null;
+    /** One entry's meaning, without its stamp: null when it changes nothing. */
+    const meaning = (part, e) => {
+      if (!e) return null;
+      if (part === 'pos') return Number.isFinite(e.x) && Number.isFinite(e.y) ? e.x + ',' + e.y : null;
+      if (part === 'pin') return e.d || null;
+      if (part === 'hide') return e.h ? '1' : null;
+      if (part === 'link') return e.s || null;
+      if (part === 'note') return e.n || Number.isFinite(e.o) ? (e.n || '') + '|' + (Number.isFinite(e.o) ? e.o : '') : null;
+      return e.p ? JSON.stringify([Object.entries(e.p).sort(), e.x || null, e.o || null]) : null;
+    };
+    /** The entries two copies of the changes differ in: [[part, key]]. */
+    function diff(a, b) {
+      const out = [];
+      for (const p of EDIT_PARTS) {
+        for (const k of new Set([...Object.keys(a[p] || {}), ...Object.keys(b[p] || {})])) {
+          if (meaning(p, (a[p] || {})[k]) !== meaning(p, (b[p] || {})[k])) out.push([p, k]);
+        }
+      }
+      return out;
+    }
+    /** What a key is called: "Lemma 2", "equation (3.1)". */
+    function nameOfKey(k) {
+      if (k.startsWith('text:')) return 'a pinned passage';
+      if (k.startsWith('m:')) return '\\' + k.slice(2);
+      if (k.startsWith('s:')) return k.slice(2);
+      if (isUnnumberedKey(k)) return 'an unnumbered equation';
+      if (k.startsWith('eq:')) return 'equation ' + k.slice(3);
+      if (k.startsWith('fig:')) return k.slice(4);
+      if (k.startsWith('proof:')) return 'the proof of ' + nameOfKey(k.slice(6));
+      const x = getGraph().byKey.get(k);
+      if (x) return x.cite ? `${x.label} ${x.who}`.trim() : x.name;
+      return k.replace(/^(label|name|cite):/, '');
+    }
+    const WITH = { uses: ' with what it uses', usedBy: ' with what uses it', both: ' with what it uses and what uses it' };
+    /** "Hid Lemma 2": a step in words, from the copies before and after it. */
+    function describe(a, b) {
+      const ch = diff(a, b);
+      if (!ch.length) return '';
+      const parts = new Set(ch.map(([p]) => p));
+      if (parts.size > 1) return 'Changed the map';
+      const [p, k] = ch[0];
+      const n = ch.length;
+      const v = (b[p] || {})[k] || {};
+      if (p === 'pos') return n > 1 ? (Number.isFinite(v.x) ? `Moved ${n} results` : 'Put the results back') : (Number.isFinite(v.x) ? `Moved ${nameOfKey(k)}` : `Put ${nameOfKey(k)} back`);
+      if (p === 'pin') {
+        if (n > 1) return ch.every(([, kk]) => !meaning('pin', b.pin[kk])) ? `Unpinned ${n}` : `Changed ${n} pins`;
+        return v.d ? `Pinned ${nameOfKey(k)}${WITH[v.d] || ''}` : `Unpinned ${nameOfKey(k)}`;
+      }
+      if (p === 'hide') return n > 1 ? `Changed ${n} hidden results` : v.h ? `Hid ${nameOfKey(k)}` : `Showed ${nameOfKey(k)} again`;
+      if (p === 'link') {
+        if (n > 1) return `Changed ${n} links`;
+        const [x, y] = k.split(' > ');
+        const what = `${nameOfKey(y)} uses ${nameOfKey(x)}`;
+        return v.s === 'add' ? `Linked: ${what}` : v.s === 'del' ? `Took away: ${what}` : `Back as the paper has it: ${what}`;
+      }
+      if (p === 'note') {
+        const was = (a.note || {})[k] || {};
+        if (n > 1 || (was.n || '') === (v.n || '')) return 'Reordered the pins';
+        return v.n ? `Noted ${nameOfKey(k)}` : `Took the note off ${nameOfKey(k)}`;
+      }
+      return v.p ? `Saved the pin set “${k}”` : `Deleted the pin set “${k}”`;
+    }
+    function showNote(text, kind) {
+      note = text ? { text, kind } : null;
+      clearTimeout(noteTimer);
+      if (note) noteTimer = setTimeout(() => { note = null; document_.querySelectorAll('.dep-note').forEach((x) => x.remove()); }, 8000);
+    }
+
+    function editsChanged(part, o) {
+      o = o || {};
+      if (!o.history) {
+        const label = o.label || describe(committed, edits);
+        if (label) {
+          undoStack.push({ edits: committed, label });
+          if (undoStack.length > 50) undoStack.shift();
+          redoStack.length = 0;
+          showNote(label, 'undo');
+        }
+      }
+      committed = edits;
+      saveEdits();
+      const all = part === 'all';
+      if ((all || part === 'link') && graph) applyLinks(graph, edits.link);
+      for (const v of views) if (v.tab === 'deps' && v.isShown()) fillDeps(v);
+      if (all || part === 'pin' || part === 'note') for (const v of views) if (v.tab === 'notation' && v.isShown()) fillNotation(v);
+      markPins();
+      if ((all || part === 'link') && focusState) refocus();
+      if ((all || part === 'pin' || part === 'link' || part === 'view' || part === 'note') && opts.onPinsChange) opts.onPinsChange();
+      if (all || part === 'pin' || part === 'view' || part === 'note') pinsChanged();
+    }
+
+    // Whoever shows the pins (src/pins.js: the toolbar's pin and its list) hears of every change.
+    const pinListeners = new Set();
+    function pinsChanged() {
+      for (const fn of pinListeners) { try { fn(); } catch (e) { /* one listener does not stop the others */ } }
+    }
+
+    /**
+     * Everything pinned, in one list: the map's results and equations, then the
+     * Notation tab's rows, each { key, kind: 'result' | 'equation' | 'notation',
+     * name, note, el (where to jump), d (for a result: 'self', 'uses', 'usedBy', 'both'),
+     * tex (notation: what to draw), code (notation: a macro's name) }.
+     */
+    function pinnedList() {
+      return itemsOf(Array.from(pinMap()), notationPins());
+    }
+    /** pinnedList's items for these map pins ([[key, d]]) and Notation keys (m:… / s:…). */
+    function itemsOf(mapPins, sym) {
+      const out = [];
+      const g = getGraph();
+      for (const [k, d] of mapPins) {
+        if (k.startsWith('eq:')) {
+          const el = eqEls().get(k);
+          const tex = el && isUnnumberedKey(k) ? displayTex(el) : '';
+          out.push({ key: k, kind: 'equation', name: el ? eqNameOf(el) : isUnnumberedKey(k) ? 'Unnumbered equation' : k.slice(3), note: tex.length > 40 ? tex.slice(0, 38) + '…' : tex, el: el && doc.contains(el) ? el : null, d });
+        } else if (k.startsWith('proof:')) {
+          const n = g.byKey.get(k.slice(6));
+          const el = proofOfKey(k);
+          out.push({ key: k, kind: 'proof', name: 'Proof of ' + (n ? n.name : k.slice(6).replace(/^(label|name):/, '')), el: el && doc.contains(el) ? el : null, d });
+        } else if (k.startsWith('fig:')) {
+          const el = figEls().get(k);
+          const cap = el && el.querySelector('.caption');
+          const head = cap && cap.querySelector('.caption-head');
+          const note = cap ? cap.textContent.slice(head ? head.textContent.length : 0).replace(/\s+/g, ' ').trim() : '';
+          out.push({ key: k, kind: 'figure', name: k.slice(4), note: note.length > 50 ? note.slice(0, 48) + '…' : note, el: el || null, d });
+        } else {
+          const n = g.byKey.get(k);
+          if (n && n.cite) continue;
+          const name = n ? n.name : k.replace(/^(label|name):/, '');
+          out.push({ key: k, kind: 'result', name, note: n && n.note && !String(name).includes(n.note) ? n.note : '', el: n && n.el && doc.contains(n.el) ? n.el : null, d });
+        }
+      }
+      if (sym.size) {
+        const entries = new Map();
+        try { for (const e of entriesOf(getIndex())) entries.set(e.pin, e); } catch (err) { /* no index: names only */ }
+        for (const k of sym) {
+          const e = entries.get(k);
+          const isMacro = k.startsWith('m:');
+          const tex = e ? (isMacro ? sampleOf(e.it) || '' : e.it.tex) : (isMacro ? '' : k.slice(2));
+          out.push({ key: k, kind: 'notation', name: isMacro ? '\\' + k.slice(2) : tex, tex, code: isMacro ? '\\' + k.slice(2) : '', el: e && e.first && doc.contains(e.first) ? e.first : null });
+        }
+      }
+      return out;
+    }
+
+    /** Unpin one thing by its key (from pinnedList). */
+    function unpinKey(key) {
+      setPin(key, '');
+    }
+
+    /** Write the values of `target` wherever the changes differ from it. */
+    function moveTo(target) {
+      const EMPTY = { pos: {}, pin: { d: '' }, hide: { h: false }, link: { s: '' }, view: { p: null }, note: { n: '', o: null } };
+      for (const [p, k] of diff(edits, target)) {
+        const v = (target[p] || {})[k];
+        const clean = v && meaning(p, v) != null ? Object.assign({}, v) : Object.assign({}, EMPTY[p]);
+        delete clean.t;
+        setEdit(p, k, clean, true);
+      }
+    }
+    function undo() {
+      const step = undoStack.pop();
+      if (!step) return false;
+      redoStack.push({ edits: committed, label: step.label });
+      moveTo(step.edits);
+      showNote('Undone: ' + step.label, 'redo');
+      editsChanged('all', { history: true });
+      return true;
+    }
+    function redo() {
+      const step = redoStack.pop();
+      if (!step) return false;
+      undoStack.push({ edits: committed, label: step.label });
+      moveTo(step.edits);
+      showNote(step.label, 'undo');
+      editsChanged('all', { history: true });
+      return true;
+    }
+
+    /** Whether the map differs from the paper's: moved, pinned, hidden or relinked anything. */
+    const changedFromPaper = () => ['pos', 'pin', 'hide', 'link'].some((p) => Object.entries(edits[p]).some(([k, e]) => meaning(p, e) != null && !(p === 'pin' && isNotationKey(k))));
+    /**
+     * The map as the paper has it: TeXglass's layout, nothing hidden, no links of
+     * the reader's own or taken away, no pins. Pin sets stay as they are.
+     */
+    function resetMap() {
+      if (locked) return;
+      for (const p of ['pos', 'pin', 'hide', 'link']) {
+        for (const [k, e] of Object.entries(edits[p])) {
+          if (meaning(p, e) == null || (p === 'pin' && isNotationKey(k))) continue; // the Notation tab's pins stay
+          setEdit(p, k, p === 'pos' ? {} : p === 'pin' ? { d: '' } : p === 'hide' ? { h: false } : { s: '' }, true);
+        }
+      }
+      editsChanged('all', { label: 'Reset the map to the paper’s' });
+    }
+
+    /** Pin a result, cited work or equation (by key): d 'self' | 'uses' | 'usedBy' | 'both', or '' to unpin. */
+    function setPin(key, d) {
+      if (!key) return;
+      const had = (edits.pin[key] && edits.pin[key].d) || '';
+      if (had === (d || '')) return;
+      setEdit('pin', key, { d: d || '' });
+    }
+    /** Add pins (from a shared view): [[key, d]], leaving the ones already pinned as they are. The number added. */
+    function addPins(entries) {
+      const have = pinMap();
+      let n = 0;
+      for (const [k, d] of entries || []) {
+        if (!k || !d || have.has(k) || !elOfKey(k)) continue;
+        setEdit('pin', k, { d }, true);
+        n++;
+      }
+      if (n) editsChanged('pin');
+      return n;
+    }
+    function unpinAll() {
+      for (const k of allPins().keys()) setEdit('pin', k, { d: '' }, true);
+      // the reading order goes with the pins (the notes stay): pins made after start in the paper's order
+      for (const [k, e] of Object.entries(edits.note)) if (e && Number.isFinite(e.o)) setEdit('note', k, { n: e.n || '', o: null }, true);
+      editsChanged('all', { label: 'Unpinned everything' });
+    }
+
+    // --- pin sets: named groups of pins to switch between (once "saved maps") ---
+    // A set holds every pin (p: { key: d }, Notation rows among them), the pinned
+    // passages (x: ids, through the host's textPins: { get() → ids, set(ids) }) and
+    // the reading order (o). Maps saved before (no x) held only the map's pins.
+    let textPins = opts.textPins || null;
+    let activeView = null;
+    let setScope = opts.pinSetScope && opts.pinSetScope();
+    const drafts = new Map();
+    const visits = new Map();
+    let recentSets = [];
+    const savedSet = (name) => Object.hasOwn(edits.view, name) ? edits.view[name] : null;
+    function useSet(name) {
+      recentSets = [name, ...recentSets.filter((n) => n !== name)];
+    }
+    const textPinIds = () => { try { return textPins ? (textPins.get() || []).slice() : []; } catch (e) { return []; } };
+    const isWholeSet = (e) => Array.isArray(e.x);
+    /** Every pinned thing's key: pins, Notation rows among them, and passages ("text:<id>"). */
+    const allPinKeys = () => Array.from(allPins().keys()).concat(textPinIds().map((id) => 'text:' + id));
+    const orderOf = (k) => { const e = edits.note[k]; return e && Number.isFinite(e.o) ? e.o : null; };
+    /** Keys in the reading order: ordered ones first, the rest after them as they come. */
+    function inReadingOrder(keys, paperOnly = false) {
+      // the reader's order first; the rest as they come in the paper (not as they were pinned)
+      const rank = (k) => paperOnly ? null : orderOf(k);
+      const els = new Map();
+      for (const k of keys) if (rank(k) == null) els.set(k, paperElOf(k));
+      const byPaper = (a, b) => {
+        const ea = els.get(a);
+        const eb = els.get(b);
+        if (!ea || !eb || ea === eb) return (ea ? -1 : 0) + (eb ? 1 : 0);
+        return ea.compareDocumentPosition(eb) & 4 ? -1 : 1;
+      };
+      return keys.map((k, i) => [k, rank(k), i])
+        .sort((a, b) => (a[1] == null ? Infinity : a[1]) - (b[1] == null ? Infinity : b[1]) || (a[1] == null && b[1] == null ? byPaper(a[0], b[0]) : 0) || a[2] - b[2])
+        .map((x) => x[0]);
+    }
+    /** Where a pinned thing is in the paper: its block, a symbol's first use, a passage's paragraph. */
+    function paperElOf(k) {
+      try {
+        if (k.startsWith('text:')) return textPins && textPins.el ? textPins.el(k.slice(5)) || null : null;
+        if (isNotationKey(k)) {
+          const idx = getIndex();
+          if (!symbolFirst || symbolFirstOf !== idx) {
+            symbolFirst = new Map();
+            symbolFirstOf = idx;
+            for (const e of entriesOf(idx)) if (e.first && doc.contains(e.first)) symbolFirst.set(e.pin, e.first);
+          }
+          return symbolFirst.get(k) || null;
+        }
+        const el = elOfKey(k);
+        return el && doc.contains(el) ? el : null;
+      } catch (e) { return null; }
+    }
+    let symbolFirst = null; // a symbol's first use, by its pin key (made again with the index)
+    let symbolFirstOf = null;
+    /** Put the pins in this reading order (keys); pins left out follow them. */
+    function setPinOrder(keys, quiet) {
+      const all = allPinKeys();
+      const order = keys.filter((k) => all.includes(k));
+      for (const k of inReadingOrder(all)) if (!order.includes(k)) order.push(k);
+      let n = 0;
+      order.forEach((k, i) => {
+        if (orderOf(k) === i) return;
+        setEdit('note', k, { n: (edits.note[k] && edits.note[k].n) || '', o: i }, true);
+        n++;
+      });
+      if (n && !quiet) editsChanged('note', { label: 'Reordered the pins' });
+      return n;
+    }
+    /** A pin's one-line note ('' takes it off). */
+    function setPinNote(key, text) {
+      if (!key) return;
+      const n = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      const had = edits.note[key] || {};
+      if ((had.n || '') === n) return;
+      setEdit('note', key, { n, o: Number.isFinite(had.o) ? had.o : null });
+    }
+    const pinNote = (key) => (edits.note[key] && edits.note[key].n) || '';
+
+    const hasPinOrder = () => allPinKeys().some((k) => orderOf(k) != null);
+    const workingSet = () => ({
+      p: Object.fromEntries(allPins()), x: textPinIds(),
+      o: hasPinOrder() ? inReadingOrder(allPinKeys()) : null,
+    });
+    const setKeys = (v) => Object.keys(v.p).concat((v.x || []).map((id) => 'text:' + id));
+    function orderedKeys(v) {
+      const keys = setKeys(v);
+      const order = (v.o || []).filter((k) => keys.includes(k));
+      return order.concat(inReadingOrder(keys.filter((k) => !order.includes(k)), true));
+    }
+    /** Save everything pinned now under a name, to bring back later (synced with the notes). */
+    function saveView(name) {
+      name = String(name || '').trim().slice(0, 80);
+      const v = workingSet();
+      if (!name || (!setSize(v) && activeSet() !== name)) return false;
+      if (activeView !== name && visits.has(activeView)) visits.set(name, visits.get(activeView));
+      drafts.delete(activeView);
+      drafts.delete(name);
+      activeView = name;
+      useSet(name);
+      setEdit('view', name, v);
+      return true;
+    }
+    function visitPin(key) {
+      if (key && (allPins().has(key) || (key.startsWith('text:') && textPinIds().includes(key.slice(5))))) visits.set(activeView, key);
+    }
+    function restoreVisit() {
+      const key = visits.get(activeView);
+      if (!key || !allPinKeys().includes(key)) return;
+      const el = paperElOf(key);
+      const p = picker();
+      if (el && p && p.goTo && p.goTo(el, key)) return;
+      if (key.startsWith('text:') && textPins && textPins.go) textPins.go(key.slice(5));
+      else if (el && opts.jump) opts.jump(el);
+    }
+    /** Switch the working pins, saving unsaved changes for the next visit to that set. */
+    function loadView(name, revert = false) {
+      const saved = name === null ? drafts.get(null) : savedSet(name);
+      if (!saved || !saved.p) return false;
+      const p = picker();
+      if (p && p.view && p.view()) p.stop();
+      if (activeView === name && !revert) { restoreVisit(); return true; }
+      const v = !revert && drafts.get(name) || saved;
+      if (revert) drafts.delete(name);
+      else if (activeView === null || (activeSet() && !setIsOn(savedSet(activeView)))) drafts.set(activeView, workingSet());
+      else drafts.delete(activeView);
+      const want = new Map(Object.entries(v.p));
+      // a map saved before sets held everything leaves the Notation rows and passages as they are
+      const now = isWholeSet(v) ? allPins() : pinMap();
+      for (const k of now.keys()) if (!want.has(k)) setEdit('pin', k, { d: '' }, true);
+      for (const [k, d] of want) if (((edits.pin[k] && edits.pin[k].d) || '') !== d) setEdit('pin', k, { d }, true);
+      activeView = name;
+      if (name !== null) useSet(name);
+      if (isWholeSet(v) && textPins) { try { textPins.set(v.x); } catch (e) { /* the passages stay as they are */ } }
+      for (const k of isWholeSet(v) ? allPinKeys() : want.keys()) {
+        if (orderOf(k) != null) setEdit('note', k, { n: pinNote(k), o: null }, true);
+      }
+      if (Array.isArray(v.o)) setPinOrder(v.o, true);
+      editsChanged('all', { label: revert ? `Reverted the draft of “${name}”` : name === null ? 'Opened My pins' : `Opened the pin set “${name}”` });
+      restoreVisit();
+      return true;
+    }
+
+    const hasSetPin = (v, key) => key.startsWith('text:') ? (v.x || []).includes(key.slice(5)) : Object.hasOwn(v.p, key);
+    function appendSetPins(v, entries) {
+      const add = entries.filter(([k]) => !hasSetPin(v, k));
+      if (!add.length) return v;
+      const next = { p: { ...v.p }, o: orderedKeys(v).concat(add.map(([k]) => k)) };
+      if (isWholeSet(v)) next.x = v.x.slice();
+      for (const [k, d] of add) {
+        if (k.startsWith('text:')) {
+          next.x = next.x || textPinIds();
+          if (!next.x.includes(k.slice(5))) next.x.push(k.slice(5));
+        } else {
+          next.p[k] = d;
+          if (isNotationKey(k) && !next.x) next.x = textPinIds();
+        }
+      }
+      if (isWholeSet(next) && !isWholeSet(v)) {
+        for (const [k, d] of notationPins()) if (!Object.hasOwn(next.p, k)) next.p[k] = d;
+      }
+      return next;
+    }
+    /** Add destinations directly to a saved set, retaining the destination's draft if it has one. */
+    function addToSet(name, entries) {
+      const v = savedSet(name);
+      if (!v || !v.p) return null;
+      const pins = allPins();
+      const live = name === activeView ? workingSet() : drafts.get(name);
+      const saved = appendSetPins(v, entries);
+      const draft = live && appendSetPins(live, entries);
+      useSet(name);
+      if (saved !== v) setEdit('view', name, saved, true);
+      if (draft && draft !== live) {
+        if (name === activeView) {
+          for (const [k, d] of entries) if (!k.startsWith('text:') && !pins.has(k)) setEdit('pin', k, { d }, true);
+          if (textPins && draft.x.length !== live.x.length) textPins.set(draft.x);
+          setPinOrder(draft.o, true);
+        } else drafts.set(name, draft);
+      }
+      if (saved !== v || draft !== live) editsChanged(name === activeView ? 'all' : 'view');
+      return Math.max(setSize(saved) - setSize(v), live ? setSize(draft) - setSize(live) : 0);
+    }
+    function recentPinSets() {
+      const sets = savedViews().sort((a, b) => (Date.parse(b[1].t) || 0) - (Date.parse(a[1].t) || 0));
+      const names = new Set(sets.map(([name]) => name));
+      return Array.from(new Set(recentSets.filter((name) => names.has(name)).concat(Array.from(names))));
+    }
+    function createSetWithPins(name, entries, allWorkingPins) {
+      name = String(name || '').trim().slice(0, 80);
+      if (!name || !entries.length) return false;
+      if (savedSet(name)?.p) addToSet(name, entries);
+      else if (allWorkingPins) return saveView(name);
+      else {
+        const v = appendSetPins({ p: {}, x: [], o: [] }, entries);
+        useSet(name);
+        setEdit('view', name, v);
+      }
+      return true;
+    }
+    /** Choose a pin set, with collections offered by hosts that support them. */
+    function setDestination(keys, { compact = false, label = 'Add to set…', selfOnly = false, allWorkingPins = false, onResult, collection } = {}) {
+      const wrap = document_.createElement('span');
+      wrap.className = 'tg-set-choice' + (compact ? ' tg-set-choice-compact' : '');
+      wrap.innerHTML = `<span class="tg-set-select"><span aria-hidden="true">+</span><select aria-label="${esc(label)}" title="${esc(label)}"><option value="">${esc(label)}</option></select></span>` +
+        '<span class="tg-set-create" hidden><input type="text" maxlength="80" aria-label="Set name" placeholder="Set name"><button type="button">Add</button><button type="button" aria-label="Cancel new set">×</button></span>' +
+        (compact ? '' : '<span class="tg-set-feedback" role="status"></span>');
+      const select = wrap.querySelector('select');
+      const create = wrap.querySelector('.tg-set-create');
+      const input = create.querySelector('input');
+      const feedback = wrap.querySelector('.tg-set-feedback');
+      const entries = () => {
+        const pins = selfOnly ? null : allPins();
+        const selected = allWorkingPins ? inReadingOrder(allPinKeys()) : keys;
+        return Array.from(new Set(selected), (k) => [k, pins?.get(k) || 'self']);
+      };
+      const announce = (message) => {
+        if (wrap.isConnected && feedback) feedback.textContent = message;
+        else if (onResult) onResult(message);
+      };
+      const destinations = [{
+        kind: 'set', title: 'Pin sets', newLabel: 'New set…', nameLabel: 'Set name',
+        names: recentPinSets,
+        save(name, create) {
+          if (create) return createSetWithPins(name, entries(), allWorkingPins) ? `Added to “${name}”` : '';
+          const added = addToSet(name, entries());
+          if (added === null) return 'This set is no longer available';
+          return added ? `Added to “${name}”` : `Already in “${name}”`;
+        },
+      }];
+      if (collection) destinations.push({
+        kind: 'collection', title: 'Collections', newLabel: 'New collection…', nameLabel: 'Collection name',
+        names: collection.names,
+        save: (name) => collection.add(name) ? `Added to collection “${name}”` : 'These pins are no longer available',
+      });
+      const choices = new Map();
+      let creating = null;
+      function fill() {
+        choices.clear();
+        select.replaceChildren(new Option(label, ''));
+        for (const dest of destinations) {
+          const group = collection ? document_.createElement('optgroup') : select;
+          if (collection) group.label = dest.title;
+          dest.names().forEach((name, i) => {
+            const value = `${dest.kind}:${i}`;
+            choices.set(value, { dest, name });
+            group.appendChild(new Option(name, value));
+          });
+          const value = `${dest.kind}:new`;
+          choices.set(value, { dest });
+          group.appendChild(new Option(dest.newLabel, value));
+          if (collection) select.appendChild(group);
+        }
+      }
+      select.addEventListener('focus', fill);
+      select.addEventListener('pointerdown', fill);
+      select.addEventListener('change', () => {
+        const choice = choices.get(select.value);
+        select.value = '';
+        if (!choice) return;
+        if (choice.name !== undefined) {
+          if (creating) close();
+          announce(choice.dest.save(choice.name));
+          return;
+        }
+        if (creating !== choice.dest) input.value = '';
+        creating = choice.dest;
+        input.setAttribute('aria-label', creating.nameLabel);
+        input.placeholder = creating.nameLabel;
+        create.children[2].setAttribute('aria-label', `Cancel new ${creating.kind}`);
+        create.hidden = false;
+        input.focus();
+      });
+      const close = () => {
+        creating = null;
+        input.value = '';
+        create.hidden = true;
+        select.focus();
+      };
+      const commit = () => {
+        const name = input.value.trim();
+        if (!name || !creating) { input.focus(); return; }
+        const message = creating.save(name, true);
+        if (!message) { input.focus(); return; }
+        announce(message);
+        close();
+      };
+      create.children[1].addEventListener('click', commit);
+      create.children[2].addEventListener('click', close);
+      create.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      });
+      return wrap;
+    }
+    /**
+     * One click: pin a result with what it uses (d), and keep that as a pin set of
+     * its own, "Theorem 2 with what it uses". The other pins stay. The set's name.
+     */
+    function pinAsSet(key, d) {
+      if (!key) return null;
+      d = d || 'uses';
+      const base = (nameOfKey(key) + (WITH[d] || '')).replace(/^equation /, 'Equation ');
+      let name = base;
+      for (let i = 2; savedSet(name)?.p && !(Object.keys(edits.view[name].p).length === 1 && edits.view[name].p[key] === d); i++) name = `${base} (${i})`;
+      if (activeView !== name && (activeView === null || (activeSet() && !setIsOn(savedSet(activeView))))) drafts.set(activeView, workingSet());
+      setEdit('pin', key, { d }, true);
+      setEdit('view', name, { p: { [key]: d }, x: [], o: [key] }, true);
+      activeView = name;
+      useSet(name);
+      editsChanged('all', { label: `Pinned ${base}, kept as the set “${name}”` });
+      return name;
+    }
+    /**
+     * A starter set to suggest: the paper's theorems (its main results; failing
+     * those, its propositions), with the definitions they rest on, in the paper's
+     * order. { name, keys } or null when the paper has none.
+     */
+    const STARTER = 'Main results (suggested)';
+    function starterKeys() {
+      const g = getGraph();
+      const real = g.nodes.filter((n) => !n.cite && n.key && n.el && doc.contains(n.el));
+      const isThm = (n) => /^(thm|theorem|main|mthm|mainthm|maintheorem|introthm|thm[a-z]?|bigthm)$/i.test(n.kind) || /^(Main )?Theorem\b/.test(n.name || '');
+      let top = real.filter(isThm);
+      if (!top.length) top = real.filter((n) => /^(prop|proposition)$/i.test(n.kind) || /^Proposition\b/.test(n.name || ''));
+      if (!top.length) return [];
+      const pick = new Set(top);
+      for (const n of top) {
+        const todo = Array.from(n.uses);
+        const seen = new Set([n]);
+        while (todo.length) {
+          const m = todo.shift();
+          if (!m || seen.has(m)) continue;
+          seen.add(m);
+          if (m.cite || !m.el || !isDefinitionNode(m)) continue;
+          pick.add(m);
+          for (const u of m.uses) if (!seen.has(u)) todo.push(u);
+        }
+      }
+      return Array.from(pick).sort((a, b) => a.order - b.order).map((n) => n.key);
+    }
+    /** Keep the suggested starter set (and pin it when nothing is pinned): its name, or null. */
+    function suggestStarter() {
+      const keys = starterKeys();
+      if (!keys.length) return null;
+      setEdit('view', STARTER, { p: Object.fromEntries(keys.map((k) => [k, 'self'])), x: [], o: keys }, true);
+      useSet(STARTER);
+      editsChanged('view', { label: `Suggested the pin set “${STARTER}”` });
+      if (!allPins().size && !textPinIds().length) loadView(STARTER);
+      return STARTER;
+    }
+    function deleteView(name) {
+      if (activeView === name) activeView = null;
+      drafts.delete(name);
+      visits.delete(name);
+      recentSets = recentSets.filter((n) => n !== name);
+      if (savedSet(name)) setEdit('view', name, { p: null });
+    }
+    // the set last opened or saved, to offer "Update" once its pins change
+    /** Whether the pins now are exactly a set's (its Notation rows and passages too, where it has them). */
+    const setIsOn = (e) => {
+      if (!e || !e.p) return false;
+      const pins = isWholeSet(e) ? allPins() : pinMap();
+      const want = Object.entries(e.p);
+      if (want.length !== pins.size || !want.every(([k, d]) => pins.get(k) === d)) return false;
+      const ids = new Set(textPinIds());
+      if (isWholeSet(e) && (e.x.length !== ids.size || !e.x.every((k) => ids.has(k)))) return false;
+      const keys = setKeys(e);
+      const order = inReadingOrder(keys);
+      return orderedKeys(e).every((k, i) => k === order[i]);
+    };
+    const activeSet = () => (activeView && savedSet(activeView) && savedSet(activeView).p ? activeView : null);
+    /** A name to suggest for the pins now: "Theorem 2 with what it uses", or "Set 3". */
+    function suggestName() {
+      const pins = Array.from(pinMap());
+      if (activeSet()) return activeView;
+      if (pins.length === 1 && !notationPins().size && !textPinIds().length) return (nameOfKey(pins[0][0]) + (WITH[pins[0][1]] || '')).replace(/^equation /, 'Equation ');
+      const used = new Set(Object.keys(edits.view));
+      let i = savedViews().length + 1;
+      while (used.has('Set ' + i)) i++;
+      return 'Set ' + i;
+    }
+
+    function setHidden(key, on) {
+      if (locked || !key) return;
+      setEdit('hide', key, { h: !!on });
+    }
+
+    /** The reader's own arrow: `user` uses `dep` (keys of results). */
+    function addLink(depKey, userKey) {
+      if (locked || !depKey || !userKey || depKey === userKey) return;
+      setEdit('link', depKey + ' > ' + userKey, { s: 'add' });
+    }
+    /** Take away the link "user uses dep": the reader's own goes, the paper's is set aside. */
+    function removeLink(depKey, userKey) {
+      if (locked) return;
+      const g = getGraph();
+      const n = g.byKey.get(userKey);
+      const dep = g.byKey.get(depKey);
+      const e = n && dep && n.edges.get(dep);
+      if (!e) return;
+      setEdit('link', depKey + ' > ' + userKey, { s: e.mine ? '' : 'del' });
+    }
+    function restoreLink(depKey, userKey) {
+      if (locked) return;
+      setEdit('link', depKey + ' > ' + userKey, { s: '' });
+    }
+
+    function resetLayout() {
+      if (locked) return;
+      for (const k of Object.keys(posOf())) setEdit('pos', k, {}, true);
+      editsChanged('pos');
+    }
+
+    function setLocked(on, fromUi) {
+      locked = !!on;
+      for (const v of views) { v.linking = null; v.linkEdit = false; if (v.tab === 'deps' && v.isShown()) fillDeps(v); }
+      if (fromUi && opts.onLock) opts.onLock(locked);
+    }
+
+    // --- pins in the text: a pin by each result's heading and each equation's number ---
+
+    function addPinButton(el) {
+      const isFig = el.matches('figure.float');
+      const isProof = el.classList.contains('proof');
+      const isEq = el.classList.contains('math-display');
+      if (el._pinBtn || (!el.id && !isFig && !isProof && !isEq) || el.closest(INSIDE_POPOVER)) return;
+      let at = null;
+      if (isProof) {
+        if (!proofKeyOf(el)) return;
+        // by the proof's title ("Proof."), on the left like every other pin
+        for (const h of el.querySelectorAll('.proof-head')) if (h.closest('.proof') === el) { at = h; break; }
+      } else if (isFig) {
+        if (!figKeyOf(el)) return;
+      } else if (isEq) {
+        if (!keyOfEl(el)) return; // numbered, or unnumbered with a formula
+      } else {
+        at = headOf(el);
+        if (!at) return;
+      }
+      const b = document_.createElement('button');
+      b.type = 'button';
+      b.className = 'tg-pin-btn' + (isEq ? ' tg-pin-eq' : isFig ? ' tg-pin-fig' : isProof ? ' tg-pin-proof' : '');
+      b.innerHTML = PIN_ICON;
+      b.addEventListener('mousedown', (e) => e.stopPropagation());
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const k = keyOfEl(el);
+        if (!k) return;
+        setPin(k, pinMap().has(k) ? '' : 'self');
+      });
+      if (isEq || isFig || (isProof && !at)) el.appendChild(b);
+      else (el._usesBtn || at).after(b);
+      el._pinBtn = b;
+      paintPinButton(el);
+    }
+    function paintPinButton(el) {
+      const b = el._pinBtn;
+      if (!b) return;
+      const on = el.classList.contains('tg-pinned');
+      const what = el.classList.contains('math-display') ? 'equation' : el.classList.contains('proof') ? 'proof' : el.matches('figure.float') ? (figKeyOf(el) || 'fig:figure').slice(4).replace(/\s.*$/, '').toLowerCase() : 'result';
+      b.setAttribute('aria-pressed', String(on));
+      b.setAttribute('aria-label', on ? `Unpin this ${what}` : `Pin this ${what}`);
+      b.title = on ? `Pinned: click to unpin (Show only these shows only what is pinned)` : `Pin this ${what}: Show only these then shows only what you pinned, and it is marked on the map`;
+    }
+    doc.addEventListener('mouseover', (e) => {
+      if (!e.target.closest) return;
+      const t = e.target.closest('.theorem[id], .math-display, figure.float, .proof');
+      if (t && doc.contains(t)) addPinButton(t);
+    });
+    doc.addEventListener('focusin', (e) => {
+      const t = e.target.closest && e.target.closest('.theorem[id]');
+      if (t) addPinButton(t);
+    });
+
+    /** Mark the pinned results and equations in the text (tg-pinned), each with its pin showing. */
+    let marking = null;
+    function markPins() {
+      clearTimeout(marking);
+      const was = Array.from(doc.querySelectorAll('.tg-pinned'));
+      const pins = pinMap();
+      if (!pins.size && !was.length) return;
+      const now = new Set();
+      for (const k of pins.keys()) {
+        const el = elOfKey(k);
+        if (el && doc.contains(el) && !el.matches('li')) now.add(el);
+      }
+      for (const el of was) if (!now.has(el)) { el.classList.remove('tg-pinned'); paintPinButton(el); }
+      for (const el of now) {
+        el.classList.add('tg-pinned');
+        addPinButton(el);
+        paintPinButton(el);
+      }
+    }
+
+    // --- dragging a node of a map to where the reader wants it ---------------------
+
+    function wireNodeDrag(view) {
+      const body = view.body;
+      let drag = null;
+      const thingAt = (g) => thingOf(body, g.dataset.c != null ? 'c' + g.dataset.c : g.dataset.e != null ? 'e' + g.dataset.e : g.dataset.n);
+      const moveTo = (d, px, py) => {
+        const lay = view.lay;
+        lay.x.set(d.thing, Math.max(2, px));
+        lay.y.set(d.thing, Math.max(2, py));
+        const tx = lay.x.get(d.thing) - d.x0;
+        const ty = lay.y.get(d.thing) - d.y0;
+        for (const g of d.parts) g.setAttribute('transform', `translate(${tx},${ty})`);
+        for (const p of d.edges) {
+          const a = thingOf(body, p.dataset.from);
+          const b = thingOf(body, p.dataset.to);
+          if (a && b && lay.x.has(a) && lay.x.has(b)) p.setAttribute('d', edgePath(lay, a, b));
+        }
+      };
+      const begin = (d) => {
+        d.on = true;
+        hidePop();
+        clearTimeout(showTimer);
+        d.g.classList.add('dep-moving');
+        body.querySelector('.dep-wrap').classList.add('dep-node-dragging');
+      };
+      body.addEventListener('pointerdown', (e) => {
+        if (locked || e.button > 0 || !e.target.closest) return;
+        const g = e.target.closest('.dep-node');
+        const svg = g && g.closest('.dep-map');
+        if (!g || !svg || !view.lay) return;
+        const thing = thingAt(g);
+        if (!thing || !thing.key || !view.lay.x.has(thing)) return;
+        const k = g.dataset.c != null ? 'c' + g.dataset.c : g.dataset.e != null ? 'e' + g.dataset.e : g.dataset.n;
+        const parts = [g];
+        if (!thing.cite && !thing.eq) svg.querySelectorAll('.dep-fold').forEach((f) => { if (f.dataset.fold === thing.id) parts.push(f); });
+        const edges = Array.from(svg.querySelectorAll('.dep-edge')).filter((p) => p.dataset.from === k || p.dataset.to === k);
+        const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width')) || 1;
+        drag = {
+          g, thing, parts, edges, scale, id: e.pointerId, sx: e.clientX, sy: e.clientY,
+          x0: view.lay.x.get(thing), y0: view.lay.y.get(thing), on: false, touch: e.pointerType === 'touch', timer: null,
+        };
+        // a finger holds still for a moment first, so that a swipe still scrolls the map
+        if (drag.touch) {
+          const d = drag;
+          d.timer = setTimeout(() => { if (drag === d) begin(d); }, 350);
+        }
+      });
+      const win = document_.defaultView || window;
+      win.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const dx = e.clientX - drag.sx;
+        const dy = e.clientY - drag.sy;
+        if (!drag.on) {
+          if (Math.abs(dx) + Math.abs(dy) < 5) return;
+          if (drag.touch) { clearTimeout(drag.timer); drag = null; return; } // a swipe: let it scroll
+          begin(drag);
+        }
+        e.preventDefault();
+        moveTo(drag, drag.x0 + dx / drag.scale, drag.y0 + dy / drag.scale);
+      }, { passive: false });
+      // while a finger drags a node, the page must not scroll
+      body.addEventListener('touchmove', (e) => { if (drag && drag.on) e.preventDefault(); }, { passive: false });
+      const end = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const d = drag;
+        drag = null;
+        clearTimeout(d.timer);
+        if (!d.on) return;
+        d.g.classList.remove('dep-moving');
+        const wrap = body.querySelector('.dep-wrap');
+        if (wrap) wrap.classList.remove('dep-node-dragging');
+        view.dragged = true; // the click that ends a drag picks nothing
+        setTimeout(() => { view.dragged = false; }, 0);
+        if (e.type === 'pointercancel') { fillDeps(view); return; }
+        const x = view.lay.x.get(d.thing);
+        const y = view.lay.y.get(d.thing);
+        if (Math.abs(x - d.x0) + Math.abs(y - d.y0) < 1) return;
+        setEdit('pos', d.thing.key, { x, y });
+      };
+      win.addEventListener('pointerup', end);
+      win.addEventListener('pointercancel', end);
+      // keyboard: Alt + arrows move the focused node
+      body.addEventListener('keydown', (e) => {
+        if (locked || !e.altKey || !/^Arrow/.test(e.key)) return;
+        const g = e.target.closest && e.target.closest('.dep-node');
+        if (!g || !view.lay) return;
+        const thing = thingAt(g);
+        if (!thing || !thing.key || !view.lay.x.has(thing)) return;
+        e.preventDefault();
+        const step = e.shiftKey ? 2 : 12;
+        const x = view.lay.x.get(thing) + (e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0);
+        const y = view.lay.y.get(thing) + (e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+        const sel = g.getAttribute('data-n') != null ? `[data-n="${g.dataset.n}"]` : g.dataset.c != null ? `[data-c="${g.dataset.c}"]` : `[data-e="${g.dataset.e}"]`;
+        setEdit('pos', thing.key, { x: Math.max(2, x), y: Math.max(2, y) });
+        const again = body.querySelector('.dep-node' + sel);
+        if (again) again.focus();
+      });
+    }
+
+    /** The row of pins, saved maps and editing under a map's options. */
+    function pinsRowHtml(view) {
+      const pins = pinMap();
+      const saved = savedViews();
+      const parts = [];
+      const showOnly = '<button type="button" data-show-pinned title="Hide the rest of the document: only the pinned results and equations (their proofs folded) and the paragraphs holding pinned text">Show only these</button>';
+      // In the side panel the pin sets and their controls are in the Pins tab.
+      if (view.onPins) {
+        if (pins.size) {
+          parts.push(`<span class="dep-pins-count"><svg width="14" height="14" aria-hidden="true"><g class="dep-pin-mark" transform="translate(7,7)"><circle r="6.5"/><path d="${PIN_PATH}" transform="scale(0.8)"/></g></svg> ${pins.size} pinned</span>`);
+          if (opts.showPinned) parts.push(showOnly);
+        } else {
+          parts.push('<span class="insight-muted">Pick a result and pin it (below the map), or click the pin by a result’s heading or beside an equation in the text.</span>');
+        }
+        if (pins.size || saved.length) parts.push(`<button type="button" data-open-pins title="Open the pin list and saved sets">Pins tab${saved.length ? ` · ${saved.length} ${saved.length === 1 ? 'set' : 'sets'}` : ''}</button>`);
+        return `<div class="dep-pins">${parts.join('')}</div>`;
+      }
+      if (pins.size) {
+        parts.push(`<span class="dep-pins-count"><svg width="14" height="14" aria-hidden="true"><g class="dep-pin-mark" transform="translate(7,7)"><circle r="6.5"/><path d="${PIN_PATH}" transform="scale(0.8)"/></g></svg> ${pins.size} pinned</span>`);
+        if (opts.showPinned) parts.push(showOnly);
+        parts.push(view.naming
+          ? `<span class="dep-view-new"><input type="text" class="dep-view-name" placeholder="Name this pin set" aria-label="Name for the pin set" maxlength="80" value="${esc(suggestName())}"><button type="button" data-save-ok>Save</button><button type="button" data-save-cancel>Cancel</button></span>`
+          : '<button type="button" data-save-view title="Keep everything pinned under a name, as a pin set to switch back to later (saved with your notes)">Save as set…</button>');
+        parts.push('<button type="button" data-unpin-all title="Unpin everything (your pin sets and notes stay)">Clear all</button>');
+      } else {
+        parts.push('<span class="insight-muted">Pick a result and pin it (below the map), or click the pin by a result’s heading or beside an equation in the text, to show only those later.</span>');
+      }
+      const act = activeSet();
+      if (act && !view.naming && !setIsOn(savedSet(act))) {
+        parts.push(`<button type="button" class="dep-view-update" data-view-update="${esc(act)}">Update “${esc(act)}”</button>`);
+        parts.push('<button type="button" data-view-revert>Revert draft</button>');
+      }
+      if (saved.length) {
+        const myPins = drafts.has(null) ? `<button type="button" data-view-working aria-pressed="${activeView === null}">My pins</button> ` : '';
+        parts.push('<span class="dep-views"><span class="insight-usedby-k">Sets</span> ' + myPins + saved.map(([name, e]) =>
+          `<span class="dep-view${name === activeView || setIsOn(e) ? ' dep-view-on' : ''}"><button type="button" data-view="${esc(name)}" aria-pressed="${setIsOn(e)}"${name === activeView ? ' aria-current="true"' : ''}>${esc(name)}${(name === activeView ? !setIsOn(e) : drafts.has(name)) ? ' · Draft' : ''}</button>` +
+          `<button type="button" class="dep-view-del" data-view-del="${esc(name)}" aria-label="${esc('Delete the pin set ' + name)}" title="Delete">×</button></span>`).join('') + '</span>');
+      }
+      return `<div class="dep-pins">${parts.join('')}</div>`;
+    }
+
+    /** The detail's row for pinning, hiding and links of a result (or cited work, or equation). */
+    function editRowHtml(view, x) {
+      const d = pinMap().get(x.key) || '';
+      const pinB = (dir, label, title) => `<button type="button" data-mpin="${dir}" aria-pressed="${d === dir}" title="${esc(title)}">${label}</button>`;
+      let html = '<div class="dep-edit"><span class="insight-usedby-k">Pin</span> <span class="dep-pin-btns" role="group" aria-label="Pin">' +
+        pinB('self', 'Just this', 'Pin just this') +
+        (x.eq || x.cite ? '' : pinB('uses', '+ uses', 'Pin it with everything it uses, directly or not') +
+          pinB('usedBy', '+ used in', 'Pin it with everything that uses it, directly or not') +
+          pinB('both', '+ both', 'Pin it with what it uses and what uses it')) +
+        (d ? '<button type="button" data-mpin="" title="Take the pin away">Unpin</button>' : '') + '</span>' +
+        (x.eq || x.cite ? '' : ' <button type="button" class="dep-pin-set" data-mset="uses" title="Pin it with everything it uses and keep that as a pin set of its own (your other pins stay)">+ uses, as a set</button>');
+      if (!locked) {
+        const hid = hiddenSet().has(x.key);
+        html += ` <button type="button" data-mhide="${hid ? '0' : '1'}" title="${hid ? 'Draw it on the map again' : 'Leave it off the map (Hidden brings it back)'}">${hid ? 'Show on map' : 'Hide from map'}</button>`;
+        if (!x.eq && !x.cite) {
+          html += view.linking && view.linking.key === x.key
+            ? `<br><span class="dep-linking-hint">${view.linking.dir === 'uses' ? `Pick the result ${esc(x.name)} uses` : `Pick the result that uses ${esc(x.name)}`} on the map.</span> <button type="button" data-link-cancel>Cancel</button>`
+            : '<br><span class="insight-usedby-k">Links</span> <button type="button" data-link="uses" title="Draw your own arrow: pick a result on the map that this one uses">+ It uses…</button>' +
+              '<button type="button" data-link="usedBy" title="Draw your own arrow: pick a result on the map that uses this one">+ Used in…</button>' +
+              ((x.uses.size || x.usedBy.size || (x.removed && x.removed.length))
+                ? `<button type="button" data-link-edit aria-pressed="${!!view.linkEdit}" title="Take away links that are wrong (× by each), or bring back ones taken away">Remove…</button>` : '');
+        }
+      }
+      return html + '</div>';
+    }
+
     // How maps are drawn, shared by every map on show: cited works as leaves,
     // bands for sections, and small lemmas folded into the result they serve
     // (null: when the map is big).
@@ -2273,25 +3690,41 @@
       if (!view.expanded) view.expanded = new Set();
       const linked = g.nodes.filter((n) => n.uses.size || n.usedBy.size || n.cites.size);
       const fold = mapOpts.fold != null ? mapOpts.fold : linked.filter((n) => n.uses.size || n.usedBy.size).length > FOLD_FROM;
-      const lay = layout(g, { cites: mapOpts.cites, sections: mapOpts.sections, fold, expanded: view.expanded });
+      const eqs = pinnedEqs(g);
+      const hidden = hiddenSet();
+      const lay = layout(g, {
+        cites: mapOpts.cites, sections: mapOpts.sections, fold, expanded: view.expanded,
+        eqs, hidden, showHidden: mapOpts.showHidden, pos: posOf(), pinned: pinMap(), pinSub: pinSubSet(), all: !!view.linking,
+      });
       view.lay = lay;
       body._nodes = g.nodes;
       body._cites = g.cites;
-      if (!lay.nodes.length && !lay.cites.length) {
+      body._eqs = eqs;
+      if (!lay.nodes.length && !lay.cites.length && !lay.eqs.length && !hidden.size) {
         body.innerHTML = '<p class="insight-empty">No result in this document refers to another one, so there is nothing to map. (The map is drawn from the \\ref and \\cref links in statements and proofs, from results named by hand such as “Lemma 2.3” or “the previous lemma”, and from citations.)</p>';
         return;
       }
       let links = 0;
       let guessed = 0;
-      for (const n of g.nodes) for (const e of n.edges.values()) { links++; if (e.guessed) guessed++; }
+      let mine = 0;
+      for (const n of g.nodes) for (const e of n.edges.values()) { links++; if (e.guessed) guessed++; if (e.mine) mine++; }
       const counts = `${linked.length} result${linked.length === 1 ? '' : 's'}, ${links} link${links === 1 ? '' : 's'} between them` +
-        (guessed ? ` (${guessed} guessed from the wording)` : '') +
+        (guessed || mine ? ` (${[guessed ? `${guessed} guessed from the wording` : '', mine ? `${mine} of your own` : ''].filter(Boolean).join(', ')})` : '') +
         (g.cites.length ? `, ${g.cites.length} cited work${g.cites.length === 1 ? '' : 's'}` : '');
       const box = (k, label, on, title) => `<label title="${esc(title)}"><input type="checkbox" data-opt="${k}"${on ? ' checked' : ''}> ${label}</label>`;
       const opts_ = [];
       if (g.sections.length > 1) opts_.push(box('sections', 'Sections', mapOpts.sections, 'Group the results by the section they sit in'));
       if (g.cites.length) opts_.push(box('cites', 'Citations', mapOpts.cites, 'Show the works cited in statements and proofs'));
       if (foldGroups(g).size) opts_.push(box('fold', 'Fold lemmas', fold, 'Fold chains of lemmas that serve only one result into that result'));
+      if (hidden.size) opts_.push(box('showHidden', `Hidden (${hidden.size})`, !!mapOpts.showHidden, 'Draw the results you hid, faded, so you can bring them back'));
+      opts_.push(`<label title="Lock the map: no dragging, hiding or changing links (pins still work)"><input type="checkbox" data-lock${locked ? ' checked' : ''}> Lock</label>`);
+      const lastU = undoStack[undoStack.length - 1];
+      const lastR = redoStack[redoStack.length - 1];
+      opts_.push('<span class="dep-history" role="group" aria-label="Undo and redo">' +
+        `<button type="button" data-undo${lastU ? '' : ' disabled'} title="${esc(lastU ? `Undo: ${lastU.label} (Ctrl+Z)` : 'Nothing to undo')}" aria-label="Undo">↶</button>` +
+        `<button type="button" data-redo${lastR ? '' : ' disabled'} title="${esc(lastR ? `Redo: ${lastR.label} (Ctrl+Shift+Z)` : 'Nothing to redo')}" aria-label="Redo">↷</button></span>`);
+      if (lay.moved && !locked) opts_.push('<button type="button" class="dep-reset" data-reset-layout title="Put every result back where TeXglass placed it (pins, hidden results and links stay)">Reset layout</button>');
+      if (changedFromPaper() && !locked) opts_.push('<button type="button" class="dep-reset" data-reset-map title="Back to the map as the paper has it: TeXglass’s layout, nothing hidden or pinned, only the paper’s links. Pin sets stay.">Reset map…</button>');
       // the larger map zooms: buttons, Ctrl + wheel or a pinch, and + − 0 F keys
       const zoomBar = view.zoomable
         ? '<span class="dep-zoom" role="group" aria-label="Zoom the map">' +
@@ -2300,24 +3733,33 @@
           '<button type="button" data-zoom="1" title="Zoom in (+)" aria-label="Zoom in">+</button>' +
           '<button type="button" data-zoom="fit" title="Fit the whole map in view (F)">Fit</button></span>'
         : '';
-      const controls = opts_.length || zoomBar ? `<div class="dep-opts">${opts_.join('')}${zoomBar}</div>` : '';
+      const noteHtml = note ? `<span class="dep-note" role="status">${esc(note.text)} <button type="button" data-${note.kind}>${note.kind === 'undo' ? 'Undo' : 'Redo'}</button></span>` : '';
+      const confirmHtml = view.confirmReset && !locked
+        ? '<div class="dep-confirm" role="alertdialog" aria-label="Reset the map"><span>Put the map back as the paper has it? Your layout, hidden results, own links and pins go; <strong>pin sets stay</strong>, and Undo brings it all back.</span>' +
+          '<button type="button" class="dep-confirm-yes" data-reset-yes>Reset map</button><button type="button" data-reset-no>Cancel</button></div>'
+        : '';
+      const controls = `<div class="dep-opts">${opts_.join('')}${zoomBar}</div>` + confirmHtml + pinsRowHtml(view) + noteHtml;
       const oldWrap = body.querySelector('.dep-wrap');
       const kept = oldWrap ? { l: oldWrap.scrollLeft, t: oldWrap.scrollTop } : null;
       body.innerHTML = view.side
-        ? `<p class="insight-lead">${counts}. Each arrow goes to a result that uses the one it starts from; pick one to light up what it rests on. <a href="#" class="dep-larger" title="Open the larger map (M)">Larger map</a></p>` +
+        ? `<p class="insight-lead">${counts}. Each arrow goes to a result that uses the one it starts from; pick one to light up what it rests on${locked ? '' : ', drag one to move it'}. <a href="#" class="dep-larger" title="Open the larger map (M)">Larger map</a></p>` +
           controls + `<div class="dep-wrap">${mapSvg(lay)}</div>${legendHtml(lay)}<div class="dep-detail" aria-live="polite"></div>`
         : `<p class="insight-lead">${counts}, read from the links in statements and proofs, from results named by hand, and from citations. ` +
           'Each arrow goes from a result to one that uses it. Pick a result to light up what it rests on and what rests on it. ' +
-          'Drag to move around; Ctrl + scroll or pinch to zoom.</p>' +
+          (locked ? 'Drag the background to move around' : 'Drag a result to move it (a finger holds still first), the background to move around') + '; Ctrl + scroll or pinch to zoom.</p>' +
           controls + `<div class="dep-wrap">${mapSvg(lay)}</div>${legendHtml(lay)}<div class="dep-detail" aria-live="polite"></div>`;
       view.synced = false;
       paintStatus(view);
       if (view.zoomable) zoomTo(view, view.scale || 1);
       const wrap = body.querySelector('.dep-wrap');
       if (kept && wrap) { wrap.scrollLeft = kept.l; wrap.scrollTop = kept.t; } // redrawn: stay where it was
-      if (focusState && syncMap(view)) return;
+      body.querySelector('.dep-map').classList.toggle('dep-linking', !!view.linking);
+      body.querySelector('.dep-map').classList.toggle('dep-locked', locked);
+      if (view.naming) { const inp = body.querySelector('.dep-view-name'); if (inp) { inp.focus(); inp.select(); } }
+      if (focusState && !view.linking && syncMap(view)) return;
       if (view.selected != null && g.nodes[view.selected]) select(view, view.selected);
       else if (view.selectedCite != null && g.cites[view.selectedCite]) selectCite(view, view.selectedCite);
+      else if (view.selectedEq != null && eqs.some((q) => q.key === view.selectedEq)) selectEq(view, eqs.find((q) => q.key === view.selectedEq).order);
       else body.querySelector('.dep-detail').innerHTML = '<p class="insight-muted">No result picked.</p>';
     }
 
@@ -2513,7 +3955,7 @@
     function pick(view, k) {
       const n = view.body._nodes && view.body._nodes[k];
       if (!n) return;
-      if (focusState && n.el && doc.contains(n.el)) focus(n.el, focusState.dir, true);
+      if (focusState && !focusState.set && n.el && doc.contains(n.el)) focus(n.el, focusState.dir, true);
       else select(view, k);
     }
 
@@ -2523,7 +3965,7 @@
      * dblclick, which phones do not all send, and the first click may redraw the node.
      */
     function twice(view, node, e) {
-      const key = node.dataset.c != null ? 'c' + node.dataset.c : node.dataset.n;
+      const key = node.dataset.c != null ? 'c' + node.dataset.c : node.dataset.e != null ? 'e' + node.dataset.e : node.dataset.n;
       const last = view.lastNodeClick;
       const near = last && last.key === key && e.timeStamp - last.t < 450 &&
         Math.abs(e.clientX - last.x) + Math.abs(e.clientY - last.y) < 24;
@@ -2539,21 +3981,26 @@
     }
 
     /** What a key on the map (data-n, data-from…) stands for: a result, or "c3", a cited work. */
-    const thingOf = (body, key) => (String(key)[0] === 'c' ? body._cites[Number(String(key).slice(1))] : body._nodes[Number(key)]);
+    const thingOf = (body, key) => {
+      const s = String(key);
+      if (s[0] === 'c') return body._cites[Number(s.slice(1))];
+      if (s[0] === 'e') return (body._eqs || [])[Number(s.slice(1))];
+      return body._nodes[Number(s)];
+    };
 
     /** Light up these on a map: { sel, up: Set, down: Set }, results or cited works, as drawn. */
     function lightMap(view, sel, up, down) {
       const body = view.body;
       const svg = body.querySelector('.dep-map');
       const lay = view.lay;
-      const drawn = (set) => new Set(Array.from(set, (m) => (m.cite ? m : lay.drawnOf(m))));
+      const drawn = (set) => new Set(Array.from(set, (m) => (m.cite || m.eq ? m : lay.drawnOf(m))));
       const U = drawn(up);
       const D = drawn(down);
       U.delete(sel);
       D.delete(sel);
       svg.classList.add('dep-picked');
       svg.querySelectorAll('.dep-node').forEach((g) => {
-        const m = thingOf(body, g.dataset.c != null ? 'c' + g.dataset.c : g.dataset.n);
+        const m = thingOf(body, g.dataset.c != null ? 'c' + g.dataset.c : g.dataset.e != null ? 'e' + g.dataset.e : g.dataset.n);
         g.classList.toggle('dep-sel', m === sel);
         g.classList.toggle('dep-up', U.has(m));
         g.classList.toggle('dep-down', D.has(m));
@@ -2564,7 +4011,7 @@
         const on = ((U.has(a) || a === sel) && (U.has(b) || b === sel)) || ((D.has(a) || a === sel) && (D.has(b) || b === sel));
         p.classList.toggle('dep-lit', on);
       });
-      const node = svg.querySelector(sel.cite ? `.dep-node[data-c="${sel.order}"] rect` : `.dep-node[data-n="${sel.order}"] rect`);
+      const node = svg.querySelector(sel.cite ? `.dep-node[data-c="${sel.order}"] rect` : sel.eq ? `.dep-node[data-e="${sel.order}"] rect` : `.dep-node[data-n="${sel.order}"] rect`);
       const wrap = body.querySelector('.dep-wrap');
       if (node && wrap) {
         // bring the node into the map's own scroll box, without scrolling anything else
@@ -2576,13 +4023,15 @@
     }
 
     /** "Lemma 2.1 (guessed)": a list of results to pick, each with how it is linked. */
-    function pickList(set, edgeOf) {
+    function pickList(set, edgeOf, unlinkKey) {
       if (!set.size) return '<span class="insight-muted">nothing</span>';
       return Array.from(set).sort((a, b) => a.order - b.order).map((m) => {
         const e = edgeOf && edgeOf(m);
         let tag = '';
-        if (e && e.guessed) tag = ` <span class="dep-tag dep-tag-guess" title="${esc(`No link in the text: guessed from “${e.why}”`)}">guessed</span>`;
-        else if (e && !e.proof) tag = ' <span class="dep-tag" title="Named in the statement, not in a proof">statement</span>';
+        if (unlinkKey) tag += ` <button type="button" class="dep-unlink" data-unlink="${esc(unlinkKey(m))}" aria-label="${esc('Take away the link with ' + m.name)}" title="Take this link away">×</button>`;
+        if (e && e.mine) tag = ' <span class="dep-tag dep-tag-mine" title="A link you drew">yours</span>' + tag;
+        else if (e && e.guessed) tag = ` <span class="dep-tag dep-tag-guess" title="${esc(`No link in the text: guessed from “${e.why}”`)}">guessed</span>` + tag;
+        else if (e && !e.proof) tag = ' <span class="dep-tag" title="Named in the statement, not in a proof">statement</span>' + tag;
         return `<a href="#" data-pick="${m.order}"${e && e.guessed ? ' class="dep-l-guess"' : ''}>${esc(m.name)}</a>${tag}`;
       }).join(', ');
     }
@@ -2591,7 +4040,7 @@
      * Light up result k on a map and what it rests on and what rests on it, or,
      * with dir ('uses' | 'usedBy', from "What does this use?"), only that side.
      */
-    function select(view, k, dir) {
+    function select(view, k, dir, scope) {
       const body = view.body;
       const nodes = body._nodes;
       const n = nodes && nodes[k];
@@ -2606,12 +4055,14 @@
       }
       view.selected = k;
       view.selectedCite = null;
+      view.selectedEq = null;
       view.synced = !!dir;
-      const up = dir === 'usedBy' ? new Set() : closure(n, 'uses');
-      const down = dir === 'uses' ? new Set() : closure(n, 'usedBy');
+      const up = dir === 'usedBy' ? new Set() : closure(n, 'uses', scope && scope.expand);
+      const down = dir === 'uses' ? new Set() : closure(n, 'usedBy', scope && scope.expand);
       // the works cited by what it rests on
       const cited = new Set();
       if (dir !== 'usedBy') for (const m of [n, ...up]) for (const c of m.cites.keys()) cited.add(c);
+      if (scope) for (const c of cited) if (!scope.keep.has(c.el)) cited.delete(c);
       const svg = body.querySelector('.dep-map');
       if (!svg) return;
       svg.classList.toggle('dep-synced', !!dir);
@@ -2624,16 +4075,29 @@
       const lit = focusState && focusState.id === n.id;
       const folded = view.lay.shownFold.get(n);
       const cites = Array.from(n.cites.keys()).sort((a, b) => a.order - b.order);
+      const editing = view.linkEdit && !locked;
+      const unlink = (keyOf) => (editing ? keyOf : null);
+      // links taken away: where they went, and what uses n that lost its link to it
+      const lost = [];
+      if (editing) {
+        for (const dep of n.removed || []) lost.push([dep, dep.key + ' > ' + n.key]);
+        for (const m of getGraph().nodes) if ((m.removed || []).includes(n)) lost.push([m, n.key + ' > ' + m.key]);
+      }
+      const removedHtml = lost.length
+        ? `<p><span class="insight-usedby-k">Taken away</span> ${lost.map(([m, k]) => `${esc(m.name)} <button type="button" class="dep-relink" data-relink="${esc(k)}" title="Bring this link of the paper back">Restore</button>`).join(', ')}</p>`
+        : '';
       detail.innerHTML =
         `<div class="dep-detail-head"><strong>${esc(n.name)}</strong>${n.note ? ` <span class="insight-muted">(${esc(n.note)})</span>` : ''} <a href="#" class="dep-go">Go to it</a>` +
         (lit
-          ? ` <span class="insight-muted">lit up in the text</span> <a href="#" class="dep-unfocus" title="Show the whole page again">Done</a></div>`
-          : ` <a href="#" class="dep-focus" title="Light up what it uses in the text, and fade the rest">Show what it uses</a></div>`) +
-        `<p><span class="insight-usedby-k">Uses</span> ${pickList(n.uses, (m) => n.edges.get(m))}${indirect(up, n.uses)}</p>` +
-        `<p><span class="insight-usedby-k">Used in</span> ${pickList(n.usedBy, (m) => m.edges.get(n))}${indirect(down, n.usedBy)}</p>` +
+          ? ` <span class="insight-muted">shown in the text</span> <a href="#" class="dep-unfocus" title="Show the whole page again">Done</a></div>`
+          : ` <a href="#" class="dep-focus" title="Show only it and what it uses in the text (your own pins stay as they are)">Show what it uses</a></div>`) +
+        `<p><span class="insight-usedby-k">Uses</span> ${pickList(n.uses, (m) => n.edges.get(m), unlink((m) => m.key + ' > ' + n.key))}${indirect(up, n.uses)}</p>` +
+        `<p><span class="insight-usedby-k">Used in</span> ${pickList(n.usedBy, (m) => m.edges.get(n), unlink((m) => n.key + ' > ' + m.key))}${indirect(down, n.usedBy)}</p>` +
+        removedHtml +
         notUnderstood(n, up) +
         (cites.length ? `<p><span class="insight-usedby-k">Cites</span> ${cites.map((c) => (c.el ? `<a href="#" data-cite="${c.order}">${esc(`${c.label} ${c.who}`.trim())}</a>` : `<span>${esc(c.label)}</span>`)).join(', ')}</p>` : '') +
-        (folded ? `<p><span class="insight-usedby-k">Folded in</span> ${pickList(new Set(folded))} <a href="#" data-fold="${esc(n.id)}">Show them</a></p>` : '');
+        (folded ? `<p><span class="insight-usedby-k">Folded in</span> ${pickList(new Set(folded))} <a href="#" data-fold="${esc(n.id)}">Show them</a></p>` : '') +
+        editRowHtml(view, n);
       const go = detail.querySelector('.dep-go');
       go.dataset.go = '';
       go._target = n.el;
@@ -2664,6 +4128,7 @@
       if (!c || !view.lay || !body.querySelector(`.dep-node[data-c="${k}"]`)) return;
       view.selected = null;
       view.selectedCite = k;
+      view.selectedEq = null;
       view.synced = false;
       const down = new Set();
       for (const u of c.usedBy) {
@@ -2678,7 +4143,7 @@
       detail.innerHTML =
         `<div class="dep-detail-head"><strong>${esc(`${c.label} ${c.who}`.trim())}</strong> <span class="insight-muted">${c.el ? 'cited work' : 'cited work, not in the bibliography on this page'}</span>${c.el ? ' <a href="#" class="dep-go">Go to it</a>' : ''}</div>` +
         `<p><span class="insight-usedby-k">Cited in</span> ${pickList(direct)}` +
-        (rest.size ? `<br><span class="insight-usedby-k">Indirectly</span> ${pickList(rest)}` : '') + '</p>';
+        (rest.size ? `<br><span class="insight-usedby-k">Indirectly</span> ${pickList(rest)}` : '') + '</p>' + editRowHtml(view, c);
       const go = detail.querySelector('.dep-go');
       if (go) {
         go.dataset.go = '';
@@ -2686,11 +4151,92 @@
       }
     }
 
+    /** Ctrl+Z (undo), Ctrl+Shift+Z or Ctrl+Y (redo) on a map. True if it did something. */
+    function mapUndoKey(e) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || typing(e.target)) return false;
+      const k = e.key.toLowerCase();
+      let done = false;
+      if (k === 'z' && !e.shiftKey) done = undo();
+      else if ((k === 'z' && e.shiftKey) || k === 'y') done = redo();
+      if (done) e.preventDefault();
+      return done;
+    }
+
+    /** Clicks on the map's editing controls (pins, hiding, links, saved maps). True if handled. */
+    function mapClick(view, e) {
+      const t = e.target.closest('[data-mpin], [data-mhide], [data-link], [data-link-cancel], [data-link-edit], [data-unlink], [data-relink], ' +
+        '[data-show-pinned], [data-save-view], [data-save-ok], [data-save-cancel], [data-unpin-all], [data-view], [data-view-working], [data-view-del], [data-reset-layout], ' +
+        '[data-undo], [data-redo], [data-reset-map], [data-reset-yes], [data-reset-no], [data-view-update], [data-view-revert], [data-mset], [data-open-pins]');
+      if (!t) return false;
+      e.preventDefault();
+      const cur = () => {
+        if (view.selected != null) return view.body._nodes[view.selected];
+        if (view.selectedCite != null) return view.body._cites[view.selectedCite];
+        if (view.selectedEq != null) return (view.body._eqs || []).find((q) => q.key === view.selectedEq) || { key: view.selectedEq, eq: true };
+        return null;
+      };
+      const x = cur();
+      const d = t.dataset;
+      if (d.mpin != null) { if (x) setPin(x.key, d.mpin); }
+      else if (d.mset != null) { if (x) pinAsSet(x.key, d.mset); }
+      else if (d.mhide != null) { if (x) setHidden(x.key, d.mhide === '1'); }
+      else if (d.link != null) {
+        if (x && !locked) { view.linking = { key: x.key, dir: d.link }; view.linkEdit = false; fillDeps(view); }
+      } else if (d.linkCancel != null) { view.linking = null; fillDeps(view); }
+      else if (d.linkEdit != null) { view.linkEdit = !view.linkEdit; fillDeps(view); }
+      else if (d.unlink != null) { const [a, b] = d.unlink.split(' > '); removeLink(a, b); }
+      else if (d.relink != null) { const [a, b] = d.relink.split(' > '); restoreLink(a, b); }
+      else if (d.showPinned != null) { if (opts.showPinned) { view.leave(); opts.showPinned(); } }
+      else if (d.saveView != null) { view.naming = true; fillDeps(view); }
+      else if (d.saveCancel != null) { view.naming = false; fillDeps(view); }
+      else if (d.saveOk != null) {
+        const inp = view.body.querySelector('.dep-view-name');
+        if (inp && saveView(inp.value)) view.naming = false;
+        else if (inp) inp.focus();
+      } else if (d.unpinAll != null) unpinAll();
+      else if (d.view != null) loadView(d.view);
+      else if (d.viewWorking != null) loadView(null);
+      else if (d.viewDel != null) deleteView(d.viewDel);
+      else if (d.resetLayout != null) resetLayout();
+      else if (d.undo != null) undo();
+      else if (d.redo != null) redo();
+      else if (d.resetMap != null) { view.confirmReset = true; fillDeps(view); const y = view.body.querySelector('[data-reset-yes]'); if (y) y.focus(); }
+      else if (d.resetNo != null) { view.confirmReset = false; fillDeps(view); }
+      else if (d.resetYes != null) { view.confirmReset = false; resetMap(); }
+      else if (d.viewUpdate != null) saveView(d.viewUpdate);
+      else if (d.viewRevert != null && activeSet()) loadView(activeView, true);
+      else if (d.openPins != null) { if (view.onPins) view.onPins(); }
+      return true;
+    }
+
+    /** Light up a pinned equation on a map, and the results that refer to it. */
+    function selectEq(view, k) {
+      const body = view.body;
+      const q = body._eqs && body._eqs[k];
+      if (!q || !view.lay || !body.querySelector(`.dep-node[data-e="${k}"]`)) return;
+      view.selected = null;
+      view.selectedCite = null;
+      view.selectedEq = q.key;
+      view.synced = false;
+      body.querySelector('.dep-map').classList.remove('dep-synced');
+      const down = new Set();
+      for (const u of q.usedBy) { down.add(u); for (const m of closure(u, 'usedBy')) down.add(m); }
+      lightMap(view, q, new Set(), down);
+      const detail = body.querySelector('.dep-detail');
+      detail.innerHTML =
+        `<div class="dep-detail-head"><strong>Equation ${esc(q.name)}</strong> <a href="#" class="dep-go">Go to it</a></div>` +
+        `<p><span class="insight-usedby-k">Referred to in</span> ${pickList(q.usedBy)}</p>` + editRowHtml(view, q);
+      const go = detail.querySelector('.dep-go');
+      go.dataset.go = '';
+      go._target = q.el;
+    }
+
     /** A map with nothing picked. */
     function clearPick(view, note) {
       const body = view.body;
       view.selected = null;
       view.selectedCite = null;
+      view.selectedEq = null;
       view.synced = false;
       const svg = body.querySelector('.dep-map');
       if (svg) {
@@ -2712,6 +4258,7 @@
         if (view.synced) clearPick(view);
         return false;
       }
+      if (focusState.set) return lightSet(view);
       const n = nodes.find((m) => m.id === focusState.id);
       const drawn = n && view.lay && view.lay.drawnOf(n);
       if (n && drawn !== n) {
@@ -2720,8 +4267,36 @@
         fillDeps(view);
         return true;
       }
-      if (n && view.body.querySelector(`.dep-node[data-n="${n.order}"]`)) select(view, n.order, focusState.dir);
-      else clearPick(view, `${esc(focusState.name)} is lit up in the text, but it is not on the map: it refers to no other result, and none refers to it.`);
+      if (n && view.body.querySelector(`.dep-node[data-n="${n.order}"]`)) {
+        const scope = focusState.view.partial ? focusState.view.dependencies() : null;
+        select(view, n.order, focusState.dir, scope);
+      }
+      else clearPick(view, `${esc(focusState.name)} is shown in the text, but it is not on the map: it refers to no other result, and none refers to it.`);
+      view.synced = true;
+      return true;
+    }
+
+    /** A search by use on a map: its results lit, what was searched for picked. */
+    function lightSet(view) {
+      const body = view.body;
+      const svg = body.querySelector('.dep-map');
+      if (!svg || !view.lay) return false;
+      const g = getGraph();
+      const on = new Set(focusState.stops.map((el) => g.byEl.get(el)).filter(Boolean).map((m) => view.lay.drawnOf(m)));
+      const sel = new Set(focusState.set.inc.map((k) => g.byKey.get(k)).filter(Boolean).map((m) => view.lay.drawnOf(m)));
+      svg.classList.add('dep-picked', 'dep-synced');
+      svg.querySelectorAll('.dep-node').forEach((node) => {
+        const m = node.dataset.n != null ? body._nodes[Number(node.dataset.n)] : null;
+        node.classList.toggle('dep-sel', !!m && sel.has(m));
+        node.classList.toggle('dep-down', !!m && on.has(m));
+        node.classList.remove('dep-up');
+      });
+      svg.querySelectorAll('.dep-edge').forEach((p) => p.classList.remove('dep-lit'));
+      const detail = body.querySelector('.dep-detail');
+      if (detail) {
+        detail.innerHTML = `<p><strong>${focusState.stops.length || 'No'} result${focusState.stops.length === 1 ? '' : 's'}</strong> ${esc(focusState.text)} ` +
+          '<span class="insight-muted">shown in the text</span> <a href="#" class="dep-unfocus" title="Show the whole page again">Done</a></p>';
+      }
       view.synced = true;
       return true;
     }
@@ -2774,6 +4349,7 @@
       // an option redraws the map.
       document_.addEventListener('keydown', (e) => {
         if (!dialog.open || e.altKey || typing(e.target)) return;
+        if (dialogView.tab === 'deps' && !dialogView.body.contains(e.target) && mapUndoKey(e)) return;
         const key = e.key;
         let dir = null;
         if (key === '+' || key === '=') dir = 1;
@@ -2840,6 +4416,7 @@
       const view = {
         body, tab: 'notation', selected: null, side: true, shown: false,
         leave: mopts.onJump || (() => {}),
+        onPins: mopts.onPins || null, // the side panel's Pins tab, which holds the pin sets
         isShown: () => view.shown,
       };
       wire(view);
@@ -2855,18 +4432,24 @@
     }
 
 
-    // --- "What does this use?": light up a result's dependencies in the text ------
+    // --- "What does this use?": a temporary pin set in Show only these ----------------
 
     // Each result gets a small button by its heading (added when the pointer
-    // first comes near it, never while rendering). Pressing it lights up the
+    // first comes near it, never while rendering). Pressing it shows only the
     // result, its proof, the results it rests on (directly or not) and the
-    // equations it refers to, and fades the rest of the page. A bar at the
-    // bottom steps through them, switches to "what uses it", and ends it.
-    let focusState = null; // { id, dir, marked: [el], stops: [el], at }
-    let bar = null;
-    // "Hide the rest": the unrelated text is folded away instead of faded
-    // (kept from one result to the next until switched off).
-    let collapseRest = false;
+    // equations it refers to, in Show only these (src/pick.js, the host's
+    // picker), as a temporary pin set: the reader's own pins stay as they are,
+    // and Done throws the set away unless they keep it (Keep: save it as a pin
+    // set, or add it to their pins). The bar steps through the results and
+    // switches to "what uses it". A search by use shows what it finds the same way.
+    let focusState = null; // { id, key, dir, name, stops: [el], set, text, btn, view }
+    let opening = false; // a view is being put up: the picker's onStart must not take it down
+
+    /** The host's picker (src/pick.js), or null. */
+    const picker = () => {
+      const p = typeof opts.picker === 'function' ? opts.picker() : opts.picker;
+      return p && p.showTemp ? p : null;
+    };
 
     const USES_ICON =
       '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="4" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
@@ -2879,14 +4462,15 @@
     }
 
     function addUsesButton(el) {
-      if (!feats.uses || el._usesBtn || !el.id || el.closest(INSIDE_POPOVER)) return;
+      if (!feats.uses || el._usesBtn || !el.id || el.closest(INSIDE_POPOVER) || !picker()) return;
       const head = headOf(el);
       if (!head) return;
       const b = document_.createElement('button');
       b.type = 'button';
       b.className = 'uses-btn';
-      b.title = 'What does this use? Light up what it rests on, and fade the rest';
+      b.title = 'What does this use? Show only it and what it rests on (your own pins stay as they are)';
       b.setAttribute('aria-label', 'What does this use?');
+      b.setAttribute('aria-pressed', String(!!(focusState && focusState.id === el.id)));
       b.innerHTML = USES_ICON;
       b.addEventListener('mousedown', (e) => e.stopPropagation());
       b.addEventListener('click', (e) => {
@@ -2907,182 +4491,328 @@
       if (t) addUsesButton(t);
     });
 
-    const HEADING = /^H[1-6]$/;
-
-    // With "Hide the rest" on, a click on a folded proof opens it, and its fold
-    // arrow folds it again. This sits above the host's own proof folding (run
-    // first, in the capture phase) and leaves the folds the host remembers alone.
-    doc.addEventListener('click', (e) => {
-      if (!focusState || !collapseRest || e.ctrlKey || e.metaKey || !e.target.closest) return;
-      const proof = e.target.closest('.uses-proof');
-      if (!proof || !doc.contains(proof)) return;
-      const toggle = e.target.closest('.fold-toggle');
-      if (proof.classList.contains('uses-open')) {
-        if (!toggle || toggle.closest('.proof') !== proof || proof.classList.contains('folded')) return;
-        proof.classList.remove('uses-open');
-      } else {
-        if (!toggle && e.target.closest('a, .math-copyable .math[data-tex]')) return;
-        proof.classList.add('uses-open');
-        if (proof.classList.contains('folded')) return; // the host unfolds its own fold too
-      }
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }, true);
-
     /** The block an equation, figure or item reference lights up. */
     const blockOf = (t) => t.closest('.math-display, figure, table, .theorem, .proof, li, p') || t;
 
-    function clearMarks() {
-      if (!focusState) return;
-      for (const el of focusState.marked) el.classList.remove('uses-on', 'uses-sel', 'uses-fade', 'uses-ref', 'uses-head', 'uses-guess', 'uses-proof', 'uses-open');
-      doc.classList.remove('uses-focus', 'uses-collapse');
-      if (focusState.btn) focusState.btn.setAttribute('aria-pressed', 'false');
+    /**
+     * Add to keep (element → class) the blocks refs point to (equations, figures,
+     * cited works), as 'pick-ref': not those inside a proof (the proof shows them,
+     * folded or open) or inside something kept already.
+     */
+    function addRefBlocks(keep, refs) {
+      for (const r of refs) {
+        const b = blockOf(r);
+        if (!doc.contains(b) || keep.has(b) || b.closest('.proof')) continue;
+        if (Array.from(keep.keys()).some((k) => k.contains(b) || b.contains(k))) continue;
+        keep.set(b, 'pick-ref');
+      }
     }
 
     /**
-     * Light up what el uses (dir 'uses'), what uses it ('usedBy'), or both
-     * ('both'). collapse: also switch on "Hide the rest".
+     * What "What does this use?" shows for a result (by key, or its element):
+     * { el, n, keep: Map(element → class), stops: [el], count, counts, guessed },
+     * or null when it is not here. dir: 'uses', 'usedBy' or 'both'.
      */
-    function focus(el, dir, scroll, collapse) {
-      if (!el || !doc.contains(el)) return;
-      if (collapse) collapseRest = true;
-      if (!focusState && opts.onFocusStart) opts.onFocusStart(); // e.g. end "Show selected results"
-      clearMarks();
-      hidePop();
+    function usesView(key, dir, elHint, expanded) {
+      const el = (key && elOfKey(key)) || elHint;
+      if (!el || !doc.contains(el)) return null;
       const g = getGraph();
       const n = g.byEl.get(el) || { el, name: thmName(el), proofs: [], refs: { statement: new Set(), proof: new Set() }, uses: new Set(), usedBy: new Set(), edges: new Map(), cites: new Map() };
-      const others = Array.from(closure(n, dir)).sort((a, b) => a.order - b.order);
+      const expand = expanded ? (m) => expanded.has(m.key) : null;
+      const up = dir === 'usedBy' ? new Set() : closure(n, 'uses', expand);
+      const down = dir === 'uses' ? new Set() : closure(n, 'usedBy', expand);
+      const others = Array.from(new Set([...up, ...down])).sort((a, b) => a.order - b.order);
       // reached only through a link guessed from the wording ("the previous lemma")
-      const sure = explicitClosure(n, dir);
+      const sure = explicitClosure(n, dir, expand);
       const guessed = others.filter((m) => !sure.has(m));
-      const keep = new Map(); // element -> class
-      keep.set(el, 'uses-sel');
-      for (const p of n.proofs) keep.set(p, 'uses-sel');
-      for (const m of others) if (!keep.has(m.el)) keep.set(m.el, sure.has(m) ? 'uses-on' : 'uses-on uses-guess');
+      const keep = new Map();
+      keep.set(el, 'pick-sel');
+      for (const m of others) if (m.el && doc.contains(m.el) && !keep.has(m.el)) keep.set(m.el, sure.has(m) ? '' : 'pick-guess');
       if (dir !== 'usedBy') {
-        const refs = new Set([...n.refs.statement, ...n.refs.proof]);
-        for (const m of others) for (const r of m.refs.statement) refs.add(r);
-        // the works it cites, and those cited in the statements of what it uses
-        for (const c of n.cites.keys()) if (c.el) refs.add(c.el);
-        for (const m of others) for (const [c, e] of m.cites) if (e.statement && c.el) refs.add(c.el);
-        for (const r of refs) {
-          const b = blockOf(r);
-          if (!doc.contains(b) || Array.from(keep.keys()).some((k) => k.contains(b) || b.contains(k))) continue;
-          keep.set(b, 'uses-ref');
-        }
-      }
-      // The proofs of the other results: faded with the rest, but with "Hide
-      // the rest" on they stay, folded to their first line (a click opens one).
-      for (const m of others) for (const p of m.proofs) {
-        if (keep.has(p) || !doc.contains(p) || Array.from(keep.keys()).some((k) => k.contains(p) || p.contains(k))) continue;
-        keep.set(p, 'uses-fade uses-proof');
-      }
-      // Fade every block that holds nothing lit; go inside the ones that do.
-      const lit = new Set();
-      for (const k of keep.keys()) for (let p = k.parentElement; p && p !== doc; p = p.parentElement) lit.add(p);
-      const marked = [];
-      const walk = (node) => {
-        for (const c of node.children) {
-          const cls = keep.get(c);
-          if (cls) { c.classList.add(...cls.split(' ')); marked.push(c); }
-          else if (lit.has(c)) walk(c);
-          else if (!c.classList.contains('uses-btn')) {
-            c.classList.add('uses-fade');
-            if (HEADING.test(c.tagName) || (c.children.length === 1 && HEADING.test(c.firstElementChild.tagName))) c.classList.add('uses-head');
-            marked.push(c);
+        const refs = new Set();
+        const addRefs = (m, proof) => {
+          for (const r of m.refs.statement) refs.add(r);
+          if (proof) for (const r of m.refs.proof) refs.add(r);
+          for (const [c, e] of m.cites) if ((proof || e.statement) && c.el) refs.add(c.el);
+        };
+        addRefs(n, true);
+        for (const m of others) if (!expand || expand(m)) addRefs(m, !!expand);
+        if (expand) {
+          for (const r of refs) {
+            const target = g.byEl.get(blockOf(r));
+            if (target && !target.cite) refs.delete(r);
           }
         }
-      };
-      walk(doc);
-      doc.classList.add('uses-focus');
-      doc.classList.toggle('uses-collapse', collapseRest);
-      const stops = [el].concat(others.map((m) => m.el));
-      const counts = dir === 'both' ? { up: closure(n, 'uses').size, down: closure(n, 'usedBy').size } : null;
-      focusState = { id: el.id, dir, marked, stops, at: 0, btn: el._usesBtn || null, name: n.name, count: others.length, counts, guessed: guessed.length };
-      if (focusState.btn) focusState.btn.setAttribute('aria-pressed', 'true');
-      showBar();
-      syncMaps();
-      if (scroll) opts.jump(el);
+        addRefBlocks(keep, refs);
+      }
+      const counts = dir === 'both' ? { up: up.size, down: down.size } : null;
+      const branches = !expand ? [] : others.filter((m) => keep.has(m.el) && (
+        expand(m) ||
+        (up.has(m) && Array.from(m.uses).some((x) => x !== n)) ||
+        (down.has(m) && Array.from(m.usedBy).some((x) => x !== n)) ||
+        (dir !== 'usedBy' && [...m.refs.statement, ...m.refs.proof, ...Array.from(m.cites.keys(), (c) => c.el)].some((r) => r && !g.byEl.get(blockOf(r)) && !keep.has(blockOf(r))))
+      )).map((m) => ({ el: m.el, key: m.key, name: m.name, expanded: expand(m) }));
+      return { el, n, keep, expand, branches, stops: [el].concat(others.filter((m) => keep.has(m.el)).map((m) => m.el)), count: others.length, counts, guessed: guessed.length };
     }
 
-    function unfocus() {
-      clearMarks();
+    const results = (k) => `${k} result${k > 1 ? 's' : ''}`;
+
+    /** Leave the view: forget it (the picker has taken it down, or is about to). */
+    function clearFocus() {
+      if (!focusState) return;
+      if (focusState.btn) focusState.btn.setAttribute('aria-pressed', 'false');
       focusState = null;
-      if (bar) bar.hidden = true;
       syncMaps();
     }
 
-    /** After a new render: light up the same result again, if it is still there. */
+    /** Put a temporary set up in the picker; then it is what focusState describes. */
+    function putUp(view, state) {
+      const p = picker();
+      if (!p) return false;
+      hidePop();
+      view.onEnd = () => { if (focusState && focusState.view === view) clearFocus(); };
+      opening = true;
+      let ok = false;
+      try { ok = p.showTemp(view); } finally { opening = false; }
+      if (!ok) return false;
+      if (focusState && focusState.view !== view) clearFocus();
+      focusState = Object.assign(state, { view });
+      if (focusState.btn) focusState.btn.setAttribute('aria-pressed', 'true');
+      syncMaps();
+      return true;
+    }
+
+    /**
+     * Show only what el uses (dir 'uses'), what uses it ('usedBy'), or both
+     * ('both'), as a temporary pin set in Show only these. at: one of those
+     * results to start at instead of el. (scroll and collapse are kept for the
+     * callers of the old mode: the view always goes to it, and hides the rest.)
+     */
+    function focus(el, dir, scroll, collapse, at, depth) {
+      if (!el || !doc.contains(el) || !picker()) return false;
+      const key = keyOfEl(el);
+      const expanded = new Set();
+      const partial = depth ? depth === 'direct' : directDependencies;
+      const first = usesView(key, dir, el, partial ? expanded : null);
+      if (!first) return false;
+      const name = first.n.name || thmName(el);
+      const sel = first.n;
+      // what the view shows is worked out again from the paper each time it is drawn
+      // (after an edit in VS Code the page is new), from the key
+      const current = () => usesView(key, dir, el, view.partial ? expanded : null) || { keep: new Map(), branches: [], stops: [], count: 0, guessed: 0, counts: null };
+      let last = first;
+      const redraw = () => {
+        focusState.dir = dir;
+        focusState.stops = current().stops;
+        view.title = `${name}${WITH[dir] || ''}`;
+        view.note = '';
+        picker().refresh(true);
+        syncMaps();
+      };
+      const view = {
+        title: `${name}${WITH[dir] || ''}`,
+        at: at && first.stops.includes(at) ? at : first.el,
+        items: () => { last = current(); return Array.from(last.keep.keys()); },
+        stops: () => last.stops,
+        marks: () => Array.from(last.keep).filter(([, c]) => c),
+        dependencies: current,
+        branches: () => last.branches,
+        partial,
+        open: () => (sel.proofs || []).filter((p) => doc.contains(p)),
+        label: (shown) => {
+          const f = last;
+          if (view.edited) return `<strong>${esc(name)}</strong>${WITH[dir] || ''}, changed: ${shown} shown`;
+          const what = dir === 'uses'
+            ? (f.count ? `uses ${results(f.count)}` : 'uses no other numbered result')
+            : dir === 'usedBy'
+              ? (f.count ? `is used in ${results(f.count)}` : 'is not used in any numbered result')
+              : (f.count
+                ? `uses ${f.counts.up ? results(f.counts.up) : 'none'}, is used in ${f.counts.down ? results(f.counts.down) : 'none'}`
+                : 'neither uses nor is used in any numbered result');
+          const guess = f.guessed ? ` <span class="uses-guessed" title="Named in the text without a link (“the previous lemma”, “Lemma 2.3”), so TeXglass guessed which result is meant. These have a dashed outline.">(${f.guessed} guessed)</span>` : '';
+          return `<strong>${esc(name)}</strong> ${what}${guess}`;
+        },
+        controls: () =>
+          `<span class="uses-dir" role="group" aria-label="Direction"><button type="button" data-act="dir" data-dir="uses" aria-pressed="${dir === 'uses'}" title="What it uses">Uses</button>` +
+          `<button type="button" data-act="dir" data-dir="usedBy" aria-pressed="${dir === 'usedBy'}" title="What uses it">Used in</button>` +
+          `<button type="button" data-act="dir" data-dir="both" aria-pressed="${dir === 'both'}" title="What it uses and what uses it">Both</button></span>` +
+          `<span class="uses-dir" role="group" aria-label="Dependency depth"><button type="button" data-act="depth" data-depth="direct" aria-pressed="${view.partial}">Direct</button>` +
+          `<button type="button" data-act="depth" data-depth="all" aria-pressed="${!view.partial}">All levels</button></span>`,
+        act: (name_, b) => {
+          if (name_ === 'dir' && b.dataset.dir !== dir) {
+            dir = b.dataset.dir;
+            expanded.clear();
+          } else if (name_ === 'depth' && (b.dataset.depth === 'direct') !== view.partial) {
+            view.partial = b.dataset.depth === 'direct';
+            directDependencies = view.partial;
+          } else return;
+          redraw();
+          document_.querySelector(`.pick-bar [data-${name_}="${b.dataset[name_]}"]`)?.focus({ preventScroll: true });
+        },
+        expand(branch) {
+          if (expanded.has(branch)) expanded.delete(branch);
+          else expanded.add(branch);
+          redraw();
+        },
+        editable: true,
+        save: (info) => {
+          if (!info.edited && !view.partial && key) return saveSet([[key, dir]], view.title);
+          return saveSet(pinsOfEls(info.els), `${view.title} (${info.edited ? 'changed' : 'selected branches'})`);
+        },
+        keep: (info) => {
+          if (!info.edited && !view.partial && key) {
+            if (pinMap().get(key) === dir) return 'Already in your pins';
+            setPin(key, dir);
+            return 'Added to your pins';
+          }
+          const k = addPins(pinsOfEls(info.els));
+          return k ? `Added ${k} to your pins` : 'Already in your pins';
+        },
+      };
+      return putUp(view, { id: el.id, key, dir, name, stops: first.stops, btn: el._usesBtn || null });
+    }
+
+    /** Pins for what a view shows: [[key, 'self']] for its results, equations, figures and proofs. */
+    function pinsOfEls(els) {
+      const out = [];
+      for (const x of els || []) {
+        const k = keyOfEl(x);
+        if (k && !out.some((e) => e[0] === k)) out.push([k, 'self']);
+      }
+      return out;
+    }
+
+    /** Keep pins ([[key, d]]) as a pin set named after base (a number added if taken): its name. The pins now stay. */
+    function saveSet(entries, base) {
+      if (!entries.length) return null;
+      base = String(base || 'Set').replace(/^equation /, 'Equation ').slice(0, 80);
+      const same = (e) => e && e.p && Object.keys(e.p).length === entries.length && entries.every(([k, d]) => e.p[k] === d);
+      let name = base;
+      for (let i = 2; savedSet(name)?.p && !same(edits.view[name]); i++) name = `${base} (${i})`;
+      setEdit('view', name, { p: Object.fromEntries(entries), x: [], o: entries.map((e) => e[0]) }, true);
+      useSet(name);
+      editsChanged('view', { label: `Saved the pin set “${name}”` });
+      return name;
+    }
+
+    // --- Search by use: show every result that uses these, and none of those ---
+
+    /** A search term from a result or displayed-equation element (or a key): a graph node, or { eq, el, key }. */
+    function termOf(x) {
+      const g = getGraph();
+      if (typeof x === 'string') {
+        if (x.startsWith('eq:')) { const el = eqEls().get(x); return el ? { eq: true, el, key: x, name: eqNameOf(el) } : null; }
+        const n = g.byKey.get(x);
+        return n && !n.cite ? n : null;
+      }
+      if (!x) return null;
+      const n = g.byEl.get(x);
+      if (n) return n;
+      const el = x.closest && x.closest('.math-display');
+      return el ? { eq: true, el, key: eqKeyOf(el), name: eqNameOf(el) } : null;
+    }
+
+    /** "Lemma 2 and (3.1)", "Lemma 2 or Lemma 3". */
+    const joinNames = (terms, word) => {
+      const names = terms.map((t) => t.name);
+      return names.length < 3 ? names.join(` ${word} `) : names.slice(0, -1).join(', ') + ` ${word} ` + names[names.length - 1];
+    };
+
+    /**
+     * Search by use. q: { inc: [element or key], exc: [...], any, direct }.
+     * Returns { results: [result elements], inc: [names], exc: [names], text } or
+     * null when a term is neither a result nor a displayed equation.
+     */
+    function searchUses(q) {
+      const g = getGraph();
+      const inc = (q.inc || []).map(termOf);
+      const exc = (q.exc || []).map(termOf);
+      if (inc.some((t) => !t) || exc.some((t) => !t)) return null;
+      const found = searchByUse(g, { inc, exc, any: !!q.any, direct: !!q.direct });
+      let text = inc.length ? `use${q.direct ? ' directly' : ''} ${joinNames(inc, q.any ? 'or' : 'and')}` : '';
+      if (exc.length) text += (inc.length ? ' but not ' : `do not use${q.direct ? ' directly' : ''} `) + joinNames(exc, 'or');
+      return { results: found.map((n) => n.el), nodes: found, inc, exc, text };
+    }
+
+    /** What a search by use shows: { keep: Map(element → class), stops: [el], res }, or null. */
+    function searchView(q) {
+      const res = searchUses(q);
+      if (!res) return null;
+      const keep = new Map();
+      // what was searched for is marked; what was searched against shows, not marked
+      for (const t of res.inc) if (doc.contains(t.el)) keep.set(t.el, 'pick-sel');
+      for (const t of res.exc) if (doc.contains(t.el) && !keep.has(t.el)) keep.set(t.el, '');
+      for (const n of res.nodes) if (!keep.has(n.el)) keep.set(n.el, '');
+      const refs = new Set();
+      for (const m of res.nodes) {
+        for (const r of m.refs.statement) refs.add(r);
+        for (const [c, e] of m.cites) if (e.statement && c.el) refs.add(c.el);
+      }
+      addRefBlocks(keep, refs);
+      return { keep, stops: res.nodes.map((n) => n.el), res };
+    }
+
+    /** Show what a search by use finds, as a temporary pin set in Show only these. at: the result to go to. */
+    function showUses(q, at) {
+      const first = searchView(q);
+      if (!first || !picker()) return null;
+      const set = { inc: first.res.inc.map((t) => t.key), exc: first.res.exc.map((t) => t.key), any: !!q.any, direct: !!q.direct };
+      const text = first.res.text;
+      let last = first;
+      const view = {
+        title: `Results that ${text}`,
+        at: at && first.stops.includes(at) ? at : first.stops[0] || null,
+        items: () => { last = searchView(set) || { keep: new Map(), stops: [] }; return Array.from(last.keep.keys()); },
+        stops: () => last.stops,
+        marks: () => Array.from(last.keep).filter(([, c]) => c),
+        label: (shown) => {
+          if (view.edited) return `<strong>Results that ${esc(text)}</strong>, changed: ${shown} shown`;
+          const k = last.stops.length;
+          return `<strong>${k ? results(k) : 'No result'}</strong> ${esc(text)}`;
+        },
+        controls: () => (opts.onEditSearch ? '<button type="button" data-act="search" title="Change the search">Change search</button>' : ''),
+        act: (name) => { if (name === 'search' && opts.onEditSearch) opts.onEditSearch(set); },
+        editable: true,
+        save: (info) => saveSet(pinsOfEls(info.edited ? info.els : last.stops), view.title + (info.edited ? ' (changed)' : '')),
+        keep: (info) => {
+          const k = addPins(pinsOfEls(info.edited ? info.els : last.stops));
+          return k ? `Added ${k} to your pins` : 'Already in your pins';
+        },
+      };
+      if (!putUp(view, { id: null, key: null, dir: 'set', name: '', stops: first.stops, set, text, btn: null })) {
+        // nothing found: say so on the map, with nothing hidden
+        return Object.assign(first.res, { shown: false });
+      }
+      return first.res;
+    }
+
+    /** Back to the whole document: the temporary set is thrown away, the reader's pins are as they were. */
+    function unfocus() {
+      if (!focusState) return;
+      const v = focusState.view;
+      clearFocus();
+      const p = picker();
+      if (!opening && p && p.temp && p.temp() === v) p.stop();
+    }
+
+    /** After a new render: keep the view if what it is about is still there (the picker draws it again). */
     function refocus() {
       if (!focusState) return;
-      const { id, dir } = focusState;
-      focusState = null;
-      const el = document_.getElementById(id);
-      if (el && doc.contains(el) && el.classList.contains('theorem')) focus(el, dir);
-      else {
-        doc.classList.remove('uses-focus');
-        if (bar) bar.hidden = true;
-        syncMaps();
+      if (focusState.set) {
+        const s = searchView(focusState.set);
+        if (!s) return unfocus();
+        focusState.stops = s.stops;
+      } else {
+        const el = (focusState.key && elOfKey(focusState.key)) || document_.getElementById(focusState.id);
+        if (!el || !doc.contains(el) || !el.classList.contains('theorem')) return unfocus();
+        const u = focusState.view.dependencies();
+        focusState.id = el.id;
+        focusState.stops = u ? u.stops : [el];
+        focusState.btn = el._usesBtn || null;
+        if (focusState.btn) focusState.btn.setAttribute('aria-pressed', 'true');
       }
+      syncMaps();
     }
-
-    function showBar() {
-      if (!bar) {
-        bar = document_.createElement('div');
-        bar.className = 'uses-bar';
-        bar.setAttribute('role', 'status');
-        bar.addEventListener('click', (e) => {
-          const b = e.target.closest('button');
-          if (!b || !focusState) return;
-          if (b.dataset.act === 'done') return unfocus();
-          if (b.dataset.act === 'print') return opts.print();
-          if (b.dataset.act === 'collapse') {
-            collapseRest = !collapseRest;
-            doc.classList.toggle('uses-collapse', collapseRest);
-            showBar();
-            // stay with the result being read
-            opts.jump(focusState.stops[focusState.at]);
-            return;
-          }
-          if (b.dataset.dir) {
-            const el = document_.getElementById(focusState.id);
-            return focus(el, b.dataset.dir);
-          }
-          const k = focusState.stops.length;
-          focusState.at = (focusState.at + (b.dataset.act === 'next' ? 1 : -1) + k) % k;
-          opts.jump(focusState.stops[focusState.at]);
-          showBar();
-        });
-        document_.body.appendChild(bar);
-      }
-      const f = focusState;
-      const results = (k) => `${k} result${k > 1 ? 's' : ''}`;
-      const what = f.dir === 'uses'
-        ? (f.count ? `uses ${results(f.count)}` : 'uses no other numbered result')
-        : f.dir === 'usedBy'
-          ? (f.count ? `is used in ${results(f.count)}` : 'is not used in any numbered result')
-          : (f.count
-            ? `uses ${f.counts.up ? results(f.counts.up) : 'none'}, is used in ${f.counts.down ? results(f.counts.down) : 'none'}`
-            : 'neither uses nor is used in any numbered result');
-      const guess = f.guessed ? ` <span class="uses-guessed" title="Named in the text without a link (“the previous lemma”, “Lemma 2.3”), so TeXglass guessed which result is meant. These have a dashed outline.">(${f.guessed} guessed)</span>` : '';
-      const step = f.stops.length > 1
-        ? `<button type="button" data-act="prev" aria-label="Previous" title="Previous">‹</button><span class="uses-step">${f.at + 1}/${f.stops.length}</span><button type="button" data-act="next" aria-label="Next" title="Next">›</button>`
-        : '';
-      bar.innerHTML =
-        `<span class="uses-what"><strong>${esc(f.name)}</strong> ${what}${guess}</span>` +
-        `<span class="uses-dir" role="group" aria-label="Direction"><button type="button" data-dir="uses" aria-pressed="${f.dir === 'uses'}">Uses</button>` +
-        `<button type="button" data-dir="usedBy" aria-pressed="${f.dir === 'usedBy'}">Used in</button>` +
-        `<button type="button" data-dir="both" aria-pressed="${f.dir === 'both'}" title="What it uses and what uses it">Both</button></span>` +
-        step +
-        `<button type="button" data-act="collapse" aria-pressed="${collapseRest}" title="Fold away the text that has nothing to do with it, or bring it back faded">Hide the rest</button>` +
-        (opts.print ? '<button type="button" data-act="print" title="Print what is shown, or save it as a PDF (with Hide the rest on, only that; folded proofs are left out)">Print</button>' : '') +
-        '<button type="button" data-act="done" class="uses-done" title="Show the whole page again (Esc)">Done</button>';
-      bar.hidden = false;
-    }
-
-    document_.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && focusState && !e.defaultPrevented && !document_.querySelector('dialog[open]')) unfocus();
-    });
 
     // after the page changed: redraw what is showing
     let refreshTimer = null;
@@ -3107,7 +4837,7 @@
       /** Keep "Used in …" in view at the top of the side panel's Notation tab. */
       setUsedPinned: (on) => setUsedPinned(on, false),
       /** The host's pins changed (another paper opened): draw them. */
-      refreshPins: () => { pinned = readPins(); for (const v of views) if (v.tab === 'notation' && v.isShown()) fillNotation(v); },
+      refreshPins: () => { migrateNotationPins(); for (const v of views) if (v.tab === 'notation' && v.isShown()) fillNotation(v); pinsChanged(); },
       /** Switch parts on or off: { map, notation, uses, words } (missing keys stay as they are). */
       setFeatures(f) {
         const before = Object.assign({}, feats);
@@ -3119,30 +4849,218 @@
         if (Object.keys(feats).some((k) => before[k] !== feats[k])) refreshViews();
       },
       features: () => Object.assign({}, feats),
-      // o: { scroll, collapse } (collapse switches on "Hide the rest")
-      focus: (el, dir, o) => focus(el, dir || 'uses', !!(o && o.scroll), !!(o && o.collapse)),
-      /** How many results el uses and is used in, directly or not, or null if it is not a result. */
-      related: (el) => {
+      // o: { at } (the result to start at; scroll and collapse are no longer needed:
+      // the view always goes to it and shows only what it uses)
+      focus: (el, dir, o) => focus(el, dir || 'uses', true, true, o && o.at, o && o.depth),
+      /**
+       * What el uses and what uses it, directly or not (o.direct: only links
+       * written in the result itself), or null if it is not a result:
+       * { uses, usedBy } counts and { usesEls, usedByEls } in document order.
+       */
+      related: (el, o) => {
         const n = getGraph().byEl.get(el);
-        return n ? { uses: closure(n, 'uses').size, usedBy: closure(n, 'usedBy').size } : null;
+        if (!n) return null;
+        const direct = !!(o && o.direct);
+        const up = direct ? new Set(n.uses) : closure(n, 'uses');
+        const down = direct ? new Set(n.usedBy) : closure(n, 'usedBy');
+        up.delete(n);
+        down.delete(n);
+        const els = (set) => Array.from(set).filter((m) => m.el && !m.cite).sort((a, b) => a.order - b.order).map((m) => m.el);
+        return { uses: up.size, usedBy: down.size, usesEls: els(up), usedByEls: els(down) };
       },
+      /**
+       * What a result (or a numbered equation) rests on, for Show only these and
+       * its handout (src/pick.js): { defs: [{ el, name }], symbols: [{ tex, key,
+       * el, where, shown() }] }, or null if there is nothing.
+       * defs: the definitions it refers to (in its statement or its proof), and
+       * the definitions those refer to, in document order; symbols: the
+       * notation its own formulas use that is introduced elsewhere (the
+       * notation index's symbols, not the macros), with shown() the sentence
+       * (or the author's words) that introduces each.
+       */
+      contextOf(el) {
+        if (!el || !doc.contains(el)) return null;
+        const g = getGraph();
+        const n = g.byEl.get(el);
+        const defs = [];
+        if (n) {
+          const seen = new Set([n]);
+          const todo = Array.from(n.uses);
+          while (todo.length) {
+            const m = todo.shift();
+            if (!m || seen.has(m)) continue;
+            seen.add(m);
+            if (m.cite || !m.el || !isDefinitionNode(m)) continue;
+            defs.push(m);
+            for (const u of m.uses) if (!seen.has(u)) todo.push(u);
+          }
+          defs.sort((a, b) => a.order - b.order);
+        }
+        const idx = getIndex();
+        const syms = new Map();
+        const inside = (x) => el.contains(x) || defs.some((m) => m.el.contains(x));
+        for (const f of el.querySelectorAll('.math[data-tex]')) {
+          if (f.closest(INSIDE_POPOVER) || f.parentElement.closest('.math')) continue;
+          for (const d of definitionsUsed(idx.defs, f)) {
+            if (syms.has(d.key) || (!d.everywhere && inside(d.el))) continue;
+            syms.set(d.key, d);
+          }
+        }
+        const symbols = Array.from(syms.values())
+          .sort((a, b) => (a.el === b.el ? 0 : a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1))
+          .map((d) => ({ tex: d.tex, key: d.key, el: d.el, where: d.everywhere ? '' : where(d.el), shown: () => shownOf(d) }));
+        if (!defs.length && !symbols.length) return null;
+        return { defs: defs.map((m) => ({ el: m.el, name: m.name })), symbols };
+      },
+      /**
+       * Search by use: { inc: [result or equation elements], exc: [...], any, direct }
+       * → { results: [elements], text } (null if a term is not a result or equation).
+       */
+      searchUses: (q) => { const r = searchUses(q); return r && { results: r.results, text: r.text }; },
+      /** Show only what searchUses(q) finds, as a temporary pin set; o: { at: element }. */
+      showUses: (q, o) => { const r = showUses(q, o && o.at); return !!(r && r.shown !== false); },
       unfocus,
       repaint,
-      focused: () => (focusState ? { id: focusState.id, dir: focusState.dir } : null),
+      /** What "What does this use?" (or a search by use) shows now, or null. */
+      focused: () => (focusState ? { id: focusState.id, key: focusState.key || null, dir: focusState.dir, search: focusState.set ? Object.assign({ text: focusState.text }, focusState.set) : null } : null),
+      /** The picker (src/pick.js) that shows "What does this use?", if not given as opts.picker. */
+      setPicker: (p) => { opts.picker = p; },
+      /** Keep pins ([[key, d]]) as a pin set named after base, the pins now staying: its name. */
+      saveSet,
       graph: getGraph,
       index: getIndex,
       notesFor,
+      // --- the reader's changes to the map (pins, hidden results, own links, layout, saved maps)
+      /** The host's copy changed (another device, an import): read it again and redraw. */
+      refreshEdits() {
+        const scope = opts.pinSetScope && opts.pinSetScope();
+        if (scope !== setScope) {
+          setScope = scope;
+          activeView = null;
+          drafts.clear();
+          visits.clear();
+          recentSets = [];
+        }
+        edits = readEdits();
+        if (activeView !== null && !activeSet()) activeView = null;
+        migrateNotationPins();
+        committed = edits;
+        undoStack.length = 0;
+        redoStack.length = 0;
+        if (graph) applyLinks(graph, edits.link);
+        for (const v of views) if ((v.tab === 'deps' || v.tab === 'notation') && v.isShown()) (v.tab === 'deps' ? fillDeps : fillNotation)(v);
+        markPins();
+        if (focusState) refocus();
+        pinsChanged();
+      },
+      /** The elements "Show pinned" shows, pins with their submaps brought along. */
+      pinnedEls,
+      /** How many results and equations are pinned (on the map). */
+      pinCount: () => pinMap().size,
+      /** The map's pins as [[key, d]] (d: 'self', 'uses', 'usedBy' or 'both'), to share. */
+      pinEntries: () => Array.from(pinMap()),
+      /** Add pins from a shared view, keeping the reader's own: the number added. */
+      addPins,
+      /** The element a key (from pinEntries or focused) names, or null. */
+      elOfKey: (k) => { const el = k ? elOfKey(k) : null; return el && doc.contains(el) ? el : null; },
+      keyOfEl: (el) => keyOfEl(el),
+      /** Everything pinned: map pins and Notation rows (see pinnedList above). */
+      pinnedList,
+      /** How many things are pinned anywhere: map pins and Notation rows. */
+      allPinCount: () => allPins().size,
+      /** A pin button for the preview of a result or numbered equation (null for anything else). */
+      pinButtonFor,
+      setDestination,
+      visitPin,
+      visitedPin: () => visits.get(activeView),
+      hasWorkingPins: () => drafts.has(null),
+      setDestinationFor(target) {
+        const key = keyOfEl(previewPinTarget(target));
+        return key ? setDestination([key]) : null;
+      },
+      /** Unpin one item of pinnedList by its key. */
+      unpinKey,
+      unpinKeys(keys) {
+        const pinned = allPins();
+        const remove = keys.filter((k) => pinned.has(k));
+        for (const key of remove) setEdit('pin', key, { d: '' }, true);
+        if (remove.length) editsChanged('pin');
+      },
+      /** Hear of every change to the pins; returns a function that stops it. */
+      onPins: (fn) => { pinListeners.add(fn); return () => pinListeners.delete(fn); },
+      /** Fill elements carrying data-sym (TeX) with the rendered symbol, the document's macros known. */
+      renderSymbols,
+      /** Whether a result or numbered equation element is pinned (any way). */
+      isPinned: (el) => { const k = keyOfEl(el); return !!(k && pinMap().has(k)); },
+      /** Pin (d 'self' | 'uses' | 'usedBy' | 'both') or unpin ('') a result or numbered equation element. */
+      pin: (el, d) => setPin(keyOfEl(el), d == null ? 'self' : d),
+      /** Pin or unpin it (just it). */
+      togglePin: (el) => { const k = keyOfEl(el); if (k) setPin(k, pinMap().has(k) ? '' : 'self'); },
+      unpinAll,
+      undo,
+      redo,
+      resetMap,
+      saveView,
+      loadView,
+      revertView: () => { if (activeSet()) loadView(activeView, true); },
+      /** Whether a starter set can be suggested (the paper has theorems or propositions), and its name. */
+      starterSet: () => (starterKeys().length ? STARTER : null),
+      /** Keep the suggested starter set, main results and the definitions they rest on: its name. */
+      suggestStarter,
+      /** Pin a result (element or key) with what it uses, as a pin set of its own: the set's name. */
+      pinAsSet: (x, d) => pinAsSet(typeof x === 'string' ? x : keyOfEl(x), d),
+      deleteView,
+      savedViews: () => savedViews().map(([name]) => name),
+      // --- pin sets, reading order and notes (src/pins.js shows them)
+      /** The pin sets: [{ name, size, on (pinned now exactly), active (opened or saved last) }]. */
+      pinSets: () => savedViews().map(([name, e]) => {
+        const on = setIsOn(e);
+        const active = name === activeView;
+        return { name, size: setSize(e), on, active, draft: active ? !on : drafts.has(name) };
+      }),
+      /** The set opened or saved last, if it still exists (to offer "Update"), else null. */
+      activeSet,
+      /** Whether the pins now are exactly the set's. */
+      setIsOn: (name) => setIsOn(savedSet(name)),
+      suggestSetName: suggestName,
+      /** The host's pinned passages, for sets: { get() → ids, set(ids) }. */
+      setTextPins: (o) => { textPins = o || null; },
+      /** Keys (of pinnedList, or "text:<id>") in the reading order. */
+      inReadingOrder,
+      /** Put the pins in this reading order (keys). */
+      setPinOrder: (keys) => setPinOrder(keys || []),
+      /** Whether the reader put any pin in order. */
+      hasPinOrder,
+      pinNote,
+      setPinNote,
+      /** Notes on pins: { key: note } for those that have one. */
+      pinNotes: () => Object.fromEntries(Object.entries(edits.note).filter(([, e]) => e && e.n).map(([k, e]) => [k, e.n])),
+      /** Add notes (from a shared view) where the reader has none: the number added. */
+      addPinNotes(notes) {
+        let n = 0;
+        for (const [k, t] of Object.entries(notes || {})) {
+          if (!k || typeof t !== 'string' || !t.trim() || pinNote(k)) continue;
+          setEdit('note', k, { n: t.replace(/\s+/g, ' ').trim().slice(0, 200), o: orderOf(k) }, true);
+          n++;
+        }
+        if (n) editsChanged('note', { label: n === 1 ? 'Kept a note' : `Kept ${n} notes` });
+        return n;
+      },
+      setLocked: (on) => setLocked(on, false),
+      locked: () => locked,
     };
   }
 
   /**
-   * The side panel: tabs Contents, Map and Notation over the table of
+   * The side panel: tabs Contents, Map, Pins and Notation over the table of
    * contents, and a divider that drags to resize it (the width is remembered).
    *
    *   TeXglassInsight.sidePanel({
    *     pane, head, list,                 // the panel, its head row, the contents list
    *     insight,                          // from attach()
    *     store: { get(k), set(k, v) },     // where the tab and width are kept
+   *     pinsTab(body),                    // optional: fills the Pins tab (TeXglassPins.panel),
+   *                                       //   returns { show(), hide() }
    *     onTab(tab) { ... },               // optional
    *   });
    */
@@ -3151,7 +5069,7 @@
     const tabs = doc.createElement('div');
     tabs.className = 'side-tabs';
     tabs.setAttribute('role', 'tablist');
-    tabs.innerHTML = [['toc', 'Contents'], ['deps', 'Map'], ['notation', 'Notation']]
+    tabs.innerHTML = [['toc', 'Contents'], ['deps', 'Map'], ['pins', 'Pins'], ['notation', 'Notation']]
       .map(([k, label]) => `<button type="button" role="tab" data-side-tab="${k}">${label}</button>`).join('');
     const title = o.head.querySelector('.toc-pane-title');
     if (title) title.replaceWith(tabs);
@@ -3160,8 +5078,16 @@
     body.className = 'side-insight';
     body.hidden = true;
     o.list.after(body);
-    const view = o.insight ? o.insight.mount(body, { onJump: o.onJump }) : null;
+    // the map's pin sets live in the Pins tab, when there is one (pinsTab below)
+    const view = o.insight ? o.insight.mount(body, { onJump: o.onJump, onPins: o.pinsTab ? () => show('pins', true) : null }) : null;
     if (!view) tabs.querySelectorAll('[data-side-tab="notation"], [data-side-tab="deps"]').forEach((b) => b.remove());
+    // the Pins tab: the pin sets on top, the pin list under them
+    const pinsBody = doc.createElement('div');
+    pinsBody.className = 'side-pins';
+    pinsBody.hidden = true;
+    body.after(pinsBody);
+    const pinsView = o.pinsTab ? o.pinsTab(pinsBody) : null;
+    if (!pinsView) { tabs.querySelector('[data-side-tab="pins"]').remove(); pinsBody.remove(); }
 
     // Stack the tabs when one row does not fit the panel.
     function fitTabs() {
@@ -3177,14 +5103,20 @@
     let tab = 'toc';
     const off = new Set(); // tabs switched off in Settings
     function show(t, quiet) {
-      tab = view && (t === 'notation' || t === 'deps') && !off.has(t) ? t : 'toc';
+      tab = (view && (t === 'notation' || t === 'deps')) || (pinsView && t === 'pins') ? t : 'toc';
+      if (off.has(tab)) tab = 'toc';
       tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sideTab === tab)));
       o.list.hidden = tab !== 'toc';
-      body.hidden = tab === 'toc';
+      body.hidden = tab === 'toc' || tab === 'pins';
+      if (pinsView) pinsBody.hidden = tab !== 'pins';
       o.pane.dataset.tab = tab;
       if (view) {
-        if (tab === 'toc') view.hide();
+        if (tab === 'toc' || tab === 'pins') view.hide();
         else view.show(tab);
+      }
+      if (pinsView) {
+        if (tab === 'pins') pinsView.show();
+        else pinsView.hide();
       }
       if (o.store && !quiet) o.store.set('texglass:side-tab', tab);
       if (o.onTab) o.onTab(tab);
@@ -3251,9 +5183,9 @@
     return {
       show: (t) => show(t, true),
       tab: () => tab,
-      /** Show or hide the Map and Notation tabs: { deps, notation }. */
+      /** Show or hide the Map, Notation and Pins tabs: { deps, notation, pins }. */
       setTabs(f) {
-        for (const k of ['deps', 'notation']) {
+        for (const k of ['deps', 'notation', 'pins']) {
           if (f && f[k] === false) off.add(k);
           else if (f && f[k] === true) off.delete(k);
           const b = tabs.querySelector(`[data-side-tab="${k}"]`);
@@ -3266,7 +5198,7 @@
     };
   }
 
-  const api = { attach, sidePanel, dependencyGraph, notationIndex, kindOfSymbol, alphaOf, greekQuery, definedSymbol, proseDefinitions, texTokens, patternOf, occurrences, layout, foldGroups, mentionsIn };
+  const api = { attach, sidePanel, dependencyGraph, usersOf, searchByUse, notationIndex, kindOfSymbol, alphaOf, greekQuery, definedSymbol, proseDefinitions, texTokens, patternOf, occurrences, layout, foldGroups, mentionsIn };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TeXglassInsight = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -24,8 +24,53 @@ const { assemble, locate, findRoot } = require('./project.js');
 const { withFiles } = require('./vfs.js');
 const { imageResolver, figureNames } = require('./images.js');
 const TeXglassExport = require('./shared/export.js');
+const TeXglassEpub = require('./shared/epub.js');
 const TeXglassFeatures = require('./shared/features.js');
+const TeXglassDiff = require('./shared/diff.js');
+const TeXglassTexFallback = require('./shared/texfallback.js');
 const NotesSync = require('./shared/notes-sync.js');
+const Features = require('./shared/features.js');
+const TeXmark = require('./shared/texmark.js');
+
+/**
+ * TeXmark (.tmd), Markdown that's secretly LaTeX (github.com/klepo0/texmark):
+ * the preview shows its LaTeX conversion. The compact form puts the whole
+ * preamble on line 1, so every line keeps its number and jumping between the
+ * preview and the .tmd file lands on the right line.
+ */
+const isTeXmarkPath = (p) => /\.tmd$/i.test(p || '');
+function asLatex(p, text) {
+  return text != null && isTeXmarkPath(p) ? TeXmark.convert(String(text), { compact: true }).latex : text;
+}
+
+/**
+ * The reader's own LaTeX, for formulas and pictures TeXglass cannot draw
+ * (shared/texfallback-node.js; the webview swaps them in with shared/texfallback.js).
+ * Desktop only, in a trusted workspace, with texglass.localTex.enabled on.
+ */
+let localTex = null;
+let localTexKey = '';
+let localTexWarned = false; // told the reader once that their TeX lacks a package
+function localTexSettings() {
+  const config = vscode.workspace.getConfiguration('texglass.localTex');
+  return {
+    enabled: config.get('enabled', true) !== false,
+    engine: config.get('engine', 'auto'),
+    texPath: String(config.get('path', '') || '').trim(),
+  };
+}
+function localTexCompiler(context) {
+  if (WEB || !vscode.workspace.isTrusted) return null;
+  const s = localTexSettings();
+  if (!s.enabled) return null;
+  const key = `${s.engine}|${s.texPath}`;
+  if (!localTex || key !== localTexKey) {
+    const { createCompiler } = require('./shared/texfallback-node.js');
+    localTex = createCompiler({ cacheDir: path.join(context.globalStorageUri.fsPath, 'local-tex'), engine: s.engine, texPath: s.texPath });
+    localTexKey = key;
+  }
+  return localTex;
+}
 
 /** Hosts the citation previews may ask (see shared/cite.js). */
 const LOOKUP_HOSTS = new Set(['api.datacite.org', 'api.crossref.org']);
@@ -93,7 +138,7 @@ function citedPaper(converter, input) {
 const VIEW_TYPE = 'texglass.preview';
 
 function isTex(doc) {
-  return !!doc && (doc.languageId === 'latex' || doc.languageId === 'tex' || /\.(tex|ltx|latex)$/i.test(doc.fileName));
+  return !!doc && (doc.languageId === 'latex' || doc.languageId === 'tex' || doc.languageId === 'texmark' || /\.(tex|ltx|latex|tmd)$/i.test(doc.fileName));
 }
 
 // --- conversion -----------------------------------------------------------------
@@ -242,7 +287,7 @@ function keepNotes(context, key, record) {
   if (!key) return Promise.resolve();
   const all = notesStore(context);
   if (NotesSync.isEmpty(record)) delete all[key];
-  else all[key] = { title: record.title || undefined, notes: record.notes, deleted: record.deleted || {}, progress: record.progress || {} };
+  else all[key] = { title: record.title || undefined, notes: record.notes, deleted: record.deleted || {}, progress: record.progress || {}, map: record.map || {} };
   return context.globalState.update(NOTES_STATE, all);
 }
 
@@ -307,6 +352,70 @@ async function recordSync(context, err) {
   await context.globalState.update('texglass.gistError', err || '');
   if (!err) await context.globalState.update('texglass.gistSynced', new Date().toISOString());
   updateSyncItem(context);
+}
+
+// --- clearing the reader's notes (Settings in the preview, or the commands) ----------------
+// NotesSync.clear leaves tombstones stamped now, so clearing wins when copies are
+// merged and reaches Settings Sync and the gist like any other change.
+
+/** What the reader made, in words: on one preview's paper, or (open null) in every paper. */
+async function notesSummary(context, open) {
+  if (open) return Features.describeNotes(NotesSync.counts(open.notesRecord || NotesSync.empty(await open.paperKey())));
+  const total = { notes: 0, pins: 0, sets: 0, progress: 0, checks: 0, map: 0 };
+  let papers = 0;
+  for (const [k, r] of Object.entries(notesStore(context))) {
+    if (!NotesSync.isPaperKey(k)) continue;
+    const c = NotesSync.counts(r);
+    if (!Object.values(c).some(Boolean)) continue;
+    papers++;
+    for (const f of Object.keys(total)) total[f] += c[f];
+  }
+  return Features.describeNotes(total, papers) +
+    (context.globalState.get('texglass.gistSync', false) ? ' Papers kept only in your GitHub gist are cleared too.' : '') +
+    ' Files of notes next to .tex files you do not have open are emptied when you next open them.';
+}
+
+/**
+ * Clear what the reader made in every paper: in global state (so Settings Sync
+ * carries it) and in the gist, papers this machine has never opened too. The
+ * open preview's paper is cleared in place. When GitHub sync is on and the gist
+ * cannot be read, nothing is cleared: papers kept only there would come back.
+ */
+async function clearAllNotes(context, parts, open) {
+  const now = new Date();
+  const local = notesStore(context);
+  const g = await notesGist(context, false);
+  const remote = g ? await g.read() : {};
+  const openKey = open ? await open.paperKey() : null;
+  if (open && open.notesRecord) local[openKey] = open.notesRecord;
+  const cleared = {};
+  let papers = 0;
+  for (const k of new Set([...Object.keys(local), ...Object.keys(remote)])) {
+    if (!NotesSync.isPaperKey(k)) continue;
+    const merged = NotesSync.merge(local[k] && Object.assign({}, local[k], { paper: k }), remote[k] && Object.assign({}, remote[k], { paper: k }));
+    if (Object.values(NotesSync.counts(merged)).some(Boolean)) papers++;
+    cleared[k] = Object.assign(NotesSync.clear(merged, parts, now), { paper: k });
+  }
+  const all = notesStore(context);
+  for (const [k, r] of Object.entries(cleared)) {
+    all[k] = { title: r.title || undefined, notes: r.notes, deleted: r.deleted || {}, progress: r.progress || {}, map: r.map || {} };
+  }
+  await context.globalState.update(NOTES_STATE, all);
+  if (open) {
+    if (open.gistTimer) clearTimeout(open.gistTimer);
+    await open.showRecord(cleared[openKey] || NotesSync.clear(open.notesRecord || NotesSync.empty(openKey), parts, now));
+  }
+  const done = `Cleared ${papers} paper${papers === 1 ? '' : 's'}`;
+  if (!g) return done + '.';
+  try {
+    await g.sync(null, cleared);
+    if (g.id()) await context.globalState.update('texglass.gistId', g.id());
+    await recordSync(context, '');
+    return done + ', here and on GitHub.';
+  } catch (e) {
+    await recordSync(context, String(e.message || e));
+    return `${done} here, but GitHub failed (${e.message || e}). Clear everything again when it works, or notes kept only there come back.`;
+  }
 }
 
 function notationHover() {
@@ -413,9 +522,9 @@ function openDocsLike(uri) {
 function readSource(p) {
   const want = normPath(p);
   const doc = vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && normPath(d.uri.fsPath) === want);
-  if (doc) return doc.getText();
+  if (doc) return asLatex(p, doc.getText());
   try {
-    return fs.readFileSync(p, 'utf8');
+    return asLatex(p, fs.readFileSync(p, 'utf8'));
   } catch (e) {
     return null;
   }
@@ -457,7 +566,7 @@ async function assembleDocument(uri, cache) {
   if (isVirtual(uri)) {
     const docs = openDocsLike(uri);
     const project = await withFiles(
-      (get) => assemble(uri.path, (p) => (docs.has(p) ? docs.get(p).getText() : get(p)), path.posix),
+      (get) => assemble(uri.path, (p) => asLatex(p, docs.has(p) ? docs.get(p).getText() : get(p)), path.posix),
       (p) => readText(uri.with({ path: p })),
       cache
     );
@@ -471,7 +580,7 @@ async function assembleDocument(uri, cache) {
     } catch (e) {
       return { error: `Could not open ${uri}: ${e.message || e}` };
     }
-    const text = doc.getText().replace(/\r\n?/g, '\n');
+    const text = asLatex(uri.path, doc.getText().replace(/\r\n?/g, '\n'));
     const key = uri.toString();
     return { text, files: [key], texts: { [key]: text }, segments: [{ start: 0, end: text.length, file: 0, at: 0 }], deps: [], warnings: [] };
   }
@@ -479,6 +588,23 @@ async function assembleDocument(uri, cache) {
   if (!project) return { error: `Could not read ${uri.fsPath}.` };
   project.deps = project.deps.map(normPath);
   return project;
+}
+
+/**
+ * A file as it was in the last commit (git HEAD), or null: read with git in the
+ * file's folder, so it works for any repository on this computer.
+ */
+function readAtHead(file) {
+  if (WEB) return null;
+  try {
+    const cp = require('child_process');
+    const dir = path.dirname(file);
+    const top = cp.execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const rel = path.relative(top, file).split(path.sep).join('/');
+    return cp.execFileSync('git', ['show', `HEAD:${rel}`], { cwd: top, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch (e) {
+    return null;
+  }
 }
 
 /**
@@ -601,6 +727,8 @@ class Preview {
       this.notesRecord = Object.assign({}, this.notesRecord, { progress: {} });
       this.post({ type: 'annotations', list: [] });
       this.post({ type: 'progress', map: {} });
+      this.post({ type: 'map-edits', map: {} });
+      this.notesRecord.map = {};
       return this.saveNotes([]);
     }
     let rec = NotesSync.empty(key);
@@ -615,6 +743,7 @@ class Preview {
     this.notesRecord = merged;
     this.post({ type: 'annotations', list: merged.notes });
     this.post({ type: 'progress', map: merged.progress || {} });
+    this.post({ type: 'map-edits', map: merged.map || {} });
     if (!NotesSync.equal(merged, rec) && !NotesSync.isEmpty(merged)) await this.writeNotes(merged);
     await keepNotes(this.context, key, merged);
     this.syncGist();
@@ -641,6 +770,17 @@ class Preview {
     this.gistTimer = setTimeout(() => this.syncGist(), 2500);
   }
 
+  /** The reader changed the dependency map in the preview: kept with the notes, so it syncs with them. */
+  async saveMapEdits(map) {
+    const key = await this.paperKey();
+    const rec = this.notesRecord || NotesSync.empty(key);
+    this.notesRecord = Object.assign({}, rec, { paper: key, map: NotesSync.mergeMap(rec.map, map) });
+    await this.writeNotes(this.notesRecord);
+    await keepNotes(this.context, key, this.notesRecord);
+    clearTimeout(this.gistTimer);
+    this.gistTimer = setTimeout(() => this.syncGist(), 2500);
+  }
+
   /** The reader ticked (or unticked) a hypothesis: kept with the notes, so it syncs with them. */
   async saveCheck(id, on, info) {
     const key = await this.paperKey();
@@ -660,9 +800,31 @@ class Preview {
     this.notesRecord = merged;
     this.post({ type: 'annotations', list: merged.notes });
     this.post({ type: 'progress', map: merged.progress || {} });
+    this.post({ type: 'map-edits', map: merged.map || {} });
     await this.writeNotes(merged);
     await keepNotes(this.context, key, merged);
     return merged.notes.length - before.notes.length;
+  }
+
+  /** Put a record on this paper that replaced its notes (cleared), in the preview and on disk. */
+  async showRecord(record) {
+    const key = await this.paperKey();
+    this.notesRecord = Object.assign({}, record, { paper: key });
+    this.post({ type: 'annotations', list: this.notesRecord.notes });
+    this.post({ type: 'progress', map: this.notesRecord.progress || {} });
+    this.post({ type: 'map-edits', map: this.notesRecord.map || {} });
+    await this.writeNotes(this.notesRecord);
+    await keepNotes(this.context, key, this.notesRecord);
+  }
+
+  /** Clear what the reader made on this paper (parts: see NotesSync.clear), here and through sync. */
+  async clearNotes(parts) {
+    const key = await this.paperKey();
+    clearTimeout(this.gistTimer);
+    await this.showRecord(NotesSync.clear(this.notesRecord || NotesSync.empty(key), parts));
+    await this.syncGist();
+    const err = this.context.globalState.get('texglass.gistSync', false) ? this.context.globalState.get('texglass.gistError', '') : '';
+    return err ? `Cleared here. GitHub sync failed (${err}); it clears there on the next sync.` : 'Cleared this paper.';
   }
 
   /** Sync this paper's notes with the gist, if that is on. Quiet unless asked. */
@@ -691,8 +853,9 @@ class Preview {
   async writeNotes(record) {
     const file = notesUri(this.uri);
     try {
-      if (NotesSync.isEmpty(Object.assign({}, record, { deleted: {} }))) {
-        // No notes or reading progress left: no file either (if there was one).
+      if (NotesSync.isEmpty(Object.assign({}, record, { deleted: {} })) || NotesSync.isBlank(record)) {
+        // No notes or reading progress left (or all cleared): no file either (if there was one).
+        // The global state keeps what sync needs to know.
         if (this.notesText) await vscode.workspace.fs.delete(file);
         this.notesText = '';
         return;
@@ -761,9 +924,11 @@ ${INK_FILTERS}
 <main class="panes"><nav class="toc-pane" id="toc-pane" aria-label="Table of contents" hidden><div class="toc-pane-head"><div class="toc-pane-title">Contents</div><button id="toc-side" class="toc-side" type="button" aria-label="Move the contents to the right" title="Move the contents to the right"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg></button></div><ol id="toc-list" class="toc-list"></ol></nav><section class="pane" id="preview-pane"><article id="preview" class="document"></article></section></main>
 <div id="ref-popover" class="ref-popover" hidden></div>
 <div id="status" class="texglass-status" hidden></div>
+<button id="pins-float" class="pins-float" type="button" hidden aria-label="Pinned"></button>
 <div id="zoom-float" class="zoom-float" role="group" aria-label="Zoom" hidden><button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (Ctrl+−)">−</button><button id="zoom-level" class="zoom-level" type="button" title="Reset the zoom to 100% (Ctrl+0)">100%</button><button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (Ctrl++)">+</button></div>
 <script nonce="${nonce}" src="${res('shared', 'find.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'diagrams.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'epub.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'zoom.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'scroll.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'popover.js')}"></script>
@@ -771,14 +936,20 @@ ${INK_FILTERS}
 <script nonce="${nonce}" src="${res('shared', 'margin.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'insight.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'pick.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'pins.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'progress.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'steps.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'params.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'hypotheses.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'cited.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'cite.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'features.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'coach.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'textwidth.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'diff.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'eps.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'pdf.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'texfallback.js')}"></script>
 <script nonce="${nonce}" src="${res('media', 'preview.js')}"></script>
 </body>
 </html>`;
@@ -843,7 +1014,11 @@ ${INK_FILTERS}
         const defs = defsJson !== this.defsJson ? r.defs || null : undefined;
         this.defsJson = defsJson;
         this.defs = r.defs || null;
-        this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, warnings: project.warnings.concat(r.warnings), defs, files });
+        const compare = this.compareWith(r.blocks, text);
+        // with the reader's LaTeX on, the webview finds what failed and asks for it ('tex-fallback')
+        const texPreamble = isFile && localTexCompiler(this.context) ? TeXglassTexFallback.preamble(text) : null;
+        const texFallback = !!texPreamble;
+        this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
         this.flushLine();
         if (r.title) this.panel.title = `Preview ${r.title.length > 40 ? r.title.slice(0, 39) + '…' : r.title}`;
       }
@@ -855,6 +1030,42 @@ ${INK_FILTERS}
         this.render();
       }
     }
+  }
+
+  /**
+   * Compare the document, as you edit it, with an older version: `older` is an
+   * assembled project (see assembleDocument), labels { old, new } name both.
+   */
+  async startCompare(older, labels) {
+    const isFile = !isVirtual(this.uri) && this.uri.scheme === 'file';
+    const dir = isFile ? path.dirname(this.uri.fsPath) : null;
+    const base = isFile ? this.panel.webview.asWebviewUri(vscode.Uri.file(dir)).toString() : null;
+    const m = await this.converter.render(isFile ? { text: older.text, dir, base } : { text: older.text });
+    if (this.disposed) return;
+    if (m.error) {
+      vscode.window.showWarningMessage(`TeXglass could not render ${labels.old}: ${m.error}`);
+      return;
+    }
+    this.compareBase = { text: older.text, blocks: m.result.blocks, labels };
+    this.renderedText = null; // render again, with the changes marked
+    this.render();
+  }
+
+  stopCompare() {
+    if (!this.compareBase) return;
+    this.compareBase = null;
+    this.renderedText = null;
+    this.render();
+  }
+
+  /** What changed since the older version (src/diff.js), as the preview needs it, or null when not comparing. */
+  compareWith(blocks, text) {
+    const c = this.compareBase;
+    if (!c) return null;
+    const r = TeXglassDiff.compareRenders(c.blocks, c.text, blocks, text);
+    const olds = {};
+    for (const it of r.items) if (it.a != null && it.status !== 'same') olds[it.a] = { html: r.olds[it.a].html };
+    return { labels: c.labels, items: r.items, olds, news: r.news.map((u) => ({ s: u.s })) };
   }
 
   /** The document with its \\input files and bibliography (see assembleDocument). */
@@ -912,15 +1123,47 @@ ${INK_FILTERS}
     if (!this.disposed) this.panel.webview.postMessage(message);
   }
 
+  /**
+   * HTML made ready for an e-book in the preview, which is a browser page:
+   * figures as data: URLs (PDF and EPS ones drawn first) and diagrams drawn
+   * (src/epub.js drawDiagrams). Null if the preview does not answer.
+   */
+  prepareEpub(html) {
+    return new Promise((resolve) => {
+      if (!this.epubWaiting) this.epubWaiting = new Map();
+      const id = (this.epubId = (this.epubId || 0) + 1);
+      const timer = setTimeout(() => { this.epubWaiting.delete(id); resolve(null); }, 120000);
+      this.epubWaiting.set(id, (h) => { clearTimeout(timer); resolve(h); });
+      this.post({ type: 'epub-prepare', id, html });
+    });
+  }
+
   onMessage(m) {
     switch (m.type) {
+      case 'compare-stop': // the × on the bar of changes
+        this.stopCompare();
+        break;
+      case 'epub-prepared': {
+        const done = this.epubWaiting && this.epubWaiting.get(m.id);
+        if (done) { this.epubWaiting.delete(m.id); done(typeof m.html === 'string' ? m.html : null); }
+        break;
+      }
       case 'print-request': // Print on the bar of a selection or of "What does this use?"
         vscode.commands.executeCommand('texglass.print');
+        break;
+      case 'handout': // Print or EPUB on the bar of Show only these: the view as a handout
+        if (typeof m.html !== 'string') break;
+        if (m.as === 'epub') exportHandoutEpub(this.context, this.uri, m.html, m.title);
+        else if (WEB) this.post({ type: 'print-handout' });
+        else printHandout(this.context, this.uri, m.html, m.title);
         break;
       case 'print': // what shows in the preview, after 'print-view'
         if (WEB) break;
         vscode.commands.executeCommand('texglass.exportHtml', this.uri, undefined, true,
           m.view && Array.isArray(m.view.keep) ? { n: m.view.n, keep: m.view.keep } : undefined);
+        break;
+      case 'coach-seen':
+        this.context.globalState.update('texglass.coachSeen', true);
         break;
       case 'ready': {
         this.ready = true;
@@ -933,10 +1176,13 @@ ${INK_FILTERS}
           sideWidth: this.context.globalState.get('texglass.sideWidth', null),
           notationOrder: this.context.globalState.get('texglass.notationOrder', null),
           notationUsedPinned: this.context.globalState.get('texglass.notationUsedPinned', false),
+          mapLocked: this.context.globalState.get('texglass.mapLocked', false),
           marginWidth: this.context.globalState.get('texglass.marginWidth', null),
           marginCollapsed: this.context.globalState.get('texglass.marginCollapsed', false),
           textWidth: this.context.globalState.get('texglass.textWidth', ''),
           notePad: this.context.globalState.get('texglass.notePad', null),
+          // the first-run tour, shown once (texglass.coachSeen)
+          coach: !this.context.globalState.get('texglass.coachSeen', false),
         });
         setContext('texglass.tocOpen', this.context.globalState.get('texglass.toc', true));
         setContext('texglass.hasProofs', false);
@@ -1002,12 +1248,25 @@ ${INK_FILTERS}
       case 'progress':
         if (m.map && typeof m.map === 'object') this.saveProgress(m.map);
         break;
+      case 'map-edits':
+        // pins, hidden results, own links, layout and saved maps (shared/insight.js)
+        if (m.map && typeof m.map === 'object') this.saveMapEdits(m.map);
+        break;
       case 'check':
         // a hypothesis ticked in a preview of a cited result (shared/hypotheses.js)
         if (typeof m.id === 'string') this.saveCheck(m.id, !!m.on, m.info);
         break;
       case 'render-note':
         this.renderNote(m.id, m.text);
+        break;
+      case 'render-live':
+        // a formula or picture that uses a \tgparam, with the sliders' values (shared/params.js)
+        if (m.piece && typeof m.piece === 'object' && m.values && typeof m.values === 'object') {
+          const piece = { tex: String(m.piece.tex || ''), defs: String(m.piece.defs || ''), display: !!m.piece.display, picture: !!m.piece.picture };
+          this.converter.render({ text: this.project ? this.project.text : '', live: { piece, values: m.values } }).then((r) => {
+            this.post({ type: 'live-html', id: m.id, html: r.result ? r.result.html : null });
+          });
+        }
         break;
       case 'render-tex':
         // Symbols for the notation index, drawn with the document's macros.
@@ -1022,6 +1281,7 @@ ${INK_FILTERS}
         if (m.key === 'texglass:side-tab') this.context.globalState.update('texglass.sideTab', String(m.value));
         if (m.key === 'texglass:side-width') this.context.globalState.update('texglass.sideWidth', Number(m.value) || null);
         if (m.key === 'texglass:notation-used-pinned') this.context.globalState.update('texglass.notationUsedPinned', !!m.value);
+        if (m.key === 'texglass:map-locked') this.context.globalState.update('texglass.mapLocked', !!m.value);
         if (m.key === 'texglass:notation-order' && /^(section|kind|az)$/.test(String(m.value))) this.context.globalState.update('texglass.notationOrder', String(m.value));
         if (m.key === 'texglass:margin-width') this.context.globalState.update('texglass.marginWidth', Number(m.value) || null);
         if (m.key === 'texglass:margin-collapsed') this.context.globalState.update('texglass.marginCollapsed', !!m.value);
@@ -1035,6 +1295,20 @@ ${INK_FILTERS}
       case 'set-notation-hover':
         setConfig('notationHover', !!m.on);
         break;
+      case 'notes-summary':
+        // the preview's Settings panel, before clearing: what there is
+        notesSummary(this.context, m.scope === 'paper' ? this : null)
+          .then((text) => this.post({ type: 'notes-summary', id: m.id, text }), () => this.post({ type: 'notes-summary', id: m.id, text: '' }));
+        break;
+      case 'clear-notes': {
+        // the preview's Settings panel asked and the reader said yes
+        const parts = {};
+        for (const p of NotesSync.CLEAR_PARTS) parts[p] = !!(m.parts && m.parts[p]);
+        (m.scope === 'paper' ? this.clearNotes(parts) : clearAllNotes(this.context, parts, this))
+          .then((text) => this.post({ type: 'notes-cleared', id: m.id, text }),
+            (e) => this.post({ type: 'notes-cleared', id: m.id, error: String((e && e.message) || e) }));
+        break;
+      }
       case 'set-feature':
         // a switch in the preview's Settings panel
         if (typeof m.id === 'string') setFeatureSetting(m.id, !!m.on);
@@ -1044,6 +1318,13 @@ ${INK_FILTERS}
         break;
       case 'open-link':
         if (/^https?:|^mailto:/.test(m.href)) vscode.env.openExternal(vscode.Uri.parse(m.href));
+        break;
+      case 'tex-fallback':
+        // Pieces TeXglass could not draw: compiled with the reader's LaTeX and the document's preamble.
+        this.drawWithTex(m.pieces || []).then(
+          (results) => this.post(Object.assign({ type: 'tex-fallback', id: m.id }, results)),
+          () => this.post({ type: 'tex-fallback', id: m.id, results: [], pdfs: [] })
+        );
         break;
       case 'fetch-json':
         // Citation previews: the webview asks, the extension fetches (only from the paper databases).
@@ -1183,6 +1464,35 @@ ${INK_FILTERS}
     this.lastPreviewScroll = Date.now();
     const l = Math.max(0, Math.min(Math.floor(line), ed.document.lineCount - 1));
     ed.revealRange(new vscode.Range(l, 0, l, 0), vscode.TextEditorRevealType.AtTop);
+  }
+
+  /**
+   * Draw pieces with the reader's LaTeX (shared/texfallback-node.js). The PDFs
+   * go once each, as base64; each result names its PDF by number.
+   */
+  async drawWithTex(pieces) {
+    const tex = localTexCompiler(this.context);
+    if (!tex || !this.project || this.uri.scheme !== 'file' || !Array.isArray(pieces)) return { results: pieces.map(() => null), pdfs: [] };
+    const clean = pieces.slice(0, 200).map((p) => ({ tex: String((p && p.tex) || ''), display: !!(p && p.display), kind: p && p.kind === 'picture' ? 'picture' : 'math' }));
+    const info = await tex.available(TeXglassTexFallback.preamble(this.project.text) || '');
+    if (info && info.missing && !localTexWarned) {
+      localTexWarned = true;
+      vscode.window.showInformationMessage(
+        `TeXglass can draw what it can't render with your ${info.engine}, but your TeX has no ${info.missing}. Install the "preview" package (in TeX Live: tlmgr install preview; on Debian/Ubuntu: texlive-latex-extra).`
+      );
+    }
+    const results = await tex.draw({ source: this.project.text, dir: path.dirname(this.uri.fsPath), pieces: clean });
+    const pdfs = [];
+    const index = new Map();
+    const out = results.map((r) => {
+      if (!r) return null;
+      if (!index.has(r.pdf)) {
+        index.set(r.pdf, pdfs.length);
+        pdfs.push(r.pdf.toString('base64'));
+      }
+      return { pdf: index.get(r.pdf), page: r.page, depth: r.depth, fontSize: r.fontSize };
+    });
+    return { results: out, pdfs };
   }
 
   dispose() {
@@ -1340,6 +1650,150 @@ async function exportHtml(context, converter, uri, out, print, view) {
   });
 }
 
+/**
+ * Print the handout of Show only these (src/pick.js handout, made in the
+ * preview with its figures inside and its diagrams drawn): a page in the
+ * browser that prints itself, as Print does for the whole document.
+ */
+async function printHandout(context, uri, body, title) {
+  try {
+    const name = path.posix.basename(uri.path).replace(/\.[^.]+$/, '') || 'document';
+    const dir = path.join(os.tmpdir(), 'texglass-print');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = vscode.Uri.file(path.join(dir, name + '-handout.html'));
+    const decode = (b) => new TextDecoder().decode(b);
+    const css = decode(await readExtensionFile(context, 'shared', 'styles.css'));
+    let katexCss = null;
+    try {
+      katexCss = await TeXglassExport.embedKatexFonts(
+        decode(await readExtensionFile(context, 'node_modules', 'katex', 'dist', 'katex.min.css')),
+        async (font) => base64(await readExtensionFile(context, 'node_modules', 'katex', 'dist', 'fonts', font))
+      );
+    } catch (e) {
+      katexCss = null;
+    }
+    const notes = await notesForExport(context, true);
+    const html = TeXglassExport.page({
+      body, title: (title || name) + ' (handout)', css, katexCss, print: true,
+      ...(notes || {}),
+      theme: notes ? 'light' : undefined,
+    });
+    await vscode.workspace.fs.writeFile(out, new TextEncoder().encode(html));
+    if (!(await vscode.env.openExternal(out))) vscode.window.showErrorMessage(`TeXglass could not open ${out.fsPath} in a browser.`);
+  } catch (e) {
+    vscode.window.showErrorMessage('TeXglass could not print the handout: ' + (e.message || e));
+  }
+}
+
+/**
+ * Save the handout of Show only these as an EPUB e-book: what the view shows,
+ * in the reading order with the notes, and the definitions and notation used.
+ */
+async function exportHandoutEpub(context, uri, body, title) {
+  const name = path.posix.basename(uri.path).replace(/\.[^.]+$/, '') || 'document';
+  const out = await vscode.window.showSaveDialog({
+    defaultUri: uri.scheme === 'untitled' ? undefined : vscode.Uri.joinPath(uri, '..', name + '-handout.epub'),
+    filters: { EPUB: ['epub'] },
+    saveLabel: 'Export',
+    title: 'Export the handout to EPUB',
+  });
+  if (!out) return null;
+  try {
+    const decode = (b) => new TextDecoder().decode(b);
+    const katexDir = ['node_modules', 'katex', 'dist'];
+    const { bytes, warnings } = await TeXglassEpub.build({
+      body,
+      title: (title || name) + ' (handout)',
+      toc: [],
+      katexCss: decode(await readExtensionFile(context, ...katexDir, 'katex.min.css')),
+      readFont: (font) => readExtensionFile(context, ...katexDir, 'fonts', font),
+      readImage: async () => null, // figures come inside, as data: URLs
+      diagramsDrawn: true,
+    });
+    await vscode.workspace.fs.writeFile(out, bytes);
+    const left = warnings.filter((w) => w.startsWith('Left out a figure')).length;
+    vscode.window.showInformationMessage(`Exported ${path.posix.basename(out.path)}.${left ? ` ${left} figure${left === 1 ? ' was' : 's were'} left out.` : ''}`);
+    return out;
+  } catch (e) {
+    vscode.window.showErrorMessage('TeXglass could not export the handout: ' + (e.message || e));
+    return null;
+  }
+}
+
+/**
+ * Export the document as an EPUB e-book (src/epub.js). With the document open
+ * in the preview, the preview draws its diagrams and its PDF and EPS figures
+ * first, so the book shows them in any e-reader; otherwise the book draws
+ * the diagrams with a script (Apple Books, Thorium, Calibre run it) and
+ * leaves PDF and EPS figures out. preview is the open preview, if any.
+ */
+async function exportEpub(context, converter, uri, out, preview) {
+  const project = await assembleDocument(uri, new Map());
+  if (!project || project.error) {
+    vscode.window.showErrorMessage(project ? project.error : `Could not read ${uri}.`);
+    return null;
+  }
+  const name = path.posix.basename(uri.path);
+  if (!out) out = await vscode.window.showSaveDialog({
+    defaultUri: uri.scheme === 'untitled' ? undefined : vscode.Uri.joinPath(uri, '..', TeXglassEpub.fileName(name)),
+    filters: { EPUB: ['epub'] },
+    saveLabel: 'Export',
+    title: 'Export to EPUB',
+  });
+  if (!out) return null;
+  return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'TeXglass: exporting to EPUB…' }, async () => {
+    const text = project.text;
+    const pv = preview && preview.ready && !preview.disposed && preview.uri.toString() === uri.toString() ? preview : null;
+    let figures = {};
+    try { figures = uri.scheme === 'untitled' ? {} : await findFigureFiles(uri, text, new Map()); } catch (e) { figures = {}; }
+    // Figures by a name the book's builder asks for again: a webview URL for
+    // the preview to fetch, or the file's own URI to read here.
+    const byUrl = new Map();
+    const names = {};
+    for (const [n, f] of Object.entries(figures)) {
+      if (!f) { names[n] = null; continue; }
+      const url = pv ? pv.panel.webview.asWebviewUri(f).toString() : f.toString();
+      byUrl.set(url, f);
+      names[n] = url;
+    }
+    const m = await converter.render({ text, figures: names, plain: true });
+    if (m.error) {
+      vscode.window.showErrorMessage('TeXglass could not convert the document: ' + m.error.split('\n')[0]);
+      return null;
+    }
+    let body = m.result.html;
+    let drawn = false;
+    if (pv) {
+      const ready = await pv.prepareEpub(body);
+      if (ready != null) { body = ready; drawn = true; }
+    }
+    const decode = (b) => new TextDecoder().decode(b);
+    const katexDir = ['node_modules', 'katex', 'dist'];
+    let diagramsJs = '';
+    if (!drawn && /class="tg-diagram/.test(body)) {
+      try { diagramsJs = decode(await readExtensionFile(context, 'shared', 'diagrams.js')); } catch (e) { /* arrows are then missing */ }
+    }
+    const { bytes, warnings } = await TeXglassEpub.build({
+      body,
+      title: m.result.title || name,
+      toc: m.result.toc,
+      katexCss: decode(await readExtensionFile(context, ...katexDir, 'katex.min.css')),
+      readFont: (font) => readExtensionFile(context, ...katexDir, 'fonts', font),
+      readImage: async (src) => {
+        const f = byUrl.get(src);
+        return f ? { data: await vscode.workspace.fs.readFile(f) } : null;
+      },
+      diagramsDrawn: drawn,
+      diagramsJs,
+    });
+    await vscode.workspace.fs.writeFile(out, bytes);
+    const left = warnings.filter((w) => w.startsWith('Left out a figure')).length;
+    const note = left ? ` ${left} figure${left === 1 ? ' was' : 's were'} left out${pv ? '' : ' (open the preview first to include PDF and EPS figures)'}.` : '';
+    vscode.window.showInformationMessage(`Exported ${path.posix.basename(out.path)}.${note}`);
+    return out;
+  });
+}
+
 // --- activation -------------------------------------------------------------------
 
 /**
@@ -1470,6 +1924,39 @@ function activate(context) {
       if (preview) preview.post({ type: 'pick' });
       else vscode.window.showInformationMessage('Open a TeXglass preview first (Ctrl+K V in a .tex file).');
     }),
+    vscode.commands.registerCommand('texglass.compareWithHead', async () => {
+      if (!preview) return vscode.window.showInformationMessage('Open the TeXglass preview first.');
+      const uri = preview.uri;
+      if (WEB || uri.scheme !== 'file') return vscode.window.showInformationMessage('Comparing with the last commit needs a file on this computer in a git repository.');
+      const read = (p) => {
+        const t = readAtHead(p);
+        return t == null ? null : t.replace(/\r\n?/g, '\n');
+      };
+      const older = assemble(uri.fsPath, read);
+      if (!older) return vscode.window.showWarningMessage(`${path.basename(uri.fsPath)} is not in the last commit (git HEAD) of a repository.`);
+      await preview.startCompare(older, { old: 'last commit', new: 'now' });
+    }),
+    vscode.commands.registerCommand('texglass.compareWithFile', async () => {
+      if (!preview) return vscode.window.showInformationMessage('Open the TeXglass preview first.');
+      const picked = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        openLabel: 'Compare',
+        title: 'Compare the preview with an earlier version of the document',
+        filters: { LaTeX: ['tex', 'ltx', 'latex'] },
+        defaultUri: preview.uri.scheme === 'file' ? vscode.Uri.file(path.dirname(preview.uri.fsPath)) : undefined,
+      });
+      if (!picked || !picked.length) return;
+      const other = picked[0];
+      let older;
+      if (other.scheme === 'file' && !WEB) older = assemble(other.fsPath, readSource);
+      else {
+        const text = await readText(other);
+        older = text == null ? null : { text: text.replace(/\r\n?/g, '\n') };
+      }
+      if (!older) return vscode.window.showWarningMessage(`TeXglass could not read ${other.path}.`);
+      await preview.startCompare(older, { old: path.posix.basename(other.path), new: path.posix.basename(preview.uri.path) });
+    }),
+    vscode.commands.registerCommand('texglass.stopCompare', () => preview && preview.stopCompare()),
     vscode.commands.registerCommand('texglass.goTo', () => preview && preview.post({ type: 'find', mode: 'goto' })),
     // Back to where the preview was before a jump, and forward again (Alt+Left / Alt+Right).
     vscode.commands.registerCommand('texglass.back', () => preview && preview.post({ type: 'history', dir: -1 })),
@@ -1480,6 +1967,11 @@ function activate(context) {
     vscode.commands.registerCommand('texglass.showDependencies', () => preview && preview.post({ type: 'insight', tab: 'deps' })),
     vscode.commands.registerCommand('texglass.showLargerMap', () => preview && preview.post({ type: 'larger-map' })),
     // The preview's Settings panel: switch reading aids on or off (texglass.* settings).
+    // The first-run tour in the preview (shared/coach.js), again.
+    vscode.commands.registerCommand('texglass.showTour', () => {
+      if (preview) preview.post({ type: 'coach' });
+      else vscode.window.showInformationMessage('Open a TeXglass preview first (TeXglass: Open Preview to the Side), then run Show Me Around.');
+    }),
     vscode.commands.registerCommand('texglass.showSettings', () => {
       if (preview) preview.post({ type: 'show-settings' });
       else vscode.commands.executeCommand('workbench.action.openSettings', '@ext:klepo1.texglass');
@@ -1547,6 +2039,34 @@ function activate(context) {
         ? `Imported notes for ${keys.length} papers, ${added} new in this one.`
         : `Imported ${added} new note${added === 1 ? '' : 's'}.`);
     }),
+    // Clear the reader's notes (also from the preview's Settings panel).
+    vscode.commands.registerCommand('texglass.clearPaperNotes', async () => {
+      if (!preview) return vscode.window.showInformationMessage('Open a TeXglass preview first (Ctrl+K V in a .tex file).');
+      const summary = await notesSummary(context, preview);
+      const yes = await vscode.window.showWarningMessage('Clear your highlights, notes, pins and reading progress in this paper?', {
+        modal: true,
+        detail: summary + ' This also clears them on your other devices that sync, and cannot be undone. Export them first to keep a copy. (The Settings panel in the preview lets you clear only some of them.)',
+      }, 'Clear This Paper');
+      if (yes !== 'Clear This Paper') return;
+      try {
+        vscode.window.showInformationMessage('TeXglass: ' + await preview.clearNotes(null));
+      } catch (e) {
+        vscode.window.showWarningMessage(`TeXglass could not clear the notes: ${e.message || e}`);
+      }
+    }),
+    vscode.commands.registerCommand('texglass.clearAllNotes', async () => {
+      const summary = await notesSummary(context, null);
+      const yes = await vscode.window.showWarningMessage('Clear all your TeXglass highlights, notes, pins and reading progress, in every paper?', {
+        modal: true,
+        detail: summary + ' This also clears them on your other devices that sync, and cannot be undone.',
+      }, 'Clear Everything');
+      if (yes !== 'Clear Everything') return;
+      try {
+        vscode.window.showInformationMessage('TeXglass: ' + await clearAllNotes(context, null, preview));
+      } catch (e) {
+        vscode.window.showWarningMessage(`TeXglass cleared nothing: ${e.message || e}`);
+      }
+    }),
     vscode.commands.registerCommand('texglass.syncNotes', async () => {
       const g = await notesGist(context, true);
       if (!g) return;
@@ -1611,9 +2131,52 @@ function activate(context) {
       }
       return exportHtml(context, converter, uri, out instanceof vscode.Uri ? out : undefined, print === true, view && typeof view === 'object' ? view : undefined);
     }),
+    // Export the document as an EPUB e-book, chosen as for Export to HTML.
+    vscode.commands.registerCommand('texglass.exportEpub', async (uri, out) => {
+      if (!(uri instanceof vscode.Uri)) {
+        const ed = vscode.window.activeTextEditor;
+        if (ed && isTex(ed.document)) uri = ed.document.uri;
+        else if (preview) uri = preview.uri;
+        else {
+          vscode.window.showInformationMessage('Open a .tex file to export it to EPUB.');
+          return null;
+        }
+      }
+      if (!(preview && uri.toString() === preview.uri.toString())) {
+        try {
+          const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+          const text = doc ? doc.getText() : isVirtual(uri) ? await readText(uri) : uri.scheme === 'file' ? readSource(uri.fsPath) : null;
+          uri = await rootOf(uri, text || '');
+        } catch (e) { /* keep the file itself */ }
+      }
+      return exportEpub(context, converter, uri, out instanceof vscode.Uri ? out : undefined, preview);
+    }),
     // Print the document, or save it as a PDF, laid out like a paper. On the
     // desktop it opens in the browser (webviews cannot print); in vscode.dev and
     // github.dev, where the preview is a page of the browser, it prints the preview.
+    vscode.commands.registerCommand('texglass.convertToTex', async (uri) => {
+      // A TeXmark file as an ordinary LaTeX file, with the standard preamble, next to it.
+      if (!(uri instanceof vscode.Uri)) {
+        const ed = vscode.window.activeTextEditor;
+        if (ed && isTeXmarkPath(ed.document.uri.path)) uri = ed.document.uri;
+        else if (preview && isTeXmarkPath(preview.uri.path)) uri = preview.uri;
+      }
+      if (!(uri instanceof vscode.Uri) || !isTeXmarkPath(uri.path)) {
+        vscode.window.showInformationMessage('Open a TeXmark (.tmd) file to convert it to .tex.');
+        return null;
+      }
+      const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+      const text = open ? open.getText() : new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+      const target = await vscode.window.showSaveDialog({
+        defaultUri: uri.with({ path: uri.path.replace(/\.tmd$/i, '.tex') }),
+        filters: { LaTeX: ['tex'] },
+        saveLabel: 'Convert',
+      });
+      if (!target) return null;
+      await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(TeXmark.convert(text).latex));
+      await vscode.window.showTextDocument(target, { preview: false });
+      return target;
+    }),
     vscode.commands.registerCommand('texglass.print', async (uri, out) => {
       if (WEB) {
         if (preview) preview.post({ type: 'print' });
@@ -1636,6 +2199,13 @@ function activate(context) {
       }
       return vscode.commands.executeCommand('texglass.exportHtml', uri, out, true);
     }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      // a trusted folder may use the reader's LaTeX (texglass.localTex)
+      if (preview) {
+        preview.renderedText = null;
+        preview.update();
+      }
+    }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (preview && e.affectsConfiguration('texglass.contentsPosition')) {
         preview.post({ type: 'toc-side', value: contentsPosition() });
@@ -1657,6 +2227,10 @@ function activate(context) {
       }
       if (preview && (e.affectsConfiguration('texglass.previewStyle') || e.affectsConfiguration('texglass.notes'))) {
         preview.post({ type: 'look', ...previewLook() });
+      }
+      if (preview && e.affectsConfiguration('texglass.localTex')) {
+        preview.renderedText = null; // render again, with or without the reader's LaTeX
+        preview.update();
       }
       if (preview && e.affectsConfiguration('texglass.previewTheme')) {
         preview.post({ type: 'theme', value: vscode.workspace.getConfiguration('texglass').get('previewTheme', 'auto') });

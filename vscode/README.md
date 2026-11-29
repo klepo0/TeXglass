@@ -38,12 +38,23 @@ lists every feature, command, setting and shortcut.
 - **Diagrams and figures**: `tikz-cd`, `xymatrix` and TikZ pictures are drawn;
   figures in PNG, JPEG, SVG, GIF, WebP, PDF and EPS are shown, with
   `\graphicspath`.
+- **Your own LaTeX as a backup**: with TeX installed, formulas and pictures
+  TeXglass can't draw are compiled in the background with your `pdflatex`
+  and the document's preamble, and shown in their place (only those pieces,
+  kept between sessions). `texglass.localTex.*` settings.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line, as on paper. **N** / **Shift+N** jump from
   note to note.
+- **Live parameters**: with the optional `texglass.sty` (`npx texglass --sty`),
+  `\tgparam[2]{p}{1}{4}` gives the preview a slider for `p`; formulas and TikZ
+  pictures that use `\p` or `\tgvalue{p}` are redrawn as you drag. The PDF
+  shows the start value.
 - **Click a formula** to copy its LaTeX.
-- **Export to HTML** (one standalone page that works offline) and **Print /
-  Save as PDF**, laid out like a paper.
+- **Export to HTML** (one standalone page that works offline), **Export to
+  EPUB** (an e-book) and **Print / Save as PDF**, laid out like a paper.
+- **texglass.sty** (optional): `\tgdefine`, `\tguses`, `\tgstep` and friends
+  tell the preview more about your paper, and LaTeX ignores them. See
+  [latex/README.md](https://github.com/klepo0/TeXglass/blob/main/latex/README.md).
 - **Fast on long documents**: a 350-page paper converts in a few seconds, in
   a background thread, so typing is never held up.
 
@@ -63,15 +74,23 @@ lists every feature, command, setting and shortcut.
   index by meaning, and pin the symbols you keep looking up.
 - **Dependency map**: which lemma each theorem uses, grouped by section.
   Press **M** for a larger map you can zoom and drag.
-- **What does this use?**: the button by a theorem's heading lights up the
-  results it rests on (or, with **Used in**, the ones that rest on it), and
-  **Hide the rest** folds everything else away.
+- **What does this use?**: the button by a theorem's heading shows only the
+  results it rests on (or, with **Used in**, the ones that rest on it), as a
+  temporary pin set in **Show only these**: save it as a pin set, or let it go.
 - **Navigate**: find in the text (**Ctrl+F**), go to `Lemma 4.1` or `(3.2)`
-  (**Ctrl+G**), or trace one result. **Alt+Left** goes back to where you were
+  (**Ctrl+G**), or open **Uses**: pick a result to see what it uses and what
+  uses it, or search by structure for every result that uses `Lemma 2` but not
+  `Assumption A`. **Alt+Left** goes back to where you were
   before a jump.
-- **Show selected results**: tick a few theorems and equations to see and
-  print only those.
+- **Pin** theorems and equations (or a result with everything it uses) and
+  show and print only those; drag, hide and add your own links on the
+  dependency map.
+- **Step through a proof** one piece at a time, like a slide reveal.
 - **Fold** sections and proofs, or hide every proof at once.
+- **Compare versions**: **TeXglass: Compare with Last Commit** marks what
+  changed since git `HEAD` as you edit (theorems, proofs, equations and text,
+  matched by label), and **Compare with Another Version…** against any `.tex`
+  file; step through the changes from the bar at the bottom.
 
 ![Hovering a reference previews the lemma it points to](https://raw.githubusercontent.com/klepo0/TeXglass/main/docs/images/hover.png)
 

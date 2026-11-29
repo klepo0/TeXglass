@@ -28,16 +28,22 @@ const PRECACHE = [
   ...['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'].map((f) => `icons/${f}`),
   'app.js',
   'styles.css',
+  // the tour (?tour, Take the tour): a short paper that shows the features
+  'examples/tour.tex',
+  // the prompt behind "Copy AI prompt for authors"
+  'latex/AI-PROMPT.md',
   // the handwritten-notes look, shared with the VS Code extension (Kalam is the web viewer's hand)
   'vscode/media/notes.css',
   'vscode/ink.js',
   ...['kalam-latin-400-normal', 'kalam-latin-ext-400-normal', 'kalam-latin-700-normal', 'kalam-latin-ext-700-normal']
     .map((f) => `vscode/media/fonts/${f}.woff2`),
+  // TeXmark (.tmd files), Markdown that's secretly LaTeX
+  'vendor/texmark/texmark.js',
   'vendor/katex/katex.min.js',
   'vendor/katex/katex.min.css',
   ...KATEX_FONTS,
-  ...['arxiv', 'bib', 'cite', 'cited', 'copytex', 'diagrams', 'editor', 'eps', 'export', 'features', 'find', 'github', 'hypotheses', 'insight', 'library', 'local', 'openai-math',
-    'margin', 'pick', 'notes-sync', 'pdf', 'popover', 'progress', 'reader', 'render-worker', 'scroll', 'share', 'stats', 'texglass', 'textwidth', 'tikz', 'touch', 'zoom'].map((f) => `src/${f}.js`),
+  ...['arxiv', 'bib', 'cite', 'cited', 'coach', 'copytex', 'diagrams', 'diff', 'editor', 'epub', 'eps', 'export', 'features', 'find', 'github', 'hypotheses', 'insight', 'library', 'collections', 'local', 'openai-math',
+    'margin', 'pick', 'pins', 'notes-sync', 'params', 'pdf', 'popover', 'progress', 'reader', 'steps', 'render-worker', 'scroll', 'share', 'stats', 'texfallback', 'texglass', 'textwidth', 'tikz', 'touch', 'zoom'].map((f) => `src/${f}.js`),
 ];
 
 if (typeof module === 'object' && module.exports) module.exports = { CACHE, PRECACHE };

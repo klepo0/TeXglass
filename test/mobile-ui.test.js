@@ -110,7 +110,7 @@ test('on a phone: one row of large buttons, drawers, formulas that fit, previews
     // the toolbar: one row; the rest is at the top of the "…" menu
     const bar = await page.evaluate(() => ({
       h: document.querySelector('.toolbar').offsetHeight,
-      inMenu: !!document.querySelector('#more-compact #mode-split') && !!document.querySelector('#more-compact .zoom-group'),
+      inMenu: !!document.querySelector('#more-compact #mode-preview') && !!document.querySelector('#more-compact .zoom-group'),
       wide: document.documentElement.scrollWidth > innerWidth,
       small: [...document.querySelectorAll('.toolbar > button:not([hidden]), .toolbar .more-button')].filter((b) => b.offsetParent && b.offsetHeight < 44).map((b) => b.id),
     }));
@@ -119,7 +119,7 @@ test('on a phone: one row of large buttons, drawers, formulas that fit, previews
     assert.equal(bar.wide, false, 'nothing runs off the side of the page');
     assert.deepEqual(bar.small, [], 'toolbar buttons are at least 44px tall');
     await page.tap('#more');
-    assert.equal(await page.locator('#more-compact #mode-split').isVisible(), true);
+    assert.equal(await page.locator('#more-compact #mode-preview').isVisible(), true);
     await page.tap('#more-compact #mode-edit');
     assert.equal(await page.locator('#more-menu').isHidden(), true, 'choosing a mode closes the menu');
     assert.equal(await page.getAttribute('#mode-edit', 'aria-pressed'), 'true');
@@ -231,6 +231,61 @@ test('on a tablet: a pen writes a note in the margin; the page keeps its layout'
     await page.mouse.up();
     await page.waitForTimeout(1600);
     assert.equal(await page.locator('.tg-mcard-user').count(), 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('on a phone: Settings ends with About TeXglass, linking to the repository', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { page, errors } = await open(browser, playwright.devices['iPhone 13']);
+    // Settings and Open swap places on a phone: the gear is first in the toolbar
+    const first = await page.evaluate(() => [...document.querySelectorAll('.toolbar > button, .toolbar > .more-group')].find((b) => b.offsetParent).id);
+    assert.equal(first, 'settings');
+    assert.equal(await page.locator('#more-compact #open').count(), 1, 'Open is in the … menu');
+    await page.tap('#settings');
+    const repo = page.locator('.features-dialog .features-about #about-repo');
+    await repo.scrollIntoViewIfNeeded();
+    assert.equal(await repo.isVisible(), true, 'the repository link can be reached');
+    assert.equal(await repo.getAttribute('href'), 'https://github.com/klepo0/TeXglass');
+    assert.equal(await repo.getAttribute('target'), '_blank');
+    const version = require('../vscode/package.json').version;
+    await page.waitForFunction((v) => document.querySelector('.features-about .about-version').textContent === `Version ${v}.`, version);
+    const links = await page.locator('.features-about a').evaluateAll((as) => as.map((a) => a.href));
+    assert.ok(links.some((h) => h.endsWith('/docs/GUIDE.md')), 'the guide');
+    assert.ok(links.includes('https://buymeacoffee.com/texglass'), 'the support page');
+    // Settings fills the screen; its close button and Done are in view, and the
+    // phone's Back closes it (and leaves the page where it was)
+    await page.evaluate(() => { const l = document.querySelector('.features-list'); l.scrollTop = l.scrollHeight; }); // scrolled to the end
+    const inView = await page.evaluate(() => ['.features-back', '.features-done'].map((sel) => {
+      const r = document.querySelector('.features-dialog ' + sel).getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.height >= 44;
+    }));
+    assert.deepEqual(inView, [true, true], 'Back and Done are on screen and large enough to tap');
+    const url = page.url();
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('.features-dialog').open);
+    assert.equal(page.url(), url, 'Back closed Settings without leaving the page');
+    await page.tap('#settings');
+    await page.tap('.features-back');
+    assert.equal(await page.evaluate(() => document.querySelector('.features-dialog').open), false, 'the Back arrow closes it');
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => !!(history.state && history.state.tgSettings)), false, 'and drops its history entry');
+    await page.tap('#settings');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.features-dialog').open);
+
+    // and back on a wide window
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.waitForTimeout(200);
+    const order = await page.evaluate(() => {
+      const ids = [...document.querySelectorAll('.toolbar > *')].map((e) => e.id);
+      return { open: ids.indexOf('open'), settings: ids.indexOf('settings'), hand: ids.indexOf('hand-toggle') };
+    });
+    assert.ok(order.open >= 0 && order.settings > order.open && order.hand === order.settings + 1, JSON.stringify(order));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

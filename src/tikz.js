@@ -519,6 +519,215 @@
     return { rs, cs, rows: rows.length, cols, cells, labels, arrows: finishArrows(arrows, aliases) };
   }
 
+  // --- Paul Taylor's diagrams.sty ------------------------------------------------
+
+  const TAYLOR_ARROWS = {
+    To: ['-', '-', '-', '-', '>'],
+    Line: ['-', '-', '-', '-', '-'],
+    Eq: ['=', '=', '=', '=', '='],
+  };
+
+  const TAYLOR_HEADS = new Map([['>', 'to'], ['>>', '2h'], ['|', 'bar']]);
+  const TAYLOR_TAILS = new Map([['>', 'tail'], ['<', 'to'], ['<<', '2h'], ['|', 'bar'], ['C', 'hook']]);
+
+  // Other heads and tails diagrams.sty draws, such as {->} or {>->}, read by their main mark.
+  const taylorEnd = (mark, ends, back) => ends.get(mark)
+    ?? (/>>|<</.test(mark) ? '2h' : /[>]/.test(mark) ? (back ? 'tail' : 'to') : /</.test(mark) ? 'to' : /\|/.test(mark) ? 'bar' : undefined);
+
+  function taylorArrowStyle(parts) {
+    const [tail, before, middle, after, head] = parts.map((part) => String(part ?? '').replace(/\s+/g, ''));
+    const style = {
+      head: head === after || !head ? 'none' : taylorEnd(head, TAYLOR_HEADS, false),
+      tail: tail === before || !tail ? 'none' : taylorEnd(tail, TAYLOR_TAILS, true),
+      dbl: 0,
+      dash: '',
+    };
+    if (!style.head || !style.tail || (middle && middle !== before && middle !== after)) return null;
+    if (before === '=' && after === '=') style.dbl = 1;
+    else if (before === 'dash' || after === 'dash') style.dash = 'dashed';
+    else if (before === '.' && after === '.') style.dash = 'dotted';
+    else if (before !== '-' || after !== '-') return null;
+    return style;
+  }
+
+  // KaTeX symbols for right and left arrows, with stretchy forms where available.
+  // Styles without an equivalent stay as source in ordinary math.
+  const TAYLOR_MATH_SHAPES = {
+    'none/to/solid': [['\\rightarrow', '\\xrightarrow'], ['\\leftarrow', '\\xleftarrow']],
+    'none/2h/solid': [['\\twoheadrightarrow', '\\xtwoheadrightarrow'], ['\\twoheadleftarrow', '\\xtwoheadleftarrow']],
+    'to/none/solid': [['\\leftarrow', '\\xleftarrow'], ['\\rightarrow', '\\xrightarrow']],
+    'tail/to/solid': [['\\rightarrowtail'], ['\\leftarrowtail']],
+    'hook/to/solid': [['\\hookrightarrow', '\\xhookrightarrow'], ['\\hookleftarrow', '\\xhookleftarrow']],
+    'bar/to/solid': [['\\mapsto', '\\xmapsto'], ['\\mathrel{\\leftarrow\\mkern-6mu\\vert}']],
+    'to/to/solid': [['\\leftrightarrow', '\\xleftrightarrow'], ['\\leftrightarrow', '\\xleftrightarrow']],
+    'none/none/solid': [['\\mathrel{-}'], ['\\mathrel{-}']],
+    'none/none/double': [['=', '\\xlongequal'], ['=', '\\xlongequal']],
+    'none/to/double': [['\\Rightarrow', '\\xRightarrow'], ['\\Leftarrow', '\\xLeftarrow']],
+    'to/none/double': [['\\Leftarrow', '\\xLeftarrow'], ['\\Rightarrow', '\\xRightarrow']],
+    'to/to/double': [['\\Leftrightarrow', '\\xLeftrightarrow'], ['\\Leftrightarrow', '\\xLeftrightarrow']],
+    'none/to/dashed': [['\\dashrightarrow'], ['\\dashleftarrow']],
+  };
+
+  function taylorMathArrows(definitions) {
+    const arrows = {};
+    for (const [name, parts] of Object.entries({ ...TAYLOR_ARROWS, ...definitions })) {
+      const style = taylorArrowStyle(parts);
+      if (!style) continue;
+      const shapes = TAYLOR_MATH_SHAPES[style.tail + '/' + style.head + '/' + (style.dbl ? 'double' : style.dash || 'solid')];
+      if (!shapes) continue;
+      arrows['\\r' + name] = shapes[0];
+      arrows['\\l' + name] = shapes[1];
+    }
+    return arrows;
+  }
+
+  /** The diagrams.sty arrows (\\rDotted, \\uDotted, …) that have no form inside a formula. */
+  function taylorBlockArrows(definitions) {
+    const inline = taylorMathArrows(definitions);
+    const out = [];
+    for (const base of Object.keys({ ...TAYLOR_ARROWS, ...definitions })) {
+      for (const dir of ['l', 'r', 'u', 'd', 'ul', 'ur', 'dl', 'dr', 'lu', 'ld', 'ru', 'rd']) {
+        if (!inline['\\' + dir + base]) out.push(dir + base);
+      }
+    }
+    return out;
+  }
+
+  /** Whether an arrow such as \\rTo can be drawn inside a formula (horizontal, with a KaTeX shape). */
+  function taylorInline(name, definitions) {
+    return Object.prototype.hasOwnProperty.call(taylorMathArrows(definitions), '\\' + name);
+  }
+
+  function taylorArrow(tex, definitions, macro) {
+    const m = /^\\([ud]?[lr]|[lr]?[ud])([A-Z][A-Za-z]*)(?![A-Za-z@])/.exec(tex);
+    if (!m) return null;
+    // The paper's own macro, such as \lObj{A}, is an object.
+    if (!definitions?.[m[2]] && macro?.(m[1] + m[2])) return null;
+    const parts = definitions?.[m[2]] || TAYLOR_ARROWS[m[2]];
+    // An unknown name followed by more than labels is a node, such as \lVert x\rVert.
+    const fail = parts ? false : null;
+    const style = parts ? taylorArrowStyle(parts) : {};
+    if (!style) return false;
+    const a = Object.assign(newArrow(), style, { dir: m[1] });
+
+    let i = skipWs(tex, m[0].length);
+    if (tex[i] === '[') i = skipWs(tex, matchGroup(tex, i));
+    const [dr, dc] = dirOffset(a.dir);
+    const above = !dr ? 'above' : !dc || dr !== dc ? 'left' : 'right';
+    const below = !dr ? 'below' : above === 'left' ? 'right' : 'left';
+    const sides = { '^': above, _: below, '<': 'left', '>': 'right', '~': 'c' };
+    const labels = [];
+    for (let braces = 0; i < tex.length;) {
+      const mark = tex[i];
+      const side = mark === '{' && braces < 2 ? (braces++ === 0 ? above : below) : sides[mark];
+      // A known arrow followed by an object, as in \rTo^f B: the cell is drawn as
+      // ordinary maths, where \rTo is an inline arrow.
+      if (!side) return parts && taylorInline(m[1] + m[2], definitions) ? null : fail;
+      if (mark !== '{') i = skipWs(tex, i + 1);
+      if (i >= tex.length) return fail;
+      const end = tex[i] === '{' ? matchGroup(tex, i) : i + (/^\\(?:[A-Za-z@]+|.)/.exec(tex.slice(i))?.[0].length || 1);
+      const label = tex[i] === '{' ? tex.slice(i + 1, end - 1) : tex.slice(i, end);
+      if (label.trim()) labels.push({ tex: label, s: side });
+      i = skipWs(tex, end);
+    }
+    // An arrow style this renderer does not know: show the diagram's source.
+    if (!parts) return false;
+    return { a, dr, dc, labels };
+  }
+
+  /**
+   * A cell that starts with the paper's macros, with those macros written out:
+   * \let\incl\rTo, \newcommand{\incl}{\rTo^i} or \newcommand{\incl}[1]{\rTo^{#1}}.
+   */
+  function taylorAlias(tex, macro) {
+    let t = tex;
+    for (let k = 0; k < 10 && macro; k++) {
+      const m = /^\\([A-Za-z@]+)(?![A-Za-z@])/.exec(t);
+      const d = m && macro(m[1]);
+      if (!d || typeof d.body !== 'string' || d.delims) break;
+      if (d.let && !/^\\[A-Za-z@]+$/.test(d.body.trim())) break;
+      let i = m[0].length;
+      const args = [];
+      const nargs = d.let ? 0 : d.nargs || 0;
+      if (nargs && d.def !== null && d.def !== undefined) {
+        const at = skipWs(t, i);
+        if (t[at] === '[') {
+          const end = matchGroup(t, at);
+          args.push(t.slice(at + 1, end - 1));
+          i = end;
+        } else args.push(d.def);
+      }
+      while (args.length < nargs) {
+        const at = skipWs(t, i);
+        if (at >= t.length || t[at] === '}') return tex;
+        // a braced group, or one token: \incl{i}, \incl i, \incl\alpha
+        const end = t[at] === '{' ? matchGroup(t, at) : at + (/^\\(?:[A-Za-z@]+|.)/.exec(t.slice(at))?.[0].length || 1);
+        args.push(t[at] === '{' ? t.slice(at + 1, end - 1) : t.slice(at, end));
+        i = end;
+      }
+      t = d.body.trim().replace(/#([1-9])/g, (all, n) => (n <= args.length ? args[n - 1] : all)) + t.slice(i);
+    }
+    return t;
+  }
+
+  /** Taylor arrows sit between their endpoints, with empty cells along the way. */
+  function taylorDiagram(body, math, definitions, macro, broken) {
+    // Options come right after \begin{diagram}; after a space, [A] starts the first object.
+    const end = body[0] === '[' ? matchGroup(body, 0) : 0;
+    const opts = end === 0 ? {} : Object.fromEntries(splitTop(body.slice(1, end - 1), ',').map(keyVal));
+    const rows = splitTop(body.slice(end), '\\\\').map((row) => splitTop(row, '&').map(trimTex));
+    if (rows.length > 1 && rows[rows.length - 1].every((cell) => !cell)) rows.pop();
+    const cols = rows.reduce((max, row) => Math.max(max, row.length), 0);
+    const nodes = new Map();
+    const arrows = [];
+    for (const [r, row] of rows.entries()) {
+      for (const [c, tex] of row.entries()) {
+        let arrow = taylorArrow(tex, definitions, macro);
+        // A macro of the paper that stands for an arrow, such as \incl for \rTo^i.
+        if (arrow === null) {
+          const alias = taylorAlias(tex, macro);
+          if (alias !== tex) arrow = taylorArrow(alias, definitions, macro) ?? null;
+        }
+        if (arrow === false) return null;
+        if (arrow) arrows.push({ ...arrow, r, c });
+        else if (tex) {
+          // an object cell drawn as a formula: any arrow in it needs an inline form
+          nodes.set(r * cols + c, tex);
+        }
+      }
+    }
+
+    const endpoint = (r, c, dr, dc) => {
+      for (r += dr, c += dc; r >= 0 && r < rows.length && c >= 0 && c < cols; r += dr, c += dc) {
+        if (nodes.has(r * cols + c)) return (r + 1) + '-' + (c + 1);
+      }
+      return null;
+    };
+    const labels = [];
+    for (const arrow of arrows) {
+      const { a, r, c, dr, dc } = arrow;
+      a.f = endpoint(r, c, -dr, -dc);
+      a.t = endpoint(r, c, dr, dc);
+      if (!a.f || !a.t) return null;
+      for (const label of arrow.labels) {
+        a.L.push({ k: labels.length, p: null, s: label.s, d: label.s === 'c' });
+        labels.push(math('\\scriptstyle ' + label.tex));
+      }
+    }
+    const cells = Array.from(nodes, ([at, tex]) => ({
+      r: Math.floor(at / cols) + 1,
+      c: at % cols + 1,
+      html: math('\\displaystyle ' + tex),
+    }));
+    // An object cell drawn as a formula may reach an arrow with no inline form,
+    // written there or through the paper's macros: broken() says whether drawing
+    // the cells expanded one, and the diagram then shows its source instead.
+    if (broken?.()) return null;
+    const rs = cdSep(opts.height || opts.size, 0.8);
+    const cs = cdSep(opts.width || opts.size, 0.8);
+    return cdHtml({ rs, cs, rows: rows.length, cols, cells, labels, arrows: finishArrows(arrows, {}) });
+  }
+
   // --- xymatrix ----------------------------------------------------------------
 
   /** An xy arrow style such as "->", "-->", "^{(}->", "=>", "|->", ".>" . */
@@ -659,6 +868,8 @@
       }
       break;
     }
+    const omitCurves = /^\\omit(?![A-Za-z])/.test(cell.slice(i));
+    if (omitCurves) i = skipWs(cell, i + '\\omit'.length);
     let alpha = null;
     if (cell[i] === '{') {
       const e = matchGroup(cell, i);
@@ -685,6 +896,9 @@
     };
     const up = kind === 'lower' ? straight(U) : curved(32, lab.up, U);
     const down = kind === 'upper' ? straight(D) : curved(-32, lab.down, D);
+    if (omitCurves) {
+      up.ph = down.ph = 1;
+    }
     arrows.push(up, down);
     if (alpha !== null && !/^\\omit\b/.test(alpha)) {
       const two = newArrow();
@@ -730,8 +944,13 @@
       i = skipWs(src, i);
       if (src[i] !== '@') break;
       i++;
+      // @!, @!R and @!C select uniform spacing. @!=... also sets its size.
+      const uniform = /^!(?:[RC](?!=)|0)?/.exec(src.slice(i));
+      if (uniform) {
+        i += uniform[0].length;
+        if (!/^[RC]?[=+-]/.test(src.slice(i))) continue;
+      }
       const m = /^([RCMWHL]?)([=+-]?)\s*(\{[^}]*\}|[+-]?\d*\.?\d+\s*[a-z]{2}|\d*\.?\d+)?/.exec(src.slice(i));
-      if (src[i] === '!') { i++; if (/[RC0=]/.test(src[i])) i++; continue; }
       if (src[i] === '*' && src[i + 1] === '[') { i = matchGroup(src, i + 1); continue; }
       if (!m || !m[0]) { i++; continue; }
       i += m[0].length;
@@ -1304,11 +1523,11 @@
     }
   };
 
-  const NO_SEMI = new Set(['foreach', 'def', 'pgfmathsetmacro', 'pgfmathtruncatemacro', 'tikzset', 'newcommand', 'renewcommand',
+  const NO_SEMI = new Set(['foreach', 'def', 'tikzstyle', 'pgfmathsetmacro', 'pgfmathtruncatemacro', 'tikzset', 'newcommand', 'renewcommand',
     'usetikzlibrary', 'pgfsetlinewidth', 'pgfdeclarelayer', 'pgfsetlayers', 'small', 'footnotesize', 'scriptsize', 'tiny', 'large',
     'normalsize', 'centering', 'noindent']);
 
-  const STATEMENTS = new Set(['draw', 'fill', 'filldraw', 'path', 'useasboundingbox', 'clip', 'node', 'coordinate', 'tikzstyle', 'begin', 'end']);
+  const STATEMENTS = new Set(['draw', 'fill', 'filldraw', 'shade', 'shadedraw', 'path', 'useasboundingbox', 'clip', 'node', 'coordinate', 'tikzstyle', 'begin', 'end']);
 
   function cloneState(st) {
     return Object.assign({}, st, { every: { node: st.every.node.slice(), label: st.every.label.slice() } });
@@ -1339,11 +1558,30 @@
     return s.length;
   }
 
+  /** \shade's options with its colours (ball color=, left color=, …) as one fill colour. */
+  function shadeAsFill(stmt) {
+    const k = skipWs(stmt, 0);
+    if (stmt[k] !== '[') return '[fill=gray!50]' + stmt;
+    const e = matchGroup(stmt, k);
+    let fill = null;
+    const opts = splitTop(stmt.slice(k + 1, e - 1), ',').filter((o) => {
+      const m = /^\s*(?:ball|inner|outer|left|right|top|bottom|middle|upper left|upper right|lower left|lower right)\s+color\s*=\s*(.+?)\s*$/.exec(o);
+      if (m) { if (!fill) fill = m[1]; return false; }
+      return !/^\s*shading(?:\s+angle)?\s*=/.test(o);
+    });
+    opts.push('fill=' + (fill || 'gray!50'));
+    return '[' + opts.join(',') + ']' + stmt.slice(e);
+  }
+
   TikzParser.prototype.statement = function (cmd, stmt, st, whole, at) {
     switch (cmd) {
       case 'draw': return this.path(stmt, st, { draw: true });
       case 'fill': return this.path(stmt, st, { fill: true });
       case 'filldraw': return this.path(stmt, st, { draw: true, fill: true });
+      // a shading (\shade[ball color=red] (0,0) circle (1);) is filled with its first colour; the
+      // picture still counts as drawn in part (UNSUPPORTED), so a local TeX can draw it instead
+      case 'shade': return this.path(shadeAsFill(stmt), st, { fill: true });
+      case 'shadedraw': return this.path(shadeAsFill(stmt), st, { draw: true, fill: true });
       case 'path': case 'useasboundingbox': return this.path(stmt, st, {});
       case 'clip': {
         // later paths in this scope are cut to this region (nested clips intersect)
@@ -1368,9 +1606,18 @@
         return undefined;
       }
       case 'tikzstyle': {
-        // \tikzstyle{name}=[opts]
-        const m = /^\{([^}]*)\}\s*(?:\+?=)\s*\[([\s\S]*)\]\s*$/.exec(stmt.trim());
-        if (m) this.styles[m[1].trim()] = m[2];
+        // \tikzstyle{name}=[opts], which needs no ';' after it (one may follow)
+        let k = skipWs(whole, at);
+        if (whole[k] !== '{') { this.skipTo = statementEnd(whole, at) + 1; return undefined; }
+        const ne = matchGroup(whole, k);
+        const name = whole.slice(k + 1, ne - 1).trim();
+        const eq = /^\s*\+?=\s*/.exec(whole.slice(ne));
+        k = ne + (eq ? eq[0].length : 0);
+        if (whole[k] !== '[') { this.skipTo = statementEnd(whole, at) + 1; return undefined; }
+        const oe = matchGroup(whole, k);
+        this.styles[name] = whole.slice(k + 1, oe - 1);
+        const semi = skipWs(whole, oe);
+        this.skipTo = whole[semi] === ';' ? semi + 1 : oe;
         return undefined;
       }
       case 'usetikzlibrary': case 'pgfsetlinewidth': case 'pgfdeclarelayer': case 'pgfsetlayers': {
@@ -1432,13 +1679,14 @@
   /**
    * A macro the document defined before the picture (\def\edge{(0,0) -- (1,1)}
    * outside the tikzpicture), as [name, body, nargs], when its body is TikZ:
-   * path coordinates or drawing commands. Other document macros stay for KaTeX.
+   * path coordinates or drawing commands, or a number. Other document macros stay for KaTeX.
    */
   TikzParser.prototype.docMacro = function (name) {
     const d = this.cb.macros && Object.prototype.hasOwnProperty.call(this.cb.macros, name) ? this.cb.macros[name] : null;
     if (!d || d.delims || typeof d.body !== 'string') return undefined;
     const b = d.body.trim();
-    if (!/^(\(|\\(draw|fill|filldraw|path|node|coordinate|foreach|clip)\b)/.test(b)) return undefined;
+    // a number, perhaps with a unit (\def\r{1.5}, or a \tgparam's value), also counts
+    if (!/^(\(|\\(draw|fill|filldraw|path|node|coordinate|foreach|clip)\b)/.test(b) && !/^[-+]?(\d+\.?\d*|\.\d+)\s*(cm|mm|pt|in|em|ex|bp)?$/.test(b)) return undefined;
     return [name, d.body, d.nargs || 0];
   };
 
@@ -1521,14 +1769,15 @@
       i = skipWs(whole, i + (m ? m[0].length : 0));
     }
     let body;
+    let resume;
     if (whole[i] === '{') {
       const e = matchGroup(whole, i);
       body = whole.slice(i + 1, e - 1);
-      this.skipTo = e;
+      resume = e;
     } else {
       const e = statementEnd(whole, i);
       body = whole.slice(i, e + 1);
-      this.skipTo = e + 1;
+      resume = e + 1;
     }
     const items = expandList(this.subst(listText));
     items.forEach((item, idx) => {
@@ -1546,6 +1795,8 @@
       for (const [n, v] of subs) b = b.replace(new RegExp('\\\\' + n + '(?![A-Za-z])', 'g'), () => v);
       this.run(b, st);
     });
+    // after the body, which may hold statements that set skipTo themselves (\pgfmathsetmacro)
+    this.skipTo = resume;
   };
 
   /** "1,...,5", "0,0.5,...,2", "a,b,c" -> items. */
@@ -2181,6 +2432,9 @@
 
   return {
     tikzcd: (body, math) => cdHtml(parseTikzcd(body, math)),
+    taylorDiagram,
+    taylorMathArrows,
+    taylorBlockArrows,
     xymatrix(src, math) {
       const r = parseXymatrix(src, math);
       return r ? { html: cdHtml(r.model), end: r.end } : null;

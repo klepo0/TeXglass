@@ -67,6 +67,82 @@ See \eqref{eq:d}.
   assert.match(html, /<span class="diagram-tag">\[I:\(1\)\]<\/span>/);
 });
 
+test('diagrams.sty connects the objects around arrow cells and keeps equation labels', () => {
+  const { html, labels } = plain(String.raw`\usepackage{diagrams}
+\newarrow {Mono} >--->
+\begin{document}
+\begin{equation}\label{eq:square}
+  \begin{diagram}[width=1em]
+  A & & \rTo^{f} & B \\
+  \dMono_g & & & \dTo<h \\
+  C & \lTo{k}{l} & & D
+  \end{diagram}
+\end{equation}
+\end{document}`);
+  assert.equal(labels['eq:square'].num, '1');
+  const [cd] = models(html, 'data-cd');
+  assert.deepEqual(cd.arrows.map(({ f, t, tail, L }) => [f, t, tail, L.map((l) => l.s)]), [
+    ['1-1', '1-4', 'none', ['above']],
+    ['1-1', '3-1', 'tail', ['right']],
+    ['1-4', '3-4', 'none', ['left']],
+    ['3-4', '3-1', 'none', ['above', 'below']],
+  ]);
+  assert.match(html, /\[I:\\scriptstyle f\]/);
+  assert.match(html, /\[I:\\scriptstyle l\]/);
+  assert.match(html, /<span class="diagram-tag">\[I:\(1\)\]<\/span>/);
+});
+
+test('an unsupported diagrams.sty arrow keeps the diagram source for fallback', () => {
+  const { html } = plain(String.raw`\begin{diagram} A & \rUnknown & B \end{diagram}`);
+  assert.match(html, /data-tg-source="\\begin\{diagram\} A &amp; \\rUnknown &amp; B \\end\{diagram\}"/);
+  assert.match(html, /class="graphic-placeholder"/);
+});
+
+test('a diagrams.sty cell such as \\lVert x\\rVert is an object, not an unknown arrow', () => {
+  const { html } = plain(String.raw`\begin{diagram} \lVert x\rVert & \rTo^f & B \end{diagram}`);
+  assert.doesNotMatch(html, /graphic-placeholder/);
+  const [cd] = models(html, 'data-cd');
+  assert.deepEqual(cd.arrows.map(({ f, t }) => [f, t]), [['1-1', '1-3']]);
+  assert.match(html, /\[I:\\displaystyle \\lVert x\\rVert\]/);
+});
+
+test('diagrams.sty: the paper\'s own \\lObj{A} is an object', () => {
+  const { html } = plain(String.raw`\newcommand{\lObj}[1]{\mathcal{#1}}
+\begin{document}\begin{diagram} \lObj{A} & \rTo^f & B \end{diagram}\end{document}`);
+  assert.doesNotMatch(html, /graphic-placeholder/);
+  const [cd] = models(html, 'data-cd');
+  assert.deepEqual(cd.arrows.map(({ f, t }) => [f, t]), [['1-1', '1-3']]);
+});
+
+test('diagrams.sty: a macro that stands for an arrow still connects its objects', () => {
+  const { html } = plain(String.raw`\newcommand{\incl}{\rTo^i}
+\begin{document}\begin{diagram} A & \incl & B \end{diagram}\end{document}`);
+  const [cd] = models(html, 'data-cd');
+  assert.deepEqual(cd.arrows.map(({ f, t, L }) => [f, t, L.length]), [['1-1', '1-3', 1]]);
+  assert.match(html, /\[I:\\scriptstyle i\]/);
+});
+
+test('diagrams.sty: \\let aliases and arrow macros with arguments connect their objects', () => {
+  for (const [def, cell] of [
+    [String.raw`\let\incl\rTo`, String.raw`\incl^i`],
+    [String.raw`\newcommand{\incl}[1]{\rTo^{#1}}`, String.raw`\incl{i}`],
+    [String.raw`\newcommand{\incl}[1][i]{\rTo^{#1}}`, String.raw`\incl`],
+    [String.raw`\newcommand{\incl}[1]{\rTo^{#1}}`, String.raw`\incl i`],
+    [String.raw`\newcommand{\incl}[1]{\rTo^{#1}}`, String.raw`\incl\alpha`],
+  ]) {
+    const { html } = plain(def + String.raw`\begin{document}\begin{diagram} A & ` + cell + String.raw` & B \end{diagram}\end{document}`);
+    const [cd] = models(html, 'data-cd');
+    assert.deepEqual(cd.arrows.map(({ f, t, L }) => [f, t, L.length]), [['1-1', '1-3', 1]], def);
+  }
+});
+
+test('diagrams.sty: [A] after a line break is the first object, not options', () => {
+  const { html } = plain(String.raw`\begin{diagram}
+[A]/R & \rTo^f & B
+\end{diagram}`);
+  assert.match(html, /\[I:\\displaystyle \[A\]\/R\]/);
+});
+
 test('xymatrix: spacing, labels, hooks, curves and 2-cells', () => {
   const { html } = plain(String.raw`\[\xymatrix@C=3pc{
 X \ar[r]^{f} \ar@{^{(}->}[d]_g & Y \ar@{=}[d] \ar@/^/[dl]|{s} \\
@@ -88,6 +164,15 @@ Z \ar@{-->}[r]^-{u} \rtwocell^{p}_{q}{\alpha} & W
   assert.equal(find('2-1', '2-2').filter((a) => a.bend).length, 2);
   assert.ok(cd.arrows.some((a) => /^_tc\d+u$/.test(a.f) && a.dbl === 1));
   assert.match(html, /column-gap:/);
+});
+
+test('xymatrix omits the curved arrows without losing the 2-cell or its label', () => {
+  const { html } = plain(String.raw`\[\xymatrix{A \drtwocell\omit{\alpha} & B\\ C & D}\]`);
+  const [cd] = models(html, 'data-cd');
+  assert.equal(cd.arrows.filter((a) => a.ph && a.bend).length, 2);
+  assert.ok(cd.arrows.some((a) => a.dbl === 1 && a.L.length));
+  assert.match(html, /\\alpha/);
+  assert.doesNotMatch(html, /\[I:[^\]]*\\omit/);
 });
 
 test('tikzpicture: paths, nodes, styles from \\tikzset and \\foreach', () => {
@@ -246,4 +331,45 @@ test('tikzpicture: font sizes, hatching patterns and braces', () => {
   assert.deepEqual(brace[0], ['M', [0, 0]]);
   assert.deepEqual(brace[3][3], [1, -0.141]); // the tip, 4pt below the middle (mirrored)
   assert.deepEqual(brace[7][3], [2, 0]);
+});
+
+test('diagram fractions keep both arguments and support math tags and uniform xymatrix spacing', () => {
+  const { html } = plain(String.raw`\[
+F=\dfrac{\xymatrix@!=0.5pc{A \ar[r] & B}}{\xymatrix@!{C}}
+\tag*{$\mathsf{R_{ab}}$}
+\]`);
+  assert.match(html, /class="diagram-fraction"/);
+  assert.match(html, /class="diagram-tag">\[I:\\mathsf\{R_\{ab\}\}\]/);
+  const diagrams = models(html, 'data-cd');
+  assert.equal(diagrams.length, 2);
+  assert.equal(diagrams[0].arrows[0].t, '1-2');
+});
+
+test('\\tikzstyle needs no semicolon, and \\pgfmathsetmacro in a \\foreach body', () => {
+  const tikz = (body) => Tikz.tikzpicture(body, { math: (t) => t, text: (t) => t });
+  const styled = tikz(String.raw`
+\tikzstyle{dot}=[circle,fill,inner sep=1.5pt]
+\node[dot] (a) {};
+\node[dot] (b) [right of=a] {};
+\draw (a) -- (b);`);
+  assert.doesNotMatch(styled, /tikz-note|tikz-fallback/);
+  const [m] = models(styled, 'data-tikz');
+  assert.equal(m.nodes.length, 2);
+  assert.equal(m.nodes[0].shape, 'circle');
+  const looped = tikz(String.raw`
+\foreach \k in {1,2,3} {
+  \pgfmathsetmacro{\ang}{90 + 120*(\k - 1)}
+  \node (n\k) at (\ang:1) {};
+}
+\draw (n1) -- (n2) -- (n3) -- cycle;`);
+  assert.doesNotMatch(looped, /tikz-note|tikz-fallback/);
+  assert.equal(models(looped, 'data-tikz')[0].nodes.length, 3);
+});
+
+test('\\shade is drawn filled with its colour and still counts as drawn in part', () => {
+  const html = Tikz.tikzpicture(String.raw`\shade[ball color=blue] (0,0) circle (1); \draw (0,0) -- (1,0);`, { math: (t) => t, text: (t) => t });
+  const [m] = models(html, 'data-tikz');
+  assert.equal(m.paths.length, 2);
+  assert.ok(m.paths[0].fill, 'the shading is filled');
+  assert.match(html, /tikz-note/);
 });

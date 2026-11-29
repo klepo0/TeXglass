@@ -189,12 +189,26 @@
    * spacing, caption boxes), which only adds stray text or takes long to read.
    */
   const NATIVE_PACKAGES = new Set([
-    'mhequ',
+    'mhequ', 'diagrams',
+    // TeXglass's own package (latex/texglass.sty): its commands are read natively
+    'texglass',
     'amsmath', 'amssymb', 'amsthm', 'amsfonts', 'mathtools', 'graphicx', 'graphics', 'color', 'xcolor',
     'hyperref', 'url', 'geometry', 'fullpage', 'natbib', 'cite', 'enumitem', 'enumerate', 'footmisc',
     'caption', 'caption3', 'subcaption', 'subfig', 'subfigure', 'float', 'booktabs', 'multirow',
     'setspace', 'fancyhdr', 'titlesec', 'cleveref', 'xspace', 'bm', 'mathrsfs', 'dsfont', 'bbm',
   ]);
+
+  /**
+   * Whether a diagrams.tex is Paul Taylor's package itself: outside comments,
+   * it defines both of its commands \newarrow and \diagramstyle. An author's
+   * file that defines one arrow, or wraps tikzcd as \diagram … \enddiagram,
+   * is not.
+   */
+  const isTaylorDiagrams = (text) => {
+    const code = String(text || '').replace(/(^|[^\\])%.*$/gm, '$1');
+    const defines = (name) => new RegExp(String.raw`\\(?:(?:long|outer|global|protected)\s*\\)*(?:g?def|let)\s*\\${name}(?![A-Za-z@])`).test(code);
+    return defines('newarrow') && defines('diagramstyle');
+  };
 
   function flatten(mainPath, texFiles, opts) {
     const starts = opts && opts.starts;
@@ -203,19 +217,24 @@
     const mainDir = dirOf(mainPath);
     const only = includeOnly(texFiles[mainPath]);
     const seen = new Set();
-    const expand = (path, depth) => {
+    const expand = (path, depth, inPreamble) => {
       if (depth > 20 || seen.has(path)) return '';
       seen.add(path);
       const text = texFiles[path];
-      const out = text.replace(/(^|[^\\])(%.*$)|\\(input|include|subfile)\s*\{([^}]*)\}|\\(?:sub)?import\s*\{([^}]*)\}\s*\{([^}]*)\}|\\input\s+([^\s{}\\]+)|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/gm,
-        (m, pre, comment, cmd, arg, impDir, impFile, bare, pkgs) => {
+      const out = text.replace(/(^|[^\\])(%.*$)|\\(input|include|subfile)\s*\{([^}]*)\}|\\(?:sub)?import\s*\{([^}]*)\}\s*\{([^}]*)\}|\\input\s+([^\s{}\\]+)|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}|\\begin\s*\{(document)\}/gm,
+        (m, pre, comment, cmd, arg, impDir, impFile, bare, pkgs, beginDocument) => {
           if (comment !== undefined) return m;
-          if (pkgs !== undefined) return localPackages(m, pkgs, (found) => expand(found, depth + 1));
+          if (beginDocument) { inPreamble = false; return m; }
+          if (pkgs !== undefined) return localPackages(m, pkgs, (found) => expand(found, depth + 1, inPreamble));
           const name = arg !== undefined ? arg : impFile !== undefined ? impDir.replace(/\/?$/, '/') + impFile : bare;
           if (cmd === 'include' && only && !only.has(includeName(name))) return '\n';
           const found = resolvePath(texFiles, mainDir, name, ['', '.tex', '.ltx']);
           if (!found || found === path) return m;
-          let body = expand(found, depth + 1);
+          // The plain-TeX form of the diagrams package also has a native renderer.
+          // An author's own diagrams.tex (macros, say) is still inlined.
+          if (inPreamble && (cmd === 'input' || bare !== undefined) && /^(?:\.\/)*diagrams(?:\.tex)?$/.test(name.trim())
+            && isTaylorDiagrams(texFiles[found])) return m;
+          let body = expand(found, depth + 1, inPreamble);
           if (cmd === 'subfile') body = '\n' + subfileBody(body) + '\n';
           body = mark(found) + body;
           seen.delete(found);
@@ -238,7 +257,7 @@
       if (!inlined) return m;
       return (kept.length ? m.replace(/\{[^}]*\}$/, `{${kept.join(',')}}`) : '') + inlined;
     };
-    let text = expand(mainPath, 0);
+    let text = expand(mainPath, 0, true);
     const bib = bibliographyFor(mainPath, texFiles, text);
     if (bib) {
       let used = false;
@@ -322,15 +341,21 @@
       if (/^(tex|ltx|latex|bbl|bib|sty|cls|def)$/.test(ext) || !path.includes('.')) texFiles[path] = decodeText(data);
       else if (IMAGE_TYPES[ext]) images[path] = new Blob([data], { type: IMAGE_TYPES[ext] });
     }
-    // .eps figures, which browsers cannot show, drawn as SVG (unless the authors
-    // also uploaded the figure as a picture browsers can show)
+    // Use a browser-ready image if available. Otherwise draw EPS as SVG or
+    // pass supported embedded rasters to the viewer's PDF renderer.
     if (Eps) {
       for (const [path, data] of Object.entries(raw)) {
-        if (!/\.(eps|ps|epsi)$/i.test(path)) continue;
+        if (!/\.(eps|ps|epsi|epsf)$/i.test(path)) continue;
         const stem = path.replace(/\.[^.]+$/, '');
         if (['.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp'].some((e) => images[stem + e])) continue;
+        const source = latin1(data);
+        const pdf = Eps.rasterPdf(source);
+        if (pdf) {
+          images[path] = new Blob([pdf], { type: 'application/pdf' });
+          continue;
+        }
         let r = null;
-        try { r = Eps.toSvg(latin1(data)); } catch (e) { r = null; }
+        try { r = Eps.toSvg(source); } catch (e) { r = null; }
         if (r) images[path] = new Blob([r.svg], { type: 'image/svg+xml' });
       }
     }
@@ -359,20 +384,81 @@
     const dirs = [''];
     const gp = /\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}/.exec(source || '');
     if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) dirs.push(m[1].replace(/\/?$/, '/'));
-    const exts = ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.eps', '.ps', '.pdf'];
+    const exts = ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.eps', '.ps', '.pdf', '.epsi', '.epsf'];
+    const folded = new Map();
+    for (const path of Object.keys(urls)) {
+      const key = path.toLowerCase();
+      folded.set(key, folded.has(key) ? null : path);
+    }
     return (name) => {
-      const clean = name.trim().replace(/^\.\//, '');
+      const clean = name.trim().replace(/^"([^"]+)"$/, '$1').replace(/^\.\//, '');
+      const candidates = [];
       for (const d of dirs) {
-        const p = normalize(d + clean);
-        for (const e of exts) if (urls[p + e]) return urls[p + e];
+        const path = normalize(d + clean);
+        for (const e of exts) candidates.push(path + e);
         // .pdf/.eps figures are often uploaded as .png too; try swapping the extension.
-        const noExt = p.replace(/\.(pdf|eps|ps)$/i, '');
-        if (noExt !== p) for (const e of exts.slice(1)) if (urls[noExt + e]) return urls[noExt + e];
+        const stem = path.replace(/\.(pdf|eps|ps|epsi|epsf)$/i, '');
+        if (stem !== path) for (const e of exts.slice(1)) candidates.push(stem + e);
+      }
+      for (const path of candidates) if (Object.hasOwn(urls, path) && urls[path]) return urls[path];
+      // Archives sometimes use different case in the source and the filename.
+      for (const path of candidates) {
+        const match = folded.get(path.toLowerCase());
+        if (match && urls[match]) return urls[match];
+      }
+      // Older arXiv archives can omit apostrophes from the uploaded filenames.
+      for (const path of candidates) {
+        if (!path.includes("'")) continue;
+        const match = folded.get(path.replace(/'/g, '').toLowerCase());
+        if (match && urls[match]) return urls[match];
       }
       return null;
     };
   }
 
+
+  // --- versions ----------------------------------------------------------------
+
+  /** An id without its version: 2301.00001v2 -> 2301.00001. */
+  const baseId = (id) => String(id || '').replace(/v\d+$/i, '');
+
+  /** The version an id names (2 for 2301.00001v2), or null for the latest. */
+  function versionOf(id) {
+    const m = /v(\d+)$/i.exec(String(id || ''));
+    return m ? Number(m[1]) : null;
+  }
+
+  /**
+   * The versions of a paper on arXiv: [{ v: 1, date: '2021-06-18' }, …], oldest
+   * first. arXiv's own API blocks web pages, so they come from the paper's
+   * DataCite record (10.48550/arXiv.<id>), which dates each version.
+   */
+  async function versions(input, options) {
+    const id = baseId(parseId(input));
+    if (!id) throw new Error('That does not look like an arXiv link or id.');
+    const doFetch = (options && options.fetch) || fetch;
+    const res = await doFetch(`https://api.datacite.org/dois/10.48550/arXiv.${id}`);
+    if (!res.ok) throw new Error(`DataCite answered ${res.status} for ${id}.`);
+    const json = await res.json();
+    return versionsFromDataCite(json);
+  }
+
+  /** The versions in a DataCite record (see versions). */
+  function versionsFromDataCite(json) {
+    const a = (json && json.data && json.data.attributes) || {};
+    const found = new Map();
+    for (const d of a.dates || []) {
+      const m = /^v(\d+)$/i.exec(String(d.dateInformation || '').trim());
+      if (!m) continue;
+      const v = Number(m[1]);
+      const date = String(d.date || '').slice(0, 10);
+      // the submission date, or any date given for that version
+      if (!found.has(v) || /submitted/i.test(d.dateType || '')) found.set(v, date);
+    }
+    const n = Number(a.version);
+    if (n > 0) for (let v = 1; v <= n; v++) if (!found.has(v)) found.set(v, '');
+    return Array.from(found.entries()).sort((x, y) => x[0] - y[0]).map(([v, date]) => ({ v, date }));
+  }
 
   // --- searching arXiv ---------------------------------------------------------
   //
@@ -523,5 +609,5 @@
     throw lastError || new Error('Search failed.');
   }
 
-  return { parseId, untar, pickMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, abstractFromIndex, latin1 };
+  return { parseId, baseId, versionOf, versions, versionsFromDataCite, untar, pickMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, abstractFromIndex, latin1 };
 });
