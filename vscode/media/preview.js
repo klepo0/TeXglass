@@ -500,7 +500,8 @@
   };
   readerDone = () => { userUntil = 0; userHeld = false; scrollByReader = false; };
   const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
-  pane.addEventListener('wheel', (e) => { if (e.deltaY) readerScrolls(400); }, { passive: true });
+  // (Ctrl/Cmd + wheel, and a pinch, zoom instead: see zoom.js)
+  pane.addEventListener('wheel', (e) => { if (e.deltaY && !e.ctrlKey && !e.metaKey) readerScrolls(400); }, { passive: true });
   pane.addEventListener('touchmove', () => readerScrolls(800), { passive: true }); // a swipe glides on after the finger lifts
   pane.addEventListener('keydown', (e) => {
     if (!SCROLL_KEYS.has(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;

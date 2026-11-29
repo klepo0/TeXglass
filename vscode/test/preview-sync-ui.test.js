@@ -160,6 +160,21 @@ test('scrolling with the editor lands on its line, and edits do not scroll the e
     await page.waitForTimeout(300);
     assert.deepEqual(await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll' && m.user)), [], 'a scroll by the page after a click is not the reader\'s');
 
+    // Ctrl + wheel zooms: not the reader scrolling either, so a scroll by the
+    // page (or the zoom keeping its place) and a redraw right after stay quiet.
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.mouse.move(350, 350);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await page.evaluate(() => { document.getElementById('preview-pane').scrollTop += 300; });
+    edits[39] = 'zoomed and then the paragraph above grows again '.repeat(8);
+    await post(renderMessage(paper(edits)));
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll' && m.user)), [], 'Ctrl + wheel is not a scroll by the reader');
+    await page.keyboard.press('Control+0'); // zoom back to 100%
+    await page.waitForTimeout(200);
+
     // Scrolling the preview yourself still moves the editor, even right after
     // a redraw, and says it was the reader (so the extension lets it through).
     await page.evaluate(() => { window.__sent.length = 0; });
