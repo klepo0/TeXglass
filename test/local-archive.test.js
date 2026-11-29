@@ -100,10 +100,16 @@ test('unpacking stops at the folder size limit, counting the unpacked bytes', as
       execFileSync('zip', ['-q', 'big.zip', 'main.tex'], { cwd: tmp });
       const bytes = new Uint8Array(fs.readFileSync(path.join(tmp, 'big.zip')));
       await assert.rejects(Local.unpack(bytes, 'big.zip'), /unpacks to more than/);
-      // A header that understates the unpacked size is caught while inflating.
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      for (let i = 0; i + 46 < bytes.length; i++) if (view.getUint32(i, true) === 0x02014b50) view.setUint32(i + 24, 10, true);
-      await assert.rejects(Local.unpack(bytes, 'big.zip'), /unpacks to more than/);
+      // A header that understates the unpacked size is caught while inflating, stored or deflated.
+      const lie = (b) => {
+        const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        for (let i = 0; i + 46 < b.length; i++) if (view.getUint32(i, true) === 0x02014b50) view.setUint32(i + 24, 10, true);
+        return b;
+      };
+      await assert.rejects(Local.unpack(lie(bytes), 'big.zip'), /not the size its header says/);
+      fs.writeFileSync(path.join(tmp, 'small.tex'), MAIN);
+      execFileSync('zip', ['-q0', 'stored.zip', 'small.tex'], { cwd: tmp });
+      await assert.rejects(Local.unpack(lie(new Uint8Array(fs.readFileSync(path.join(tmp, 'stored.zip')))), 'stored.zip'), /not the size its header says/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

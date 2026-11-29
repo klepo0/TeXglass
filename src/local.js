@@ -293,7 +293,7 @@
    * output passes `limit` bytes, so a small archive that expands to gigabytes
    * cannot fill the tab's memory.
    */
-  async function inflate(bytes, format, limit) {
+  async function inflate(bytes, format, limit, tooLarge) {
     if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot unpack archives. Unpack it and open the folder instead.');
     const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format)).getReader();
     const chunks = [];
@@ -304,7 +304,7 @@
       total += value.length;
       if (total > limit) {
         await reader.cancel().catch(() => {});
-        throw new Error(TOO_LARGE);
+        throw new Error(tooLarge || TOO_LARGE);
       }
       chunks.push(value);
     }
@@ -345,13 +345,19 @@
       const nameBytes = bytes.subarray(off + 46, off + 46 + nameLen);
       const path = ((flags & 0x800) ? utf8 : latin).decode(nameBytes).replace(/\\/g, '/');
       off += 46 + nameLen + extraLen + commentLen;
-      // The budget is charged with the unpacked size; inflate also stops at what is left, in case the header lies.
+      // The budget is charged with the unpacked size the header gives, and an entry
+      // that unpacks to any other size is refused, so the budget stays true.
       if (path.endsWith('/') || (flags & 1) || !keep(path, full)) continue;
       if (view.getUint32(local, true) !== 0x04034b50) continue;
       const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
       const data = bytes.subarray(start, start + size);
-      if (method === 0) out[path] = data.slice();
-      else if (method === 8) out[path] = await inflate(data, 'deflate-raw', room() + full); // keep() already charged `full`
+      const damaged = `This .zip file looks damaged (${path} is not the size its header says).`;
+      let entry = null;
+      if (method === 0) entry = data.slice();
+      else if (method === 8) entry = await inflate(data, 'deflate-raw', full, damaged);
+      else continue;
+      if (entry.length !== full) throw new Error(damaged);
+      out[path] = entry;
     }
     return out;
   }
