@@ -458,6 +458,7 @@ function previewLook() {
     handMath: config.get('notes.handwrittenMath', true) === false ? 'off' : 'on',
     ink: pick(config.get('notes.ink', 'ballpoint'), ['ballpoint', 'fountain', 'black'], 'ballpoint'),
     inkTexture: config.get('notes.realisticInk', true) === false ? 'off' : 'on',
+    contrast: pick(config.get('contrast', 'standard'), ['softest', 'softer', 'standard', 'higher', 'highest'], 'standard'),
   };
 }
 
@@ -909,7 +910,7 @@ class Preview {
     ].join('; ');
     const look = previewLook();
     return `<!doctype html>
-<html lang="en" data-look="${look.look}" data-paper="${look.paper}" data-hand="${look.hand}" data-hand-math="${look.handMath}" data-ink="${look.ink}" data-ink-texture="${look.inkTexture}">
+<html lang="en" data-look="${look.look}" data-paper="${look.paper}" data-hand="${look.hand}" data-hand-math="${look.handMath}" data-ink="${look.ink}" data-ink-texture="${look.inkTexture}" data-contrast="${look.contrast}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
@@ -944,6 +945,7 @@ ${INK_FILTERS}
 <script nonce="${nonce}" src="${res('shared', 'cited.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'cite.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'features.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'contrast.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'coach.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'textwidth.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'diff.js')}"></script>
@@ -1312,6 +1314,10 @@ ${INK_FILTERS}
       case 'set-feature':
         // a switch in the preview's Settings panel
         if (typeof m.id === 'string') setFeatureSetting(m.id, !!m.on);
+        break;
+      case 'set-contrast':
+        // the Contrast slider in the preview's Settings panel
+        if (['softest', 'softer', 'standard', 'higher', 'highest'].includes(m.value)) setConfig('contrast', m.value);
         break;
       case 'open-settings':
         vscode.commands.executeCommand('workbench.action.openSettings', '@ext:klepo1.texglass');
@@ -2234,7 +2240,7 @@ function activate(context) {
       if (preview && e.affectsConfiguration('texglass.clickToCopyMath')) {
         preview.post({ type: 'click-to-copy', on: clickToCopy() });
       }
-      if (preview && (e.affectsConfiguration('texglass.previewStyle') || e.affectsConfiguration('texglass.notes'))) {
+      if (preview && (e.affectsConfiguration('texglass.previewStyle') || e.affectsConfiguration('texglass.notes') || e.affectsConfiguration('texglass.contrast'))) {
         preview.post({ type: 'look', ...previewLook() });
       }
       if (preview && e.affectsConfiguration('texglass.localTex')) {

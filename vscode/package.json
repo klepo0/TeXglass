@@ -759,6 +759,25 @@
           "default": "auto",
           "description": "Colours of the preview. The button in the preview's title bar switches between light and dark."
         },
+        "texglass.contrast": {
+          "type": "string",
+          "enum": [
+            "softest",
+            "softer",
+            "standard",
+            "higher",
+            "highest"
+          ],
+          "enumDescriptions": [
+            "Text much closer to the page: the gentlest for long reading.",
+            "Text a little closer to the page.",
+            "The theme's own colours.",
+            "Darker text on a whiter page (lighter text on a blacker page in the dark theme), clearer rules, undimmed figures.",
+            "Close to black on white (or white on black)."
+          ],
+          "default": "standard",
+          "description": "Contrast between the text and the page, in the light and dark themes and the handwritten notes look. Also the Contrast slider in the preview's Settings. Printing and exported pages are not changed."
+        },
         "texglass.previewStyle": {
           "type": "string",
           "enum": [

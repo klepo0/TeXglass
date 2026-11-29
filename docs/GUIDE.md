@@ -805,6 +805,16 @@ Overleaf panel).
   only when you ask for it, so rendering is not slowed down. VS Code: **TeXglass:
   Toggle Handwritten Notes Look**, plus settings for the paper, hand, pen and
   realistic ink, which only VS Code has (see [VS Code settings](#settings)). Print and HTML export keep the look.
+- **Contrast**: the *Contrast* slider in [Settings](#settings-switching-features-on-or-off)
+  has five steps, **Softest**, **Softer**, **Standard**, **Higher** and **Highest**,
+  and works in every look: light, dark and the handwritten notes (paper or board).
+  Softer moves the text and colours towards the page and the page slightly
+  towards the text, for long reading; it never takes text below 4.5:1. Higher
+  darkens the text and whitens the page (in the dark theme: lighter text on a
+  blacker page), makes rules clearer and stops dimming figures. Links and
+  colours keep their hue, and theorem boxes keep their tint. Printing and
+  exports are not changed. Kept per browser (the extension's viewer and its
+  Overleaf view share it); in VS Code it is the `texglass.contrast` setting.
 - **Zoom**: the **− 100% +** buttons, <kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd>
   <kbd>Ctrl+0</kbd>, or Ctrl + scroll / pinch. Remembered.
 - **Text width**: hover either edge of the text until the pointer becomes
@@ -843,6 +853,11 @@ notes* has **Clear notes in this paper…** and **Clear all TeXglass notes…** 
 | | Step through proofs | The **Step through** button by each proof. |
 | Page | Click a formula to copy its LaTeX | |
 | | Handwritten notes look | Same as the pen button. |
+
+Under the switches, **Contrast** is a slider from **Softer** to **Higher** (five
+steps, **Standard** in the middle) for the text against the page, in every theme
+and look; it applies at once, and **Back to standard** resets it (see
+[Looks](#looks-themes-handwritten-notes-zoom)). It is also in the Overleaf view.
 
 A switch that needs another one is dimmed while that one is off. Where each
 one is kept:
@@ -1181,6 +1196,7 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.clickToCopyMath` | `true` | Click a formula to copy its LaTeX, or a theorem's name to copy its `\label`. |
 | `texglass.previewTheme` | `auto` | `auto`, `light` or `dark`. |
 | `texglass.previewStyle` | `standard` | `standard` or `handwritten`. |
+| `texglass.contrast` | `standard` | Contrast of text and page in every theme and look: `softest`, `softer`, `standard`, `higher` or `highest` (also the slider in the preview's Settings). |
 | `texglass.notes.paper` | `grid` | Handwritten look: `grid`, `lined` or `plain` paper. |
 | `texglass.notes.handwriting` | `kalam` | The hand: `kalam`, `caveat`, `patrick-hand`, `architects-daughter`. |
 | `texglass.notes.handwrittenMath` | `true` | Handwrite letters and digits in formulas too. |

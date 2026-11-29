@@ -362,6 +362,14 @@ body {
 .feature-label { font-weight: 500; }
 .feature-hint { font-size: 12.5px; color: var(--muted); }
 .feature-blocked .feature-label, .feature-blocked .feature-hint { opacity: 0.55; }
+.features-contrast .contrast-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-top: 2px; }
+.features-contrast .contrast-value { font-size: 13px; color: var(--muted); }
+.features-contrast .contrast-control { display: flex; align-items: center; gap: 10px; margin: 4px 0 2px; font-size: 12.5px; color: var(--muted); }
+.features-contrast input[type="range"] { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.features-contrast .feature-hint { margin: 2px 0 6px; }
+.features-contrast .contrast-reset { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.features-contrast .contrast-reset:hover { border-color: var(--muted); }
+.features-contrast .contrast-reset[hidden] { display: none; }
 .features-foot { display: flex; justify-content: space-between; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--rule); }
 .features-foot button {
   font: inherit; font-size: 13.5px; padding: 5px 14px; border-radius: 6px;
