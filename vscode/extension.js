@@ -1022,6 +1022,7 @@ ${INK_FILTERS}
         const texFallback = !!texPreamble;
         this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, labels: r.labels, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
         this.flushLine();
+        this.followEditor();
         if (r.title) this.panel.title = `Preview ${r.title.length > 40 ? r.title.slice(0, 39) + '…' : r.title}`;
       }
     } finally {
@@ -1426,6 +1427,35 @@ ${INK_FILTERS}
     this.post({ type: 'show-line', line: p.line, file });
   }
 
+  /**
+   * The source at `uri` was edited: the preview follows the editor again once
+   * the new version is drawn (see followEditor), and does not scroll the editor
+   * meanwhile, as the preview's text moving under it while it redraws is not
+   * the reader scrolling it.
+   */
+  edited(uri) {
+    this.lastEdit = Date.now();
+    this.editedUri = uri.toString();
+    this.update(true);
+  }
+
+  /**
+   * After a render that follows an edit, scroll the preview back to where the
+   * edited editor is: the blocks above may have grown or shrunk, so the
+   * preview's own position no longer shows the same source lines.
+   */
+  followEditor() {
+    const uri = this.editedUri;
+    this.editedUri = null;
+    if (!uri || !this.syncEnabled() || Date.now() < (this.holdUntil || 0)) return;
+    const ed = [vscode.window.activeTextEditor].concat(vscode.window.visibleTextEditors)
+      .find((e) => e && e.document.uri.toString() === uri);
+    const file = ed ? this.fileIndex(ed.document.uri) : -1;
+    if (file < 0 || !ed.visibleRanges.length) return;
+    this.lastEditorScroll = Date.now();
+    this.post({ type: 'scroll-to', line: ed.visibleRanges[0].start.line, file });
+  }
+
   /** Keep the editor from scrolling the preview for a moment. */
   holdPreview(ms = 400) {
     this.holdUntil = Math.max(this.holdUntil || 0, Date.now() + ms);
@@ -1445,6 +1475,8 @@ ${INK_FILTERS}
 
   async syncFromPreview(line, file) {
     if (!this.syncEnabled() || Date.now() - this.lastEditorScroll < 300) return;
+    // while you type, the editor leads: the preview moves as it redraws, not because it was scrolled
+    if (Date.now() - (this.lastEdit || 0) < 1000) return;
     this.lastPreviewScroll = Date.now();
     this.pendingScroll = { line, file };
     if (this.opening) return; // the file being opened takes the latest line once it shows
@@ -2257,7 +2289,7 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!preview || !e.contentChanges.length) return;
       const d = e.document;
-      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.update(true);
+      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.edited(d.uri);
     }),
     // Files on disk that the preview pulls in: \input files, .bib and .bbl.
     (() => {

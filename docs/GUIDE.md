@@ -1086,6 +1086,8 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
 - **Live preview** beside the editor or in place, updated as you type without
   saving; also in the Explorer's right-click menu.
 - **Scroll sync** both ways (title-bar link button, `texglass.scrollSync`).
+  While you type, the editor leads: the preview keeps showing the lines you
+  are editing as it redraws, and its redrawing never moves the editor.
 - **Copy a label**: click a theorem's name, in the preview or in a hover
   preview, to copy its `\label` key (`texglass.clickToCopyMath` switches this
   off with formula copying).
