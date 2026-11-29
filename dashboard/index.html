@@ -101,6 +101,9 @@ tr.detail td { background: var(--bg); }
 .detail ul { margin: 4px 0 8px 18px; padding: 0; }
 .detail h4 { margin: 6px 0 0; font-size: 0.85rem; }
 #error { color: var(--broken); }
+.sets { margin: 8px 0 4px; }
+.sets a { padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; text-decoration: none; font-size: 0.9rem; }
+.sets a[aria-current] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
 footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
 @media (max-width: 600px) { .hide-sm { display: none; } .title { max-width: 26ch; } }
 </style>
@@ -108,6 +111,10 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
 <body>
 <main>
   <h1>Render dashboard</h1>
+  <nav class="controls sets" id="sets" aria-label="Paper set">
+    <a href="./" data-set="1">Set 1 · 195 papers, first in March</a>
+    <a href="./?set=2" data-set="2">Set 2 · 195 papers, TikZ and macros</a>
+  </nav>
   <p class="muted" id="when">Loading the last run…</p>
   <p id="error" hidden></p>
   <div class="tiles" id="tiles"></div>
@@ -145,14 +152,19 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
     Every night a GitHub Actions job opens each paper in the TeXglass web viewer in headless Chromium, the same way
     <span class="mono">?arxiv=&lt;id&gt;</span> does, and records maths KaTeX could not render, figures that did not show, diagrams and
     TikZ that were not drawn, commands the viewer does not know, and papers that never finished. The list of papers is fixed
-    (<a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers.json">papers.json</a>), so runs compare like with like.
+    (set 1: <a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers.json">papers.json</a>, set 2:
+    <a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers-2.json">papers-2.json</a>), so runs compare like with like.
   </footer>
 </main>
 <script>
 (function () {
   'use strict';
-  const DATA = new URLSearchParams(location.search).get('data') ||
-    'https://raw.githubusercontent.com/klepo0/TeXglass/render-dashboard/results.json';
+  const params = new URLSearchParams(location.search);
+  // Set 1 is papers.json (results.json), set n is papers-<n>.json (results-<n>.json).
+  const SET = /^[1-9]$/.test(params.get('set') || '') ? Number(params.get('set')) : 1;
+  const DATA = params.get('data') ||
+    `https://raw.githubusercontent.com/klepo0/TeXglass/render-dashboard/results${SET > 1 ? '-' + SET : ''}.json`;
+  for (const a of document.querySelectorAll('#sets a')) if (Number(a.dataset.set) === SET) a.setAttribute('aria-current', 'page');
   const VIEWER = '../';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
