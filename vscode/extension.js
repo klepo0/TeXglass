@@ -29,6 +29,7 @@ const TeXglassFeatures = require('./shared/features.js');
 const TeXglassDiff = require('./shared/diff.js');
 const TeXglassTexFallback = require('./shared/texfallback.js');
 const NotesSync = require('./shared/notes-sync.js');
+const SettingsMenu = require('./settings-menu.js');
 const Features = require('./shared/features.js');
 const TeXmark = require('./shared/texmark.js');
 
@@ -2055,6 +2056,10 @@ function activate(context) {
     vscode.commands.registerCommand('texglass.toggleHandwriting', () =>
       setConfig('previewStyle', previewLook().look === 'notes' ? 'standard' : 'handwritten')),
     vscode.commands.registerCommand('texglass.toggleStudyTools', () => setConfig('studyTools', !studyTools())),
+    // The … menu's settings submenus (settings-menu.js): one command per choice or switch.
+    ...SettingsMenu.register(vscode, setConfig, (key) => vscode.workspace.getConfiguration('texglass').get(key)),
+    vscode.commands.registerCommand('texglass.openAllSettings', () =>
+      vscode.commands.executeCommand('workbench.action.openSettings', '@ext:' + context.extension.id)),
     // Jump between the notes in the margin (N and Shift+N while the preview has focus).
     vscode.commands.registerCommand('texglass.nextMarginNote', () => preview && preview.post({ type: 'margin-jump', dir: 1 })),
     vscode.commands.registerCommand('texglass.previousMarginNote', () => preview && preview.post({ type: 'margin-jump', dir: -1 })),

@@ -824,7 +824,8 @@ Overleaf panel).
   blacker page), makes rules clearer and stops dimming figures. Links and
   colours keep their hue, and theorem boxes keep their tint. Printing and
   exports are not changed. Kept per browser (the extension's viewer and its
-  Overleaf view share it); in VS Code it is the `texglass.contrast` setting.
+  Overleaf view share it); in VS Code it is the `texglass.contrast` setting,
+  also under **Look** in the preview's `…` menu.
 - **Zoom**: the **− 100% +** buttons, <kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd>
   <kbd>Ctrl+0</kbd>, or Ctrl + scroll / pinch. Remembered.
 - **Text width**: hover either edge of the text until the pointer becomes
@@ -1135,6 +1136,25 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
   something is pinned, a **pin** at the top right of the preview lists it all
   (see [Everything pinned in one place](#everything-pinned-in-one-place)).
 
+### Settings in the … menu
+
+The preview's title-bar `…` menu opens with the settings, grouped in submenus.
+A choice shows a tick by the current value, a switch a tick while it is on.
+Each item changes the `texglass.*` setting itself, so the menu, the Settings
+panel (gear) and VS Code's Settings editor always agree.
+
+| Submenu | What is in it | Settings |
+| --- | --- | --- |
+| **Look** | Theme: Follow VS Code, Theme: Light, Theme: Dark; Contrast: Softest, Contrast: Softer, Contrast: Standard, Contrast: Higher, Contrast: Highest; Contents on the Left, Contents on the Right | `previewTheme`, `contrast`, `contentsPosition` |
+| **Handwritten Notes Look** | Typeset Look, Handwritten Notes Look; Paper: Squared, Paper: Lined, Paper: Plain; Hand: Kalam, Hand: Caveat, Hand: Patrick Hand, Hand: Architects Daughter; Pen: Blue Ballpoint, Pen: Fountain Pen, Pen: Black Ink; Handwritten Formulas, Realistic Ink | `previewStyle`, `notes.*` |
+| **Previews on Hover** | References, Footnotes, Citations; Look Up Cited Papers Online, Cited Theorems, Hypothesis Checker | `previews.*`, `citationLookup`, `citedTheoremPreviews`, `hypothesisChecker` |
+| **Notation and Structure** | Notation on Hover, Symbols Introduced in Words, Notation Index; Dependency Map, “What Does This Use?” Buttons | `notationHover`, `notationFromText`, `notationIndex`, `dependencyMap`, `whatDoesThisUse` |
+| **Study** | Highlights and Notes, Reading Progress, Step Through Proofs; Click a Formula to Copy Its LaTeX | `studyTools`, `readingProgress`, `stepThroughProofs`, `clickToCopyMath` |
+| **Editor and Export** | Scroll with the Editor; Draw What TeXglass Cannot with Local LaTeX, LaTeX Engine: Automatic, LaTeX Engine: pdfLaTeX, LaTeX Engine: XeLaTeX, LaTeX Engine: LuaLaTeX; Put Fonts Inside Exported HTML; **All TeXglass Settings…** (VS Code's Settings editor, for the rest, such as the TeX folder) | `scrollSync`, `localTex.*`, `exportEmbedFonts` |
+
+These items are not in the Command Palette, which keeps the toggle commands
+below.
+
 ### Commands
 
 All in the Command Palette under **TeXglass:**.
@@ -1184,6 +1204,7 @@ All in the Command Palette under **TeXglass:**.
 | Zoom Out | <kbd>Ctrl+-</kbd>. |
 | Reset Zoom | <kbd>Ctrl+0</kbd>. |
 | Support TeXglass ☕ | Opens its [Buy Me a Coffee](https://buymeacoffee.com/texglass) page (also at the end of the preview's `…` menu). |
+| All TeXglass Settings… | VS Code's Settings editor, showing only TeXglass (also at the end of **Editor and Export** in the `…` menu). |
 | Show Me Around | The [first-run tour](#first-run-tour-show-me-around) again (also in the preview's `…` menu). |
 
 ### Settings
@@ -1208,7 +1229,7 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.clickToCopyMath` | `true` | Click a formula to copy its LaTeX, or a theorem's name to copy its `\label`. |
 | `texglass.previewTheme` | `auto` | `auto`, `light` or `dark`. |
 | `texglass.previewStyle` | `standard` | `standard` or `handwritten`. |
-| `texglass.contrast` | `standard` | Contrast of text and page in every theme and look: `softest`, `softer`, `standard`, `higher` or `highest` (also the slider in the preview's Settings). |
+| `texglass.contrast` | `standard` | Contrast of text and page in every theme and look: `softest`, `softer`, `standard`, `higher` or `highest` (also the slider in the preview's Settings, and **Look** in the `…` menu). |
 | `texglass.notes.paper` | `grid` | Handwritten look: `grid`, `lined` or `plain` paper. |
 | `texglass.notes.handwriting` | `kalam` | The hand: `kalam`, `caveat`, `patrick-hand`, `architects-daughter`. |
 | `texglass.notes.handwrittenMath` | `true` | Handwrite letters and digits in formulas too. |

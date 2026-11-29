@@ -299,6 +299,471 @@
         "command": "texglass.support",
         "title": "Support TeXglass ☕",
         "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewTheme.auto",
+        "title": "Theme: Follow VS Code",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewTheme.auto.current",
+        "title": "✓ Theme: Follow VS Code",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewTheme.light",
+        "title": "Theme: Light",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewTheme.light.current",
+        "title": "✓ Theme: Light",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewTheme.dark",
+        "title": "Theme: Dark",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewTheme.dark.current",
+        "title": "✓ Theme: Dark",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.softest",
+        "title": "Contrast: Softest",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.softest.current",
+        "title": "✓ Contrast: Softest",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.softer",
+        "title": "Contrast: Softer",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.softer.current",
+        "title": "✓ Contrast: Softer",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.standard",
+        "title": "Contrast: Standard",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.standard.current",
+        "title": "✓ Contrast: Standard",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.higher",
+        "title": "Contrast: Higher",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.higher.current",
+        "title": "✓ Contrast: Higher",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.highest",
+        "title": "Contrast: Highest",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contrast.highest.current",
+        "title": "✓ Contrast: Highest",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contentsPosition.left",
+        "title": "Contents on the Left",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contentsPosition.left.current",
+        "title": "✓ Contents on the Left",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contentsPosition.right",
+        "title": "Contents on the Right",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.contentsPosition.right.current",
+        "title": "✓ Contents on the Right",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewStyle.standard",
+        "title": "Typeset Look",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewStyle.standard.current",
+        "title": "✓ Typeset Look",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewStyle.handwritten",
+        "title": "Handwritten Notes Look",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previewStyle.handwritten.current",
+        "title": "✓ Handwritten Notes Look",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-paper.grid",
+        "title": "Paper: Squared",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-paper.grid.current",
+        "title": "✓ Paper: Squared",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-paper.lined",
+        "title": "Paper: Lined",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-paper.lined.current",
+        "title": "✓ Paper: Lined",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-paper.plain",
+        "title": "Paper: Plain",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-paper.plain.current",
+        "title": "✓ Paper: Plain",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.kalam",
+        "title": "Hand: Kalam",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.kalam.current",
+        "title": "✓ Hand: Kalam",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.caveat",
+        "title": "Hand: Caveat",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.caveat.current",
+        "title": "✓ Hand: Caveat",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.patrick-hand",
+        "title": "Hand: Patrick Hand",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.patrick-hand.current",
+        "title": "✓ Hand: Patrick Hand",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.architects-daughter",
+        "title": "Hand: Architects Daughter",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.architects-daughter.current",
+        "title": "✓ Hand: Architects Daughter",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-ink.ballpoint",
+        "title": "Pen: Blue Ballpoint",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-ink.ballpoint.current",
+        "title": "✓ Pen: Blue Ballpoint",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-ink.fountain",
+        "title": "Pen: Fountain Pen",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-ink.fountain.current",
+        "title": "✓ Pen: Fountain Pen",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-ink.black",
+        "title": "Pen: Black Ink",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-ink.black.current",
+        "title": "✓ Pen: Black Ink",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwrittenMath",
+        "title": "Handwritten Formulas",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwrittenMath.current",
+        "title": "✓ Handwritten Formulas",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-realisticInk",
+        "title": "Realistic Ink",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-realisticInk.current",
+        "title": "✓ Realistic Ink",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previews-references",
+        "title": "References",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previews-references.current",
+        "title": "✓ References",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previews-footnotes",
+        "title": "Footnotes",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previews-footnotes.current",
+        "title": "✓ Footnotes",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previews-citations",
+        "title": "Citations",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.previews-citations.current",
+        "title": "✓ Citations",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.citationLookup",
+        "title": "Look Up Cited Papers Online",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.citationLookup.current",
+        "title": "✓ Look Up Cited Papers Online",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.citedTheoremPreviews",
+        "title": "Cited Theorems",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.citedTheoremPreviews.current",
+        "title": "✓ Cited Theorems",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.hypothesisChecker",
+        "title": "Hypothesis Checker",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.hypothesisChecker.current",
+        "title": "✓ Hypothesis Checker",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notationHover",
+        "title": "Notation on Hover",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notationHover.current",
+        "title": "✓ Notation on Hover",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notationFromText",
+        "title": "Symbols Introduced in Words",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notationFromText.current",
+        "title": "✓ Symbols Introduced in Words",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notationIndex",
+        "title": "Notation Index",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notationIndex.current",
+        "title": "✓ Notation Index",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.dependencyMap",
+        "title": "Dependency Map",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.dependencyMap.current",
+        "title": "✓ Dependency Map",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.whatDoesThisUse",
+        "title": "“What Does This Use?” Buttons",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.whatDoesThisUse.current",
+        "title": "✓ “What Does This Use?” Buttons",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.studyTools",
+        "title": "Highlights and Notes",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.studyTools.current",
+        "title": "✓ Highlights and Notes",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.readingProgress",
+        "title": "Reading Progress",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.readingProgress.current",
+        "title": "✓ Reading Progress",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.stepThroughProofs",
+        "title": "Step Through Proofs",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.stepThroughProofs.current",
+        "title": "✓ Step Through Proofs",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.clickToCopyMath",
+        "title": "Click a Formula to Copy Its LaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.clickToCopyMath.current",
+        "title": "✓ Click a Formula to Copy Its LaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.scrollSync",
+        "title": "Scroll with the Editor",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.scrollSync.current",
+        "title": "✓ Scroll with the Editor",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-enabled",
+        "title": "Draw What TeXglass Cannot with Local LaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-enabled.current",
+        "title": "✓ Draw What TeXglass Cannot with Local LaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-engine.auto",
+        "title": "LaTeX Engine: Automatic",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-engine.auto.current",
+        "title": "✓ LaTeX Engine: Automatic",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-engine.pdflatex",
+        "title": "LaTeX Engine: pdfLaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-engine.pdflatex.current",
+        "title": "✓ LaTeX Engine: pdfLaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-engine.xelatex",
+        "title": "LaTeX Engine: XeLaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-engine.xelatex.current",
+        "title": "✓ LaTeX Engine: XeLaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-engine.lualatex",
+        "title": "LaTeX Engine: LuaLaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.localTex-engine.lualatex.current",
+        "title": "✓ LaTeX Engine: LuaLaTeX",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.exportEmbedFonts",
+        "title": "Put Fonts Inside Exported HTML",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.exportEmbedFonts.current",
+        "title": "✓ Put Fonts Inside Exported HTML",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.openAllSettings",
+        "title": "All TeXglass Settings…",
+        "category": "TeXglass"
       }
     ],
     "menus": {
@@ -404,16 +869,6 @@
           "group": "0_zoom@3"
         },
         {
-          "command": "texglass.toggleContentsPosition",
-          "when": "activeWebviewPanelId == 'texglass.preview'",
-          "group": "0_zoom@4"
-        },
-        {
-          "command": "texglass.toggleStudyTools",
-          "when": "activeWebviewPanelId == 'texglass.preview'",
-          "group": "0_look@1"
-        },
-        {
           "command": "texglass.exportNotes",
           "when": "activeWebviewPanelId == 'texglass.preview' && config.texglass.studyTools",
           "group": "5_notes@1"
@@ -437,6 +892,36 @@
           "command": "texglass.support",
           "when": "activeWebviewPanelId == 'texglass.preview'",
           "group": "9_support"
+        },
+        {
+          "submenu": "texglass.menu.look",
+          "when": "activeWebviewPanelId == 'texglass.preview'",
+          "group": "0_settings@1"
+        },
+        {
+          "submenu": "texglass.menu.notes",
+          "when": "activeWebviewPanelId == 'texglass.preview'",
+          "group": "0_settings@2"
+        },
+        {
+          "submenu": "texglass.menu.previews",
+          "when": "activeWebviewPanelId == 'texglass.preview'",
+          "group": "0_settings@3"
+        },
+        {
+          "submenu": "texglass.menu.structure",
+          "when": "activeWebviewPanelId == 'texglass.preview'",
+          "group": "0_settings@4"
+        },
+        {
+          "submenu": "texglass.menu.study",
+          "when": "activeWebviewPanelId == 'texglass.preview'",
+          "group": "0_settings@5"
+        },
+        {
+          "submenu": "texglass.menu.editor",
+          "when": "activeWebviewPanelId == 'texglass.preview'",
+          "group": "0_settings@6"
         }
       ],
       "explorer/context": [
@@ -529,6 +1014,374 @@
         {
           "command": "texglass.showCursor",
           "when": "editorLangId == latex || editorLangId == tex || resourceExtname == .tex || resourceExtname == .tmd"
+        },
+        {
+          "command": "texglass.setting.previewTheme.auto",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewTheme.auto.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewTheme.light",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewTheme.light.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewTheme.dark",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewTheme.dark.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.softest",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.softest.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.softer",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.softer.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.standard",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.standard.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.higher",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.higher.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.highest",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contrast.highest.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contentsPosition.left",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contentsPosition.left.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contentsPosition.right",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.contentsPosition.right.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewStyle.standard",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewStyle.standard.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewStyle.handwritten",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previewStyle.handwritten.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-paper.grid",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-paper.grid.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-paper.lined",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-paper.lined.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-paper.plain",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-paper.plain.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.kalam",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.kalam.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.caveat",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.caveat.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.patrick-hand",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.patrick-hand.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.architects-daughter",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.architects-daughter.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-ink.ballpoint",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-ink.ballpoint.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-ink.fountain",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-ink.fountain.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-ink.black",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-ink.black.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwrittenMath",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwrittenMath.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-realisticInk",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-realisticInk.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previews-references",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previews-references.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previews-footnotes",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previews-footnotes.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previews-citations",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.previews-citations.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.citationLookup",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.citationLookup.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.citedTheoremPreviews",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.citedTheoremPreviews.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.hypothesisChecker",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.hypothesisChecker.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notationHover",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notationHover.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notationFromText",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notationFromText.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notationIndex",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notationIndex.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.dependencyMap",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.dependencyMap.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.whatDoesThisUse",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.whatDoesThisUse.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.studyTools",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.studyTools.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.readingProgress",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.readingProgress.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.stepThroughProofs",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.stepThroughProofs.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.clickToCopyMath",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.clickToCopyMath.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.scrollSync",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.scrollSync.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-enabled",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-enabled.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.auto",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.auto.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.pdflatex",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.pdflatex.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.xelatex",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.xelatex.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.lualatex",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.lualatex.current",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.exportEmbedFonts",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.exportEmbedFonts.current",
+          "when": "false"
         }
       ],
       "editor/context": [
@@ -536,6 +1389,482 @@
           "command": "texglass.showCursor",
           "when": "editorLangId == latex || editorLangId == tex || resourceExtname == .tex || resourceExtname == .tmd",
           "group": "navigation@90"
+        }
+      ],
+      "texglass.menu.look": [
+        {
+          "command": "texglass.setting.previewTheme.auto",
+          "when": "config.texglass.previewTheme != 'auto'",
+          "group": "1_look@1"
+        },
+        {
+          "command": "texglass.setting.previewTheme.auto.current",
+          "when": "config.texglass.previewTheme == 'auto'",
+          "group": "1_look@1"
+        },
+        {
+          "command": "texglass.setting.previewTheme.light",
+          "when": "config.texglass.previewTheme != 'light'",
+          "group": "1_look@2"
+        },
+        {
+          "command": "texglass.setting.previewTheme.light.current",
+          "when": "config.texglass.previewTheme == 'light'",
+          "group": "1_look@2"
+        },
+        {
+          "command": "texglass.setting.previewTheme.dark",
+          "when": "config.texglass.previewTheme != 'dark'",
+          "group": "1_look@3"
+        },
+        {
+          "command": "texglass.setting.previewTheme.dark.current",
+          "when": "config.texglass.previewTheme == 'dark'",
+          "group": "1_look@3"
+        },
+        {
+          "command": "texglass.setting.contrast.softest",
+          "when": "config.texglass.contrast != 'softest'",
+          "group": "2_look@1"
+        },
+        {
+          "command": "texglass.setting.contrast.softest.current",
+          "when": "config.texglass.contrast == 'softest'",
+          "group": "2_look@1"
+        },
+        {
+          "command": "texglass.setting.contrast.softer",
+          "when": "config.texglass.contrast != 'softer'",
+          "group": "2_look@2"
+        },
+        {
+          "command": "texglass.setting.contrast.softer.current",
+          "when": "config.texglass.contrast == 'softer'",
+          "group": "2_look@2"
+        },
+        {
+          "command": "texglass.setting.contrast.standard",
+          "when": "config.texglass.contrast != 'standard'",
+          "group": "2_look@3"
+        },
+        {
+          "command": "texglass.setting.contrast.standard.current",
+          "when": "config.texglass.contrast == 'standard'",
+          "group": "2_look@3"
+        },
+        {
+          "command": "texglass.setting.contrast.higher",
+          "when": "config.texglass.contrast != 'higher'",
+          "group": "2_look@4"
+        },
+        {
+          "command": "texglass.setting.contrast.higher.current",
+          "when": "config.texglass.contrast == 'higher'",
+          "group": "2_look@4"
+        },
+        {
+          "command": "texglass.setting.contrast.highest",
+          "when": "config.texglass.contrast != 'highest'",
+          "group": "2_look@5"
+        },
+        {
+          "command": "texglass.setting.contrast.highest.current",
+          "when": "config.texglass.contrast == 'highest'",
+          "group": "2_look@5"
+        },
+        {
+          "command": "texglass.setting.contentsPosition.left",
+          "when": "config.texglass.contentsPosition != 'left'",
+          "group": "3_look@1"
+        },
+        {
+          "command": "texglass.setting.contentsPosition.left.current",
+          "when": "config.texglass.contentsPosition == 'left'",
+          "group": "3_look@1"
+        },
+        {
+          "command": "texglass.setting.contentsPosition.right",
+          "when": "config.texglass.contentsPosition != 'right'",
+          "group": "3_look@2"
+        },
+        {
+          "command": "texglass.setting.contentsPosition.right.current",
+          "when": "config.texglass.contentsPosition == 'right'",
+          "group": "3_look@2"
+        }
+      ],
+      "texglass.menu.notes": [
+        {
+          "command": "texglass.setting.previewStyle.standard",
+          "when": "config.texglass.previewStyle != 'standard'",
+          "group": "1_notes@1"
+        },
+        {
+          "command": "texglass.setting.previewStyle.standard.current",
+          "when": "config.texglass.previewStyle == 'standard'",
+          "group": "1_notes@1"
+        },
+        {
+          "command": "texglass.setting.previewStyle.handwritten",
+          "when": "config.texglass.previewStyle != 'handwritten'",
+          "group": "1_notes@2"
+        },
+        {
+          "command": "texglass.setting.previewStyle.handwritten.current",
+          "when": "config.texglass.previewStyle == 'handwritten'",
+          "group": "1_notes@2"
+        },
+        {
+          "command": "texglass.setting.notes-paper.grid",
+          "when": "config.texglass.notes.paper != 'grid'",
+          "group": "2_notes@1"
+        },
+        {
+          "command": "texglass.setting.notes-paper.grid.current",
+          "when": "config.texglass.notes.paper == 'grid'",
+          "group": "2_notes@1"
+        },
+        {
+          "command": "texglass.setting.notes-paper.lined",
+          "when": "config.texglass.notes.paper != 'lined'",
+          "group": "2_notes@2"
+        },
+        {
+          "command": "texglass.setting.notes-paper.lined.current",
+          "when": "config.texglass.notes.paper == 'lined'",
+          "group": "2_notes@2"
+        },
+        {
+          "command": "texglass.setting.notes-paper.plain",
+          "when": "config.texglass.notes.paper != 'plain'",
+          "group": "2_notes@3"
+        },
+        {
+          "command": "texglass.setting.notes-paper.plain.current",
+          "when": "config.texglass.notes.paper == 'plain'",
+          "group": "2_notes@3"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.kalam",
+          "when": "config.texglass.notes.handwriting != 'kalam'",
+          "group": "3_notes@1"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.kalam.current",
+          "when": "config.texglass.notes.handwriting == 'kalam'",
+          "group": "3_notes@1"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.caveat",
+          "when": "config.texglass.notes.handwriting != 'caveat'",
+          "group": "3_notes@2"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.caveat.current",
+          "when": "config.texglass.notes.handwriting == 'caveat'",
+          "group": "3_notes@2"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.patrick-hand",
+          "when": "config.texglass.notes.handwriting != 'patrick-hand'",
+          "group": "3_notes@3"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.patrick-hand.current",
+          "when": "config.texglass.notes.handwriting == 'patrick-hand'",
+          "group": "3_notes@3"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.architects-daughter",
+          "when": "config.texglass.notes.handwriting != 'architects-daughter'",
+          "group": "3_notes@4"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.architects-daughter.current",
+          "when": "config.texglass.notes.handwriting == 'architects-daughter'",
+          "group": "3_notes@4"
+        },
+        {
+          "command": "texglass.setting.notes-ink.ballpoint",
+          "when": "config.texglass.notes.ink != 'ballpoint'",
+          "group": "4_notes@1"
+        },
+        {
+          "command": "texglass.setting.notes-ink.ballpoint.current",
+          "when": "config.texglass.notes.ink == 'ballpoint'",
+          "group": "4_notes@1"
+        },
+        {
+          "command": "texglass.setting.notes-ink.fountain",
+          "when": "config.texglass.notes.ink != 'fountain'",
+          "group": "4_notes@2"
+        },
+        {
+          "command": "texglass.setting.notes-ink.fountain.current",
+          "when": "config.texglass.notes.ink == 'fountain'",
+          "group": "4_notes@2"
+        },
+        {
+          "command": "texglass.setting.notes-ink.black",
+          "when": "config.texglass.notes.ink != 'black'",
+          "group": "4_notes@3"
+        },
+        {
+          "command": "texglass.setting.notes-ink.black.current",
+          "when": "config.texglass.notes.ink == 'black'",
+          "group": "4_notes@3"
+        },
+        {
+          "command": "texglass.setting.notes-handwrittenMath",
+          "when": "!config.texglass.notes.handwrittenMath",
+          "group": "5_notes@1"
+        },
+        {
+          "command": "texglass.setting.notes-handwrittenMath.current",
+          "when": "config.texglass.notes.handwrittenMath",
+          "group": "5_notes@1"
+        },
+        {
+          "command": "texglass.setting.notes-realisticInk",
+          "when": "!config.texglass.notes.realisticInk",
+          "group": "5_notes@2"
+        },
+        {
+          "command": "texglass.setting.notes-realisticInk.current",
+          "when": "config.texglass.notes.realisticInk",
+          "group": "5_notes@2"
+        }
+      ],
+      "texglass.menu.previews": [
+        {
+          "command": "texglass.setting.previews-references",
+          "when": "!config.texglass.previews.references",
+          "group": "1_previews@1"
+        },
+        {
+          "command": "texglass.setting.previews-references.current",
+          "when": "config.texglass.previews.references",
+          "group": "1_previews@1"
+        },
+        {
+          "command": "texglass.setting.previews-footnotes",
+          "when": "!config.texglass.previews.footnotes",
+          "group": "1_previews@2"
+        },
+        {
+          "command": "texglass.setting.previews-footnotes.current",
+          "when": "config.texglass.previews.footnotes",
+          "group": "1_previews@2"
+        },
+        {
+          "command": "texglass.setting.previews-citations",
+          "when": "!config.texglass.previews.citations",
+          "group": "1_previews@3"
+        },
+        {
+          "command": "texglass.setting.previews-citations.current",
+          "when": "config.texglass.previews.citations",
+          "group": "1_previews@3"
+        },
+        {
+          "command": "texglass.setting.citationLookup",
+          "when": "!config.texglass.citationLookup",
+          "group": "2_previews@1"
+        },
+        {
+          "command": "texglass.setting.citationLookup.current",
+          "when": "config.texglass.citationLookup",
+          "group": "2_previews@1"
+        },
+        {
+          "command": "texglass.setting.citedTheoremPreviews",
+          "when": "!config.texglass.citedTheoremPreviews",
+          "group": "2_previews@2"
+        },
+        {
+          "command": "texglass.setting.citedTheoremPreviews.current",
+          "when": "config.texglass.citedTheoremPreviews",
+          "group": "2_previews@2"
+        },
+        {
+          "command": "texglass.setting.hypothesisChecker",
+          "when": "!config.texglass.hypothesisChecker",
+          "group": "2_previews@3"
+        },
+        {
+          "command": "texglass.setting.hypothesisChecker.current",
+          "when": "config.texglass.hypothesisChecker",
+          "group": "2_previews@3"
+        }
+      ],
+      "texglass.menu.structure": [
+        {
+          "command": "texglass.setting.notationHover",
+          "when": "!config.texglass.notationHover",
+          "group": "1_structure@1"
+        },
+        {
+          "command": "texglass.setting.notationHover.current",
+          "when": "config.texglass.notationHover",
+          "group": "1_structure@1"
+        },
+        {
+          "command": "texglass.setting.notationFromText",
+          "when": "!config.texglass.notationFromText",
+          "group": "1_structure@2"
+        },
+        {
+          "command": "texglass.setting.notationFromText.current",
+          "when": "config.texglass.notationFromText",
+          "group": "1_structure@2"
+        },
+        {
+          "command": "texglass.setting.notationIndex",
+          "when": "!config.texglass.notationIndex",
+          "group": "1_structure@3"
+        },
+        {
+          "command": "texglass.setting.notationIndex.current",
+          "when": "config.texglass.notationIndex",
+          "group": "1_structure@3"
+        },
+        {
+          "command": "texglass.setting.dependencyMap",
+          "when": "!config.texglass.dependencyMap",
+          "group": "2_structure@1"
+        },
+        {
+          "command": "texglass.setting.dependencyMap.current",
+          "when": "config.texglass.dependencyMap",
+          "group": "2_structure@1"
+        },
+        {
+          "command": "texglass.setting.whatDoesThisUse",
+          "when": "!config.texglass.whatDoesThisUse",
+          "group": "2_structure@2"
+        },
+        {
+          "command": "texglass.setting.whatDoesThisUse.current",
+          "when": "config.texglass.whatDoesThisUse",
+          "group": "2_structure@2"
+        }
+      ],
+      "texglass.menu.study": [
+        {
+          "command": "texglass.setting.studyTools",
+          "when": "!config.texglass.studyTools",
+          "group": "1_study@1"
+        },
+        {
+          "command": "texglass.setting.studyTools.current",
+          "when": "config.texglass.studyTools",
+          "group": "1_study@1"
+        },
+        {
+          "command": "texglass.setting.readingProgress",
+          "when": "!config.texglass.readingProgress",
+          "group": "1_study@2"
+        },
+        {
+          "command": "texglass.setting.readingProgress.current",
+          "when": "config.texglass.readingProgress",
+          "group": "1_study@2"
+        },
+        {
+          "command": "texglass.setting.stepThroughProofs",
+          "when": "!config.texglass.stepThroughProofs",
+          "group": "1_study@3"
+        },
+        {
+          "command": "texglass.setting.stepThroughProofs.current",
+          "when": "config.texglass.stepThroughProofs",
+          "group": "1_study@3"
+        },
+        {
+          "command": "texglass.setting.clickToCopyMath",
+          "when": "!config.texglass.clickToCopyMath",
+          "group": "2_study@1"
+        },
+        {
+          "command": "texglass.setting.clickToCopyMath.current",
+          "when": "config.texglass.clickToCopyMath",
+          "group": "2_study@1"
+        }
+      ],
+      "texglass.menu.editor": [
+        {
+          "command": "texglass.setting.scrollSync",
+          "when": "!config.texglass.scrollSync",
+          "group": "1_editor@1"
+        },
+        {
+          "command": "texglass.setting.scrollSync.current",
+          "when": "config.texglass.scrollSync",
+          "group": "1_editor@1"
+        },
+        {
+          "command": "texglass.setting.localTex-enabled",
+          "when": "!config.texglass.localTex.enabled",
+          "group": "2_editor@1"
+        },
+        {
+          "command": "texglass.setting.localTex-enabled.current",
+          "when": "config.texglass.localTex.enabled",
+          "group": "2_editor@1"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.auto",
+          "when": "config.texglass.localTex.engine != 'auto'",
+          "group": "2_editor@2"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.auto.current",
+          "when": "config.texglass.localTex.engine == 'auto'",
+          "group": "2_editor@2"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.pdflatex",
+          "when": "config.texglass.localTex.engine != 'pdflatex'",
+          "group": "2_editor@3"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.pdflatex.current",
+          "when": "config.texglass.localTex.engine == 'pdflatex'",
+          "group": "2_editor@3"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.xelatex",
+          "when": "config.texglass.localTex.engine != 'xelatex'",
+          "group": "2_editor@4"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.xelatex.current",
+          "when": "config.texglass.localTex.engine == 'xelatex'",
+          "group": "2_editor@4"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.lualatex",
+          "when": "config.texglass.localTex.engine != 'lualatex'",
+          "group": "2_editor@5"
+        },
+        {
+          "command": "texglass.setting.localTex-engine.lualatex.current",
+          "when": "config.texglass.localTex.engine == 'lualatex'",
+          "group": "2_editor@5"
+        },
+        {
+          "command": "texglass.setting.exportEmbedFonts",
+          "when": "!config.texglass.exportEmbedFonts",
+          "group": "3_editor@1"
+        },
+        {
+          "command": "texglass.setting.exportEmbedFonts.current",
+          "when": "config.texglass.exportEmbedFonts",
+          "group": "3_editor@1"
+        },
+        {
+          "command": "texglass.openAllSettings",
+          "group": "4_editor@1"
         }
       ]
     },
@@ -867,7 +2196,33 @@
           "description": "Put KaTeX's stylesheet and fonts (about 350 KB) inside pages made with Export to HTML, so their math looks right offline. Turn off to load them from a CDN instead and keep the files small."
         }
       }
-    }
+    },
+    "submenus": [
+      {
+        "id": "texglass.menu.look",
+        "label": "Look"
+      },
+      {
+        "id": "texglass.menu.notes",
+        "label": "Handwritten Notes Look"
+      },
+      {
+        "id": "texglass.menu.previews",
+        "label": "Previews on Hover"
+      },
+      {
+        "id": "texglass.menu.structure",
+        "label": "Notation and Structure"
+      },
+      {
+        "id": "texglass.menu.study",
+        "label": "Study"
+      },
+      {
+        "id": "texglass.menu.editor",
+        "label": "Editor and Export"
+      }
+    ]
   },
   "scripts": {
     "copy-shared": "node scripts/copy-shared.js",
