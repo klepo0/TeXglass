@@ -183,8 +183,9 @@ function byType(papers) {
 }
 
 /**
- * The run's results: { date, commit, papers, summary, changes, top, history }.
- * corpus: [{ id, field, title, note }]; prev: the last run's results, if any.
+ * The run's results: { date, commit, set, papers, summary, changes, top, history }.
+ * corpus: [{ id, field, title, note }]; prev: the last run's results, if any;
+ * info: { date, commit, set } (set: which list of papers, 1 = papers.json).
  */
 function build(raws, corpus, prev, info) {
   info = info || {};
@@ -225,7 +226,7 @@ function build(raws, corpus, prev, info) {
   const changed = changes(papers, prev);
   const entry = { date, commit: info.commit || '', summary, worse: changed.filter((c) => c.change === 'worse').length, better: changed.filter((c) => c.change === 'better').length };
   const history = ((prev && prev.history) || []).concat([entry]).slice(-120);
-  return { date, commit: info.commit || '', papers, summary, changes: changed, top, groups, slowest, history };
+  return { date, commit: info.commit || '', set: info.set || 1, papers, summary, changes: changed, top, groups, slowest, history };
 }
 
 module.exports = { classify, mathErrorKey, figureKind, yearOf, yearBucket, breakdown, byType, badness, tally, packageTally, changes, build, SLOW_MS };

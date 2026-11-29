@@ -1,7 +1,8 @@
-# Render dashboard: every night, open a fixed set of about 200 arXiv papers
-# (dashboard/papers.json) in the web viewer in headless Chromium and record
-# what broke. Results go to the render-dashboard branch as results.json, which
-# the page at /dashboard/ on GitHub Pages reads. Free: GitHub-hosted runner,
+# Render dashboard: every night, open two fixed sets of about 200 arXiv papers
+# each (dashboard/papers.json and dashboard/papers-2.json) in the web viewer in
+# headless Chromium and record what broke. Results go to the render-dashboard
+# branch as results.json and results-2.json, which the page at /dashboard/ on
+# GitHub Pages reads (?set=2 for the second set). Free: GitHub-hosted runner,
 # GITHUB_TOKEN only, no secrets.
 #
 # Paper sources are kept in the Actions cache, so each paper is downloaded from
@@ -24,7 +25,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 240
     env:
       DASHBOARD_CACHE: ${{ github.workspace }}/.dashboard-cache
     steps:
@@ -51,20 +52,27 @@ jobs:
         run: |
           if git fetch --depth=1 origin render-dashboard; then
             git show FETCH_HEAD:results.json > "$RUNNER_TEMP/prev.json" || true
+            git show FETCH_HEAD:results-2.json > "$RUNNER_TEMP/prev-2.json" || true
           fi
 
-      - name: Render the papers
+      - name: Render set 1
         id: run
         run: node dashboard/run.js --out "$RUNNER_TEMP/out" --prev "$RUNNER_TEMP/prev.json"
 
+      - name: Render set 2
+        id: run2
+        if: ${{ !cancelled() }}
+        run: node dashboard/run.js --set 2 --out "$RUNNER_TEMP/out-2" --prev "$RUNNER_TEMP/prev-2.json"
+
       - name: Save paper sources
-        if: always() && steps.run.outputs.downloaded != '0'
+        if: always() && (steps.run.outputs.downloaded != '0' || steps.run2.outputs.downloaded != '0')
         uses: actions/cache/save@v4
         with:
           path: .dashboard-cache
           key: arxiv-src-${{ github.run_id }}
 
       - name: Publish results to the render-dashboard branch
+        if: ${{ !cancelled() }}
         run: |
           dir="$RUNNER_TEMP/site"
           git config --global user.name 'github-actions[bot]'
@@ -77,10 +85,16 @@ jobs:
             git -C "$dir" checkout --orphan render-dashboard
             git -C "$dir" rm -rf --quiet .
           fi
-          cp "$RUNNER_TEMP/out/results.json" "$dir/results.json"
+          files=README.md
+          for n in '' -2; do
+            if [ -f "$RUNNER_TEMP/out$n/results.json" ]; then
+              cp "$RUNNER_TEMP/out$n/results.json" "$dir/results$n.json"
+              files="$files results$n.json"
+            fi
+          done
           printf '%s\n' '# Render dashboard results' '' \
             'Written every night by .github/workflows/render-dashboard.yml on main.' \
             'See https://klepo0.github.io/TeXglass/dashboard/' > "$dir/README.md"
-          git -C "$dir" add results.json README.md
+          git -C "$dir" add $files
           git -C "$dir" commit --quiet -m "Render dashboard run $(date -u +%Y-%m-%d)"
           git -C "$dir" push origin render-dashboard

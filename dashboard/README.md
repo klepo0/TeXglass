@@ -1,7 +1,8 @@
 # Render dashboard
 
-Every night `.github/workflows/render-dashboard.yml` opens each paper in
-[papers.json](papers.json) in the web viewer (`index.html?arxiv=<id>`, the same
+Every night `.github/workflows/render-dashboard.yml` opens each paper in two
+fixed sets, [papers.json](papers.json) (set 1) and [papers-2.json](papers-2.json)
+(set 2), in the web viewer (`index.html?arxiv=<id>`, the same
 import path people use) in headless Chromium and records:
 
 - maths KaTeX could not render (undefined macros, parse errors),
@@ -10,9 +11,11 @@ import path people use) in headless Chromium and records:
 - text commands the converter does not know (listed, but they do not make a paper fail),
 - papers that never finished rendering (2 minutes) or took longer than 20 seconds.
 
-The results go to the `render-dashboard` branch as `results.json`, and
+The results go to the `render-dashboard` branch as `results.json` (set 1) and
+`results-2.json` (set 2), and
 [the dashboard page](https://klepo0.github.io/TeXglass/dashboard/) reads them
-from there: the clean-render rate and median load time over time, newly broken
+from there (`?set=2`, or the buttons at the top, for set 2). Each set keeps its
+own history: the clean-render rate and median load time over time, newly broken
 and newly fixed papers since the last run, how many papers have each kind of
 failure, the macros, commands, figure types and packages affecting the most
 papers, the slowest papers, and the clean-render rate by field and by year. The page can read another
@@ -28,7 +31,7 @@ npm install --no-save playwright && npx playwright install chromium
 node dashboard/run.js --only 1907.00578,2609.02755 --shots /tmp/shots
 ```
 
-Options: `--out <dir>` (default `dashboard/out`), `--prev <results.json>` to
+Options: `--set <n>` for another set of papers (`--set 2` reads `papers-2.json`), `--out <dir>` (default `dashboard/out`), `--prev <results.json>` to
 compare with an earlier run, `--only <id,id>`, `--limit <n>`, `--timeout <seconds>`,
 and `--shots <dir>` for a screenshot of each paper. Sources are cached in
 `.dashboard-cache/` (or `$DASHBOARD_CACHE`). To view local results, serve the repository
@@ -36,9 +39,23 @@ and `--shots <dir>` for a screenshot of each paper. Sources are cached in
 
 ## The papers
 
-`papers.json` holds the papers that rendered badly when someone opened them,
+Set 1, `papers.json`, holds the papers that rendered badly when someone opened them,
 plus, for each of 38 arXiv categories in maths, physics and computer science and
 each of the years 2004, 2011, 2017, 2022 and 2026, the first paper submitted in
 March that has a LaTeX source. `node dashboard/pick-corpus.js > dashboard/papers.json`
 rebuilds the list, but keep it fixed so nights compare like with like; add a paper
 that renders badly by hand, with a `note`.
+
+Set 2, `papers-2.json` (195 papers, picked 2026-11-29), leans towards papers that
+are hard to draw and repeats none of set 1. It covers 40 arXiv categories: 30 that
+set 1 does not have (more maths, nuclear and lattice physics, optics, more computer
+science, statistics, quantitative biology and finance, economics) and 10 where
+diagrams are common (algebraic topology, category theory, logic in computer
+science, …), each in 2008, 2014, 2019, 2023 and 2025. For each it looks at the
+first three papers submitted in October that have a LaTeX source and takes the
+one with the most TikZ pictures, other diagrams (tikz-cd, xy, picture, …) and
+macros of its own; five slots had no paper with a LaTeX source. Each entry
+records those counts (`tikz`, `diagrams`, `macros`).
+`node dashboard/pick-corpus.js --set 2 > dashboard/papers-2.json` rebuilds it.
+A new set goes in `papers-<n>.json`, with its own entry in `pick-corpus.js`, a
+`--set <n>` step in the workflow and a button on the page.
