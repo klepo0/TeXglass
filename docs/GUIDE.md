@@ -138,6 +138,12 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   menu for both controls.
 - **Click a formula** to copy its LaTeX, as written (labels left out).
   "Copied LaTeX" shows by the pointer. VS Code: `texglass.clickToCopyMath`.
+- **Click a theorem's name** ("Theorem 2.1", "Lemma 3", any theorem-like
+  environment with a `\label`) to copy its label key, ready for `\ref` or
+  `\cref`; "Copied label thm:main" shows by the pointer. It works in hover
+  previews too (also the hypotheses view), but not for results from a cited
+  paper. Only in the VS Code preview and the Overleaf view; it follows the
+  click-to-copy setting.
 - **Fold** a section or a proof with the arrow beside it, or by clicking a
   section heading or a folded proof. **Hide proofs** (the toolbar button with
   two arrows meeting at a line) folds or unfolds every proof at once; its
@@ -1010,7 +1016,8 @@ editor.
 - Click in the preview to move the editor's cursor there (a formula: Ctrl+click
   or double-click); the preview stays put while the editor scrolls to it. Text
   from an `\input` file opens that file first.
-- Click a formula to copy it, hover previews, folding and **Hide proofs**,
+- Click a formula to copy it, or a theorem's name to copy its `\label` (in the
+  preview and in hover previews), hover previews, folding and **Hide proofs**,
   **Contents** (left or right), the **pin** with everything pinned (see
   [Everything pinned in one place](#everything-pinned-in-one-place)), **Navigate** (<kbd>Ctrl+F</kbd>,
   <kbd>Ctrl+G</kbd>), [Back](#back-to-where-you-were) after a jump
@@ -1036,6 +1043,9 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
 - **Live preview** beside the editor or in place, updated as you type without
   saving; also in the Explorer's right-click menu.
 - **Scroll sync** both ways (title-bar link button, `texglass.scrollSync`).
+- **Copy a label**: click a theorem's name, in the preview or in a hover
+  preview, to copy its `\label` key (`texglass.clickToCopyMath` switches this
+  off with formula copying).
 - **Jump to source**: Ctrl+click or double-click in the preview;
   <kbd>Ctrl+K J</kbd> brings the cursor's spot to the preview, highlighted.
 - **Multi-file documents**: `\input`, `\include`, `\subfile`, `\import`,
@@ -1139,7 +1149,7 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.citationLookup` | `true` | Look up cited papers on DataCite, Crossref and arXiv. |
 | `texglass.citedTheoremPreviews` | `true` | "[12, Theorem 4.1]" previews from arXiv. |
 | `texglass.hypothesisChecker` | `true` | Hypotheses to tick in previews of cited results. |
-| `texglass.clickToCopyMath` | `true` | Click a formula to copy its LaTeX. |
+| `texglass.clickToCopyMath` | `true` | Click a formula to copy its LaTeX, or a theorem's name to copy its `\label`. |
 | `texglass.previewTheme` | `auto` | `auto`, `light` or `dark`. |
 | `texglass.previewStyle` | `standard` | `standard` or `handwritten`. |
 | `texglass.notes.paper` | `grid` | Handwritten look: `grid`, `lined` or `plain` paper. |

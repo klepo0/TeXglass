@@ -505,6 +505,8 @@
     // A plain click on a formula copies it (copytex.js); Ctrl/Cmd+click or a double-click goes to its source.
     const mod = e.ctrlKey || e.metaKey;
     if (!mod && e.target.closest('.math[data-tex]')) return;
+    if (!mod && copier && copier.labelAt(e.target)) return; // a theorem's name copies its \label instead
+
     if (!mod && String(window.getSelection())) return;
     jumpToSource(e);
   });
@@ -542,8 +544,9 @@
     target.classList.add('flash');
   }
 
-  // Click a formula to copy its LaTeX; the delay lets a double-click (go to the source) cancel it.
-  const copier = window.TeXglassCopyTex ? TeXglassCopyTex.attach({ roots: [preview, popover], delay: 250 }) : null;
+  // Click a formula to copy its LaTeX, or a theorem's name to copy its \label; the delay lets a
+  // double-click (go to the source) cancel it.
+  const copier = window.TeXglassCopyTex ? TeXglassCopyTex.attach({ roots: [preview, popover], delay: 250, labels: true }) : null;
 
   // Settings (src/features.js): the same choices as the extension's viewer (same storage).
   const Features = window.TeXglassFeatures || null;

@@ -1208,6 +1208,10 @@ body.text-resizing #preview { transition: none; }
 .math-copyable .math[data-tex] { cursor: copy; border-radius: 4px; transition: background-color 0.15s; }
 .math-copyable .math[data-tex]:hover { background: var(--accent-soft); }
 .math-copyable .math[data-tex].copied { animation: flash 0.7s ease-out; }
+/* …and, in VS Code and Overleaf, a theorem's name to copy its \label. */
+.label-copyable .theorem[data-label] .thm-name, .label-copyable .hyp-view[data-label] .hyp-title { cursor: copy; border-radius: 4px; transition: background-color 0.15s; }
+.label-copyable .theorem[data-label] .thm-name:hover, .label-copyable .hyp-view[data-label] .hyp-title:hover { background: var(--accent-soft); }
+.label-copyable .thm-name.copied, .label-copyable .hyp-title.copied { animation: flash 0.7s ease-out; }
 .copy-toast {
   position: fixed;
   z-index: 30;
