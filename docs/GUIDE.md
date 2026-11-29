@@ -46,7 +46,7 @@ The first time you open TeXglass (the web viewer, the browser extension's
 viewer, or a VS Code preview), a few cards point out where things are: **Open**,
 the side panel (Contents, Map, Pins, Notation), **Navigate**, what you can do in
 the text (previews, pins, What does this use?, Step through, notes), the **pin**
-with Show only these, **Share**, **Save offline** and **Back**, and **Settings**
+with Show only these, **Share**, **Bookmark**, **Save offline** and **Back**, and **Settings**
 and the **…** menu. On a phone the cards sit at the bottom of the screen (or the
 top) and point at the compact toolbar; the side panel opens as its drawer while
 its card shows.
@@ -783,8 +783,8 @@ Overleaf panel).
   ticks). Clearing reaches your other devices through every kind of sync, the
   same way a deleted note does, and cannot be undone, so export first to keep a
   copy. **Clear all** also clears papers kept only in your GitHub gist; when you
-  are signed in to GitHub and it cannot be reached, it clears nothing. Your list
-  of saved papers and your settings stay. VS Code: the same in the preview's
+  are signed in to GitHub and it cannot be reached, it clears nothing. Your
+  bookmarks, offline papers and your settings stay. VS Code: the same in the preview's
   Settings panel, or **TeXglass: Clear Notes in This Paper…** and **Clear All
   TeXglass Notes…** (which clear everything); a `paper.texglass.json` next to a
   .tex file that is not open is emptied when you next open it.
@@ -919,24 +919,44 @@ install; after the first visit it opens and renders offline.
   passes it on unchanged. If the paper has changed so much that nothing in the
   view is found, the whole paper opens.
 
-**Saving papers for offline reading**
+**Bookmarks and saving papers for offline reading**
 
-- **Save offline** (the bookmark in the toolbar; on a phone, at the top of the
-  **…** menu) keeps the open paper on this device: its source, figures and
-  where it came from. Once saved the bookmark fills in and reads **Saved
-  offline**; press it again to remove the paper.
-- The **Open** dialog lists your five most recently saved or opened saved
-  papers, with **All saved papers** for the rest.
-- **Saved papers…** in the **…** menu lists them all with their size. Tap one to open it, with or without a connection;
-  **Remove** deletes it. A search box appears once there are several.
-- An arXiv paper you saved opens from its saved copy when you are offline or
-  arXiv can't be reached, from Open, a `?arxiv=` link or a reload.
-- Signed in under **Sync notes with GitHub…**, the list (titles and links, not
-  the papers) travels with your notes, automatically. A paper saved on another device shows
-  as *saved on another device*; **Download** fetches it from arXiv or GitHub
-  and keeps it here too. Removing a paper takes it off the list everywhere.
+Bookmarking a paper and saving it offline are two separate buttons; a paper
+can be bookmarked, saved offline, both or neither.
+
+- **Bookmark** (the ribbon in the toolbar; on a phone, at the top of the **…**
+  menu) puts the open paper on your list. A small card opens under it where you
+  can **add tags** (type one and press <kbd>Enter</kbd> or a comma; tags you used
+  before are suggested; × or <kbd>Backspace</kbd> in an empty box takes one off).
+  Press the filled ribbon again to edit the tags or **Remove bookmark**; the card
+  also has **Also save offline**.
+- **Save offline** (the arrow into a tray, next to it) keeps the open paper on
+  this device: its source, figures and where it came from. Once saved it shows a
+  tick and reads **Saved offline**; press it again to delete the offline copy.
+  Saving offline does not bookmark the paper, and removing a bookmark keeps the
+  offline copy.
+- **Your papers…** in the **…** menu lists both: your bookmarks and the papers
+  saved offline on this device. **All**, **Bookmarked** and **Offline here**
+  switch between them, and the **Tags** row shows only the papers with the tag
+  you press (press it again for all). Each paper shows its tags; **Add tags** or
+  **Edit tags** changes them right there, and pressing a tag filters by it. The
+  ribbon on each row bookmarks it or removes the bookmark; **Remove copy** deletes
+  an offline copy; **Save offline** downloads a bookmarked paper from arXiv or
+  GitHub and keeps it here. Tap a paper to open it: from its offline copy (with
+  or without a connection), else from arXiv or GitHub. A search box (titles and
+  tags) appears once there are several.
+- The **Open** dialog lists your five most recently added or opened papers, with
+  **All your papers** for the rest.
+- An arXiv paper you saved offline opens from its saved copy when you are
+  offline or arXiv can't be reached, from Open, a `?arxiv=` link or a reload.
+- Signed in under **Sync notes with GitHub…**, your bookmarks and their tags
+  (titles and links, not the papers) travel with your notes, automatically.
+  Removing a bookmark removes it everywhere. Offline copies stay on the device
+  where you saved them.
+- Papers you had saved offline before bookmarks existed are bookmarked for you
+  the first time you open the new version, and keep their offline copies.
 - Works for any open document (arXiv, GitHub, OAI preprints, your own files).
-  The browser is asked to keep saved papers even when space runs low.
+  The browser is asked to keep offline copies even when space runs low.
 
 **Editing**
 
@@ -951,7 +971,7 @@ install; after the first visit it opens and renders offline.
 
 **The … menu**, in groups:
 
-- **Papers**: **OAI preprints…**, **Saved papers…** (see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
+- **Papers**: **OAI preprints…**, **Your papers…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
 - **Save and export**: **Save** (<kbd>Ctrl+S</kbd>, back to the file, with live
   reload when it changes on disk in Chrome and Edge), **Print or save as PDF**
   (<kbd>Ctrl+P</kbd>; prints what the page shows, so pinned results or **Hide the
@@ -1193,7 +1213,7 @@ works offline:
 - click a formula to copy its LaTeX; light and dark.
 
 Cited papers' titles and abstracts show when the page is online. Your own
-highlights and notes, saved papers, cited-theorem previews and the hypothesis
+highlights and notes, bookmarks, cited-theorem previews and the hypothesis
 checker stay in the viewer. The page remembers only the side panel's choices,
 in the browser that opens it.
 
@@ -1241,9 +1261,12 @@ that opens the paper in TeXglass, at the section you are reading, or with the
 view you have on (**Show only these**, **What does this use?**).
 
 **Papers to read offline.** Before a trip, open each paper and tap **Save
-offline** (the bookmark) at the top of the **…** menu. The **Open** dialog (also in the **…** menu) lists the recent ones and
-**Saved papers…** in the **…** menu lists them all; they open with no connection, figures included (see [Saving papers for
-offline reading](#web-viewer)).
+offline** at the top of the **…** menu (**Bookmark**, just above it, puts a
+paper on your synced list instead, with tags). The **Open** dialog (also in the
+**…** menu) lists the recent ones and **Your papers…** in the **…** menu lists
+them all; **Offline here** shows only the ones that open with no connection,
+figures included (see [Bookmarks and saving papers for offline
+reading](#web-viewer)).
 
 **Long papers.** A paper with thousands of formulas (a few hundred pages)
 draws its formulas only near the part on screen, so the phone's browser does
@@ -1260,7 +1283,7 @@ large buttons: **Settings** (the gear, where **Open** is on a wider screen), **N
 the side panel on the Pins tab), **Share**, the theme toggle and **…**. The mode switch (Preview,
 Edit), zoom, **Contents** (the side panel; a swipe in from the edge opens
 it too), **Hide proofs**,
-**Save offline** (the bookmark), **Edit on GitHub**, **Open** (<kbd>Ctrl+K</kbd> still opens it) and **Handwritten notes** move to the top of the
+**Bookmark**, **Save offline**, **Edit on GitHub**, **Open** (<kbd>Ctrl+K</kbd> still opens it) and **Handwritten notes** move to the top of the
 **…** menu. They move back when the window is
 wider.
 
@@ -1318,7 +1341,7 @@ text still works as usual.
 - The VS Code extension and the command line work fully offline. The web
   viewer works offline after the first visit (arXiv, GitHub, citation lookups
   and OAI preprints need a connection). Cited theorems and citation details
-  already seen are kept, and so are papers you **Save for offline** (in the
+  already seen are kept, and so are papers you **Save offline** (in the
   browser's own storage on this device).
 - Your files and the papers you open never leave your browser or editor.
   Citation previews ask DataCite and Crossref about a citation only when you

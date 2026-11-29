@@ -480,6 +480,42 @@ img.graphic { max-width: 100%; height: auto; }
 .library-download { color: var(--accent); border-color: var(--accent); }
 .library-foot { margin: 0; padding: 8px 20px 14px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--muted); }
 .library-foot:empty { display: none; }
+/* bookmarks: All / Bookmarked / Offline here, tags (app.js renderLibrary, renderTagEditor) */
+.library-kinds { display: flex; gap: 0; margin: 0 20px 8px; }
+.library-kinds[hidden], .library-tagbar[hidden] { display: none; }
+.library-kinds button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--muted); cursor: pointer; }
+.library-kinds button + button { border-left: 0; }
+.library-kinds button:first-child { border-radius: 6px 0 0 6px; }
+.library-kinds button:last-child { border-radius: 0 6px 6px 0; }
+.library-kinds button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); }
+.library-tagbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 20px 8px; font-size: 13px; color: var(--muted); }
+.tag-chip { display: inline-flex; align-items: center; gap: 2px; font: inherit; font-size: 12.5px; line-height: 1.5; padding: 0 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); color: var(--ink); }
+button.tag-chip { cursor: pointer; }
+.tag-count { margin-left: 4px; font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.tag-filter:hover { border-color: var(--accent); }
+.tag-filter[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+.tag-chip-remove { font: inherit; padding: 0 2px; margin-right: -4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.tag-chip-remove:hover { color: var(--ink); }
+.tag-editor { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tag-input { flex: 1; min-width: 9em; font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.library-item { flex-wrap: wrap; }
+.library-actions { display: flex; gap: 6px; align-items: center; flex: none; }
+.library-bookmark { display: inline-flex; align-items: center; padding: 3px 6px; }
+.library-bookmark svg { width: 16px; height: 16px; }
+.library-bookmark[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.library-bookmark[aria-pressed="true"] .bookmark-mark { fill: currentColor; }
+.library-tags { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; }
+.library-tags > .tag-editor { flex: 1; }
+.library-tags .link-button { font-size: 12.5px; }
+.bookmark-pop { position: fixed; z-index: 60; width: min(320px, calc(100vw - 16px)); box-sizing: border-box; padding: 12px 14px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); font-size: 14px; }
+.bookmark-pop[hidden] { display: none; }
+.bookmark-pop-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.bookmark-pop-head .link-button { font-size: 13px; }
+.bookmark-pop-title { margin: 4px 0 10px; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bookmark-pop-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; }
+.bookmark-pop-foot .link-button { font-size: 13px; }
+.bookmark-pop-foot button.primary { font: inherit; font-size: 13px; padding: 4px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+.bookmark-pop-foot .link-button:disabled { color: var(--muted); text-decoration: none; cursor: default; }
 @media (max-width: 760px) {
   .library-item { padding: 10px 4px; }
   .library-action { min-height: 40px; padding: 6px 12px; font-size: 14px; }
@@ -2317,11 +2353,13 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 
 .tb-icon { display: none; width: 20px; height: 20px; flex: none; }
 /* Save for offline: a bookmark, filled once the paper is saved */
-#save-offline { display: inline-flex; align-items: center; gap: 5px; }
-#save-offline .tb-icon { display: block; width: 18px; height: 18px; }
-#save-offline[aria-pressed="true"] .save-offline-mark { fill: currentColor; }
-#save-offline[aria-pressed="true"] { color: var(--accent); }
-#save-offline[hidden] { display: none; }
+#save-offline, #bookmark { display: inline-flex; align-items: center; gap: 5px; }
+#save-offline .tb-icon, #bookmark .tb-icon { display: block; width: 18px; height: 18px; }
+#bookmark[aria-pressed="true"] .bookmark-mark { fill: currentColor; }
+#save-offline .save-offline-check, #save-offline[aria-pressed="true"] .save-offline-arrow { display: none; }
+#save-offline[aria-pressed="true"] .save-offline-check { display: inline; }
+#save-offline[aria-pressed="true"], #bookmark[aria-pressed="true"] { color: var(--accent); }
+#save-offline[hidden], #bookmark[hidden] { display: none; }
 #share { display: inline-flex; align-items: center; gap: 5px; }
 #share .tb-icon { display: block; width: 18px; height: 18px; }
 #share[hidden] { display: none; }
@@ -2562,13 +2600,13 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
   .toolbar button { min-height: 44px; min-width: 44px; font-size: 15px; padding: 6px 12px; }
   .toolbar .icon-button svg, .tb-icon { width: 22px; height: 22px; }
   .tb-icon { display: block; }
-  #toc-toggle .tb-label, #find .tb-label, #save-offline .tb-label, #share .tb-label { display: none; }
-  .more-compact #toc-toggle .tb-label, .more-compact #save-offline .tb-label { display: inline; }
+  #toc-toggle .tb-label, #find .tb-label, #save-offline .tb-label, #bookmark .tb-label, #share .tb-label { display: none; }
+  .more-compact #toc-toggle .tb-label, .more-compact #save-offline .tb-label, .more-compact #bookmark .tb-label { display: inline; }
   .toolbar .tb-iconic .tb-icon { width: 22px; height: 22px; }
   .toolbar .more-compact .tb-iconic .tb-icon { width: 18px; height: 18px; }
-  #save-offline .tb-icon, #share .tb-icon { width: 22px; height: 22px; }
-  .toolbar .more-compact #save-offline .tb-icon { width: 18px; height: 18px; }
-  #toc-toggle, #find, #save-offline, #share { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
+  #save-offline .tb-icon, #bookmark .tb-icon, #share .tb-icon { width: 22px; height: 22px; }
+  .toolbar .more-compact #save-offline .tb-icon, .toolbar .more-compact #bookmark .tb-icon { width: 18px; height: 18px; }
+  #toc-toggle, #find, #save-offline, #bookmark, #share { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
   .toolbar .more-button { padding: 6px 12px; font-size: 18px; line-height: 1; }
   .toolbar .more-button[data-render-warnings]::after {
     content: attr(data-render-warnings);

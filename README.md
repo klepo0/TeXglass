@@ -44,7 +44,7 @@
   that open on a tap, notes written with Apple Pencil or a stylus, and a
   home-screen app that works offline.
 - **Your notes go with you.** Highlights, margin notes, reading progress and
-  your list of saved papers sync through your own GitHub gist, with no
+  your bookmarks (with your tags) sync through your own GitHub gist, with no
   TeXglass server. Sign in once; after that it syncs automatically.
 - **Works offline and stays private.** Save papers for a train or a plane and
   read them with no connection. Your files never leave your browser or editor.
@@ -91,7 +91,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Write with a pen** in the margin on a tablet.
 - **Pin** results and equations on an **editable dependency map**, show only the pinned ones, and **print** exactly that view.
 - **Pins** lets you search and select results, equations, symbols and passages. Add items to named sets from previews and pin rows, switch sets and resume your drafts, or open an on-screen **study sheet** in your reading order.
-- **Save for offline**: keep papers on your device and find them under **Saved papers**.
+- **Bookmark** papers and tag them (synced), and **Save offline** to keep a paper on your device; find both under **Your papers**, filtered by tag.
 - **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Show only these**, **What does this use?**).
 - **Show me around**: a short first-run tour of the controls, on phones too, replayable from Settings or the **…** menu.
 - **Sync** notes automatically through a private GitHub gist (sign in once), your browser's sync or VS Code Settings Sync.

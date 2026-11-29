@@ -1,8 +1,9 @@
 'use strict';
-// Saving papers for offline reading in the web viewer (app.js + src/library.js):
-// "Save for offline" keeps an arXiv paper with its figures on the device, it
-// opens from "Saved papers…" and when arXiv can't be reached, and the list
-// follows the reader to another device through the notes gist. arXiv and
+// Bookmarks and offline copies in the web viewer (app.js + src/library.js):
+// "Save offline" keeps an arXiv paper with its figures on the device, it opens
+// from "Your papers…" and when arXiv can't be reached; "Bookmark" (separate)
+// puts it on a list, with tags, that follows the reader to another device
+// through the notes gist. arXiv and
 // api.github.com are played by fakes. Skipped where Playwright is not installed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -101,8 +102,9 @@ test('saving papers for offline reading, opening them offline, and the list on a
     await page.waitForFunction(() => /Kept offline/.test(document.getElementById('preview').textContent));
     await figureShown(page);
 
-    // On a phone the pin has the toolbar's place and Save for offline is at the top of the … menu.
+    // On a phone the pin has the toolbar's place; Bookmark and Save offline are at the top of the … menu.
     assert.equal(await page.isVisible('#save-offline'), false);
+    assert.equal(await page.isVisible('#bookmark'), false);
     assert.equal(await page.isVisible('.toolbar > #pins'), true);
     const bar = await page.evaluate(() => {
       const b = document.getElementById('pins').getBoundingClientRect();
@@ -113,34 +115,56 @@ test('saving papers for offline reading, opening them offline, and the list on a
     await page.screenshot({ path: process.env.LIBRARY_BAR_SHOT || path.join(require('os').tmpdir(), 'library-bar.png') });
     await page.click('#more');
     assert.equal(await page.isVisible('#more-compact #save-offline .tb-label'), true, 'with its name in the menu');
+    assert.equal(await page.isVisible('#more-compact #bookmark .tb-label'), true, 'Bookmark too');
     await page.click('#save-offline');
     await page.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'true');
     assert.match(await page.textContent('#status'), /Saved for offline reading \(\d+ B\)/);
-    // the button says so (the … menu has no second Save for offline)
-    assert.equal(await page.getAttribute('#save-offline', 'aria-label'), 'Saved for offline');
+    assert.equal(await page.getAttribute('#save-offline', 'aria-label'), 'Saved offline');
     assert.equal(await page.locator('#library-save').count(), 0);
+    // saving offline is not bookmarking
+    assert.equal(await page.getAttribute('#bookmark', 'aria-pressed'), 'false');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('texglass:library') || '{"notes":[]}').notes.length), 0);
 
-    // The list goes up to the gist (not the paper).
+    // Bookmark it, with two tags typed in its card.
+    await page.click('#more');
+    await page.click('#bookmark');
+    await page.waitForSelector('#bookmark-pop:not([hidden]) .tag-input');
+    assert.equal(await page.getAttribute('#bookmark', 'aria-pressed'), 'true');
+    const pop = await page.evaluate(() => { const r = document.getElementById('bookmark-pop').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, w: innerWidth }; });
+    assert.ok(pop.left >= 0 && pop.right <= pop.w && pop.top > 0, 'the card fits on the phone: ' + JSON.stringify(pop));
+    assert.equal(await page.textContent('#bookmark-offline'), 'Saved offline on this device');
+    await page.fill('#bookmark-tags .tag-input', 'to read');
+    await page.press('#bookmark-tags .tag-input', 'Enter');
+    await page.fill('#bookmark-tags .tag-input', 'heat');
+    await page.press('#bookmark-tags .tag-input', 'Enter');
+    assert.deepEqual(await page.$$eval('#bookmark-tags .tag-chip', (els) => els.map((e) => e.firstChild.textContent)), ['to read', 'heat']);
+    await page.screenshot({ path: process.env.BOOKMARK_SHOT || path.join(require('os').tmpdir(), 'bookmark-pop.png') });
+    await page.click('#bookmark-done');
+    assert.equal(await page.isVisible('#bookmark-pop'), false);
+
+    // The bookmark goes up to the gist, tags and all (not the paper).
     const t0 = Date.now();
     const gistText = () => { const g = [...gists.values()][0]; return g ? g.files['texglass-notes.json'].content : ''; };
-    while (!gistText().includes('arxiv:2401.00001') && Date.now() - t0 < 8000) await page.waitForTimeout(200);
+    while (!gistText().includes('heat') && Date.now() - t0 < 8000) await page.waitForTimeout(200);
     const inGist = JSON.parse(gistText()).papers.library;
     assert.ok(inGist, 'the list is in the gist');
     assert.equal(inGist.notes[0].id, 'arxiv:2401.00001');
     assert.equal(inGist.notes[0].anchor.title, 'Saved heat bounds');
+    assert.deepEqual(inGist.notes[0].anchor.tags, ['to read', 'heat']);
     assert.ok(!gistText().includes('Kept offline'), 'the paper itself stays on the device');
 
-    // Saved papers…: one paper, with its title and size.
+    // Your papers…: one paper, bookmarked and offline, with its size and tags.
     await page.click('#more');
     await page.click('#library-open');
     await page.waitForSelector('#library-list .library-item');
     assert.equal(await page.locator('#library-list .library-item').count(), 1);
     assert.equal(await page.textContent('#library-list .preprint-title'), 'Saved heat bounds');
-    assert.match(await page.textContent('#library-list .arxiv-result-meta'), /arXiv:2401\.00001 · \d+ B · saved/);
-    assert.match(await page.textContent('#library-foot'), /1 paper on this device/);
+    assert.match(await page.textContent('#library-list .arxiv-result-meta'), /arXiv:2401\.00001 · offline, \d+ B · bookmarked/);
+    assert.deepEqual(await page.$$eval('#library-list .library-tags .tag-chip', (els) => els.map((e) => e.textContent)), ['to read', 'heat']);
+    assert.deepEqual(await page.$$eval('#library-tagbar .tag-filter', (els) => els.map((e) => e.textContent)), ['heat1', 'to read1']);
+    assert.match(await page.textContent('#library-foot'), /1 bookmarked · 1 saved offline on this device/);
     await page.screenshot({ path: process.env.LIBRARY_SHOT || path.join(require('os').tmpdir(), 'library.png') });
     await page.click('#library-close');
-
     // Another paper is opened; then, with no connection, the saved one opens from the Open dialog.
     await page.evaluate(() => { localStorage.setItem('texglass:last', '\\section{Something else}'); localStorage.setItem('texglass:last-name', 'other.tex'); localStorage.setItem('texglass:last-saved', ''); });
     await page.goto('http://texglass.test/index.html');
@@ -172,7 +196,7 @@ test('saving papers for offline reading, opening them offline, and the list on a
     await figureShown(page);
     arxiv.up = true;
 
-    // --- a laptop with the same gist: the paper is on the list, to download ---
+    // --- a laptop with the same gist: the bookmark is there, to open or save offline ---
     const laptop = await browser.newContext();
     await serve(laptop, arxiv);
     await fakeGist(laptop, 'tok', gists);
@@ -183,21 +207,57 @@ test('saving papers for offline reading, opening them offline, and the list on a
     await p2.click('#more');
     await p2.click('#library-open');
     await p2.waitForSelector('#library-list .library-elsewhere');
-    assert.match(await p2.textContent('#library-list .arxiv-result-meta'), /saved on another device/);
+    assert.match(await p2.textContent('#library-list .arxiv-result-meta'), /not saved offline here · bookmarked/);
+    // the tags came along; a tag filters the list
+    await p2.click('#library-tagbar .tag-filter[data-tag="heat"]');
+    await p2.waitForSelector('#library-tagbar .tag-filter[data-tag="heat"][aria-pressed="true"]');
+    assert.equal(await p2.locator('#library-list .library-item').count(), 1);
+    await p2.click('#library-kinds [data-kind="offline"]');
+    await p2.waitForFunction(() => !document.querySelector('#library-list .library-item'));
+    assert.match(await p2.textContent('#library-message'), /No paper matches/);
+    await p2.click('#library-kinds [data-kind="all"]');
+    // a third tag, added here, reaches the gist too
+    await p2.click('#library-list .library-tags-edit');
+    await p2.fill('#library-list .tag-input', 'SPDE');
+    await p2.press('#library-list .tag-input', 'Enter');
+    await p2.click('#library-list .library-tags-done');
+    await p2.waitForFunction(() => document.querySelectorAll('#library-list .library-tags .tag-chip').length === 3);
+    const t2 = Date.now();
+    while (!gistText().includes('SPDE') && Date.now() - t2 < 8000) await p2.waitForTimeout(200);
+    assert.deepEqual(JSON.parse(gistText()).papers.library.notes[0].anchor.tags, ['to read', 'heat', 'SPDE']);
+    // Save offline downloads it and keeps it here
     await p2.click('#library-list .library-download');
     await p2.waitForFunction(() => /Kept offline/.test(document.getElementById('preview').textContent));
     await p2.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'true');
+    assert.equal(await p2.getAttribute('#bookmark', 'aria-pressed'), 'true');
     await p2.click('#more');
     await p2.click('#library-open');
     await p2.waitForSelector('#library-list .library-item:not(.library-elsewhere)');
 
-    // Removed on the laptop: off the list everywhere.
-    await p2.click('#library-list .library-remove');
-    await p2.waitForFunction(() => !document.querySelector('#library-list .library-item'));
-    assert.match(await p2.textContent('#library-message'), /No saved papers yet/);
+    // Bookmark removed on the laptop: off the list everywhere, the offline copy stays.
+    await p2.click('#library-list .library-bookmark');
+    await p2.waitForSelector('#library-list .library-bookmark[aria-pressed="false"]');
+    assert.equal(await p2.locator('#library-list .library-item').count(), 1);
     const t1 = Date.now();
     while (JSON.parse(gistText()).papers.library.notes.length && Date.now() - t1 < 8000) await p2.waitForTimeout(200);
     assert.equal(JSON.parse(gistText()).papers.library.notes.length, 0);
+    assert.equal(await p2.getAttribute('#bookmark', 'aria-pressed'), 'false');
+    assert.equal(await p2.getAttribute('#save-offline', 'aria-pressed'), 'true');
+    // and Remove copy deletes the copy
+    await p2.click('#library-list .library-remove');
+    await p2.waitForFunction(() => !document.querySelector('#library-list .library-item'));
+    assert.match(await p2.textContent('#library-message'), /No papers yet/);
+    // the bookmark's card on a computer: under the button; Remove bookmark
+    await p2.click('#library-close');
+    await p2.click('#bookmark');
+    await p2.waitForSelector('#bookmark-pop:not([hidden])');
+    const under = await p2.evaluate(() => document.getElementById('bookmark-pop').getBoundingClientRect().top - document.getElementById('bookmark').getBoundingClientRect().bottom);
+    assert.ok(under >= 0 && under < 20, 'the card is under the button: ' + under);
+    await p2.keyboard.press('Escape');
+    assert.equal(await p2.isVisible('#bookmark-pop'), false);
+    await p2.click('#bookmark');
+    await p2.click('#bookmark-remove');
+    assert.equal(await p2.getAttribute('#bookmark', 'aria-pressed'), 'false');
   } finally {
     await browser.close();
   }
@@ -224,7 +284,7 @@ test('the Open dialog lists at most 5 saved papers, the most recently saved or o
     await page.waitForFunction(() => document.querySelectorAll('#library-recent-list .library-recent-open').length === 5);
     const titles = await page.$$eval('#library-recent-list .library-recent-title', (els) => els.map((e) => e.textContent));
     assert.deepEqual(titles, ['Paper 2', 'Paper 7', 'Paper 6', 'Paper 5', 'Paper 4']);
-    assert.equal(await page.textContent('#arxiv-library'), 'All saved papers (7)');
+    assert.equal(await page.textContent('#arxiv-library'), 'All your papers (7)');
     // one opens from there
     await page.click('#library-recent-list .library-recent-open[data-key="tex:p5.tex"]');
     await page.waitForFunction(() => /Paper 5/.test(document.getElementById('preview').textContent));
@@ -237,6 +297,15 @@ test('the Open dialog lists at most 5 saved papers, the most recently saved or o
     await page.click('#arxiv-library');
     await page.waitForFunction(() => document.getElementById('library-dialog').open);
     await page.waitForFunction(() => document.querySelectorAll('#library-list .library-item').length === 7);
+    // offline only, none bookmarked
+    assert.equal(await page.locator('#library-list .library-bookmarked').count(), 0);
+    // once, on the first start with bookmarks: papers saved offline before become bookmarks too
+    await page.evaluate(() => localStorage.removeItem('texglass:bookmarks-migrated'));
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById('bookmark').getAttribute('aria-pressed') === 'true');
+    const list = await page.evaluate(() => JSON.parse(localStorage.getItem('texglass:library')).notes.map((n) => n.id).sort());
+    assert.deepEqual(list, [1, 2, 3, 4, 5, 6, 7].map((i) => 'tex:p' + i + '.tex'));
+    assert.equal(await page.getAttribute('#save-offline', 'aria-pressed'), 'true', 'and keep their offline copies');
   } finally {
     await browser.close();
   }
