@@ -29,8 +29,9 @@ lists every feature, command, setting and shortcut.
 - **Live, as you type**, beside the editor or in place, and scrolled along
   with the editor both ways.
 - **Jump between source and preview**: Ctrl+click or double-click in the
-  preview to put the cursor on that spot of the source; **Ctrl+K J** brings
-  the spot you are editing to the preview, highlighted.
+  preview to put the cursor on that spot of the source; **Ctrl+K V** (or
+  **Ctrl+K J**) brings the spot you are editing to the preview, highlighted,
+  opening the preview first if it is closed.
 - **Documents in several files**: `\input`, `\include`, `\subfile`, `\import`
   and `\includeonly`, live across files. Previewing a chapter shows the whole
   document (from `% !TEX root`, subfiles, or the file that includes it).

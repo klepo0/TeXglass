@@ -1912,7 +1912,16 @@ function activate(context) {
   }
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('texglass.openPreviewToSide', (uri) => open(uri instanceof vscode.Uri ? uri : null, vscode.ViewColumn.Beside)),
+    // From the keyboard (Ctrl+K V) or the Command Palette there is no file
+    // argument: open the preview beside a .tex editor and bring the cursor's
+    // spot into view, as Jump Preview to Cursor does. The title-bar button
+    // and the Explorer menu pass the file and just open it.
+    vscode.commands.registerCommand('texglass.openPreviewToSide', (uri) => {
+      if (uri instanceof vscode.Uri) return open(uri, vscode.ViewColumn.Beside);
+      const ed = vscode.window.activeTextEditor;
+      if (ed && isTex(ed.document)) return showCursor();
+      return open(null, vscode.ViewColumn.Beside);
+    }),
     vscode.commands.registerCommand('texglass.openPreview', (uri) => open(uri instanceof vscode.Uri ? uri : null, vscode.ViewColumn.Active)),
     vscode.commands.registerCommand('texglass.showCursor', showCursor),
     // The button in the preview's title bar turns scrolling in step on or off.
