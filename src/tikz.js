@@ -58,6 +58,7 @@
     const all = sep === ',' || sep === ';'; // also respect [ ] and ( )
     let depth = 0; // braces, plus brackets and parens when `all`
     let brace = 0;
+    const opened = [];
     let env = 0;
     let inQ = false;
     let last = 0;
@@ -77,8 +78,9 @@
         i++;
         continue;
       }
-      if (c === '{') { depth++; brace++; continue; }
-      if (c === '}') { depth--; brace--; continue; }
+      // a group closes what was opened inside it: {cos(x r))} leaves the depth as it found it
+      if (c === '{') { opened.push(depth); depth++; brace++; continue; }
+      if (c === '}') { depth = opened.length ? opened.pop() : depth - 1; brace--; continue; }
       if (inQ) {
         if (c === '"' && brace === 0) inQ = false;
         continue;
@@ -358,7 +360,9 @@
   }
 
   function anchorWord(v) {
-    const w = unbrace(v || '').replace(/^\[[^\]]*\]/, '').trim();
+    // the baseline anchors (base, base west, mid east, …) as the nearest box anchor
+    const w = unbrace(v || '').replace(/^\[[^\]]*\]/, '').trim()
+      .replace(/^base(?: (?=west|east)|$)/, 'south ').replace(/^mid(?: (?=west|east)|$)/, 'center ').replace(/^center (west|east)$/, '$1').trim();
     return /^(north|south|east|west|north east|north west|south east|south west|center)$/.test(w) ? w : null;
   }
 
@@ -819,6 +823,12 @@
           else if (cell[i] === '-' || cell[i] === '=' || cell[i] === '.') { xyStyle(a, cell[i] + '>'); i++; }
           continue;
         }
+        // '[d] and `[d]: a point the arrow passes by (to break it where another
+        // crosses); drawn straight to its target instead
+        if ((cell[i] === "'" || cell[i] === '`') && cell[skipWs(cell, i + 1)] === '[') {
+          i = matchGroup(cell, skipWs(cell, i + 1));
+          continue;
+        }
         if (cell[i] === '[') {
           const e = matchGroup(cell, i);
           const d = cell.slice(i + 1, e - 1).trim();
@@ -1028,7 +1038,7 @@
     above: 90, below: 270, right: 0, left: 180, 'above right': 45, 'above left': 135, 'below right': 315, 'below left': 225,
   };
   const OPPOSITE = { above: 'south', below: 'north', left: 'east', right: 'west', 'above left': 'south east', 'above right': 'south west', 'below left': 'north east', 'below right': 'north west' };
-  const UNSUPPORTED = /\\(matrix|pic|graph|shade|shadedraw|datavisualization|pgfplot|addplot|tdplot\w*|spy)\b|\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|polaraxis|groupplot)\}|\bchild\s*[{[]|\bpath picture\b/;
+  const UNSUPPORTED = /\\(matrix|pic|graph|datavisualization|pgfplot|addplot|tdplot\w*|spy)\b|\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|polaraxis|groupplot)\}|\bchild\s*[{[]|\bpath picture\b/;
 
   // --- expressions (pgfmath subset) -------------------------------------------
 
@@ -1135,6 +1145,8 @@
     }
     const v = expr();
     ws();
+    // pgfmath lets a stray closing parenthesis at the end go
+    while (s[i] === ')') { i++; ws(); }
     if (i < s.length || !isFinite(v)) fail();
     return { v, unit: hadUnit };
   }
@@ -1252,16 +1264,26 @@
       if (k === 'rounded corners') { st.round = v ? toEm(v, 'pt') || 0.4 : 0.4; continue; }
       if (k === 'sharp corners') { st.round = 0; continue; }
       if (k === 'font') { st.font = fontScale(v); continue; }
+      // shadings: left color= and the rest shade the path (a gradient), as in TikZ
+      const shade = /^(left|right|top|bottom|middle|ball|inner|outer) color$/.exec(k || '');
+      if (shade) {
+        st.shade = Object.assign({}, st.shade, { [shade[1]]: this.color(v) });
+        if (!st.fill) st.fill = st.shade[shade[1]];
+        continue;
+      }
+      if (k === 'shading angle') { st.shade = Object.assign({}, st.shade, { angle: parseFloat(v) || 0 }); continue; }
+      if (k === 'shading') { st.shade = Object.assign({}, st.shade, { name: (v || '').trim() }); continue; }
       // patterns library: hatching drawn in the pattern colour
       if (k === 'pattern') { st.pattern = Object.assign({ c: 'currentColor' }, st.pattern, { k: (v || '').trim() }); continue; }
       if (k === 'pattern color') { st.pattern = Object.assign({ k: 'north east lines' }, st.pattern, { c: this.color(v) }); continue; }
-      // decorations: only the brace of decorations.pathreplacing is drawn
+      // decorations: the brace of decorations.pathreplacing and the waves of decorations.pathmorphing
       if (k === 'decorate') { st.decorate = true; continue; }
       if (k === 'decoration') {
         const d = {};
         for (const x of splitTop(unbrace(v || ''), ',')) {
           const [dk, dv] = keyVal(x);
           if (dk === 'amplitude' || dk === 'raise') d[dk] = toEm(dv, 'pt') / 2.8453;
+          else if (dk === 'segment length') d.segment = toEm(dv, 'pt') / 2.8453;
           else if (dk === 'mirror') d.mirror = true;
           else if (!dv && dk) d.name = dk;
           else if (dk === 'name') d.name = dv;
@@ -1562,19 +1584,16 @@
     return s.length;
   }
 
-  /** \shade's options with its colours (ball color=, left color=, …) as one fill colour. */
+  /**
+   * \shade without colours of its own: TikZ's default shading, gray to white
+   * from top to bottom (its colour options, left color= and the rest, are read
+   * with the path's options).
+   */
   function shadeAsFill(stmt) {
     const k = skipWs(stmt, 0);
-    if (stmt[k] !== '[') return '[fill=gray!50]' + stmt;
-    const e = matchGroup(stmt, k);
-    let fill = null;
-    const opts = splitTop(stmt.slice(k + 1, e - 1), ',').filter((o) => {
-      const m = /^\s*(?:ball|inner|outer|left|right|top|bottom|middle|upper left|upper right|lower left|lower right)\s+color\s*=\s*(.+?)\s*$/.exec(o);
-      if (m) { if (!fill) fill = m[1]; return false; }
-      return !/^\s*shading(?:\s+angle)?\s*=/.test(o);
-    });
-    opts.push('fill=' + (fill || 'gray!50'));
-    return '[' + opts.join(',') + ']' + stmt.slice(e);
+    const opts = stmt[k] === '[' ? stmt.slice(k + 1, matchGroup(stmt, k) - 1) : '';
+    if (/(?:^|,)\s*(?:ball|inner|outer|left|right|top|bottom|middle)\s+color\s*=/.test(opts)) return stmt;
+    return '[top color=gray,bottom color=white]' + stmt;
   }
 
   TikzParser.prototype.statement = function (cmd, stmt, st, whole, at) {
@@ -1582,8 +1601,7 @@
       case 'draw': return this.path(stmt, st, { draw: true });
       case 'fill': return this.path(stmt, st, { fill: true });
       case 'filldraw': return this.path(stmt, st, { draw: true, fill: true });
-      // a shading (\shade[ball color=red] (0,0) circle (1);) is filled with its first colour; the
-      // picture still counts as drawn in part (UNSUPPORTED), so a local TeX can draw it instead
+      // a shading (\shade[ball color=red] (0,0) circle (1);) is filled with a gradient
       case 'shade': return this.path(shadeAsFill(stmt), st, { fill: true });
       case 'shadedraw': return this.path(shadeAsFill(stmt), st, { draw: true, fill: true });
       case 'path': case 'useasboundingbox': return this.path(stmt, st, {});
@@ -1881,6 +1899,81 @@
     ];
   }
 
+  /**
+   * A path's shading for the SVG: { k: 'linear', stops, angle } with the
+   * stops running in the direction of angle (degrees, 0 left to right, 90
+   * bottom to top, turned further by shading angle=), or { k: 'radial', stops }
+   * from the centre out; undefined for none.
+   */
+  function shading(sh) {
+    if (!sh) return undefined;
+    const W = 'white';
+    if (sh.ball || sh.name === 'ball') return { k: 'radial', ball: true, stops: [W, sh.ball || 'gray', 'black'] };
+    if (sh.inner || sh.outer || sh.name === 'radial') return { k: 'radial', stops: [sh.inner || 'gray', sh.outer || W] };
+    if (sh.left || sh.right) {
+      const stops = [sh.left || W, sh.right || W];
+      if (sh.middle) stops.splice(1, 0, sh.middle);
+      return { k: 'linear', stops, angle: sh.angle || 0 };
+    }
+    if (sh.top || sh.bottom || sh.middle) {
+      const stops = [sh.bottom || W, sh.top || W];
+      if (sh.middle) stops.splice(1, 0, sh.middle);
+      return { k: 'linear', stops, angle: 90 + (sh.angle || 0) };
+    }
+    return undefined;
+  }
+
+  const WAVES = new Set(['snake', 'zigzag', 'saw', 'coil', 'random steps', 'bumps']);
+
+  /**
+   * A path drawn as a wave (decorations.pathmorphing: snake, zigzag, saw, and
+   * coil, bumps and random steps drawn as a snake or a zigzag) along the
+   * path's points, amplitude 2.5pt and one wave every 10pt unless given.
+   */
+  function waveSegs(segs, d) {
+    // the path as a list of points, curves sampled
+    const pts = [];
+    let at = null;
+    for (const g of segs) {
+      const p = g[g.length - 1];
+      if (!Array.isArray(p)) continue;
+      if (g[0] === 'C' && at && Array.isArray(g[1]) && Array.isArray(g[2])) {
+        for (let k = 1; k <= 8; k++) {
+          const t = k / 8; const u = 1 - t;
+          pts.push([0, 1].map((c) => u * u * u * at[c] + 3 * u * u * t * g[1][c] + 3 * u * t * t * g[2][c] + t * t * t * p[c]));
+        }
+      } else pts.push(p);
+      at = p;
+    }
+    if (pts.length < 2) return segs;
+    const amp = d.amplitude > 0 ? d.amplitude : 2.5 / 28.4528;
+    const len = d.segment > 0 ? d.segment : 10 / 28.4528;
+    const zig = d.name === 'zigzag' || d.name === 'saw' || d.name === 'random steps';
+    const out = [['M', pts[0].map(round)]];
+    let run = 0; // distance along the path, for the phase of the wave
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1];
+      const b = pts[k];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!L) continue;
+      const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+      const nrm = [-u[1], u[0]];
+      const P = (s, h) => [round(a[0] + u[0] * s + nrm[0] * h), round(a[1] + u[1] * s + nrm[1] * h)];
+      // a zigzag turns every half wave; a snake is drawn in short straight pieces
+      const steps = Math.max(2, Math.round((L / len) * (zig ? 2 : 8)));
+      for (let j = 1; j <= steps; j++) {
+        const s = (L * j) / steps;
+        // the wave fades to nothing at the path's ends, as TikZ ends it on the path
+        const last = j === steps && k === pts.length - 1;
+        const phase = ((run + s) / len) * 2 * Math.PI;
+        const h = last ? 0 : zig ? (Math.sin(phase - Math.PI / 2) >= 0 ? amp : -amp) : amp * Math.sin(phase);
+        out.push(['L', P(s, h)]);
+      }
+      run += L;
+    }
+    return out;
+  }
+
   TikzParser.prototype.path = function (text, st0, kind) {
     text = this.subst(text);
     const st = cloneState(st0);
@@ -2165,11 +2258,13 @@
     }
 
     if (st.decorate) {
-      if (st.decoration && st.decoration.name === 'brace') segs.splice(0, segs.length, ...braceSegs(segs, st.decoration));
+      const name = st.decoration && st.decoration.name;
+      if (name === 'brace') segs.splice(0, segs.length, ...braceSegs(segs, st.decoration));
+      else if (WAVES.has(name)) segs.splice(0, segs.length, ...waveSegs(segs, st.decoration));
       else this.partial = true;
     }
     if (segs.length) {
-      this.paths.push({ segs, draw: st.draw, fill: st.fill, lw: st.lw, dash: st.dash, head: st.head, tail: st.tail, op: st.opacity !== 1 ? st.opacity : undefined, rc: st.round || undefined, clip: st.clip, pat: st.pattern || undefined });
+      this.paths.push({ segs, draw: st.draw, fill: st.fill, lw: st.lw, dash: st.dash, head: st.head, tail: st.tail, op: st.opacity !== 1 ? st.opacity : undefined, rc: st.round || undefined, clip: st.clip, pat: st.pattern || undefined, sh: shading(st.shade) });
     }
     for (const sp of subpaths) {
       const e = sp.st;
@@ -2232,7 +2327,7 @@
       else if (k === 'minimum height') n.mh = dist(v);
       else if (k === 'text width') n.tw = dist(v);
       else if (k === 'align') n.align = v;
-      else if (k === 'anchor') n.anchor = v;
+      else if (k === 'anchor') n.anchor = anchorWord(v) || v;
       else if (k === 'text' || k === 'color' || k === 'text color') n.col = this.color(v);
       else if (k === 'font') n.scale = fontScale(v);
       else if (k === 'overlay') n.ov = 1;
@@ -2389,6 +2484,216 @@
     return v;
   }
 
+  // --- LaTeX's picture environment ------------------------------------------------
+
+  /**
+   * A LaTeX picture (\begin{picture}(w,h)(x0,y0) … \end{picture}) written as a
+   * TikZ picture in points: \put and \multiput place their content with its
+   * lower left corner (its baseline) at the point; \line, \vector, \circle,
+   * \oval, \qbezier, \framebox, \makebox and \dashbox are drawn. `unit` is
+   * \unitlength in points; \setlength{\unitlength}{…} inside changes it.
+   */
+  function pictureToTikz(body, unit) {
+    let u = unit > 0 ? unit : 1;
+    const out = [];
+    let thick = false;
+    const lw = () => (thick ? 'line width=0.8pt' : 'line width=0.4pt');
+    const n = (x) => round(x);
+    const pair = (s, i) => {
+      // "(a,b)" at i: [a, b, end]
+      i = skipWs(s, i);
+      if (s[i] !== '(') return null;
+      const e = s.indexOf(')', i);
+      if (e < 0) return null;
+      const [a, b] = s.slice(i + 1, e).split(',').map((x) => parseFloat(x));
+      if (!isFinite(a) || !isFinite(b)) return null;
+      return [a, b, e + 1];
+    };
+    const group = (s, i) => {
+      i = skipWs(s, i);
+      if (s[i] !== '{') {
+        // one token: a command or a character
+        const m = /^\\(?:[A-Za-z@]+|.)|^./.exec(s.slice(i));
+        return m ? [m[0], i + m[0].length] : ['', i];
+      }
+      const e = matchGroup(s, i);
+      return [s.slice(i + 1, e - 1), e];
+    };
+    const opt = (s, i) => {
+      i = skipWs(s, i);
+      if (s[i] !== '[') return [null, i];
+      const e = matchGroup(s, i);
+      return [s.slice(i + 1, e - 1), e];
+    };
+    // the end of a line of slope (a,b) whose horizontal extent is l (vertical for a=0)
+    const along = (a, b, l) => {
+      if (!a) return [0, Math.sign(b) * l];
+      return [Math.sign(a) * l, (Math.sign(a) * l * b) / a];
+    };
+    const box = (x, y, w, h, pos, text, frame) => {
+      // \makebox(w,h)[pos]{text}: text centred unless pos says l, r, t or b
+      const p = pos || '';
+      const tx = /l/.test(p) ? x : /r/.test(p) ? x + w : x + w / 2;
+      const ty = /b/.test(p) ? y : /t/.test(p) ? y + h : y + h / 2;
+      const anchor = (/t/.test(p) ? 'north' : /b/.test(p) ? 'south' : '') + (/l/.test(p) ? ' west' : /r/.test(p) ? ' east' : '');
+      if (frame) out.push(`\\draw[${lw()}${frame === 'dash' ? ',dashed' : ''}] (${n(x)},${n(y)}) rectangle (${n(x + w)},${n(y + h)});`);
+      if (text.trim()) out.push(`\\node[inner sep=0pt${anchor.trim() ? ',anchor=' + anchor.trim() : ''}] at (${n(tx)},${n(ty)}) {${text}};`);
+    };
+    // one object, drawn with its reference point at (x, y) (in points)
+    const object = (s, x, y) => {
+      let i = skipWs(s, 0);
+      let drew = false;
+      while (i < s.length) {
+        i = skipWs(s, i);
+        const m = /^\\([A-Za-z]+)(\*?)/.exec(s.slice(i));
+        if (!m) break;
+        const name = m[1];
+        let j = i + m[0].length;
+        if (name === 'line' || name === 'vector') {
+          const d = pair(s, j);
+          if (!d) break;
+          const [l, e] = group(s, d[2]);
+          const [dx, dy] = along(d[0], d[1], parseFloat(l) * u);
+          out.push(`\\draw[${lw()}${name === 'vector' ? ',->' : ''}] (${n(x)},${n(y)}) -- (${n(x + dx)},${n(y + dy)});`);
+          i = e; drew = true; continue;
+        }
+        if (name === 'circle') {
+          const [d, e] = group(s, j);
+          const r = (parseFloat(d) * u) / 2;
+          out.push(`\\${m[2] ? 'fill' : 'draw'}[${lw()}] (${n(x)},${n(y)}) circle (${n(r)});`);
+          i = e; drew = true; continue;
+        }
+        if (name === 'oval') {
+          const d = pair(s, j);
+          if (!d) break;
+          const [part, e] = opt(s, d[2]);
+          const w = d[0] * u; const h = d[1] * u;
+          const r = Math.min(w, h) / 2;
+          // the whole oval, or the part [t], [b], [l], [r], [tl], …: clipped to that side
+          if (part) {
+            const cx = /l/.test(part) ? [x - w / 2, x] : /r/.test(part) ? [x, x + w / 2] : [x - w / 2, x + w / 2];
+            const cy = /b/.test(part) ? [y - h / 2, y] : /t/.test(part) ? [y, y + h / 2] : [y - h / 2, y + h / 2];
+            out.push(`\\begin{scope}\\clip (${n(cx[0] - 1)},${n(cy[0] - 1)}) rectangle (${n(cx[1] + 1)},${n(cy[1] + 1)});`);
+          }
+          // the rounded rectangle, with quarter circles (as cubic curves) at the corners
+          const L = x - w / 2; const R = x + w / 2; const B = y - h / 2; const T = y + h / 2;
+          const k = r * 0.5523;
+          const P = (px, py) => `(${n(px)},${n(py)})`;
+          out.push(`\\draw[${lw()}] ${P(L + r, B)} -- ${P(R - r, B)} .. controls ${P(R - r + k, B)} and ${P(R, B + r - k)} .. ${P(R, B + r)}` +
+            ` -- ${P(R, T - r)} .. controls ${P(R, T - r + k)} and ${P(R - r + k, T)} .. ${P(R - r, T)}` +
+            ` -- ${P(L + r, T)} .. controls ${P(L + r - k, T)} and ${P(L, T - r + k)} .. ${P(L, T - r)}` +
+            ` -- ${P(L, B + r)} .. controls ${P(L, B + r - k)} and ${P(L + r - k, B)} .. ${P(L + r, B)};`);
+          if (part) out.push('\\end{scope}');
+          i = e; drew = true; continue;
+        }
+        if (name === 'makebox' || name === 'framebox' || name === 'dashbox') {
+          let k = j;
+          if (name === 'dashbox') k = group(s, k)[1];
+          const d = pair(s, k);
+          if (!d) break; // \makebox{…} without a size is text
+          const [pos, e1] = opt(s, d[2]);
+          const [text, e2] = group(s, e1);
+          box(x, y, d[0] * u, d[1] * u, pos, text, name === 'framebox' ? 'frame' : name === 'dashbox' ? 'dash' : null);
+          i = e2; drew = true; continue;
+        }
+        if (name === 'thicklines' || name === 'thinlines') { thick = name === 'thicklines'; i = j; continue; }
+        break;
+      }
+      if (!drew || i < s.length) {
+        // anything else is a box of text set with its left end on the baseline
+        const text = s.slice(drew ? i : 0).trim();
+        if (text) {
+          if (/\\(?:put|multiput|qbezier|bezier)(?![A-Za-z])/.test(text)) run(text, x, y);
+          // a figure takes no room of its own: the picture's size is what LaTeX lays out
+          else out.push(`\\node[inner sep=0pt,anchor=base west${/\\includegraphics/.test(text) ? ',overlay' : ''}] at (${n(x)},${n(y)}) {${text}};`);
+        }
+      }
+    };
+    // the commands of a picture (or of a \put's content), with the origin at (ox, oy)
+    const run = (s, ox, oy) => {
+      let i = 0;
+      while (i < s.length) {
+        const k = s.indexOf('\\', i);
+        if (k < 0) break;
+        const m = /^\\([A-Za-z]+)(?![A-Za-z])/.exec(s.slice(k));
+        if (!m) { i = k + 2; continue; }
+        let j = k + m[0].length;
+        switch (m[1]) {
+          case 'put': {
+            const p = pair(s, j);
+            if (!p) { i = j; break; }
+            const [obj, e] = group(s, p[2]);
+            object(obj, ox + p[0] * u, oy + p[1] * u);
+            i = e;
+            break;
+          }
+          case 'multiput': {
+            const p = pair(s, j);
+            const d = p && pair(s, p[2]);
+            if (!d) { i = j; break; }
+            const [count, e1] = group(s, d[2]);
+            const [obj, e2] = group(s, e1);
+            const times = Math.min(200, parseInt(count, 10) || 0);
+            for (let t = 0; t < times; t++) object(obj, ox + (p[0] + t * d[0]) * u, oy + (p[1] + t * d[1]) * u);
+            i = e2;
+            break;
+          }
+          case 'qbezier': case 'bezier': {
+            if (m[1] === 'bezier') j = group(s, j)[1]; // the number of points
+            const a = pair(s, j);
+            const b = a && pair(s, a[2]);
+            const c = b && pair(s, b[2]);
+            if (!c) { i = j; break; }
+            const P = (q) => `(${n(ox + q[0] * u)},${n(oy + q[1] * u)})`;
+            // a quadratic Bézier as TikZ's cubic: controls two thirds of the way to the middle point
+            const c1 = [a[0] + (2 / 3) * (b[0] - a[0]), a[1] + (2 / 3) * (b[1] - a[1])];
+            const c2 = [c[0] + (2 / 3) * (b[0] - c[0]), c[1] + (2 / 3) * (b[1] - c[1])];
+            out.push(`\\draw[${lw()}] ${P(a)} .. controls ${P(c1)} and ${P(c2)} .. ${P(c)};`);
+            i = c[2];
+            break;
+          }
+          case 'thicklines': case 'thinlines':
+            thick = m[1] === 'thicklines';
+            i = j;
+            break;
+          case 'linethickness': i = group(s, j)[1]; break;
+          case 'setlength': {
+            const [what, e1] = group(s, j);
+            const [len, e2] = group(s, e1);
+            if (/^\s*\\unitlength\s*$/.test(what)) {
+              const pt = toEm(len, 'pt');
+              if (pt) u = pt * 10;
+            }
+            i = e2;
+            break;
+          }
+          default: i = j;
+        }
+      }
+    };
+    let s = String(body);
+    // the size and the lower left corner
+    const size = pair(s, 0);
+    let x0 = 0; let y0 = 0; let w = 0; let h = 0;
+    if (size) {
+      w = size[0]; h = size[1];
+      s = s.slice(size[2]);
+      const corner = pair(s, 0);
+      if (corner) { x0 = corner[0]; y0 = corner[1]; s = s.slice(corner[2]); }
+    }
+    const unit0 = u;
+    run(s.replace(/(^|[^\\])%.*$/gm, '$1'), 0, 0);
+    // the picture's own box, so it takes the room LaTeX gives it
+    const box0 = `\\path (${n(x0 * unit0)},${n(y0 * unit0)}) rectangle (${n((x0 + w) * unit0)},${n((y0 + h) * unit0)});`;
+    // a figure placed in the picture may be a whole page with the drawing in its
+    // corner (TeX lets the rest hang out unseen): the picture is cut to its size,
+    // with a little room for labels at the edges
+    const m = 6;
+    const clip = size && w > 0 && h > 0 && /\\includegraphics/.test(body)
+      ? `\\clip (${n(x0 * unit0 - m)},${n(y0 * unit0 - m)}) rectangle (${n((x0 + w) * unit0 + m)},${n((y0 + h) * unit0 + m)});` : '';
+    return `[x=1pt,y=1pt]${size ? box0 : ''}${clip}${out.join('\n')}`;
+  }
+
   function tikzpicture(body, cb) {
     const src = String(body);
     const fallback = (why) =>
@@ -2420,7 +2725,11 @@
     } catch (e) {
       p.partial = true;
     }
-    if (!p.paths.length && !p.nodes.length) return fallback('this picture uses TikZ features that are not supported yet');
+    if (!p.paths.length && !p.nodes.length) {
+      // an empty picture (one kept only for spacing) draws nothing, as in TeX
+      if (!p.partial && !s.replace(/(^|[^\\])%.*$/gm, '$1').trim()) return '<span class="tg-diagram tg-tikz tikz-empty"></span>';
+      return fallback('this picture uses TikZ features that are not supported yet');
+    }
     const bb = p.bbox();
     const model = { paths: p.paths, nodes: p.nodes.map((n) => { const c = Object.assign({}, n); return c; }), bbox: bb };
     if (p.clips.length) model.clips = p.clips.map((c) => ({ segs: c.segs, parent: c.parent }));
@@ -2444,6 +2753,7 @@
       return r ? { html: cdHtml(r.model), end: r.end } : null;
     },
     tikzpicture,
+    pictureToTikz,
     _: { evaluate, expandList, matchGroup, skipWs, splitTop, keyVal, unbrace, toEm, color, isColor, arrowSpec, applyArrowStyle, esc, round, POS },
   };
 });

@@ -74,8 +74,8 @@ test('a .tmd file renders, maps back to its own lines, and converts to .tex', { 
     assert.equal(slice(title[0], title[1]), '---\ntitle: A made-up note\nauthor: A. N. Author\n---');
 
     // Convert to .tex downloads the LaTeX with its preamble.
-    await page.evaluate(() => document.getElementById('convert-tex').click());
-    const download = await page.waitForEvent('download');
+    // listen first: the download can start before the click returns
+    const [download] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => document.getElementById('convert-tex').click())]);
     assert.equal(download.suggestedFilename(), 'note.tex');
     const tex = fs.readFileSync(await download.path(), 'utf8');
     assert.match(tex, /^\\documentclass\{amsart\}/);

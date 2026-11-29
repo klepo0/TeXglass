@@ -366,10 +366,28 @@ test('\\tikzstyle needs no semicolon, and \\pgfmathsetmacro in a \\foreach body'
   assert.equal(models(looped, 'data-tikz')[0].nodes.length, 3);
 });
 
-test('\\shade is drawn filled with its colour and still counts as drawn in part', () => {
-  const html = Tikz.tikzpicture(String.raw`\shade[ball color=blue] (0,0) circle (1); \draw (0,0) -- (1,0);`, { math: (t) => t, text: (t) => t });
+test('\\shade and shading options are drawn as gradients', () => {
+  const opts = { math: (t) => t, text: (t) => t };
+  const html = Tikz.tikzpicture(String.raw`\shade[ball color=blue] (0,0) circle (1); \draw (0,0) -- (1,0);`, opts);
   const [m] = models(html, 'data-tikz');
   assert.equal(m.paths.length, 2);
-  assert.ok(m.paths[0].fill, 'the shading is filled');
-  assert.match(html, /tikz-note/);
+  assert.ok(m.paths[0].fill, 'filled, for anything that cannot draw gradients');
+  assert.equal(m.paths[0].sh.k, 'radial');
+  assert.ok(m.paths[0].sh.ball);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const lin = models(Tikz.tikzpicture(String.raw`\shadedraw[left color=red, right color=white] (0,0) rectangle (2,1);`, opts), 'data-tikz')[0];
+  assert.equal(lin.paths[0].sh.k, 'linear');
+  assert.equal(lin.paths[0].sh.stops.length, 2);
+  assert.ok(lin.paths[0].draw, 'shadedraw also draws the outline');
+});
+
+test('snake, zigzag and coil decorations are drawn as waves', () => {
+  const opts = { math: (t) => t, text: (t) => t };
+  for (const d of ['snake', 'zigzag', 'coil', 'bumps']) {
+    const html = Tikz.tikzpicture(String.raw`\draw[decorate, decoration={${d}, amplitude=1mm, segment length=4mm}] (0,0) -- (3,0);`, opts);
+    assert.doesNotMatch(html, /tikz-note|tikz-fallback/, d);
+    const [m] = models(html, 'data-tikz');
+    assert.ok(m.paths[0].segs.length > 6, `${d}: many pieces`);
+    assert.ok(m.bbox[3] - m.bbox[1] > 0.1, `${d}: goes up and down`);
+  }
 });

@@ -195,3 +195,75 @@ currentdict end /paint get exec
   assert.match(r.svg, /matrix\(10 0 0 10 10 -20\)[^>]+fill:rgb\(0,0,255\)[^>]*>a</);
   assert.match(r.svg, /matrix\(10 0 0 10 18 -22\)[^>]*>b</);
 });
+
+// ASCII85 of bytes, for inline image data
+const a85 = (buf) => {
+  let out = '';
+  for (let k = 0; k < buf.length; k += 4) {
+    const n = Math.min(4, buf.length - k);
+    let v = 0;
+    for (let q = 0; q < 4; q++) v = v * 256 + (q < n ? buf[k + q] : 0);
+    if (n === 4 && v === 0) { out += 'z'; continue; }
+    const d = [];
+    for (let q = 0; q < 5; q++) { d.unshift(String.fromCharCode(33 + (v % 85))); v = Math.floor(v / 85); }
+    out += d.join('').slice(0, n + 1);
+  }
+  return out + '~>';
+};
+
+test('FlateDecode image data, and an image with a 1-bit mask interleaved by rows (ImageType 3)', () => {
+  // 4 × 2 grey picture; each row: 1 mask byte, then 4 grey bytes. Only the left half is shown.
+  const rows = Buffer.from([0xc0, 0, 80, 160, 255, 0xc0, 255, 160, 80, 0]);
+  for (const level of [0, 9]) {
+    const data = a85(zlib.deflateSync(rows, { level }));
+    const r = Eps.toSvg(`%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 40 20
+40 20 scale
+/f currentfile /ASCII85Decode filter def
+/DeviceGray setcolorspace
+<< /ImageType 3 /InterleaveType 2
+  /DataDict << /ImageType 1 /Width 4 /Height 2 /BitsPerComponent 8 /Decode [0 1]
+    /DataSource f /FlateDecode filter /ImageMatrix [4 0 0 -2 0 2] >>
+  /MaskDict << /ImageType 1 /Width 4 /Height 2 /BitsPerComponent 1 /Decode [1 0] /ImageMatrix [4 0 0 -2 0 2] >>
+>> image
+${data}
+0 0 moveto 1 1 lineto stroke
+`);
+    assert.ok(r && !r.partial, 'drawn in full');
+    const png = Buffer.from(/href="data:image\/png;base64,([^"]+)"/.exec(r.svg)[1], 'base64');
+    // the stored (uncompressed) PNG rows: filter byte, then RGBA
+    const raw = zlib.inflateSync(png.subarray(png.indexOf('IDAT') + 4));
+    const px = (x, y) => [...raw.subarray(y * 17 + 1 + x * 4, y * 17 + 5 + x * 4)];
+    assert.deepEqual(px(1, 0), [80, 80, 80, 255]);
+    assert.deepEqual(px(2, 0), [160, 160, 160, 0], 'masked out');
+    assert.deepEqual(px(0, 1), [255, 255, 255, 255]);
+    assert.match(r.svg, /<path/, 'the program goes on after the data');
+  }
+});
+
+test('ImageMagick DirectClass pictures are read without running the per-pixel procedure', () => {
+  const r = Eps.toSvg(`%!PS-Adobe-3.0 EPSF-3.0
+%%Creator: (ImageMagick)
+%%BoundingBox: 0 0 3 2
+%%BeginProlog
+/DirectClassImage { 1 1 1 { pop } for } bind def
+/DisplayImage { gsave currentfile 512 string readline pop pop grestore } bind def
+%%EndProlog
+DisplayImage
+0 0
+3 2
+12.000000
+3 2
+0
+0
+FF000000FF000000FF
+FFFFFF000000808080
+end
+%%EOF
+`);
+  assert.ok(r && !r.partial);
+  const png = Buffer.from(/href="data:image\/png;base64,([^"]+)"/.exec(r.svg)[1], 'base64');
+  const raw = zlib.inflateSync(png.subarray(png.indexOf('IDAT') + 4));
+  assert.deepEqual([...raw.subarray(1, 13)], [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
+  assert.match(r.svg, /width="3" height="2"/);
+});

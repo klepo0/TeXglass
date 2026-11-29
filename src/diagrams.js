@@ -469,7 +469,11 @@
           const sz = /^(width|height):([\d.]+)em$/.exec((img.getAttribute('style') || '').trim().replace(/;$/, ''));
           if (sz) img.style[sz[1]] = `${f2(parseFloat(sz[2]) * em)}px`;
           e.classList.add('tikz-under');
-          if (!img.complete) img.addEventListener('load', () => { seen.delete(wrap); layout(wrap); }, { once: true });
+          // also when the picture is swapped later (a PDF figure drawn by pdf.js)
+          if (!img.tgRelayout) {
+            img.tgRelayout = true;
+            img.addEventListener('load', () => { seen.delete(wrap); layout(wrap); });
+          }
         }
         if (n.tw) { e.style.width = `${n.tw * S}px`; e.classList.add('tikz-multi'); } else if (n.multi) e.classList.add('tikz-multi');
         if (n.col) e.style.color = n.col;
@@ -659,6 +663,22 @@
         if (P.dash.includes(0)) style += ';stroke-linecap:round';
       }
       const clip = P.clip !== undefined && clips[P.clip] ? `url(#${uid}c${P.clip})` : null;
+      if (P.sh && P.fill) {
+        // a TikZ shading: a gradient over the path's box
+        const id = `${uid}g${patterns++}`;
+        let grad;
+        if (P.sh.k === 'radial') {
+          // a ball is lit from the upper left
+          grad = def(el('radialGradient', P.sh.ball ? { id, cx: '0.5', cy: '0.5', r: '0.6', fx: '0.35', fy: '0.3' } : { id }));
+        } else {
+          const a = ((P.sh.angle || 0) * Math.PI) / 180;
+          const dx = Math.cos(a) / 2;
+          const dy = -Math.sin(a) / 2;
+          grad = def(el('linearGradient', { id, x1: f2(0.5 - dx), y1: f2(0.5 - dy), x2: f2(0.5 + dx), y2: f2(0.5 + dy) }));
+        }
+        P.sh.stops.forEach((c, k) => grad.appendChild(el('stop', { offset: f2(k / (P.sh.stops.length - 1)), style: `stop-color:${c}` })));
+        style = style.replace(/;fill:[^;]*/, `;fill:url(#${id})`);
+      }
       if (P.pat) {
         // hatching from the patterns library, about 3pt apart
         const id = `${uid}p${patterns++}`;

@@ -1390,3 +1390,47 @@ test('\\verb* takes a letter delimiter; \\\\ before the text verb stays a row br
   assert.deepEqual(mathErrors(rows), []);
   assert.match(rows, /<mtr>(?:(?!<mtr>)[\s\S])*<mtr>(?:(?!<mtr>)[\s\S])*<mtr>/); // three rows
 });
+
+test('blkarray: blocks with bracket columns become one array with tall brackets', () => {
+  const { html } = plain(String.raw`\[\begin{blockarray}{ccc} & a & b \\ \begin{block}{c(cc)} x & 1 & 2 \\ y & 3 & 4 \\ \end{block} \end{blockarray}\]`);
+  const tex = /\[D:([^\]]*\])*[^\]]*\]/.exec(html)[0];
+  assert.match(tex, /\\begin\{array\}\{ccccc\}/);
+  assert.match(tex, /\\left\(\\rule/);
+  assert.match(tex, /\\right\)/);
+  assert.doesNotMatch(tex, /blockarray|\\begin\{block\}/);
+  assert.equal(realMath(String.raw`\[\begin{blockarray}{ccc} & a & b \\ \begin{block}{c(cc)} x & 1 & 2 \\ y & 3 & 4 \\ \end{block} \end{blockarray}\]`).html.includes('katex-error'), false);
+});
+
+test('the picture environment: lines, circles and text placed with \\put, sized by \\unitlength', () => {
+  const { html } = plain(String.raw`\setlength{\unitlength}{2pt}\begin{picture}(20,10)\put(0,0){\line(1,0){20}}\put(5,5){\circle{4}}\multiput(0,10)(5,0){3}{\vector(0,-1){2}}\put(2,2){Hi}\end{picture}`);
+  assert.match(html, /tg-tikz/);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const m = JSON.parse(/data-tikz="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+  assert.equal(m.paths.filter((p) => p.head && p.head !== 'none').length, 3, 'three arrows');
+  assert.equal(m.nodes.length, 1);
+  assert.match(html, /Hi/);
+  // the declared box, 20 × 10 units of 2pt, is the picture's size
+  assert.ok(Math.abs(m.bbox[2] - 40 / 28.4528) < 0.01 && Math.abs(m.bbox[3] - 20 / 28.4528) < 0.01, JSON.stringify(m.bbox));
+});
+
+test('\\count and \\loop … \\repeat in formulas repeat their body', () => {
+  const html = realMath(String.raw`$\count1=0 \loop\ifnum\count1<3 x\advance\count1 by 1 \repeat$`).html;
+  assert.ok(visible(html).includes(visible(handMath('xxx'))), html);
+});
+
+test('a list started inside an unclosed $ ends the formula there, as TeX recovers', () => {
+  const t = text(plain(String.raw`Text $a+b. \begin{itemize}\item one\end{itemize}`).html);
+  assert.match(t, /\[I:a\+b\.\]/);
+  assert.match(t, /one/);
+});
+
+test('\\count registers belong to one document: separate renders do not share them', () => {
+  const loop = String.raw`$\loop\ifnum\count1<3 x\advance\count1 by1\repeat$`;
+  const before = visible(realMath(loop).html);
+  realMath(String.raw`$\count1=2$`);
+  assert.equal(visible(realMath(loop).html), before, 'an assignment in another document does not leak');
+  assert.ok(before.includes(visible(handMath('xxx'))));
+  // within one document the register carries over from formula to formula
+  assert.ok(visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('x'))));
+  assert.ok(!visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('xx'))));
+});
