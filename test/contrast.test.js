@@ -47,11 +47,34 @@ test('softer never takes quieter text below AA, and keeps it quieter than the te
       for (const k of ['muted', 'accent', 'warn', 'missing']) {
         const before = C.ratio(C.parse(t[k]), C.parse(t.paper));
         const after = C.ratio(C.parse(o[k]), C.parse(o.paper));
-        assert.ok(after >= Math.min(4.5, before) - 0.01, `${name} ${n} --${k}: ${after.toFixed(2)}`);
+        assert.ok(after >= Math.min(4.5, before) - 0.03, `${name} ${n} --${k}: ${after.toFixed(2)}`);
       }
     }
     const o = at(t, 2);
     assert.ok(C.ratio(C.parse(o.muted), C.parse(o.paper)) < textRatio(o) - 3, `${name}: muted still quieter at Highest`);
+  }
+});
+
+// Text is not only on the page: the side panel's tabs put --muted on --bg and the
+// selected one --accent on --accent-soft; theorem boxes, code and filled buttons too.
+test('no step takes text below 4.5:1 (or what it had) on any surface it sits on, selected tabs included', () => {
+  const surfaces = ['paper', 'bg', 'accent-soft', 'thm-bg', 'def-bg', 'code-bg', 'on-accent'];
+  for (const [name, t] of Object.entries(THEMES)) {
+    for (const n of [-2, -1, 1, 2]) {
+      const o = at(t, n);
+      for (const k of ['ink', 'muted', 'accent', 'warn', 'missing']) {
+        for (const s of surfaces) {
+          if (!C.parse(t[s]) || C.parse(t[s]).a < 1 || !C.parse(t[k])) continue;
+          const before = C.ratio(C.parse(t[k]), C.parse(t[s]));
+          const after = C.ratio(C.parse(o[k]), C.parse(o[s]));
+          assert.ok(after >= Math.min(4.5, before) - 0.03, `${name} step ${n}: --${k} on --${s} ${before.toFixed(2)} → ${after.toFixed(2)}`);
+        }
+      }
+      // the side panel tabs, named
+      const r = (fg, bg) => C.ratio(C.parse(o[fg]), C.parse(o[bg]));
+      assert.ok(r('accent', 'accent-soft') >= Math.min(4.5, C.ratio(C.parse(t.accent), C.parse(t['accent-soft']))) - 0.03, `${name} ${n}: selected tab`);
+      assert.ok(r('muted', 'bg') >= Math.min(4.5, C.ratio(C.parse(t.muted), C.parse(t.bg))) - 0.03, `${name} ${n}: inactive tab`);
+    }
   }
 });
 

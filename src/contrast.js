@@ -8,8 +8,9 @@
  *           the page towards white or black, rules a little towards the text, and
  *           figures are no longer dimmed in the dark theme;
  *   softer: text and accents towards the page, the page a little towards the text,
- *           rules towards the page. Text never drops below 4.5:1 for softening
- *           (or below what it had, if that was less).
+ *           rules towards the page. Text never drops below 4.5:1 against any surface it
+ *           sits on (the page, the side panel, a selected tab, a theorem box, a filled
+ *           button), or below what it had there, if that was less.
  * Tinted boxes (theorems, code, buttons) move with the page, so they stay told apart.
  * Only the screen changes: printing keeps its own black on white.
  *
@@ -64,6 +65,8 @@
   const SURFACE = ['bg', 'desk', 'toolbar', 'thm-bg', 'def-bg', 'code-bg', 'accent-soft', 'flash',
     'rp-skimmed-bg', 'rp-read-bg', 'rp-understood-bg'];
   const LINE = ['rule', 'grid', 'margin-line'];
+  // Surfaces that text is drawn on, for the contrast floor.
+  const TEXT_ON = ['paper', 'sheet', 'bg', 'desk', 'thm-bg', 'def-bg', 'code-bg', 'accent-soft', 'on-accent'];
   const TOKENS = [...FG, ...PAGE, ...SURFACE, ...LINE, 'on-accent'];
 
   // --- colours -------------------------------------------------------------------------
@@ -136,37 +139,38 @@
     const newPaper = mix(paper, pageTo, step.page);
     const shift = { r: newPaper.r - paper.r, g: newPaper.g - paper.g, b: newPaper.b - paper.b };
     const moved = (v) => ({ r: clamp(v.r + shift.r), g: clamp(v.g + shift.g), b: clamp(v.b + shift.b), a: v.a });
-    for (const k of PAGE) if (c[k]) out[k] = css(mix(c[k], pageTo, step.page));
-    for (const k of SURFACE) if (c[k]) out[k] = css(moved(c[k]));
-    // text
+    const after = {}; // each surface, as it will be
+    for (const k of PAGE) if (c[k]) after[k] = mix(c[k], pageTo, step.page);
+    for (const k of SURFACE) if (c[k]) after[k] = moved(c[k]);
+    if (c['on-accent']) after['on-accent'] = up ? mix(c['on-accent'], dark ? black : white, step.page) : c['on-accent'];
+    for (const k of Object.keys(after)) out[k] = css(after[k]);
+    // text: checked against every surface text sits on (the page, the side panel's
+    // background, a selected tab's tint, theorem and code boxes, filled buttons)
+    const under = TEXT_ON.filter((k) => after[k] && c[k].a >= 1);
     for (const k of FG) {
       const v = c[k];
       if (!v) continue;
-      if (up) {
-        out[k] = css(mix(v, dark ? white : black, FULL.has(k) ? step.fg : step.fg * 0.6));
-      } else {
-        // towards the page, but never below 4.5:1 (or what it had, if less)
-        const floor = Math.min(4.5, ratio(v, paper)) + 0.05; // a little over, for rounding to #rrggbb
-        let t = step.fg;
-        let w = mix(v, newPaper, t);
-        if (ratio(w, newPaper) < floor) {
-          // as far towards the page as the floor allows; if the softer page alone takes it
-          // under, a touch away from the page instead
-          const towards = ratio(v, newPaper) >= floor;
-          const to = towards ? newPaper : (dark ? white : black);
-          let lo = towards ? 0 : 1; // lo always passes
-          let hi = towards ? t : 0;
-          for (let i = 0; i < 20; i++) {
-            const mid = (lo + hi) / 2;
-            if (ratio(mix(v, to, mid), newPaper) >= floor) lo = mid; else hi = mid;
-          }
-          w = mix(v, to, lo);
+      const want = under.map((s) => [after[s], Math.min(4.55, ratio(v, c[s]))]); // never below 4.5:1, or what it had
+      const ok = (w) => want.every(([bg, floor]) => ratio(w, bg) >= floor);
+      const to = up ? (dark ? white : black) : newPaper;
+      const t = up ? (FULL.has(k) ? step.fg : step.fg * 0.6) : step.fg;
+      let w = mix(v, to, t);
+      if (!ok(w)) {
+        // as far as the floors allow; if the moved surfaces alone take it under, a touch
+        // away from the page instead
+        const towards = ok(v);
+        const dest = towards ? to : (dark ? white : black);
+        let lo = towards ? 0 : 1; // lo passes (or is the most there is)
+        let hi = towards ? t : 0;
+        for (let i = 0; i < 20; i++) {
+          const mid = (lo + hi) / 2;
+          if (ok(mix(v, dest, mid))) lo = mid; else hi = mid;
         }
-        out[k] = css(w);
+        w = mix(v, dest, lo);
       }
+      out[k] = css(w);
     }
     for (const k of LINE) if (c[k]) out[k] = css(mix(c[k], up ? ink : paper, FAINT.has(k) && up ? step.line * 0.3 : step.line));
-    if (c['on-accent'] && up) out['on-accent'] = css(mix(c['on-accent'], dark ? black : white, step.page));
     if (up) out['img-filter'] = 'none';
     return out;
   }
