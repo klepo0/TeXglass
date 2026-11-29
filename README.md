@@ -53,7 +53,7 @@
 
 | | How | Best for |
 | --- | --- | --- |
-| **[Web viewer](https://klepo0.github.io/TeXglass/)** | Open the link. Search arXiv, paste an arXiv or GitHub link, or drop a `.tex` file. | Reading papers in any browser |
+| **[Web viewer](https://klepo0.github.io/TeXglass/)** | Open the link. Search arXiv, paste an arXiv or GitHub link (or type `gh owner/repo`), or open a `.tex` file, folder, `.zip` or `.tar.gz`. | Reading papers in any browser |
 | **[VS Code extension](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)** | `ext install klepo1.texglass`, open a `.tex` file, press **Ctrl+K V**. Also on [Open VSX](https://open-vsx.org/extension/klepo1/texglass). | Writing LaTeX with a live preview |
 | **[Home Screen app](docs/GUIDE.md#on-phones-and-tablets)** | On a phone or tablet, open the [web viewer](https://klepo0.github.io/TeXglass/), then Share → **Add to Home Screen** (iPhone, iPad) or **Install TeXglass as an app** in the **…** menu (Android). | Reading on the go, offline too |
 | **[arXiv browser extension](browser/README.md)** | For **Chrome, Edge and Firefox**. Download the zips from the [latest release](https://github.com/klepo0/TeXglass/releases/latest) and follow the install steps. | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
@@ -71,7 +71,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Hover previews** of references, footnotes, citations (with the cited paper's abstract) and cited theorems.
 - **Go to** any theorem, equation or section by number, and **Back** to where you were after any jump.
 - **Contents** that follows you, folding sections and proofs, search, zoom, a text width you drag, light and dark.
-- **Open anything**: arXiv search, GitHub repositories, OpenAI's math preprints, or local files and folders.
+- **Open anything**: arXiv search, GitHub repositories, OpenAI's math preprints, or local files, folders and `.zip` / `.tar.gz` archives.
 
 ### Understand
 

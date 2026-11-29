@@ -1194,20 +1194,44 @@
 
   const Local = window.TeXglassLocal;
   const LATEX_TYPES = [{ description: 'LaTeX or TeXmark', accept: { 'text/x-tex': ['.tex', '.ltx', '.latex', '.tmd'] } }];
+  const ARCHIVE_TYPES = [{ description: 'Zipped or tarred LaTeX sources', accept: { 'application/zip': ['.zip'], 'application/gzip': ['.gz', '.tgz'], 'application/x-tar': ['.tar'] } }];
+  const isArchive = (name) => !!(Local && Local.isArchive && Local.isArchive(name));
 
-  async function openWithPicker() {
+  /** Pick a .tex file (or several, or an archive); `archives` picks only .zip / .tar.gz files. */
+  async function openWithPicker(archives) {
+    archives = archives === true;
+    const input = (archives && $('archive-input')) || $('file-input');
     // The picker is not allowed inside an embedded frame; use the plain file input there.
     if (window.showOpenFilePicker && !inFrame) {
       try {
-        const handles = await window.showOpenFilePicker({ types: LATEX_TYPES, multiple: !!Local });
-        if (handles.length === 1) await openHandle(handles[0]);
+        const types = archives ? ARCHIVE_TYPES : Local && Local.isArchive ? LATEX_TYPES.concat(ARCHIVE_TYPES) : LATEX_TYPES;
+        const handles = await window.showOpenFilePicker({ types, multiple: !archives && !!Local, id: 'texglass-open' });
+        if (handles.length === 1 && !isArchive(handles[0].name)) await openHandle(handles[0]);
         else await openFiles(await Promise.all(handles.map((h) => h.getFile())));
       } catch (e) {
-        if (e.name !== 'AbortError') $('file-input').click();
+        if (e.name !== 'AbortError') input.click();
       }
     } else {
-      $('file-input').click();
+      input.click();
     }
+  }
+  const openArchivePicker = () => openWithPicker(true);
+
+  /** Open a .zip, .tar or .tar.gz of a document's folder. */
+  async function openArchive(file) {
+    showStatus(`Unpacking ${file.name}…`);
+    let raw;
+    try {
+      raw = await Local.readArchive(file);
+    } catch (e) {
+      flashStatus('Could not open the archive: ' + (e.message || e.name));
+      return false;
+    }
+    if (!Object.keys(raw).some((p) => Local.isText(p))) {
+      flashStatus(`${file.name} has no .tex file in it`);
+      return false;
+    }
+    return openRaw(raw, file.name);
   }
 
   /**
@@ -1258,6 +1282,8 @@
   /** Several files (from a picker or an input): one .tex file opens alone, more as a folder. */
   async function openFiles(files) {
     files = Array.from(files);
+    const archive = files.find((f) => isArchive(f.name));
+    if (archive) return openArchive(archive);
     const tex = files.filter((f) => /\.(tex|ltx|latex|tmd)$/i.test(f.name));
     if (files.length === 1 || !Local || (tex.length === 1 && files.length === 1)) return openFile(files[0]);
     showStatus('Reading the files…');
@@ -1438,10 +1464,12 @@
     const closeLocal = () => (localDialog.open && localDialog.close ? localDialog.close() : localDialog.removeAttribute('open'));
     $('local-file').addEventListener('click', () => { closeLocal(); openWithPicker(); });
     $('local-folder').addEventListener('click', () => { closeLocal(); openFolder(); });
+    const zip = $('local-archive');
+    if (zip) zip.addEventListener('click', () => { closeLocal(); openArchivePicker(); });
     $('local-cancel').addEventListener('click', closeLocal);
     localDialog.addEventListener('click', (e) => { if (e.target === localDialog) closeLocal(); });
   }
-  for (const [id, fn] of [['arxiv-local-file', openWithPicker], ['arxiv-local-folder', openFolder]]) {
+  for (const [id, fn] of [['arxiv-local-file', openWithPicker], ['arxiv-local-folder', openFolder], ['arxiv-local-archive', openArchivePicker]]) {
     const el = $(id);
     if (el) el.addEventListener('click', () => {
       if (arxivDialog && arxivDialog.open) arxivDialog.close();
@@ -3012,10 +3040,13 @@
     hidePopover();
   });
   $('print').addEventListener('click', () => window.print());
-  $('file-input').addEventListener('change', (e) => {
-    if (e.target.files.length) openFiles(e.target.files);
-    e.target.value = '';
-  });
+  for (const id of ['file-input', 'archive-input']) {
+    const el = $(id);
+    if (el) el.addEventListener('change', (e) => {
+      if (e.target.files.length) openFiles(e.target.files);
+      e.target.value = '';
+    });
+  }
   const folderInput = $('folder-input');
   if (folderInput) folderInput.addEventListener('change', async (e) => {
     const files = Array.from(e.target.files);
@@ -3069,6 +3100,8 @@
       return;
     }
     const item = items[0];
+    const dropped = e.dataTransfer.files[0];
+    if (dropped && isArchive(dropped.name)) return openArchive(dropped);
     if (item && item.getAsFileSystemHandle && !inFrame) {
       try {
         const handle = await item.getAsFileSystemHandle();
@@ -3076,7 +3109,7 @@
       } catch (err) { /* fall back to a plain file */ }
     }
     const file = e.dataTransfer.files[0];
-    if (file) openFile(file);
+    if (file) openFiles([file]);
   });
 
   window.addEventListener('keydown', (e) => {
@@ -4025,7 +4058,8 @@
    */
   function classifyQuery(v) {
     const gh = window.TeXglassGitHub;
-    const m = /^github(?:[:\s]+|$)([\s\S]*)$/i.exec(v);
+    // "github …" or its short form "gh …" / "gh:owner/repo": open owner/repo (or a link), else search GitHub.
+    const m = /^(?:github|gh)(?:[:\s]+|$)([\s\S]*)$/i.exec(v);
     if (m) {
       const rest = m[1].trim();
       if (gh && rest.includes('/') && !/\s/.test(rest) && gh.parseUrl(rest)) return { kind: 'gh-open', value: rest };
@@ -4148,7 +4182,7 @@
     const run = ++searchRun;
     page = page || 1;
     if (!query) {
-      arxivSay('Type what to look for after github, e.g. github thesis template.', true);
+      arxivSay('Type what to look for after gh (or github), e.g. gh thesis template, or gh owner/repo to open one.', true);
       return;
     }
     if (page === 1) arxivResults.scrollTop = 0;

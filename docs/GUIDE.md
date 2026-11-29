@@ -852,19 +852,23 @@ install; after the first visit it opens and renders offline.
     OpenAlex and Semantic Scholar as fallbacks, since arXiv's own search can't
     be called from a web page), or paste an arXiv id or link; the source, the authors' own `.sty` files, the bibliography and
     figures (including `.eps` and `.pdf`) come along;
-  - type `github` and words to **search GitHub** for repositories with LaTeX,
-    or paste a link to a public file, folder or repository (`github
-    owner/repo` works too). For a folder or repository TeXglass finds the
+  - type `gh` (or `github`) and words to **search GitHub** for repositories
+    with LaTeX, or paste a link to a public file, folder or repository;
+    `gh owner/repo` or `gh:owner/repo` opens that repository directly. For a folder or repository TeXglass finds the
     main file; when GitHub's hourly limit for listing repositories without
     signing in has run out, or a very large repository (such as openai/math)
     is listed only in part, it looks at the files the README links to and the
     usual names (`main.tex`, `paper/main.tex`, …) instead;
-  - or pick a file or folder from this computer.
+  - or pick from this computer: **a .tex file**, **its folder**, or **a .zip
+    or .tar.gz** of it (also `.tar`, `.tgz`, or a single gzipped `.tex`, such
+    as arXiv's source download or Overleaf's *Download as source*). An archive
+    is unpacked in the page, nothing is uploaded.
 - <kbd>Ctrl+O</kbd> opens a `.tex` file (or a [TeXmark](#texmark-latex-without-the-preamble)
   `.tmd` file); <kbd>Ctrl+Shift+O</kbd> (or Shift+click
   **Open**) a folder, so its `\input` files, local packages, bibliography and
   figures come too. Several files at once work as well, and so does dropping
-  a file or folder on the page. TeXglass finds the main file. In Chrome and
+  a file, folder or `.zip` / `.tar.gz` on the page; <kbd>Ctrl+O</kbd> can pick an
+  archive too. TeXglass finds the main file. In Chrome and
   Edge a folder chosen this way re-renders when you save any of its files.
 - **OAI preprints…** (at the top of the **…** menu) lists the manuscripts in
   [openai/math](https://github.com/openai/math), searchable and filtered by
