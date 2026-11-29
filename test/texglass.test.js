@@ -1423,3 +1423,14 @@ test('a list started inside an unclosed $ ends the formula there, as TeX recover
   assert.match(t, /\[I:a\+b\.\]/);
   assert.match(t, /one/);
 });
+
+test('\\count registers belong to one document: separate renders do not share them', () => {
+  const loop = String.raw`$\loop\ifnum\count1<3 x\advance\count1 by1\repeat$`;
+  const before = visible(realMath(loop).html);
+  realMath(String.raw`$\count1=2$`);
+  assert.equal(visible(realMath(loop).html), before, 'an assignment in another document does not leak');
+  assert.ok(before.includes(visible(handMath('xxx'))));
+  // within one document the register carries over from formula to formula
+  assert.ok(visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('x'))));
+  assert.ok(!visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('xx'))));
+});

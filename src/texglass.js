@@ -691,49 +691,54 @@
   // Plain TeX counting loops in a paper's macros, as in an arrow drawn #1 dashes
   // long: \count255=0 \loop \relbar \advance\count255 by1 \ifnum\count255<#1\repeat.
   // KaTeX has no registers or loops, so the loop is run here and its maths written out.
-  const COUNTS = {};
-  const register = (ctx) => {
-    // \count255 (a register number) as its name
-    let n = '';
-    while (/^[0-9]$/.test(peekText(ctx))) n += ctx.popToken().text;
-    return n;
-  };
-  const number = (ctx) => {
-    let sign = 1;
-    let n = '';
-    while (/^[-+]$/.test(peekText(ctx))) if (ctx.popToken().text === '-') sign = -sign;
-    while (/^[0-9]$/.test(ctx.future().text)) n += ctx.popToken().text;
-    return sign * (parseInt(n, 10) || 0);
-  };
-  MATH_MACROS['\\count'] = (ctx) => {
-    const r = register(ctx);
-    if (peekText(ctx) === '=') ctx.popToken();
-    COUNTS[r] = number(ctx);
-    return '';
-  };
-  MATH_MACROS['\\loop'] = (ctx) => {
-    const toks = [];
-    for (let t = ctx.popToken(); t.text !== '\\repeat' && t.text !== 'EOF'; t = ctx.popToken()) toks.push(t);
-    const body = tokText(toks.slice().reverse());
-    const test = /\\ifnum\s*(\\count\s*(\d+)|[+-]?\d+)\s*([<=>])\s*(\\count\s*(\d+)|[+-]?\d+)/.exec(body);
-    if (!test) return body;
-    const before = body.slice(0, test.index);
-    const after = body.slice(test.index + test[0].length);
-    const value = (whole, reg) => (reg !== undefined ? COUNTS[reg] || 0 : parseInt(whole, 10));
-    // \advance\count255 by1 changes the register and draws nothing
-    const step = (s) => s.replace(/(?:\\global\s*)?\\advance\s*\\count\s*(\d+)\s*(?:by)?\s*([+-]?\s*\d+)/g, (_, reg, by) => {
-      COUNTS[reg] = (COUNTS[reg] || 0) + parseInt(by.replace(/\s/g, ''), 10);
+  // The registers belong to one document (one Renderer): countMacros(counts) gives
+  // \count and \loop working on `counts`.
+  const countMacros = (counts) => {
+    const macros = {};
+    const register = (ctx) => {
+      // \count255 (a register number) as its name
+      let n = '';
+      while (/^[0-9]$/.test(peekText(ctx))) n += ctx.popToken().text;
+      return n;
+    };
+    const number = (ctx) => {
+      let sign = 1;
+      let n = '';
+      while (/^[-+]$/.test(peekText(ctx))) if (ctx.popToken().text === '-') sign = -sign;
+      while (/^[0-9]$/.test(ctx.future().text)) n += ctx.popToken().text;
+      return sign * (parseInt(n, 10) || 0);
+    };
+    macros['\\count'] = (ctx) => {
+      const r = register(ctx);
+      if (peekText(ctx) === '=') ctx.popToken();
+      counts[r] = number(ctx);
       return '';
-    });
-    let out = '';
-    for (let guard = 0; guard < 100; guard++) {
-      out += step(before);
-      const a = value(test[1], test[2]);
-      const b = value(test[4], test[5]);
-      if (!(test[3] === '<' ? a < b : test[3] === '>' ? a > b : a === b)) break;
-      out += step(after);
-    }
-    return out;
+    };
+    macros['\\loop'] = (ctx) => {
+      const toks = [];
+      for (let t = ctx.popToken(); t.text !== '\\repeat' && t.text !== 'EOF'; t = ctx.popToken()) toks.push(t);
+      const body = tokText(toks.slice().reverse());
+      const test = /\\ifnum\s*(\\count\s*(\d+)|[+-]?\d+)\s*([<=>])\s*(\\count\s*(\d+)|[+-]?\d+)/.exec(body);
+      if (!test) return body;
+      const before = body.slice(0, test.index);
+      const after = body.slice(test.index + test[0].length);
+      const value = (whole, reg) => (reg !== undefined ? counts[reg] || 0 : parseInt(whole, 10));
+      // \advance\count255 by1 changes the register and draws nothing
+      const step = (s) => s.replace(/(?:\\global\s*)?\\advance\s*\\count\s*(\d+)\s*(?:by)?\s*([+-]?\s*\d+)/g, (_, reg, by) => {
+        counts[reg] = (counts[reg] || 0) + parseInt(by.replace(/\s/g, ''), 10);
+        return '';
+      });
+      let out = '';
+      for (let guard = 0; guard < 100; guard++) {
+        out += step(before);
+        const a = value(test[1], test[2]);
+        const b = value(test[4], test[5]);
+        if (!(test[3] === '<' ? a < b : test[3] === '>' ? a > b : a === b)) break;
+        out += step(after);
+      }
+      return out;
+    };
+    return macros;
   };
 
   MATH_MACROS['\\resizebox'] = boxedMath(3);
@@ -2020,7 +2025,7 @@
 
     katexMacros(tex) {
       if (!this._katexMacros) {
-        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS);
+        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {})));
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
             '\\rTo': ['\\rightarrow', '\\xrightarrow'],
