@@ -1050,6 +1050,7 @@
         root.hand = m.hand;
         root.handMath = m.handMath;
         root.ink = m.ink;
+        root.inkTexture = m.inkTexture;
         break;
       }
       case 'print':
