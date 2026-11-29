@@ -359,8 +359,12 @@
       const before = userW;
       page.body.classList.add('tg-margin-resizing');
       // Dragged narrower than the narrowest margin, it folds away; back out, it opens again.
-      const move = (ev) => {
-        const want = width + start - ev.clientX;
+      // Pointer moves come faster than frames: lay the margin out at most once a frame.
+      let x = start;
+      let frame = 0;
+      const apply = () => {
+        frame = 0;
+        const want = width + start - x;
         if (want < FOLD_AT) {
           if (!collapsed) { collapsed = true; layout(); }
           return;
@@ -368,7 +372,12 @@
         collapsed = false;
         setUserW(want, false);
       };
+      const move = (ev) => {
+        x = ev.clientX;
+        if (!frame) frame = win.requestAnimationFrame(apply);
+      };
       const up = () => {
+        if (frame) { win.cancelAnimationFrame(frame); apply(); }
         grip.removeEventListener('pointermove', move);
         grip.removeEventListener('pointerup', up);
         grip.removeEventListener('pointercancel', up);

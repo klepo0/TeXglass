@@ -5090,9 +5090,17 @@
     if (!pinsView) { tabs.querySelector('[data-side-tab="pins"]').remove(); pinsBody.remove(); }
 
     // Stack the tabs when one row does not fit the panel.
+    // While the divider is dragged this runs every frame, so it only lays the
+    // row out again on its own when the panel grows past the width that last
+    // needed stacking (each check forces a layout of the whole page).
+    let stackedAt = 0; // the row's width when it last had to stack
     function fitTabs() {
-      tabs.classList.remove('side-tabs-stacked');
-      if (tabs.scrollWidth > tabs.clientWidth + 1) tabs.classList.add('side-tabs-stacked');
+      const w = tabs.clientWidth;
+      if (tabs.classList.contains('side-tabs-stacked')) {
+        if (w <= stackedAt) return;
+        tabs.classList.remove('side-tabs-stacked');
+      }
+      if (tabs.scrollWidth > w + 1) { tabs.classList.add('side-tabs-stacked'); stackedAt = w; }
       // the head's height, for what sticks under it (the Notation tab's "Used in …")
       o.pane.style.setProperty('--side-head-h', o.head.offsetHeight + 'px');
     }
@@ -5137,16 +5145,23 @@
     o.pane.after(grip);
     const MIN = 180;
     const maxWidth = () => Math.max(MIN, Math.round((doc.defaultView || window).innerWidth * 0.7));
+    let shown = null; // the width last set
     const setWidth = (w, save) => {
+      // on the panel itself, not on <body>: a custom property set on <body> makes
+      // the browser restyle the whole paper on every step of a drag
       if (w == null) {
-        doc.body.style.removeProperty('--side-width');
+        shown = null;
+        o.pane.style.removeProperty('--side-width');
         if (save && o.store) o.store.set('texglass:side-width', '');
         return;
       }
       w = Math.round(Math.min(maxWidth(), Math.max(MIN, w)));
-      doc.body.style.setProperty('--side-width', w + 'px');
+      if (w === shown) { if (save && o.store) o.store.set('texglass:side-width', String(w)); return; }
+      shown = w;
+      o.pane.style.setProperty('--side-width', w + 'px');
       grip.setAttribute('aria-valuenow', String(w));
-      fitTabs();
+      // mid-drag, the observer on the head (above) fits the tabs once the frame is laid out
+      if (!doc.body.classList.contains('side-resizing') || typeof win.ResizeObserver !== 'function') fitTabs();
       if (save && o.store) o.store.set('texglass:side-width', String(w));
     };
     const right = () => doc.body.classList.contains('toc-right');
@@ -5157,8 +5172,17 @@
       const start = e.clientX;
       const width = o.pane.getBoundingClientRect().width;
       doc.body.classList.add('side-resizing');
-      const move = (ev) => setWidth(width + (right() ? start - ev.clientX : ev.clientX - start), false);
+      // Pointer moves come faster than frames; set the width at most once a
+      // frame, so the paper beside the panel is laid out once per frame.
+      let x = start;
+      let frame = 0;
+      const apply = () => { frame = 0; setWidth(width + (right() ? start - x : x - start), false); };
+      const move = (ev) => {
+        x = ev.clientX;
+        if (!frame) frame = win.requestAnimationFrame(apply);
+      };
       const up = () => {
+        if (frame) { win.cancelAnimationFrame(frame); apply(); }
         grip.removeEventListener('pointermove', move);
         grip.removeEventListener('pointerup', up);
         grip.removeEventListener('pointercancel', up);

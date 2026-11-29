@@ -62,6 +62,8 @@ async function drag(page, side, dx) {
   await page.mouse.down();
   await page.mouse.move(g.x + 5 + dx, 300, { steps: 4 });
   await page.mouse.up();
+  // the width changes at most once a frame; the margin notes follow on the next one
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
 async function launch(t) {
