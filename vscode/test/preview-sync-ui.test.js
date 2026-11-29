@@ -143,6 +143,23 @@ test('scrolling with the editor lands on its line, and edits do not scroll the e
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll').length), 0, 'a re-render alone does not scroll the editor');
 
+    // A click (or a key) that does not scroll is not the reader scrolling: a
+    // redraw or the editor's scroll right after it must not move the editor.
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.mouse.click(300, 300);
+    await page.keyboard.press('Shift');
+    edits[39] = 'a click and then the paragraph above grows '.repeat(8);
+    await post(renderMessage(paper(edits)));
+    await page.waitForTimeout(100);
+    await post({ type: 'scroll-to', line: top + 3, file: 0 });
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll' && m.user)), [], 'a click is not a scroll by the reader');
+    // and a scroll made by the page itself, even right after a click, is not one either
+    await page.mouse.click(300, 300);
+    await page.evaluate(() => { document.getElementById('preview-pane').scrollTop += 300; });
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll' && m.user)), [], 'a scroll by the page after a click is not the reader\'s');
+
     // Scrolling the preview yourself still moves the editor, even right after
     // a redraw, and says it was the reader (so the extension lets it through).
     await page.evaluate(() => { window.__sent.length = 0; });
@@ -154,6 +171,12 @@ test('scrolling with the editor lands on its line, and edits do not scroll the e
     const mine = await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll'));
     assert.ok(mine.length > 0, 'scrolling the preview moves the editor');
     assert.ok(mine.every((m) => m.user === true), 'as the reader\'s scroll');
+    // the scroll keys count too
+    await page.evaluate(() => { window.__sent.length = 0; document.getElementById('preview-pane').tabIndex = -1; document.getElementById('preview-pane').focus(); });
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(400);
+    const keyed = await page.evaluate(() => window.__sent.filter((m) => m.type === 'scroll'));
+    assert.ok(keyed.length > 0 && keyed.every((m) => m.user === true), 'Page Down scrolls as the reader');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

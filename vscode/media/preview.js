@@ -422,6 +422,7 @@
   let allAnchors = []; // every block with a source range
   let anchors = []; // those not hidden in a folded section
   let ignoreScrollUntil = 0;
+  let readerDone = () => {}; // (set below)
 
   const topOf = (el) => el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
 
@@ -472,7 +473,10 @@
       const y = lineY(line, file);
       if (y == null) return;
       const moved = Math.abs(pane.scrollTop - y) > 1;
-      if (moved) pane.scrollTop = y;
+      if (moved) {
+        readerDone();
+        pane.scrollTop = y;
+      }
       // (a jump to the cursor that was under way ends here: ignoring stops then too)
       ignoreScrollUntil = Math.max(ignoreScrollUntil === Infinity ? 0 : ignoreScrollUntil, Date.now() + 200);
       // the new heights show a frame or two later; stop once it has held for three
@@ -481,23 +485,39 @@
     };
     aim();
   }
-  // The reader scrolling the preview themselves (wheel, keys, touch, the
-  // scroll bar): that takes over from aiming, and their scrolls go to the
-  // editor even while the preview redraws (see the scroll listener below).
-  let userAt = 0;
+  // The reader scrolling the preview themselves (wheel, scroll keys, a touch
+  // swipe, dragging the scroll bar): that takes over from aiming, and their
+  // scrolls go to the editor even while the preview redraws (see the scroll
+  // listener below). A click or a key that does not scroll counts for nothing,
+  // and the preview moving itself (scrollToLine, showLine) clears it (readerDone).
+  let userUntil = 0;
   let userHeld = false;
-  const byReader = () => userHeld || Date.now() - userAt < 800;
-  for (const type of ['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown']) {
-    pane.addEventListener(type, () => {
-      userAt = Date.now();
-      if (type === 'mousedown' || type === 'touchstart') userHeld = true;
-      cancelAnimationFrame(aimFrame);
-      aimFrame = 0;
-    }, { passive: true });
-  }
-  for (const type of ['mouseup', 'touchend', 'touchcancel']) {
-    window.addEventListener(type, () => { if (userHeld) { userHeld = false; userAt = Date.now(); } }, { passive: true });
-  }
+  const byReader = () => userHeld || Date.now() < userUntil;
+  const readerScrolls = (ms) => {
+    userUntil = Date.now() + ms;
+    cancelAnimationFrame(aimFrame);
+    aimFrame = 0;
+  };
+  readerDone = () => { userUntil = 0; userHeld = false; scrollByReader = false; };
+  const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+  pane.addEventListener('wheel', (e) => { if (e.deltaY) readerScrolls(400); }, { passive: true });
+  pane.addEventListener('touchmove', () => readerScrolls(800), { passive: true }); // a swipe glides on after the finger lifts
+  pane.addEventListener('keydown', (e) => {
+    if (!SCROLL_KEYS.has(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+    readerScrolls(600);
+  });
+  // only a press on the scroll bar itself (to the right of the content) drags the pane
+  pane.addEventListener('mousedown', (e) => {
+    if (e.target !== pane || e.offsetX < pane.clientWidth) return;
+    userHeld = true;
+    readerScrolls(400);
+  }, { passive: true });
+  window.addEventListener('mouseup', () => {
+    if (!userHeld) return;
+    userHeld = false;
+    userUntil = Date.now() + 200;
+  }, { passive: true });
 
   const allVisible = () => anchors;
 
@@ -549,6 +569,7 @@
         if (syncMark === mark) ignoreScrollUntil = Date.now() + 150;
       },
     });
+    readerDone();
     // The editor stays where it is: this scroll is not one to follow. (Set
     // after starting it, as starting it ends a jump that was under way.)
     ignoreScrollUntil = Infinity;
