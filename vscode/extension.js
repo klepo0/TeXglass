@@ -105,7 +105,6 @@ function fetchJson(url) {
     req.on('error', reject);
   });
 }
-const INK_FILTERS = require('./ink.js');
 
 /**
  * An arXiv paper's source, fetched from arxiv.org/src (shared/arxiv.js) and
@@ -457,7 +456,6 @@ function previewLook() {
     hand: pick(config.get('notes.handwriting', 'kalam'), ['kalam', 'caveat', 'patrick-hand', 'architects-daughter'], 'kalam'),
     handMath: config.get('notes.handwrittenMath', true) === false ? 'off' : 'on',
     ink: pick(config.get('notes.ink', 'ballpoint'), ['ballpoint', 'fountain', 'black'], 'ballpoint'),
-    inkTexture: config.get('notes.realisticInk', true) === false ? 'off' : 'on',
   };
 }
 
@@ -909,7 +907,7 @@ class Preview {
     ].join('; ');
     const look = previewLook();
     return `<!doctype html>
-<html lang="en" data-look="${look.look}" data-paper="${look.paper}" data-hand="${look.hand}" data-hand-math="${look.handMath}" data-ink="${look.ink}" data-ink-texture="${look.inkTexture}">
+<html lang="en" data-look="${look.look}" data-paper="${look.paper}" data-hand="${look.hand}" data-hand-math="${look.handMath}" data-ink="${look.ink}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
@@ -920,7 +918,6 @@ class Preview {
 <link rel="stylesheet" href="${res('media', 'notes.css')}">
 </head>
 <body>
-${INK_FILTERS}
 <main class="panes"><nav class="toc-pane" id="toc-pane" aria-label="Table of contents" hidden><div class="toc-pane-head"><div class="toc-pane-title">Contents</div><button id="toc-side" class="toc-side" type="button" aria-label="Move the contents to the right" title="Move the contents to the right"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg></button><button id="toc-close" class="toc-close" type="button" aria-label="Close the side panel" title="Close the side panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><ol id="toc-list" class="toc-list"></ol></nav><section class="pane" id="preview-pane"><article id="preview" class="document"></article></section></main>
 <div id="ref-popover" class="ref-popover" hidden></div>
 <div id="status" class="texglass-status" hidden></div>
@@ -1548,8 +1545,7 @@ function figureUrlFrom(outDir, file) {
  */
 /**
  * With the handwritten notes look on, what an exported or printed page needs
- * to keep it: the <html> attributes, notes.css with its fonts inside it, and
- * the ink filters (not for printing). Null with the standard look, or if the fonts cannot be read.
+ * to keep it: the <html> attributes and notes.css with its fonts inside it. Null with the standard look, or if the fonts cannot be read.
  */
 async function notesForExport(context, print) {
   const look = previewLook();
@@ -1562,10 +1558,8 @@ async function notesForExport(context, print) {
     await Promise.all(Array.from(fonts.keys(), async (n) => fonts.set(n, base64(await readExtensionFile(context, 'media', 'fonts', n)))));
     css = css.replace(/url\(fonts\/([\w-]+\.woff2)\)/g, (_, n) => `url(data:font/woff2;base64,${fonts.get(n)})`);
     return {
-      rootAttrs: { 'data-look': 'notes', 'data-paper': look.paper, 'data-hand': look.hand, 'data-hand-math': look.handMath, 'data-ink': look.ink, 'data-ink-texture': look.inkTexture },
+      rootAttrs: { 'data-look': 'notes', 'data-paper': look.paper, 'data-hand': look.hand, 'data-hand-math': look.handMath, 'data-ink': look.ink },
       extraCss: css,
-      // Printed ink is always flat (see notes.css), so a page made to print needs no filters.
-      bodyStart: look.inkTexture === 'on' && !print ? INK_FILTERS : '',
     };
   } catch (e) {
     return null;

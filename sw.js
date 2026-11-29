@@ -34,7 +34,6 @@ const PRECACHE = [
   'latex/AI-PROMPT.md',
   // the handwritten-notes look, shared with the VS Code extension (Kalam is the web viewer's hand)
   'vscode/media/notes.css',
-  'vscode/ink.js',
   ...['kalam-latin-400-normal', 'kalam-latin-ext-400-normal', 'kalam-latin-700-normal', 'kalam-latin-ext-700-normal']
     .map((f) => `vscode/media/fonts/${f}.woff2`),
   // TeXmark (.tmd files), Markdown that's secretly LaTeX

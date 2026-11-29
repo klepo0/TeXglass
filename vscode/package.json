@@ -818,16 +818,11 @@
           ],
           "enumDescriptions": [
             "Blue ballpoint.",
-            "Royal-blue fountain pen: wetter ink that pools and soaks into the paper.",
+            "Royal-blue fountain pen.",
             "Black ink."
           ],
           "default": "ballpoint",
           "description": "The pen of the handwritten notes look. In dark mode the notes are always chalk."
-        },
-        "texglass.notes.realisticInk": {
-          "type": "boolean",
-          "default": true,
-          "description": "In the handwritten notes look, give strokes real ink: slightly ragged edges, ink that thins and pools along a line, and a little bleed into the paper (dusty chalk in dark mode). Turn off for flat, crisp ink. Printing and PDFs always use flat ink."
         },
         "texglass.contentsPosition": {
           "type": "string",

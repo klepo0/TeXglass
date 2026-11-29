@@ -3758,10 +3758,9 @@
   // --- handwritten notes look ---------------------------------------------------
 
   // Notes on squared paper, or chalk on a board in the dark theme (vscode/media/notes.css,
-  // shared with the VS Code extension). The ink filters go in on first use.
+  // shared with the VS Code extension).
   const handButton = $('hand-toggle');
   function setHandwritten(on, save) {
-    if (on && window.TeXglassInk && !document.querySelector('.tg-ink-filters')) document.body.insertAdjacentHTML('afterbegin', window.TeXglassInk);
     if (on) rootEl.dataset.look = 'notes';
     else delete rootEl.dataset.look;
     handButton.setAttribute('aria-pressed', String(on));

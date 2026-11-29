@@ -226,26 +226,19 @@
 :root[data-look="notes"] .document .math-display { padding: 0.2em 0.35em 0.3em 0.2em; }
 
 /* --- ink ------------------------------------------------------------------
-   <html> data-ink picks the pen (ballpoint | fountain | black) and
-   data-ink-texture (on | off) whether strokes get real ink: ragged edges,
-   ink that pools and thins along a line, and a little bleed into the paper.
-   The SVG filters (#tg-ink-*) are inline in the preview's page. Each block
-   is filtered on its own so long documents stay quick to paint. */
+   <html> data-ink picks the pen colour (ballpoint | fountain | black).
+   Strokes are clean and flat: no ink texture, bleed or pooling. */
 
 :root[data-look="notes"][data-ink="fountain"] { --ink: #1f3fa3; --pen-red: #b52a2a; }
 :root[data-look="notes"][data-ink="black"] { --ink: #23211e; --pen-red: #b8332a; }
 :root[data-look="notes"][data-theme="dark"] { --ink: #eeece2; --pen-red: #ffb39e; }
 
-:root[data-look="notes"][data-ink-texture="on"] #preview.document > * { filter: url(#tg-ink-ballpoint); }
-:root[data-look="notes"][data-ink-texture="on"][data-ink="fountain"] #preview.document > * { filter: url(#tg-ink-fountain); }
-:root[data-look="notes"][data-ink-texture="on"][data-theme="dark"] #preview.document > * { filter: url(#tg-ink-chalk); }
 /* --- printing and PDF -----------------------------------------------------
    Printed notes keep their paper, hand and ink. The sheet colour fills each
    page (@page), and the grid or lines are the page's own background, which
    the browser repeats on every sheet within the margins and prints even with
    background graphics off (print-color-adjust). Always the light paper, even
-   from a dark preview. Ink always prints flat: the filters
-   would turn the text into large images that cannot be selected. */
+   from a dark preview. */
 @media print {
   @page { margin: 14mm 13mm 16mm; }
   /* Chromium paints an @page background over the whole sheet, margins too. */
@@ -298,5 +291,4 @@
     border-radius: 0;
     text-align: left;
   }
-  :root[data-look="notes"] #preview.document > * { filter: none !important; }
 }
