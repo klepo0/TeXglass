@@ -234,12 +234,12 @@ test('tikzpicture: unsupported pictures fall back to their source', () => {
   assert.match(partial, /data-tikz/);
 });
 
-test('colours follow the theme: black is the text colour and white the page', () => {
+test('colours follow the theme: black is the text colour, white the page, named colours a theme tint', () => {
   const { color } = Tikz._;
   assert.equal(color('black'), 'currentColor');
   assert.equal(color('white'), 'var(--paper, #fff)');
-  assert.equal(color('blue!20'), 'color-mix(in srgb, #2f6fdd 20%, var(--paper, #fff))');
-  assert.equal(color('red!50!black'), 'color-mix(in srgb, #e53935 50%, currentColor)');
+  assert.equal(color('blue!20'), 'color-mix(in srgb, var(--tg-blue, #2f6fdd) 20%, var(--paper, #fff))');
+  assert.equal(color('red!50!black'), 'color-mix(in srgb, var(--tg-red, #e53935) 50%, currentColor)');
   assert.match(color('gray'), /currentColor 50%/);
 });
 
@@ -284,9 +284,9 @@ test('tikzpicture: macros with arguments, and path macros defined before the pic
 \end{document}`);
   const [m] = models(html, 'data-tikz');
   assert.doesNotMatch(html, /tikz-note/);
-  assert.equal(m.paths.filter((p) => p.draw === '#e53935').length, 2);
+  assert.equal(m.paths.filter((p) => p.draw === 'var(--tg-red, #e53935)').length, 2);
   assert.deepEqual(m.paths[0].segs, [['M', [0, 0]], ['L', [3, 0]]]);
-  assert.deepEqual(m.paths.find((p) => p.draw === '#2f6fdd').segs, [['M', [0, 0]], ['L', [1, 2]]]);
+  assert.deepEqual(m.paths.find((p) => p.draw === 'var(--tg-blue, #2f6fdd)').segs, [['M', [0, 0]], ['L', [1, 2]]]);
   assert.deepEqual(m.bbox, [0, 0, 3, 2.035]);
 });
 
@@ -325,7 +325,7 @@ test('tikzpicture: font sizes, hatching patterns and braces', () => {
   assert.equal(m.nodes[0].scale, 0.8);
   assert.equal(m.nodes[1].scale, 0.45);
   assert.match(html, /data-k="1"><span[^>]*>\[I:0\]/); // the size command is gone
-  assert.deepEqual(m.paths[0].pat, { c: '#2f6fdd', k: 'north west lines' });
+  assert.deepEqual(m.paths[0].pat, { c: 'var(--tg-blue, #2f6fdd)', k: 'north west lines' });
   const brace = m.paths[1].segs;
   assert.equal(brace.length, 8);
   assert.deepEqual(brace[0], ['M', [0, 0]]);

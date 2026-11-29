@@ -793,7 +793,13 @@ Overleaf panel).
 
 - **Light and dark**: the moon button. It follows your system until you choose.
   VS Code: **TeXglass: Toggle Light/Dark Preview**, `texglass.previewTheme`
-  (`auto` follows VS Code).
+  (`auto` follows VS Code). The dark theme is made for long reading: warm
+  off-white text on an off-black page, a little below full contrast, with
+  muted links and highlights. Colours the paper sets (`\color{red}` in a
+  formula, a red or blue TikZ line) turn into softer tints that stay readable
+  on the dark page, and figures are dimmed slightly so a white background does
+  not glare (hover one to see it at full brightness). Printing and exports
+  keep the paper's own colours.
 - **Handwritten notes look**: the pen button beside it shows the paper as notes
   in ink on squared paper, or chalk on a board in the dark theme. Worked out
   only when you ask for it, so rendering is not slowed down. VS Code: **TeXglass:

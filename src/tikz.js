@@ -132,11 +132,15 @@
   // the page colour, so pictures follow the light/dark theme.
   // ---------------------------------------------------------------------------
 
-  const COLORS = {
-    black: 'currentColor', white: 'var(--paper, #fff)', red: '#e53935', green: '#2e9d3a', blue: '#2f6fdd',
-    cyan: '#17a2b8', magenta: '#d81b9b', yellow: '#e6b800', orange: '#f08c00', violet: '#7b3fbf',
-    purple: '#9c27b0', brown: '#8d5a3b', pink: '#f06292', teal: '#008080', olive: '#808000', lime: '#8bc34a',
+  // The basic names go through --tg-<name> (styles.css), which the dark theme
+  // sets to softer tints; without the stylesheet (EPUB) the fallback is used.
+  const BASIC = {
+    red: '#e53935', green: '#2e9d3a', blue: '#2f6fdd', cyan: '#17a2b8', magenta: '#d81b9b', yellow: '#e6b800',
+    orange: '#f08c00', violet: '#7b3fbf', purple: '#9c27b0', brown: '#8d5a3b', pink: '#f06292', teal: '#008080',
+    olive: '#808000', lime: '#8bc34a',
   };
+  const COLORS = { black: 'currentColor', white: 'var(--paper, #fff)' };
+  for (const [name, hex] of Object.entries(BASIC)) COLORS[name] = `var(--tg-${name}, ${hex})`;
   const GRAYS = { gray: 50, darkgray: 75, lightgray: 25 };
   // xcolor's dvipsnames (capitalised), common in hand-made symbol packages.
   Object.assign(COLORS, {

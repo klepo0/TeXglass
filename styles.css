@@ -37,76 +37,126 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #17181b;
-    --paper: #1e1f23;
-    --ink: #e6e4df;
-    --muted: #9a9aa2;
-    --rule: #34353b;
-    --accent: #8fb2f0;
-    --accent-soft: #23304a;
-    --on-accent: #10172a;
-    --thm-bg: #20242d;
-    --thm-border: #4f6894;
-    --def-border: #8a7646;
-    --def-bg: #25231d;
-    --warn: #f0a46c;
-    --missing: #ff7b7b;
-    --code-bg: #2a2b30;
-    --toolbar: #1e1f23ee;
-    --flash: #4a4320;
-    --hl-cmd: #8fb2f0;
-    --hl-env: #e0a3d8;
-    --hl-math: #8fd6a8;
-    --hl-math-bg: rgba(143, 214, 168, 0.08);
-    --hl-label: #f0a46c;
+    --bg: #191a1d;
+    --paper: #222327;
+    --ink: #d8d3c8;
+    --muted: #9b9994;
+    --rule: #37383d;
+    --accent: #8eaad8;
+    --accent-soft: #283244;
+    --on-accent: #13161f;
+    --thm-bg: #262930;
+    --thm-border: #4c5f84;
+    --def-border: #7d6d47;
+    --def-bg: #292721;
+    --warn: #dda27a;
+    --missing: #ec8c86;
+    --code-bg: #2c2d32;
+    --toolbar: #222327ee;
+    --flash: #4a4426;
+    --hl-cmd: #8eaad8;
+    --hl-env: #d2a5cc;
+    --hl-math: #92c9a5;
+    --hl-math-bg: rgba(146, 201, 165, 0.07);
+    --hl-label: #dda27a;
     --hl-comment: #7d7d85;
     --hl-punct: #8a8a92;
-    --hl-align: #ff8a80;
-    --rp-skimmed: #e0b057;
+    --hl-align: #ec8c86;
+    --rp-skimmed: #d3ab62;
     --rp-skimmed-bg: #3a3020;
-    --rp-read: #7fb0ec;
+    --rp-read: #85a9d8;
     --rp-read-bg: #1f3048;
-    --rp-understood: #74c995;
+    --rp-understood: #80bf98;
     --rp-understood-bg: #1d3a2a;
-    --rp-q: #ff8a80;
+    --rp-q: #ec8c86;
+    /* softer xcolor names for TikZ and \color in maths (src/tikz.js, below) */
+    --tg-red: #e8837c; --tg-green: #86c18f; --tg-blue: #8aa9e0; --tg-cyan: #7cc4cf; --tg-magenta: #d68ac4;
+    --tg-yellow: #d9c06a; --tg-orange: #e0a066; --tg-violet: #ad97dc; --tg-purple: #c08fd4; --tg-brown: #c09a7c;
+    --tg-pink: #e59ab6; --tg-teal: #6fbcb3; --tg-olive: #b5b36c; --tg-lime: #a8cf7a;
+    /* highlights: less glow on a dark page */
+    --tg-hl-yellow: rgba(222, 186, 70, 0.3);
+    --tg-hl-green: rgba(98, 180, 122, 0.28);
+    --tg-hl-pink: rgba(222, 110, 165, 0.26);
+    --tg-hl-blue: rgba(100, 145, 220, 0.3);
+    /* white-backed figures dimmed to the page; full brightness on hover */
+    --tg-img-filter: brightness(0.82);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #17181b;
-  --paper: #1e1f23;
-  --ink: #e6e4df;
-  --muted: #9a9aa2;
-  --rule: #34353b;
-  --accent: #8fb2f0;
-  --accent-soft: #23304a;
-  --on-accent: #10172a;
-  --thm-bg: #20242d;
-  --thm-border: #4f6894;
-  --def-border: #8a7646;
-  --def-bg: #25231d;
-  --warn: #f0a46c;
-  --missing: #ff7b7b;
-  --code-bg: #2a2b30;
-  --toolbar: #1e1f23ee;
-  --flash: #4a4320;
-  --hl-cmd: #8fb2f0;
-  --hl-env: #e0a3d8;
-  --hl-math: #8fd6a8;
-  --hl-math-bg: rgba(143, 214, 168, 0.08);
-  --hl-label: #f0a46c;
+  --bg: #191a1d;
+  --paper: #222327;
+  --ink: #d8d3c8;
+  --muted: #9b9994;
+  --rule: #37383d;
+  --accent: #8eaad8;
+  --accent-soft: #283244;
+  --on-accent: #13161f;
+  --thm-bg: #262930;
+  --thm-border: #4c5f84;
+  --def-border: #7d6d47;
+  --def-bg: #292721;
+  --warn: #dda27a;
+  --missing: #ec8c86;
+  --code-bg: #2c2d32;
+  --toolbar: #222327ee;
+  --flash: #4a4426;
+  --hl-cmd: #8eaad8;
+  --hl-env: #d2a5cc;
+  --hl-math: #92c9a5;
+  --hl-math-bg: rgba(146, 201, 165, 0.07);
+  --hl-label: #dda27a;
   --hl-comment: #7d7d85;
   --hl-punct: #8a8a92;
-  --hl-align: #ff8a80;
-  --rp-skimmed: #e0b057;
+  --hl-align: #ec8c86;
+  --rp-skimmed: #d3ab62;
   --rp-skimmed-bg: #3a3020;
-  --rp-read: #7fb0ec;
+  --rp-read: #85a9d8;
   --rp-read-bg: #1f3048;
-  --rp-understood: #74c995;
+  --rp-understood: #80bf98;
   --rp-understood-bg: #1d3a2a;
-  --rp-q: #ff8a80;
+  --rp-q: #ec8c86;
+  /* softer xcolor names for TikZ and \color in maths (src/tikz.js, below) */
+  --tg-red: #e8837c; --tg-green: #86c18f; --tg-blue: #8aa9e0; --tg-cyan: #7cc4cf; --tg-magenta: #d68ac4;
+  --tg-yellow: #d9c06a; --tg-orange: #e0a066; --tg-violet: #ad97dc; --tg-purple: #c08fd4; --tg-brown: #c09a7c;
+  --tg-pink: #e59ab6; --tg-teal: #6fbcb3; --tg-olive: #b5b36c; --tg-lime: #a8cf7a;
+  /* highlights: less glow on a dark page */
+  --tg-hl-yellow: rgba(222, 186, 70, 0.3);
+  --tg-hl-green: rgba(98, 180, 122, 0.28);
+  --tg-hl-pink: rgba(222, 110, 165, 0.26);
+  --tg-hl-blue: rgba(100, 145, 220, 0.3);
+  /* white-backed figures dimmed to the page; full brightness on hover */
+  --tg-img-filter: brightness(0.82);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   color-scheme: dark;
+}
+
+
+/* The dark theme, made for long reading: an off-black page, warm off-white text a
+   little below full contrast, and muted accents. Named colours from the paper
+   (\color{red} in maths, TikZ's red, blue, …) take the softer --tg-<name> tints
+   set above; with no tint set (the light theme) they keep their own colour. */
+.katex :is([style^="color:red;"], [style*=";color:red;"]) { color: var(--tg-red, red) !important; }
+.katex :is([style^="color:green;"], [style*=";color:green;"]) { color: var(--tg-green, green) !important; }
+.katex :is([style^="color:blue;"], [style*=";color:blue;"]) { color: var(--tg-blue, blue) !important; }
+.katex :is([style^="color:cyan;"], [style*=";color:cyan;"]) { color: var(--tg-cyan, cyan) !important; }
+.katex :is([style^="color:magenta;"], [style*=";color:magenta;"]) { color: var(--tg-magenta, magenta) !important; }
+.katex :is([style^="color:yellow;"], [style*=";color:yellow;"]) { color: var(--tg-yellow, yellow) !important; }
+.katex :is([style^="color:orange;"], [style*=";color:orange;"]) { color: var(--tg-orange, orange) !important; }
+.katex :is([style^="color:violet;"], [style*=";color:violet;"]) { color: var(--tg-violet, violet) !important; }
+.katex :is([style^="color:purple;"], [style*=";color:purple;"]) { color: var(--tg-purple, purple) !important; }
+.katex :is([style^="color:brown;"], [style*=";color:brown;"]) { color: var(--tg-brown, brown) !important; }
+.katex :is([style^="color:pink;"], [style*=";color:pink;"]) { color: var(--tg-pink, pink) !important; }
+.katex :is([style^="color:teal;"], [style*=";color:teal;"]) { color: var(--tg-teal, teal) !important; }
+.katex :is([style^="color:olive;"], [style*=";color:olive;"]) { color: var(--tg-olive, olive) !important; }
+.katex :is([style^="color:lime;"], [style*=";color:lime;"]) { color: var(--tg-lime, lime) !important; }
+@media screen {
+  img.graphic { filter: var(--tg-img-filter, none); transition: filter 0.2s; }
+  img.graphic:hover { filter: none; }
 }
 
 * { box-sizing: border-box; }
@@ -1579,6 +1629,22 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
     --accent: #000 !important;
     --missing: #c62828 !important;
     --code-bg: transparent !important;
+    /* the paper's own colours and undimmed figures, even from the dark theme */
+    --tg-red: initial !important;
+    --tg-green: initial !important;
+    --tg-blue: initial !important;
+    --tg-cyan: initial !important;
+    --tg-magenta: initial !important;
+    --tg-yellow: initial !important;
+    --tg-orange: initial !important;
+    --tg-violet: initial !important;
+    --tg-purple: initial !important;
+    --tg-brown: initial !important;
+    --tg-pink: initial !important;
+    --tg-teal: initial !important;
+    --tg-olive: initial !important;
+    --tg-lime: initial !important;
+    --tg-img-filter: none !important;
     color-scheme: light !important;
   }
 
@@ -1668,8 +1734,8 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
 
 /* todonotes \todo{…}: an inline author's note */
 .todo { font-size: 0.8em; background: #fff3b0; color: #5a4a00; border-radius: 3px; padding: 0 0.3em; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .todo { background: #4a4010; color: #f4e6a6; } }
-:root[data-theme="dark"] .todo { background: #4a4010; color: #f4e6a6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .todo { background: #3f3819; color: #e3d6a2; } }
+:root[data-theme="dark"] .todo { background: #3f3819; color: #e3d6a2; }
 
 /* ulem underlines and strike-outs */
 u.uuline { text-decoration-style: double; }
@@ -1691,6 +1757,19 @@ s.xout { text-decoration-thickness: 0.15em; }
 ::highlight(tg-hl-pink) { background-color: rgba(255, 95, 170, 0.3); }
 ::highlight(tg-hl-blue) { background-color: rgba(70, 150, 255, 0.3); }
 ::highlight(tg-hl-focus) { background-color: rgba(255, 140, 0, 0.45); }
+/* the dark theme: the same colours with less glow (as --tg-hl-* there) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) ::highlight(tg-hl-yellow) { background-color: rgba(222, 186, 70, 0.3); }
+  :root:not([data-theme="light"]) ::highlight(tg-hl-green) { background-color: rgba(98, 180, 122, 0.28); }
+  :root:not([data-theme="light"]) ::highlight(tg-hl-pink) { background-color: rgba(222, 110, 165, 0.26); }
+  :root:not([data-theme="light"]) ::highlight(tg-hl-blue) { background-color: rgba(100, 145, 220, 0.3); }
+  :root:not([data-theme="light"]) ::highlight(tg-hl-focus) { background-color: rgba(230, 140, 40, 0.34); }
+}
+:root[data-theme="dark"] ::highlight(tg-hl-yellow) { background-color: rgba(222, 186, 70, 0.3); }
+:root[data-theme="dark"] ::highlight(tg-hl-green) { background-color: rgba(98, 180, 122, 0.28); }
+:root[data-theme="dark"] ::highlight(tg-hl-pink) { background-color: rgba(222, 110, 165, 0.26); }
+:root[data-theme="dark"] ::highlight(tg-hl-blue) { background-color: rgba(100, 145, 220, 0.3); }
+:root[data-theme="dark"] ::highlight(tg-hl-focus) { background-color: rgba(230, 140, 40, 0.34); }
 
 /* Without the viewer's script (exported HTML, print): notes float right of the text. */
 .mnote-body {
@@ -1708,8 +1787,8 @@ s.xout { text-decoration-thickness: 0.15em; }
 .mnote-todo > .mnote-body {
   padding: 0.25em 0.45em;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--note-c, orange) 28%, var(--paper));
-  border-left: 3px solid var(--note-c, orange);
+  background: color-mix(in srgb, var(--note-c, var(--tg-orange, orange)) 28%, var(--paper));
+  border-left: 3px solid var(--note-c, var(--tg-orange, orange));
 }
 
 /* With it, the text makes room for a margin column and the notes go there. */
@@ -1727,7 +1806,7 @@ s.xout { text-decoration-thickness: 0.15em; }
   margin: 0 0.1em;
   border-radius: 50%;
   vertical-align: 0.4em;
-  background: var(--note-c, orange);
+  background: var(--note-c, var(--tg-orange, orange));
 }
 
 .tg-margin {
@@ -1925,7 +2004,7 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   opacity: 0.7;
   transition: opacity 0.15s, transform 0.15s;
 }
-.tg-mdot-todo::before { background: var(--note-c, orange); opacity: 0.9; }
+.tg-mdot-todo::before { background: var(--note-c, var(--tg-orange, orange)); opacity: 0.9; }
 .tg-mdot-mine::before { background: var(--note-c, var(--tg-hl-yellow)); opacity: 1; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
 .tg-mdot-more::before { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--muted); }
 .tg-mdot:hover::before, .tg-mdot:focus-visible::before { opacity: 1; transform: scale(1.3); }
@@ -1949,8 +2028,8 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 .tg-mcard-todo {
   padding: 0.3em 0.5em;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--note-c, orange) 26%, var(--paper));
-  border-left: 3px solid var(--note-c, orange);
+  background: color-mix(in srgb, var(--note-c, var(--tg-orange, orange)) 26%, var(--paper));
+  border-left: 3px solid var(--note-c, var(--tg-orange, orange));
 }
 .tg-mcard-user {
   padding: 0.3em 0.5em;

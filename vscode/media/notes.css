@@ -75,7 +75,7 @@
 :root[data-look="notes"][data-theme="dark"] {
   --desk: #1b231f;
   --sheet: #2a3a32;
-  --ink: #eeece2;
+  --ink: #e4e1d5;
   --pen-red: #ffb39e;
   --pencil: #b5bdb3;
   --grid: rgba(255, 255, 255, 0.07);
@@ -234,7 +234,7 @@
 
 :root[data-look="notes"][data-ink="fountain"] { --ink: #1f3fa3; --pen-red: #b52a2a; }
 :root[data-look="notes"][data-ink="black"] { --ink: #23211e; --pen-red: #b8332a; }
-:root[data-look="notes"][data-theme="dark"] { --ink: #eeece2; --pen-red: #ffb39e; }
+:root[data-look="notes"][data-theme="dark"] { --ink: #e4e1d5; --pen-red: #ffb39e; }
 
 :root[data-look="notes"][data-ink-texture="on"] #preview.document > * { filter: url(#tg-ink-ballpoint); }
 :root[data-look="notes"][data-ink-texture="on"][data-ink="fountain"] #preview.document > * { filter: url(#tg-ink-fountain); }
