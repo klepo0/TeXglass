@@ -14,7 +14,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
 const { fetchSource } = require('./sources.js');
 const report = require('./report.js');
 const Arxiv = require('../src/arxiv.js');
@@ -187,6 +186,9 @@ async function main() {
   try { prev = a.prev ? JSON.parse(fs.readFileSync(a.prev, 'utf8')) : null; } catch (e) { prev = null; } // the first run has none
   const log = (m) => process.stdout.write(m + '\n');
 
+  // Loaded here, not at the top, so tests (and the Release workflow, which has
+  // no Playwright) can require this file for corpusFile and friends.
+  const { chromium } = require('playwright');
   let browser = await chromium.launch();
   const raws = [];
   let downloaded = 0;
