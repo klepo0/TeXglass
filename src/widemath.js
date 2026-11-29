@@ -33,8 +33,17 @@
     }
   }
 
+  // Each formula's own box is watched, so a narrower or wider column (the window, a side
+  // panel, the text-width grips, zoom) re-checks it even when nothing else on the page changes.
+  const sizes = global.ResizeObserver ? new ResizeObserver(() => soon()) : null;
+  const watched = new Set();
+
   function refresh(root) {
-    (root || doc).querySelectorAll('.math-display').forEach(mark);
+    for (const el of watched) if (!el.isConnected) { sizes.unobserve(el); watched.delete(el); }
+    (root || doc).querySelectorAll('.math-display').forEach((el) => {
+      if (sizes && !watched.has(el)) { watched.add(el); sizes.observe(el); }
+      mark(el);
+    });
   }
 
   let frame = 0;
@@ -50,8 +59,6 @@
         }
       }
     }).observe(doc.body, { childList: true, subtree: true });
-    // The column narrows or widens: the window, a side panel, the text width, zoom.
-    if (global.ResizeObserver) new ResizeObserver(soon).observe(doc.body);
     global.addEventListener('resize', soon);
     soon();
   }

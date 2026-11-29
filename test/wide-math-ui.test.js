@@ -37,7 +37,7 @@ test('the viewer: Tab reaches a wide formula, the arrow keys scroll it, its bar 
   let browser;
   try { browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] }); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 }, serviceWorkers: 'block' });
+    const ctx = await browser.newContext({ viewport: { width: 3000, height: 800 }, serviceWorkers: 'block' });
     await ctx.addInitScript((d) => {
       localStorage.setItem('texglass:last', d);
       localStorage.setItem('texglass:last-name', 'paper.tex');
@@ -91,10 +91,15 @@ test('the viewer: Tab reaches a wide formula, the arrow keys scroll it, its bar 
     assert.doesNotMatch(await thumb(), /rgba\(0, 0, 0, 0\)/, 'shown on hover');
     assert.equal(await wide.evaluate((el) => el.offsetHeight), height, 'nothing moves when the bar shows');
 
-    // It fits again (here: smaller type): it leaves the Tab order.
-    await wide.evaluate((el) => { el.style.fontSize = '2px'; window.TeXglassWideMath.refresh(); });
-    assert.equal(await page.locator('#preview .math-display[tabindex]').count(), 0);
+    // Only the column's width changes (as the text-width grips or the side panel do): no
+    // window resize, no new nodes. The formula fits and leaves the Tab order, then comes back.
+    const widen = (w) => page.evaluate((v) => document.documentElement.style.setProperty('--tg-text-width', v), w);
+    await widen('2900px');
+    await page.waitForFunction(() => !document.querySelector('#preview .math-display[tabindex]'));
     assert.equal(await page.locator('#preview .math-display[role], #preview .math-display[aria-label]').count(), 0);
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#preview .math-display')].some((el) => el.scrollWidth > el.clientWidth + 1)), false);
+    await widen('500px');
+    await page.waitForFunction(() => document.querySelector('#preview .math-display[tabindex="0"][aria-label]'));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
