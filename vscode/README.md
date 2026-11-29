@@ -116,6 +116,8 @@ lists every feature, command, setting and shortcut.
 ## Looks
 
 - **Light and dark**, following VS Code's theme or chosen by hand.
+- **Contrast** from softer to higher (`texglass.contrast`, or the slider in the
+  preview's Settings), in light, dark and the handwritten look.
 - **Handwritten notes look**: the document as notes in ink on squared paper,
   or chalk on a board in dark mode, with a choice of paper, hand and pen.
 - **Zoom**, and drag the edge of the text to make the column **wider or

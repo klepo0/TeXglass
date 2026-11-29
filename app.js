@@ -3931,9 +3931,17 @@
     }
     return f;
   }
+  // Contrast (src/contrast.js): one step for every theme and look, kept in this browser.
+  const Contrast = window.TeXglassContrast || null;
+  const contrast = Contrast ? Contrast.attach({ doc: document, level: Contrast.read(store) }) : null;
   const settingsPanel = Features ? Features.panel({
     get: () => features,
     set: setFeature,
+    contrast: contrast ? {
+      levels: Contrast.LEVELS,
+      get: () => contrast.get(),
+      set: (id) => { contrast.set(id); Contrast.write(store, id); },
+    } : null,
     notes: NotesSync && margin ? {
       canClearPaper: () => !!paper,
       summary: notesSummary,
@@ -3977,6 +3985,11 @@
   }
   // Settings changed in another tab of this browser.
   window.addEventListener('storage', (e) => {
+    if (contrast && e.key === Contrast.KEY) {
+      contrast.set(Contrast.read(store));
+      if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
+      return;
+    }
     if (!Features || !e.key || !Features.LIST.some((f) => Features.keyOf(f) === e.key)) return;
     features = Features.read(store);
     applyFeatures();

@@ -14,6 +14,10 @@
  *     set: (id, on) => { ... },                          // the reader changed one
  *     ids: [...],                                        // optional: only these (default: all)
  *     footer: element,                                   // optional: added under the list
+ *     contrast: {                                        // optional: the Contrast slider (src/contrast.js)
+ *       levels: TeXglassContrast.LEVELS,                 //   [{ id, n, label }], softest first
+ *       get: () => 'standard', set: (id) => { ... },
+ *     },
  *     notes: {                                           // optional: the "Your notes" section, to clear them
  *       canClearPaper: () => true,                       //   a paper with notes is open
  *       summary: (scope) => '…',                         //   'paper' | 'all': what there is (or a promise of it)
@@ -164,6 +168,7 @@
         `<span class="feature-hint">${esc(f.hint)}</span></span></label>`;
     }
     if (group !== null) html += '</fieldset>';
+    if (o.contrast) html += contrastHtml(o.contrast.levels);
     if (o.notes) html += CLEAR_HTML;
     html += '</div><div class="features-foot"><button type="button" class="features-reset">Turn everything back on</button>' +
       '<button type="button" class="features-done primary">Done</button></div>';
@@ -171,8 +176,10 @@
     if (o.footer) dialog.querySelector('.features-foot').before(o.footer);
     (o.container || doc.body).appendChild(dialog);
 
+    const contrast = o.contrast ? contrastSection(dialog, o.contrast) : null;
     function refresh() {
       if (clearing) clearing.refresh();
+      if (contrast) contrast.refresh();
       const prefs = o.get() || {};
       dialog.querySelectorAll('input[data-id]').forEach((box) => {
         const f = BY_ID.get(box.dataset.id);
@@ -216,6 +223,50 @@
       refresh,
       isOpen: () => dialog.open || dialog.hasAttribute('open'),
     };
+  }
+
+  // --- contrast ------------------------------------------------------------------------
+  // A five-step slider, Softest … Highest, Standard in the middle (src/contrast.js does
+  // the colours). It applies at once, to every theme and look.
+
+  function contrastHtml(levels) {
+    const mid = levels.findIndex((l) => l.n === 0);
+    return '<fieldset class="features-contrast"><legend>Contrast</legend>' +
+      '<div class="contrast-head"><label class="feature-label" for="tg-contrast-range">Text and page</label>' +
+      '<output class="contrast-value" for="tg-contrast-range"></output></div>' +
+      '<div class="contrast-control"><span aria-hidden="true">Softer</span>' +
+      `<input type="range" id="tg-contrast-range" min="0" max="${levels.length - 1}" step="1" value="${mid}" list="tg-contrast-steps">` +
+      '<span aria-hidden="true">Higher</span></div>' +
+      `<datalist id="tg-contrast-steps">${levels.map((l, i) => `<option value="${i}" label="${esc(l.label)}"></option>`).join('')}</datalist>` +
+      '<p class="feature-hint">Softer is easier on the eyes for long reading; higher helps in bright light or on a dim screen. ' +
+      'It applies to the light and dark themes and the handwritten look. Printing is not changed.</p>' +
+      '<button type="button" class="contrast-reset">Back to standard</button></fieldset>';
+  }
+
+  function contrastSection(dialog, c) {
+    const levels = c.levels;
+    const range = dialog.querySelector('#tg-contrast-range');
+    const value = dialog.querySelector('.contrast-value');
+    const reset = dialog.querySelector('.contrast-reset');
+    const mid = levels.findIndex((l) => l.n === 0);
+    function show(i) {
+      const l = levels[i] || levels[mid];
+      range.value = String(i);
+      range.setAttribute('aria-valuetext', l.label);
+      value.textContent = l.label;
+      reset.hidden = i === mid;
+    }
+    function refresh() {
+      const i = levels.findIndex((l) => l.id === c.get());
+      show(i < 0 ? mid : i);
+    }
+    range.addEventListener('input', () => {
+      const i = +range.value;
+      show(i);
+      c.set(levels[i].id);
+    });
+    reset.addEventListener('click', () => { show(mid); c.set(levels[mid].id); range.focus(); });
+    return { refresh };
   }
 
   // --- clearing the reader's notes ---------------------------------------------------------

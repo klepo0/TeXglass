@@ -1051,6 +1051,8 @@
         root.handMath = m.handMath;
         root.ink = m.ink;
         root.inkTexture = m.inkTexture;
+        if (contrast && m.contrast) contrast.set(m.contrast);
+        if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
         break;
       }
       case 'print':
@@ -1388,8 +1390,16 @@
       vscode.postMessage(Object.assign({}, msg, { id }));
     });
   }
+  // Contrast (shared/contrast.js): the texglass.contrast setting, on <html> at first, then in 'look'.
+  const Contrast = window.TeXglassContrast || null;
+  const contrast = Contrast ? Contrast.attach({ doc: document, level: document.documentElement.dataset.contrast }) : null;
   const settingsPanel = Features
     ? Features.panel({
+      contrast: contrast ? {
+        levels: Contrast.LEVELS,
+        get: () => contrast.get(),
+        set: (id) => { contrast.set(id); vscode.postMessage({ type: 'set-contrast', value: id }); },
+      } : null,
       // clearing the reader's notes: the extension keeps them, so it does the work
       notes: {
         summary: (scope) => askHost({ type: 'notes-summary', scope }).then((a) => a.text || ''),

@@ -1007,12 +1007,29 @@
     features = Features.read(store);
     applyFeatures();
   }
-  const settingsPanel = Features ? Features.panel({ get: () => features, set: setFeature, ids: SETTINGS }) : null;
+  // Contrast (src/contrast.js): the same step as the extension's viewer (same storage).
+  const Contrast = window.TeXglassContrast || null;
+  const contrast = Contrast ? Contrast.attach({ doc: document, level: Contrast.read(store) }) : null;
+  const settingsPanel = Features ? Features.panel({
+    get: () => features,
+    set: setFeature,
+    ids: SETTINGS,
+    contrast: contrast ? {
+      levels: Contrast.LEVELS,
+      get: () => contrast.get(),
+      set: (id) => { contrast.set(id); Contrast.write(store, id); },
+    } : null,
+  }) : null;
   if (settingsPanel) $('settings').addEventListener('click', () => settingsPanel.open());
   else $('settings').hidden = true;
   handButton.addEventListener('click', () => { if (Features) features = Features.read(store); });
   // changed in the extension's viewer or another Overleaf tab
   window.addEventListener('storage', (e) => {
+    if (contrast && e.key === Contrast.KEY) {
+      contrast.set(Contrast.read(store));
+      if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
+      return;
+    }
     if (!Features || !e.key || !Features.LIST.some((f) => Features.keyOf(f) === e.key)) return;
     features = Features.read(store);
     applyFeatures();
