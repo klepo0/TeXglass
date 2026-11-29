@@ -972,7 +972,6 @@
 
   const handButton = $('hand-toggle');
   function setHandwritten(on, save) {
-    if (on && window.TeXglassInk && !document.querySelector('.tg-ink-filters')) document.body.insertAdjacentHTML('afterbegin', window.TeXglassInk);
     if (on) rootEl.dataset.look = 'notes';
     else delete rootEl.dataset.look;
     handButton.setAttribute('aria-pressed', String(on));

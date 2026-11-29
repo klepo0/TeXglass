@@ -192,7 +192,6 @@ function build(target) {
   copy(path.join(ROOT, 'latex/AI-PROMPT.md'), path.join(out, 'latex/AI-PROMPT.md'));
   // The handwritten-notes look, shared with the VS Code extension; the viewer writes in Kalam.
   copy(path.join(ROOT, 'vscode/media/notes.css'), path.join(out, 'vscode/media/notes.css'));
-  copy(path.join(ROOT, 'vscode/ink.js'), path.join(out, 'vscode/ink.js'));
   copyDir(path.join(ROOT, 'vscode/media/fonts'), path.join(out, 'vscode/media/fonts'), (name) => /^kalam-|OFL-kalam/.test(name));
   copyDir(KATEX, path.join(out, 'vendor/katex'));
   copyDir(path.join(ROOT, 'vendor/texmark'), path.join(out, 'vendor/texmark'));

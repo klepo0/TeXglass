@@ -801,10 +801,10 @@ Overleaf panel).
   not glare (hover one to see it at full brightness). Printing and exports
   keep the paper's own colours.
 - **Handwritten notes look**: the pen button beside it shows the paper as notes
-  in ink on squared paper, or chalk on a board in the dark theme. Worked out
+  in clean, flat ink on squared paper, or chalk on a board in the dark theme. Worked out
   only when you ask for it, so rendering is not slowed down. VS Code: **TeXglass:
   Toggle Handwritten Notes Look**, plus settings for the paper, hand, pen and
-  ink (see [VS Code settings](#settings)). Print and HTML export keep the look.
+  realistic ink, which only VS Code has (see [VS Code settings](#settings)). Print and HTML export keep the look.
 - **Zoom**: the **− 100% +** buttons, <kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd>
   <kbd>Ctrl+0</kbd>, or Ctrl + scroll / pinch. Remembered.
 - **Text width**: hover either edge of the text until the pointer becomes
@@ -1185,7 +1185,7 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.notes.handwriting` | `kalam` | The hand: `kalam`, `caveat`, `patrick-hand`, `architects-daughter`. |
 | `texglass.notes.handwrittenMath` | `true` | Handwrite letters and digits in formulas too. |
 | `texglass.notes.ink` | `ballpoint` | `ballpoint`, `fountain` or `black` (chalk in dark mode). |
-| `texglass.notes.realisticInk` | `true` | Ragged, pooling ink; off for flat strokes. |
+| `texglass.notes.realisticInk` | `true` | Ragged, pooling ink (VS Code only); off for flat strokes. |
 | `texglass.contentsPosition` | `left` | Side of the contents: `left` or `right`. |
 | `texglass.exportEmbedFonts` | `true` | Put KaTeX fonts inside exported HTML (off: load from a CDN). |
 | `texglass.localTex.enabled` | `true` | Draw formulas and pictures TeXglass can't with your installed LaTeX. |
