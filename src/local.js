@@ -286,10 +286,32 @@
   /** Whether a file name is an archive TeXglass can unpack. */
   const isArchive = (name) => ARCHIVE.test(name || '');
 
-  async function inflate(bytes, format) {
+  const TOO_LARGE = 'This archive unpacks to more than TeXglass reads from a folder. Unpack it and open the folder instead.';
+
+  /**
+   * Decompress `bytes`, stopping (and cancelling the stream) as soon as the
+   * output passes `limit` bytes, so a small archive that expands to gigabytes
+   * cannot fill the tab's memory.
+   */
+  async function inflate(bytes, format, limit) {
     if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot unpack archives. Unpack it and open the folder instead.');
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format)).getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        throw new Error(TOO_LARGE);
+      }
+      chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) { out.set(c, at); at += c.length; }
+    return out;
   }
 
   const isGzip = (b) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
@@ -297,7 +319,7 @@
   const isTar = (b) => b.length > 262 && String.fromCharCode(...b.subarray(257, 262)) === 'ustar';
 
   /** A zip archive's files: { path: bytes } (stored or deflated entries; zip64 and encrypted ones are not supported). */
-  async function unzip(bytes, keep) {
+  async function unzip(bytes, keep, room) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     let end = -1;
     for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) {
@@ -315,6 +337,7 @@
       const flags = view.getUint16(off + 8, true);
       const method = view.getUint16(off + 10, true);
       const size = view.getUint32(off + 20, true);
+      const full = view.getUint32(off + 24, true);
       const nameLen = view.getUint16(off + 28, true);
       const extraLen = view.getUint16(off + 30, true);
       const commentLen = view.getUint16(off + 32, true);
@@ -322,12 +345,13 @@
       const nameBytes = bytes.subarray(off + 46, off + 46 + nameLen);
       const path = ((flags & 0x800) ? utf8 : latin).decode(nameBytes).replace(/\\/g, '/');
       off += 46 + nameLen + extraLen + commentLen;
-      if (path.endsWith('/') || (flags & 1) || !keep(path, size)) continue;
+      // The budget is charged with the unpacked size; inflate also stops at what is left, in case the header lies.
+      if (path.endsWith('/') || (flags & 1) || !keep(path, full)) continue;
       if (view.getUint32(local, true) !== 0x04034b50) continue;
       const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
       const data = bytes.subarray(start, start + size);
       if (method === 0) out[path] = data.slice();
-      else if (method === 8) out[path] = await inflate(data, 'deflate-raw');
+      else if (method === 8) out[path] = await inflate(data, 'deflate-raw', room() + full); // keep() already charged `full`
     }
     return out;
   }
@@ -339,15 +363,24 @@
    */
   async function unpack(bytes, name) {
     const ok = budget();
-    const keep = (path, size) => wanted(path) && !skipped(path) && !/(^|\/)__MACOSX\//.test(path) && ok(size);
+    let used = 0; // unpacked bytes kept so far
+    const room = () => Math.max(0, LIMITS.bytes - used);
+    const keep = (path, size) => {
+      if (!wanted(path) || skipped(path) || /(^|\/)__MACOSX\//.test(path)) return false;
+      if (size > room()) throw new Error(TOO_LARGE);
+      if (!ok(size)) return false;
+      used += size;
+      return true;
+    };
     const filter = (raw) => {
       const out = {};
       for (const [p, b] of Object.entries(raw)) if (keep(p.replace(/^\.\//, ''), b.length)) out[p.replace(/^\.\//, '')] = b;
       return out;
     };
-    if (isZip(bytes)) return unzip(bytes, keep);
+    if (isZip(bytes)) return unzip(bytes, keep, room);
     if (isGzip(bytes)) {
-      const inner = await inflate(bytes, 'gzip');
+      // A .tar.gz holds the whole folder, figures and all: it may unpack to at most the folder limit.
+      const inner = await inflate(bytes, 'gzip', LIMITS.bytes);
       if (isTar(inner)) return filter(Arxiv.untar(inner));
       const base = String(name || 'main.tex').split(/[\\/]/).pop().replace(/\.t?gz$/i, '');
       return filter({ [/\.[a-z]+$/i.test(base) ? base : base + '.tex']: inner });

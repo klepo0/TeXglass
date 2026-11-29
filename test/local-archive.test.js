@@ -84,6 +84,32 @@ test('a stored (uncompressed) zip entry and a deflated one both read', { skip: !
   }
 });
 
+test('unpacking stops at the folder size limit, counting the unpacked bytes', async (t) => {
+  const saved = Local.LIMITS.bytes;
+  Local.LIMITS.bytes = 1024 * 1024;
+  t.after(() => { Local.LIMITS.bytes = saved; });
+  // 8 MB of one letter gzips to a few kB, far under the limit before unpacking.
+  const big = Buffer.alloc(8 * 1024 * 1024, 'a');
+  const gz = zlib.gzipSync(big);
+  assert.ok(gz.length < Local.LIMITS.bytes);
+  await assert.rejects(Local.unpack(new Uint8Array(gz), 'big.tex.gz'), /unpacks to more than/);
+  if (has('zip')) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-bomb-'));
+    try {
+      fs.writeFileSync(path.join(tmp, 'main.tex'), big);
+      execFileSync('zip', ['-q', 'big.zip', 'main.tex'], { cwd: tmp });
+      const bytes = new Uint8Array(fs.readFileSync(path.join(tmp, 'big.zip')));
+      await assert.rejects(Local.unpack(bytes, 'big.zip'), /unpacks to more than/);
+      // A header that understates the unpacked size is caught while inflating.
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i + 46 < bytes.length; i++) if (view.getUint32(i, true) === 0x02014b50) view.setUint32(i + 24, 10, true);
+      await assert.rejects(Local.unpack(bytes, 'big.zip'), /unpacks to more than/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
 test('something that is not an archive says so', async () => {
   await assert.rejects(Local.unpack(new TextEncoder().encode('hello'), 'x.zip'), /not a \.zip, \.tar or \.tar\.gz/);
 });
