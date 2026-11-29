@@ -136,6 +136,10 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   figure or reference. For arXiv papers, **Open original PDF** appears beside the
   warnings and in the Open dialog if an import fails. On a phone, use the **…**
   menu for both controls.
+- **Wide formulas** scroll sideways inside their own line. The scrollbar stays
+  hidden until you point at the formula; on a touch screen there is none, and
+  a swipe scrolls it. From the keyboard, <kbd>Tab</kbd> reaches a wide formula
+  and the arrow keys scroll it.
 - **Click a formula** to copy its LaTeX, as written (labels left out).
   "Copied LaTeX" shows by the pointer. VS Code: `texglass.clickToCopyMath`.
 - **Click a theorem's name** ("Theorem 2.1", "Lemma 3", any theorem-like
