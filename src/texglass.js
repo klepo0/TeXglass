@@ -1661,7 +1661,7 @@
             if (info.kind === 'equation' && cmd !== 'autoref' && cmd !== 'Autoref') text = `(${text})`;
             text = (name ? escapeHtml(name) + '&nbsp;' : '') + text;
           }
-          return `<a class="ref" href="#${info.id}" data-label="${escapeHtml(key)}">${text}</a>`;
+          return `<a class="ref" href="#${info.id}" data-label="${escapeHtml(key)}"${eqNumAttr(info)}>${text}</a>`;
         })
         .join(', ');
     }
@@ -1674,7 +1674,7 @@
         if (this.known) this.warnings.push(`Undefined reference "${key}".`);
         return `<span class="ref-missing" title="Undefined label: ${escapeHtml(key)}">${html}</span>`;
       }
-      return `<a class="ref" href="#${info.id}" data-label="${escapeHtml(key)}">${html}</a>`;
+      return `<a class="ref" href="#${info.id}" data-label="${escapeHtml(key)}"${eqNumAttr(info)}>${html}</a>`;
     }
 
     /** Resolve \ref-like commands inside math to plain text. */
@@ -2476,7 +2476,7 @@
               if (this.known) this.warnings.push(`Undefined reference "${key}" in \\tguses.`);
               return '';
             }
-            return `<a class="ref tg-uses" href="#${info.id}" data-label="${escapeHtml(key)}" aria-hidden="true" tabindex="-1"></a>`;
+            return `<a class="ref tg-uses" href="#${info.id}" data-label="${escapeHtml(key)}"${eqNumAttr(info)} aria-hidden="true" tabindex="-1"></a>`;
           });
           return res(links.join(''), a.end);
         }
@@ -4082,6 +4082,15 @@
   // ---------------------------------------------------------------------------
   // More helpers
   // ---------------------------------------------------------------------------
+
+  /**
+   * A reference to an equation carries its number (data-num), so Go to by
+   * label finds the right row of an align from the page alone, whatever the
+   * link says ("Equation 2", \hyperref text).
+   */
+  function eqNumAttr(info) {
+    return info.kind === 'equation' && info.num ? ` data-num="${escapeHtml(info.num)}"` : '';
+  }
 
   /**
    * Where \begin{document} (or \end{document}) is: { at, length }, or null.

@@ -245,6 +245,7 @@
         if (k.name === 'math') found.math = true;
         removeAttr(k, 'data-tex');
         removeAttr(k, 'data-label');
+        removeAttr(k, 'data-num');
         removeAttr(k, 'contenteditable');
         removeAttr(k, 'tabindex');
         if (!opts.keepDiagramData) { removeAttr(k, 'data-cd'); removeAttr(k, 'data-tikz'); }

@@ -29,7 +29,9 @@ Some words.
 \end{align}
 \section{Later}
 \begin{theorem}[Big one]\label{thm:main} Every widget is blue. \end{theorem}
-By Lemma~\ref{lem:widget} and \eqref{eq:second}.
+By Lemma~\ref{lem:widget}, \autoref{eq:second} and \hyperref[eq:first]{the first line}.
+\begin{lemma}[Helper]\label{lem:helper} A helper. \end{lemma}
+\begin{lemma}[Helpers galore]\label{lem:zz} Another. \end{lemma}
 \end{document}`;
 
 test('Go to finds theorems, equations and sections by their \\label keys', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
@@ -66,11 +68,20 @@ test('Go to finds theorems, equations and sections by their \\label keys', { ski
     got = await results('Lemma 1', true);
     assert.equal(got.names[0], 'Lemma 1');
 
+    // a name match keeps its place when the key also matches part of what was typed
+    got = await results('helper', true);
+    assert.equal(got.names[0], 'Lemma 2');
+    assert.equal(got.keys[0], 'lem:helper');
+    assert.equal(got.names[1], 'Lemma 3');
+
     // without the table: the theorem's own label and the referenced ones
     got = await results('thm:main', false);
     assert.equal(got.names[0], 'Theorem 1');
+    // \autoref says "Equation 2", \hyperref says anything: the row comes from data-num
     got = await results('eq:second', false);
     assert.equal(got.names[0], 'Equation (2)');
+    got = await results('eq:first', false);
+    assert.equal(got.names[0], 'Equation (1)');
     got = await results('sec:open', false);
     assert.ok(!got.keys.includes('sec:open'));
 

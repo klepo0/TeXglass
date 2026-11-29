@@ -189,7 +189,8 @@
       if (el.tagName === 'A') {
         const href = el.getAttribute('href') || '';
         const to = href.startsWith('#') ? byId(decodeURIComponent(href.slice(1))) : null;
-        if (to) found.set(key, { el: to, num: clean(el.textContent).replace(/^\((.*)\)$/, '$1') });
+        // an equation reference names its row (data-num); the link text may say anything
+        if (to) found.set(key, { el: to, num: el.getAttribute('data-num') || '' });
       } else {
         found.set(key, { el, num: el.getAttribute('data-number') || '' });
       }
@@ -721,12 +722,21 @@
       results = rankTargets(targets, q, 200);
       const byLabel = labelHits(targets, q);
       if (byLabel.length) {
-        // a key typed whole, or with a ":" in it, goes first; else after numbers and names
+        // a key typed whole, or with a ":" in it, goes first; else numbers and names
+        // keep their places (with the key shown) and the other labels follow
         const first = byLabel[0].score === 0 || /[:_/]/.test(q);
-        const hit = new Set(byLabel.map((h) => h.t));
-        const rest = results.filter((t) => !hit.has(t));
-        const keyed = byLabel.map((h) => Object.assign({}, h.t, { key: h.key }));
-        results = (first ? keyed.concat(rest) : rest.concat(keyed)).slice(0, 200);
+        const keyOf = new Map();
+        for (const h of byLabel) if (!keyOf.has(h.t)) keyOf.set(h.t, h.key);
+        const withKey = (t) => (keyOf.has(t) ? Object.assign({}, t, { key: keyOf.get(t) }) : t);
+        const named = new Set(results);
+        const keyed = byLabel.map((h) => h.t).filter((t, k, a) => a.indexOf(t) === k);
+        if (first) {
+          const lead = new Set(keyed);
+          results = keyed.map(withKey).concat(results.filter((t) => !lead.has(t)));
+        } else {
+          results = results.map(withKey).concat(keyed.filter((t) => !named.has(t)).map(withKey));
+        }
+        results = results.slice(0, 200);
       }
       kinds = [];
       selected = 0;
