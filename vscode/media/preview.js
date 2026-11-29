@@ -422,42 +422,103 @@
   let allAnchors = []; // every block with a source range
   let anchors = []; // those not hidden in a folded section
   let ignoreScrollUntil = 0;
+  let readerDone = () => {}; // (set below)
 
   const topOf = (el) => el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
 
-  /** Scroll so that line `line` of source file number `file` is at the top. */
-  function scrollToLine(line, file) {
+  /** Where line `line` of source file number `file` is in the preview (a scrollTop), or null. */
+  function lineY(line, file) {
     // Blocks from that file (a document can pull in several with \input).
     const anchors = allVisible().filter((a) => a.file === (file || 0));
-    if (!anchors.length) return;
+    if (!anchors.length) return null;
+    // Above the first block: the top of the document for the main file, but
+    // the start of its part for a file pulled in with \input (an editor that
+    // has just opened one is at its first line).
+    if (line < anchors[0].line) return file ? Math.max(0, topOf(anchors[0].el) - 8) : 0;
     let lo = 0;
     let hi = anchors.length - 1;
-    if (line < anchors[0].line) {
-      // Above the first block: the top of the document for the main file, but
-      // the start of its part for a file pulled in with \input (an editor that
-      // has just opened one is at its first line).
-      pane.scrollTop = file ? Math.max(0, topOf(anchors[0].el) - 8) : 0;
-    } else {
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (anchors[mid].line <= line) lo = mid;
-        else hi = mid - 1;
-      }
-      const a = anchors[lo];
-      const next = anchors[lo + 1];
-      const top = topOf(a.el);
-      let y = top;
-      if (line > a.end && next) {
-        // Between two blocks: interpolate across the gap.
-        const t = (line - a.end) / Math.max(1, next.line - a.end);
-        y = top + a.el.offsetHeight + t * (topOf(next.el) - top - a.el.offsetHeight);
-      } else {
-        y = top + ((line - a.line) / Math.max(1, a.end - a.line + 1)) * a.el.offsetHeight;
-      }
-      pane.scrollTop = Math.max(0, y - 8);
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (anchors[mid].line <= line) lo = mid;
+      else hi = mid - 1;
     }
-    ignoreScrollUntil = Date.now() + 200;
+    const a = anchors[lo];
+    const next = anchors[lo + 1];
+    const top = topOf(a.el);
+    let y = top;
+    if (line > a.end && next) {
+      // Between two blocks: interpolate across the gap.
+      const t = (line - a.end) / Math.max(1, next.line - a.end);
+      y = top + a.el.offsetHeight + t * (topOf(next.el) - top - a.el.offsetHeight);
+    } else {
+      y = top + ((line - a.line) / Math.max(1, a.end - a.line + 1)) * a.el.offsetHeight;
+    }
+    return Math.max(0, y - 8);
   }
+
+  let aimFrame = 0;
+
+  /**
+   * Scroll so that line `line` of source file number `file` is at the top.
+   * Blocks off screen are drawn at an estimated height (content-visibility in
+   * styles.css) and take their real one once scrolled to, which moves the
+   * line: aim again for a few frames, until it holds still.
+   */
+  function scrollToLine(line, file) {
+    cancelAnimationFrame(aimFrame);
+    let frames = 0;
+    let still = 0;
+    const aim = () => {
+      aimFrame = 0;
+      const y = lineY(line, file);
+      if (y == null) return;
+      const moved = Math.abs(pane.scrollTop - y) > 1;
+      if (moved) {
+        readerDone();
+        pane.scrollTop = y;
+      }
+      // (a jump to the cursor that was under way ends here: ignoring stops then too)
+      ignoreScrollUntil = Math.max(ignoreScrollUntil === Infinity ? 0 : ignoreScrollUntil, Date.now() + 200);
+      // the new heights show a frame or two later; stop once it has held for three
+      still = moved ? 0 : still + 1;
+      if (still < 3 && ++frames < 20) aimFrame = requestAnimationFrame(aim);
+    };
+    aim();
+  }
+  // The reader scrolling the preview themselves (wheel, scroll keys, a touch
+  // swipe, dragging the scroll bar): that takes over from aiming, and their
+  // scrolls go to the editor even while the preview redraws (see the scroll
+  // listener below). A click or a key that does not scroll counts for nothing,
+  // and the preview moving itself (scrollToLine, showLine) clears it (readerDone).
+  let userUntil = 0;
+  let userHeld = false;
+  const byReader = () => userHeld || Date.now() < userUntil;
+  const readerScrolls = (ms) => {
+    userUntil = Date.now() + ms;
+    cancelAnimationFrame(aimFrame);
+    aimFrame = 0;
+  };
+  readerDone = () => { userUntil = 0; userHeld = false; scrollByReader = false; };
+  const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+  // (Ctrl/Cmd + wheel, and a pinch, zoom instead: see zoom.js)
+  pane.addEventListener('wheel', (e) => { if (e.deltaY && !e.ctrlKey && !e.metaKey) readerScrolls(400); }, { passive: true });
+  pane.addEventListener('touchmove', () => readerScrolls(800), { passive: true }); // a swipe glides on after the finger lifts
+  pane.addEventListener('keydown', (e) => {
+    if (!SCROLL_KEYS.has(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+    readerScrolls(600);
+  });
+  // only a press on the scroll bar itself (to the right of the content) drags the pane
+  pane.addEventListener('mousedown', (e) => {
+    if (e.target !== pane || e.offsetX < pane.clientWidth) return;
+    userHeld = true;
+    readerScrolls(400);
+  }, { passive: true });
+  window.addEventListener('mouseup', () => {
+    if (!userHeld) return;
+    userHeld = false;
+    userUntil = Date.now() + 200;
+  }, { passive: true });
 
   const allVisible = () => anchors;
 
@@ -509,6 +570,7 @@
         if (syncMark === mark) ignoreScrollUntil = Date.now() + 150;
       },
     });
+    readerDone();
     // The editor stays where it is: this scroll is not one to follow. (Set
     // after starting it, as starting it ends a jump that was under way.)
     ignoreScrollUntil = Infinity;
@@ -532,12 +594,17 @@
   }
 
   let scrollFrame = 0;
+  let scrollByReader = false;
   pane.addEventListener('scroll', () => {
-    if (Date.now() < ignoreScrollUntil || scrollFrame) return;
+    const reader = byReader();
+    if (!reader && Date.now() < ignoreScrollUntil) return;
+    scrollByReader = scrollByReader || reader;
+    if (scrollFrame) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
       const at = lineAtTop();
-      vscode.postMessage({ type: 'scroll', line: at.line, file: at.file });
+      vscode.postMessage({ type: 'scroll', line: at.line, file: at.file, user: scrollByReader });
+      scrollByReader = false;
     });
   }, { passive: true });
 
@@ -957,6 +1024,10 @@
           shown = [];
           preview.replaceChildren();
         }
+        // The blocks change under the reader: the scrolling that causes (the
+        // browser keeping the text on screen in place, blocks taking their
+        // real height) is not the reader's, so the editor does not follow it.
+        ignoreScrollUntil = Math.max(ignoreScrollUntil, Date.now() + 400);
         show(m.blocks, m.lines);
         drawFigures();
         texPreamble = m.texPreamble || '';
