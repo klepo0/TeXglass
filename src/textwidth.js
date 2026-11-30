@@ -13,6 +13,7 @@
   'use strict';
 
   const GRIP = 10; // px
+  const EDGE = 5; // px kept free at the pane's left edge for the side panel's divider
 
   /** A stored value ('', 'full' or a number of px) as a width: a number, 'full' or null. */
   function parse(v) {
@@ -103,8 +104,10 @@
       const right = p.left + pane.clientLeft + pane.clientWidth; // the scrollbar is not text
       const show = r.width > 0 && !doc.hidden;
       grips.forEach((g) => {
-        // Inside the column's padding, so a grip never covers the scrollbar.
-        const x = g.dataset.side === 'left' ? Math.max(r.left, p.left) : Math.min(r.right, right) - GRIP;
+        // Inside the column's padding, so a grip never covers the scrollbar, nor the
+        // side panel's divider when the text reaches the pane's left edge (it reaches
+        // EDGE px into the pane, styles.css .side-resizer).
+        const x = g.dataset.side === 'left' ? Math.max(r.left, p.left + EDGE) : Math.min(r.right, right) - GRIP;
         g.hidden = !show || covered(x, p.top, p.bottom);
         if (g.hidden) return;
         g.style.left = Math.round(x) + 'px';
@@ -123,8 +126,17 @@
         const start = e.clientX;
         const width = textPx();
         document.body.classList.add('text-resizing');
-        const move = (ev) => set(widthFor(width + 2 * sign * (ev.clientX - start)), false);
+        // Pointer moves come faster than frames: set the width at most once a
+        // frame, so the paper is laid out again once per frame, not per move.
+        let x = start;
+        let frame = 0;
+        const apply = () => { frame = 0; set(widthFor(width + 2 * sign * (x - start)), false); };
+        const move = (ev) => {
+          x = ev.clientX;
+          if (!frame) frame = requestAnimationFrame(apply);
+        };
         const up = () => {
+          if (frame) { cancelAnimationFrame(frame); apply(); }
           g.removeEventListener('pointermove', move);
           g.removeEventListener('pointerup', up);
           g.removeEventListener('pointercancel', up);
