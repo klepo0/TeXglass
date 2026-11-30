@@ -451,6 +451,15 @@
     '\\Tilde': '\\tilde{#1}',
     '\\Bar': '\\bar{#1}',
     '\\upshape': '',
+    '\\normalfont': '',
+    '\\textperthousand': '\\text{‰}',
+    // plain TeX: / followed by a breakpoint, an empty box, and a zero-width strut
+    '\\slash': '/',
+    '\\null': '',
+    '\\strut': '\\rule[-3.5pt]{0pt}{12pt}',
+    // LaTeX's internal form of \\ in center-like environments; noexpand keeps
+    // \renewcommand{\\}{\@centercr} in algorithm.sty from recursing
+    '\\@centercr': () => ({ tokens: [{ text: '\\\\', noexpand: true }], numArgs: 0 }),
     // symbols from fdsymbol/MnSymbol and amsmath spacing that KaTeX lacks
     '\\shortleftarrow': '\\mathrel{\\scriptstyle\\leftarrow}',
     '\\shortrightarrow': '\\mathrel{\\scriptstyle\\rightarrow}',
@@ -765,6 +774,125 @@
   const optBracket = (ctx) => (peekText(ctx) === '[' ? (ctx.popToken(), tokText(ctx.consumeArg([']']).tokens)) : null);
   const group = (ctx) => tokText(ctx.consumeArgs(1)[0]);
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
+
+  // Plain TeX's \penalty takes a signed number and draws nothing. \index also
+  // produces no output; its optional argument is the index's name (imakeidx).
+  // amsmidx's two-argument \index{name}{entry} is set up in katexMacros, only
+  // for papers that load it.
+  MATH_MACROS['\\penalty'] = (ctx) => {
+    ctx.consumeSpaces();
+    if (/^[-+]$/.test(ctx.future().text)) {
+      ctx.popToken();
+      ctx.consumeSpaces();
+    }
+    // a number written as a constant: \penalty\@M, \penalty\@m
+    if (/^\\@(?:M|m|MM|ne)$/.test(ctx.future().text)) ctx.popToken();
+    else while (/^\d$/.test(ctx.future().text)) ctx.popToken();
+    return '';
+  };
+  MATH_MACROS['\\linebreak'] = (ctx) => { optBracket(ctx); return ''; };
+  MATH_MACROS['\\index'] = (ctx) => {
+    optBracket(ctx);
+    group(ctx);
+    return '';
+  };
+  const amsmidxIndex = (ctx) => {
+    group(ctx);
+    group(ctx);
+    return '';
+  };
+
+  // \raisebox is a text box in LaTeX. KaTeX normally handles that itself, but
+  // a box in an arrow label is parsed in math mode: keep $…$ inside \text there.
+  // KaTeX's \raisebox has no [height][depth]: a zero one becomes \smash, any
+  // other is dropped (it only changes the spacing around the box).
+  const zeroLength = (len) => len !== null && /^\s*[-+]?(?:0+\.?0*|\.0+)\s*(?:[a-z]{2})?\s*$/.test(len);
+  MATH_MACROS['\\texglassRaisebox'] = () => ({ tokens: [{ text: '\\raisebox', noexpand: true }], numArgs: 0 });
+  MATH_MACROS['\\raisebox'] = (ctx) => {
+    const shift = group(ctx);
+    const height = optBracket(ctx);
+    const depth = optBracket(ctx);
+    const content = group(ctx);
+    const body = ctx.mode !== 'text' && content.includes('$') ? `\\text{${content}}` : content;
+    const box = `\\texglassRaisebox{${shift}}{${body}}`;
+    const top = zeroLength(height);
+    const bottom = zeroLength(depth);
+    if (!top && !bottom) return box;
+    const smash = `\\smash${top && bottom ? '' : top ? '[t]' : '[b]'}{${box}}`;
+    return ctx.mode === 'text' ? `$${smash}$` : smash;
+  };
+
+  // ifthen's tests, used by macros that take an optional suffix: \equal,
+  // \isempty (xifthen), \not, \AND, \OR and \( … \). A simple macro used as a
+  // string is resolved (\newcommand{\default}{none}). A test that cannot be
+  // decided here (\boolean, numbers, \lengthtest…) stays an error rather than
+  // a guess, so a wrong branch never shows silently.
+  const mathString = (ctx, value) => {
+    let text = value.trim();
+    for (let i = 0; i < 8; i++) {
+      const m = /^\\[A-Za-z@]+\s*$/.exec(text);
+      if (!m) break;
+      const body = ctx.macros.get(m[0].trim());
+      if (typeof body !== 'string' || body === text) break;
+      text = body.trim();
+    }
+    return text;
+  };
+  const ifthenTest = (ctx, src) => {
+    let i = 0;
+    const word = () => {
+      i = skipWhite(src, i);
+      const m = /^\\([A-Za-z]+|[()])/.exec(src.slice(i));
+      return m ? m[1] : null;
+    };
+    const take = (w) => { i = skipWhite(src, i) + w.length + 1; };
+    let disjunction;
+    const atom = () => {
+      const w = word();
+      if (w === 'not' || w === 'NOT') { take(w); const v = atom(); return v === null ? null : !v; }
+      if (w === '(') {
+        take(w);
+        const v = disjunction();
+        if (v === null || word() !== ')') return null;
+        take(')');
+        return v;
+      }
+      if (w === 'equal') {
+        take(w);
+        const x = readArg(src, i);
+        const y = readArg(src, x.end);
+        i = y.end;
+        return mathString(ctx, x.content) === mathString(ctx, y.content);
+      }
+      if (w === 'isempty') {
+        take(w);
+        const x = readArg(src, i);
+        i = x.end;
+        return mathString(ctx, x.content) === '';
+      }
+      return null;
+    };
+    const conjunction = () => {
+      let v = atom();
+      while (v !== null && word() === 'AND') { take('AND'); const w = atom(); v = w === null ? null : v && w; }
+      return v;
+    };
+    disjunction = () => {
+      let v = conjunction();
+      while (v !== null && word() === 'OR') { take('OR'); const w = conjunction(); v = w === null ? null : v || w; }
+      return v;
+    };
+    const value = disjunction();
+    return value !== null && skipWhite(src, i) >= src.length ? value : null;
+  };
+  MATH_MACROS['\\ifthenelse'] = (ctx) => {
+    const test = ifthenTest(ctx, group(ctx));
+    const yes = group(ctx);
+    const no = group(ctx);
+    if (test === null) return { tokens: [{ text: '\\ifthenelse', noexpand: true }], numArgs: 0 };
+    return test ? yes : no;
+  };
+
   // LaTeX allows rules in text boxes. KaTeX's built-in rule requires math mode.
   MATH_MACROS['\\rule'] = (ctx) => {
     if (ctx.mode !== 'text') return { tokens: [{ text: '\\rule', noexpand: true }], numArgs: 0 };
@@ -783,7 +911,7 @@
   };
   // KaTeX reads the character · in a text box as \cdotp, which is a math symbol.
   MATH_MACROS['\\cdotp'] = (ctx) => (ctx.mode === 'text' ? '\\char183{}' : '\\mathpunct{\\cdot}');
-  for (const n of ['\\hrulefill', '\\leftarrowfill', '\\rightarrowfill']) MATH_MACROS[n] = mathIn(MATH_MACROS[n]);
+  for (const n of ['\\hrulefill', '\\leftarrowfill', '\\rightarrowfill', '\\strut']) MATH_MACROS[n] = mathIn(MATH_MACROS[n]);
   MATH_MACROS['\\qed'] = mathIn('\\square');
   // \L and \l (Ł, ł) are text letters, but TeX prints them in a formula too
   MATH_MACROS['\\L'] = (ctx) => (ctx.mode === 'text' ? { tokens: [{ text: '\\L', noexpand: true }], numArgs: 0 } : '\\text{\u0141}');
@@ -1324,7 +1452,7 @@
     TeX: '<span class="latex-logo">T<sub>e</sub>X</span>', LaTeXe: '<span class="latex-logo">L<sup>a</sup>T<sub>e</sub>X 2<sub>ε</sub></span>',
     textbackslash: '\\', S: '§', P: '¶', copyright: '©', textcopyright: '©', dag: '†', ddag: '‡',
     textendash: '–', textemdash: '—', textasciitilde: '~', textasciicircum: '^', textbar: '|',
-    textless: '&lt;', textgreater: '&gt;', textbullet: '•', textdegree: '°', pounds: '£', euro: '€',
+    textless: '&lt;', textgreater: '&gt;', textbullet: '•', textdegree: '°', textperthousand: '‰', pounds: '£', euro: '€',
     quad: ' ', qquad: '  ', enspace: ' ', thinspace: ' ', enskip: ' ',
     ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', aa: 'å', AA: 'Å',
     i: 'ı', j: 'ȷ', textquoteleft: '‘', textquoteright: '’', textquotedblleft: '“', textquotedblright: '”',
@@ -2026,6 +2154,7 @@
     katexMacros(tex) {
       if (!this._katexMacros) {
         const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {})));
+        if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
             '\\rTo': ['\\rightarrow', '\\xrightarrow'],
@@ -2217,6 +2346,8 @@
       this.crefCap = /\\usepackage\s*\[[^\]]*\bcapitali[sz]e\b[^\]]*\]\s*\{[^}]*\bcleveref\b[^}]*\}/.test(pre);
       this.startParams(src);
       this.ulemEmph = /\\usepackage\s*(?:\[(?![^\]]*\bnormalem\b)[^\]]*\])?\s*\{[^}]*\bulem\b[^}]*\}/.test(pre);
+      // amsmidx: \index{name}{entry} takes two arguments
+      this.amsmidx = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*amsmidx\s*(?:,[^{}]*)?\}/.test(pre);
       if (/\\chapter\b/.test(src)) {
         this.topLevel = 'chapter';
         this.counters.section.parent = 'chapter';
