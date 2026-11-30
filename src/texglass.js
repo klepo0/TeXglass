@@ -451,6 +451,15 @@
     '\\Tilde': '\\tilde{#1}',
     '\\Bar': '\\bar{#1}',
     '\\upshape': '',
+    '\\normalfont': '',
+    '\\textperthousand': '\\text{‰}',
+    // plain TeX: / followed by a breakpoint, an empty box, and a zero-width strut
+    '\\slash': '/',
+    '\\null': '',
+    '\\strut': '\\rule[-3.5pt]{0pt}{12pt}',
+    // LaTeX's internal form of \\ in center-like environments; noexpand keeps
+    // \renewcommand{\\}{\@centercr} in algorithm.sty from recursing
+    '\\@centercr': () => ({ tokens: [{ text: '\\\\', noexpand: true }], numArgs: 0 }),
     // symbols from fdsymbol/MnSymbol and amsmath spacing that KaTeX lacks
     '\\shortleftarrow': '\\mathrel{\\scriptstyle\\leftarrow}',
     '\\shortrightarrow': '\\mathrel{\\scriptstyle\\rightarrow}',
@@ -765,6 +774,64 @@
   const optBracket = (ctx) => (peekText(ctx) === '[' ? (ctx.popToken(), tokText(ctx.consumeArg([']']).tokens)) : null);
   const group = (ctx) => tokText(ctx.consumeArgs(1)[0]);
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
+
+  // Plain TeX's \penalty takes a signed number and draws nothing. \index also
+  // produces no output; its optional argument is the index's name, and amsmidx
+  // uses a second mandatory argument for the entry.
+  MATH_MACROS['\\penalty'] = (ctx) => {
+    ctx.consumeSpaces();
+    if (/^[-+]$/.test(ctx.future().text)) ctx.popToken();
+    while (/^\d$/.test(ctx.future().text)) ctx.popToken();
+    return '';
+  };
+  MATH_MACROS['\\linebreak'] = (ctx) => { optBracket(ctx); return ''; };
+  MATH_MACROS['\\index'] = (ctx) => {
+    optBracket(ctx);
+    group(ctx);
+    if (peekText(ctx) === '{') group(ctx);
+    return '';
+  };
+
+  // \raisebox is a text box in LaTeX. KaTeX normally handles that itself, but
+  // a box in an arrow label is parsed in math mode: keep $…$ inside \text there.
+  MATH_MACROS['\\texglassRaisebox'] = () => ({ tokens: [{ text: '\\raisebox', noexpand: true }], numArgs: 0 });
+  MATH_MACROS['\\raisebox'] = (ctx) => {
+    const shift = group(ctx);
+    const height = optBracket(ctx);
+    const depth = optBracket(ctx);
+    const content = group(ctx);
+    const body = ctx.mode !== 'text' && content.includes('$') ? `\\text{${content}}` : content;
+    return `\\texglassRaisebox{${shift}}${height === null ? '' : `[${height}]`}${depth === null ? '' : `[${depth}]`}{${body}}`;
+  };
+
+  // ifthen's string test, used by macros that take an optional suffix. Resolve
+  // a simple macro used as either string (\newcommand{\default}{none}); other
+  // conditions cannot be evaluated here and take the false branch, like the
+  // TeX-internal conditionals below.
+  const mathString = (ctx, value) => {
+    let text = value.trim();
+    for (let i = 0; i < 8; i++) {
+      const m = /^\\[A-Za-z@]+\s*$/.exec(text);
+      if (!m) break;
+      const body = ctx.macros.get(m[0].trim());
+      if (typeof body !== 'string' || body === text) break;
+      text = body.trim();
+    }
+    return text;
+  };
+  MATH_MACROS['\\ifthenelse'] = (ctx) => {
+    const test = group(ctx).trim();
+    const yes = group(ctx);
+    const no = group(ctx);
+    const equal = /^\\equal\s*/.exec(test);
+    if (!equal) return no;
+    const args = test.slice(equal[0].length);
+    const a = readArg(args, 0);
+    const b = readArg(args, a.end);
+    if (args.slice(b.end).trim()) return no;
+    return mathString(ctx, a.content) === mathString(ctx, b.content) ? yes : no;
+  };
+
   // LaTeX allows rules in text boxes. KaTeX's built-in rule requires math mode.
   MATH_MACROS['\\rule'] = (ctx) => {
     if (ctx.mode !== 'text') return { tokens: [{ text: '\\rule', noexpand: true }], numArgs: 0 };
@@ -783,7 +850,7 @@
   };
   // KaTeX reads the character · in a text box as \cdotp, which is a math symbol.
   MATH_MACROS['\\cdotp'] = (ctx) => (ctx.mode === 'text' ? '\\char183{}' : '\\mathpunct{\\cdot}');
-  for (const n of ['\\hrulefill', '\\leftarrowfill', '\\rightarrowfill']) MATH_MACROS[n] = mathIn(MATH_MACROS[n]);
+  for (const n of ['\\hrulefill', '\\leftarrowfill', '\\rightarrowfill', '\\strut']) MATH_MACROS[n] = mathIn(MATH_MACROS[n]);
   MATH_MACROS['\\qed'] = mathIn('\\square');
   // \L and \l (Ł, ł) are text letters, but TeX prints them in a formula too
   MATH_MACROS['\\L'] = (ctx) => (ctx.mode === 'text' ? { tokens: [{ text: '\\L', noexpand: true }], numArgs: 0 } : '\\text{\u0141}');

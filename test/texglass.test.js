@@ -630,6 +630,28 @@ $x_\tinydot$ and $f\tinydot g$.
   assert.match(r.html, /∙/);
 });
 
+test('plain text commands and nested math in raised boxes render in formulas', () => {
+  const r = realKatex(String.raw`\newcommand{\Idl}{\mathrm{Idl}}
+\renewcommand{\\}{\@centercr}
+\begin{document}
+$G\slash H$ and $\null x\strut y\penalty-100 z$ and $\text{\normalfont normal}$.
+$\index{symbols}{Idl(a)@$\Idl(a)$}\Idl(a)=x$.
+$\xrightarrow{\raisebox{-.3ex}[0pt][0pt]{\scriptsize $a$}}$.
+$\begin{aligned}a\@centercr b\end{aligned}$, $\textperthousand$ and $a\linebreak[2]b$.
+\end{document}`);
+  assert.doesNotMatch(r.html, /math-error|katex-error|cc0000/);
+});
+
+test('ifthen string comparisons choose a branch inside formula macros', () => {
+  const r = realMath(String.raw`\newcommand{\dummy}{QWERTYU}
+\newcommand{\vecopt}[3][\dummy]{\ifthenelse{\equal{#1}{\dummy}}{\boldsymbol{#2}_{#3}}{\boldsymbol{#2}_{#3}^{(#1)}}}
+\newcommand{\set}[2][]{\left\{#2\ifthenelse{\equal{#1}{}}{}{, #1}\right\}}
+\begin{document}$\vecopt{u}{i}+\vecopt[2]{u}{i}+\set{x}+\set[y]{x}$\end{document}`);
+  assert.doesNotMatch(r.html, /math-error|katex-error|cc0000/);
+  const expected = handMath(String.raw`\boldsymbol{u}_{i}+\boldsymbol{u}_{i}^{(2)}+\left\{ x \right\}+\left\{ x , y \right\}`);
+  assert.ok(r.html.includes(expected));
+});
+
 test('a triple-bar delimiter from \\DeclareMathDelimiter works in paired delimiters and \\left', () => {
   const r = realKatex(String.raw`
 \DeclareFontEncoding{FMS}{}{}
