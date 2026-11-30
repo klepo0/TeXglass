@@ -292,14 +292,16 @@ test('on a phone: Settings ends with About TeXglass, linking to the repository',
   }
 });
 
-test('on an iPhone: .tex files can be picked (no accept filter), and a picture picked by mistake is turned away', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+test('on an iPhone: Open goes straight to Files, where .tex files can be picked, and a picture picked by mistake is turned away', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
   const browser = await launch(t);
   if (!browser) return;
   try {
     const { page, errors } = await open(browser, playwright.devices['iPhone 13']);
-    // iOS matches `accept` by file type and has none for .tex, so it would grey every .tex file out
+    // iOS matches `accept` by file type and has none for .tex, so ".tex" would grey every .tex file out;
+    // no `accept` at all offers Photo Library and Take Photo first. application/octet-stream is
+    // public.data there: every file, and no picture or video, so Files opens straight away.
     for (const id of ['file-input', 'archive-input', 'compare-file-input']) {
-      assert.equal(await page.getAttribute('#' + id, 'accept'), null, `#${id} takes any file`);
+      assert.equal(await page.getAttribute('#' + id, 'accept'), 'application/octet-stream', `#${id} takes any file`);
     }
     await page.setInputFiles('#file-input', { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) });
     await page.waitForFunction(() => /photo\.png is not a \.tex file/.test(document.body.textContent));

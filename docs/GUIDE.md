@@ -1324,7 +1324,7 @@ figures included (see [Bookmarks and saving papers for offline
 reading](#web-viewer)).
 
 **Your own .tex files.** **Open** (in the **…** menu), then **a .tex file**,
-opens the Files app. On an iPhone or iPad every file there can be picked, since
+opens the Files app straight away (no Photo Library or camera first). On an iPhone or iPad every file there can be picked, since
 iOS has no file type for `.tex` and would otherwise grey them out; a picture or
 PDF picked by mistake is turned away with a short message. A `.zip` or
 `.tar.gz` of the paper's folder opens the same way, with its `\input` files and

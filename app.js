@@ -3381,12 +3381,14 @@
   $('print').addEventListener('click', () => window.print());
   // iPhones and iPads match a file input's `accept` by file type, and they know no
   // type for .tex: every .tex file in Files shows greyed out and cannot be picked.
-  // There the inputs take any file, and a file that is not LaTeX text is turned
-  // away after it is picked (openFiles).
+  // With no `accept` they offer Photo Library and Take Photo first, though. There
+  // the inputs accept application/octet-stream (iOS: public.data, which every file
+  // is, and which is no picture or video): Files opens straight away and any file
+  // can be picked. A file that is not LaTeX text is turned away after (openFiles).
   const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (appleTouch) {
     for (const id of ['file-input', 'archive-input', 'compare-file-input']) {
-      if ($(id)) $(id).removeAttribute('accept');
+      if ($(id)) $(id).setAttribute('accept', 'application/octet-stream');
     }
   }
   for (const id of ['file-input', 'archive-input']) {
