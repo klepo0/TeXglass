@@ -776,11 +776,15 @@
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
 
   // Plain TeX's \penalty takes a signed number and draws nothing. \index also
-  // produces no output; its optional argument is the index's name, and amsmidx
-  // uses a second mandatory argument for the entry.
+  // produces no output; its optional argument is the index's name (imakeidx).
+  // amsmidx's two-argument \index{name}{entry} is set up in katexMacros, only
+  // for papers that load it.
   MATH_MACROS['\\penalty'] = (ctx) => {
     ctx.consumeSpaces();
-    if (/^[-+]$/.test(ctx.future().text)) ctx.popToken();
+    if (/^[-+]$/.test(ctx.future().text)) {
+      ctx.popToken();
+      ctx.consumeSpaces();
+    }
     // a number written as a constant: \penalty\@M, \penalty\@m
     if (/^\\@(?:M|m|MM|ne)$/.test(ctx.future().text)) ctx.popToken();
     else while (/^\d$/.test(ctx.future().text)) ctx.popToken();
@@ -790,7 +794,11 @@
   MATH_MACROS['\\index'] = (ctx) => {
     optBracket(ctx);
     group(ctx);
-    if (peekText(ctx) === '{') group(ctx);
+    return '';
+  };
+  const amsmidxIndex = (ctx) => {
+    group(ctx);
+    group(ctx);
     return '';
   };
 
@@ -2146,6 +2154,7 @@
     katexMacros(tex) {
       if (!this._katexMacros) {
         const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {})));
+        if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
             '\\rTo': ['\\rightarrow', '\\xrightarrow'],
@@ -2337,6 +2346,8 @@
       this.crefCap = /\\usepackage\s*\[[^\]]*\bcapitali[sz]e\b[^\]]*\]\s*\{[^}]*\bcleveref\b[^}]*\}/.test(pre);
       this.startParams(src);
       this.ulemEmph = /\\usepackage\s*(?:\[(?![^\]]*\bnormalem\b)[^\]]*\])?\s*\{[^}]*\bulem\b[^}]*\}/.test(pre);
+      // amsmidx: \index{name}{entry} takes two arguments
+      this.amsmidx = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*amsmidx\s*(?:,[^{}]*)?\}/.test(pre);
       if (/\\chapter\b/.test(src)) {
         this.topLevel = 'chapter';
         this.counters.section.parent = 'chapter';

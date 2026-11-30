@@ -631,7 +631,8 @@ $x_\tinydot$ and $f\tinydot g$.
 });
 
 test('plain text commands and nested math in raised boxes render in formulas', () => {
-  const r = realKatex(String.raw`\newcommand{\Idl}{\mathrm{Idl}}
+  const r = realKatex(String.raw`\usepackage{amsmidx}
+\newcommand{\Idl}{\mathrm{Idl}}
 \renewcommand{\\}{\@centercr}
 \begin{document}
 $G\slash H$ and $\null x\strut y\penalty-100 z$ and $\text{\normalfont normal}$.
@@ -672,9 +673,18 @@ test('\\raisebox height and depth are not printed; zero ones smash the box', () 
   assert.ok(r.html.includes(handMath(String.raw`\xrightarrow{\smash{\raisebox{-.3ex}{\text{$a$}}}}`)));
 });
 
-test('\\penalty takes a constant like \\@M', () => {
-  const r = realMath(String.raw`\begin{document}$a\penalty\@M b\penalty-\@m c$\end{document}`);
-  assert.ok(r.html.includes(handMath('abc')));
+test('\\penalty takes a signed number or a constant like \\@M', () => {
+  const r = realMath(String.raw`\begin{document}$a\penalty\@M b\penalty-\@m c\penalty- 100 d\penalty + 5e$\end{document}`);
+  assert.ok(r.html.includes(handMath('abcde')));
+});
+
+test('\\index takes one argument, and two only with amsmidx', () => {
+  const plain = realMath(String.raw`\begin{document}$\index{entry}{x+y}$ $\index[names]{Gauss}z$\end{document}`);
+  assert.ok(plain.html.includes(handMath('{x+y}')));
+  assert.ok(plain.html.includes(handMath('z')));
+  const multi = realMath(String.raw`\usepackage{amsmidx}
+\begin{document}$\index{symbols}{Idl@$Idl$}x+y$\end{document}`);
+  assert.ok(multi.html.includes(handMath('x+y')));
 });
 
 test('a triple-bar delimiter from \\DeclareMathDelimiter works in paired delimiters and \\left', () => {
