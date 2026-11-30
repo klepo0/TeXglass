@@ -150,6 +150,28 @@ test('askAI on a phone: the panel is a sheet along the bottom', { skip: !chromiu
     assert.equal(out.sheet, true);
     assert.ok(Math.abs(out.bottom - 760) < 2 && Math.abs(out.width - 390) < 2, JSON.stringify(out));
     assert.match(out.copied[0], /The passage:\n"""\nLet \$x\^2\$\n"""/);
+    // the clipboard refuses: the whole prompt shows, to copy by hand, and opening a long one says so
+    const refused = await page.evaluate(() => {
+      const opened = [];
+      const ask = TeXglassAskAI.attach({ doc: document.getElementById('preview'), write: () => Promise.reject(new Error('no')), open: (u) => opened.push(u) });
+      const p = document.getElementById('p');
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      ask.open(r, p.getBoundingClientRect());
+      return new Promise((resolve) => setTimeout(() => {
+        const full = ask.panel.querySelector('.tg-askai-full');
+        const first = { shown: !full.hidden, value: full.value, status: ask.panel.querySelector('.tg-askai-status').textContent };
+        ask.panel.querySelector('.tg-askai-own').value = 'Long question '.repeat(600);
+        ask.panel.querySelector('[data-chat="claude"]').click();
+        setTimeout(() => resolve({ first, opened, value: full.value, status: ask.panel.querySelector('.tg-askai-status').textContent }), 50);
+      }, 50));
+    });
+    assert.equal(refused.first.shown, true);
+    assert.match(refused.first.value, /The passage:/);
+    assert.match(refused.first.status, /Could not copy/);
+    assert.deepEqual(refused.opened, ['https://claude.ai/new']);
+    assert.match(refused.value, /Long question/);
+    assert.match(refused.status, /copy the prompt below/);
   } finally {
     await browser.close();
   }

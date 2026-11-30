@@ -15,9 +15,11 @@
  *  - the results and equations it refers to;
  *  - the question: explain, why is it true, in simpler terms, or the reader's own.
  *
- * Nothing is sent anywhere by TeXglass: the prompt goes to the clipboard, and
- * the Claude / ChatGPT buttons open the chat in a new tab (filled in through
- * ?q= when the prompt is short enough for a link; otherwise the reader pastes).
+ * There is no TeXglass server: the prompt goes to the clipboard, and the
+ * Claude / ChatGPT buttons open the chat in a new tab, filled in through ?q=
+ * when the prompt is short enough for a link (so that site gets the prompt
+ * with the request, as the panel says), otherwise left for the reader to
+ * paste. If the clipboard refuses, the whole prompt shows in the panel.
  *
  *   const ask = TeXglassAskAI.attach({
  *     doc,                              // the rendered document
@@ -311,28 +313,49 @@
       '<button type="button" class="tg-askai-open" data-chat="claude">Open Claude</button>' +
       '<button type="button" class="tg-askai-open" data-chat="chatgpt">Open ChatGPT</button>' +
       '<button type="button" class="tg-askai-copy">Copy prompt</button></div>' +
-      '<div class="tg-askai-hint">The prompt holds the passage with the statement, definitions and notation around it. Nothing is sent until you send it in the chat.</div>';
+      '<textarea class="tg-askai-full" rows="6" readonly hidden aria-label="The prompt: copy it by hand"></textarea>' +
+      '<div class="tg-askai-hint">The prompt holds the passage with the statement, definitions and notation around it. ' +
+      '<strong>Open Claude</strong> and <strong>Open ChatGPT</strong> send it to that site in the link they open (a long prompt is left for you to paste); ' +
+      '<strong>Copy prompt</strong> only copies it, so you can read it before sharing.</div>';
     page.body.appendChild(panel);
     const $ = (s) => panel.querySelector(s);
     const status = $('.tg-askai-status');
     const own = $('.tg-askai-own');
+    const full = $('.tg-askai-full');
 
     let range = null;
     let question = 'explain';
     let text = '';
     let statusTimer = 0;
 
-    const say = (msg) => {
+    const say = (msg, keep) => {
       status.textContent = msg;
       clearTimeout(statusTimer);
-      if (msg) statusTimer = setTimeout(() => { status.textContent = ''; }, 4000);
+      if (msg && !keep) statusTimer = setTimeout(() => { status.textContent = ''; }, 4000);
     };
     const build = () => {
       const p = prompt({ range, doc, insight: call(opts.insight), title: call(opts.title), link: call(opts.link), question, custom: own.value });
       text = p.text;
       return p;
     };
-    const copy = () => Promise.resolve(write(text)).then(() => say('Prompt copied'), () => say('Could not copy: select and copy by hand'));
+    /** Copy the prompt: true if it is on the clipboard. If not, the whole prompt shows, selected, to copy by hand. */
+    const copy = () => {
+      // written at once, inside the click: a clipboard may want the reader's gesture
+      let done;
+      try { done = Promise.resolve(write(text)); } catch (e) { done = Promise.reject(e); }
+      return done.then(() => {
+        full.hidden = true;
+        say('Prompt copied');
+        return true;
+      }, () => {
+        full.value = text;
+        full.hidden = false;
+        full.focus({ preventScroll: true });
+        full.select();
+        say('Could not copy: copy the prompt below by hand', true);
+        return false;
+      });
+    };
     const setQuestion = (q) => {
       question = q;
       for (const b of panel.querySelectorAll('[data-q]')) b.setAttribute('aria-checked', String(b.dataset.q === q && !own.value.trim()));
@@ -364,6 +387,7 @@
       if (!r) return;
       range = r.cloneRange();
       own.value = '';
+      full.hidden = true;
       setQuestion('explain');
       const p = build();
       $('.tg-askai-quote').textContent = `“${clip(p.quote.replace(/\s+/g, ' '), 160)}”`;
@@ -390,7 +414,11 @@
         build();
         const { url, filled } = chatUrl(b.dataset.chat, text);
         // always on the clipboard too: a chat that ignores ?q=, or a prompt too long for a link
-        copy().then(() => say(filled ? `Opening ${CHATS[b.dataset.chat].name}…` : `Opening ${CHATS[b.dataset.chat].name}: paste the prompt there`));
+        const name = CHATS[b.dataset.chat].name;
+        copy().then((ok) => {
+          if (!ok) say(filled ? `Opening ${name}. The clipboard refused: the prompt is below` : `Opening ${name}: copy the prompt below and paste it there`, true);
+          else say(filled ? `Opening ${name}…` : `Opening ${name}: paste the prompt there`);
+        });
         openUrl(url);
       } else if (b.classList.contains('tg-askai-copy')) {
         build();
