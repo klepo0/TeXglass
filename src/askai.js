@@ -339,16 +339,24 @@
       return p;
     };
     /** Copy the prompt: true if it is on the clipboard. If not, the whole prompt shows, selected, to copy by hand. */
+    // Each copy has a number: one that settles after a newer one started (VS Code's host
+    // answers each on its own) is stale and changes nothing.
+    let copies = 0;
+    /** Copy the prompt: true if it is on the clipboard, false if not (the prompt then shows), null if a newer copy came since. */
     const copy = () => {
+      const n = ++copies;
+      const mine = text;
       // written at once, inside the click: a clipboard may want the reader's gesture
       let done;
-      try { done = Promise.resolve(write(text)); } catch (e) { done = Promise.reject(e); }
+      try { done = Promise.resolve(write(mine)); } catch (e) { done = Promise.reject(e); }
       return done.then(() => {
+        if (n !== copies) return null;
         full.hidden = true;
         say('Prompt copied');
         return true;
       }, () => {
-        full.value = text;
+        if (n !== copies) return null;
+        full.value = mine;
         full.hidden = false;
         full.focus({ preventScroll: true });
         full.select();
@@ -416,6 +424,7 @@
         // always on the clipboard too: a chat that ignores ?q=, or a prompt too long for a link
         const name = CHATS[b.dataset.chat].name;
         copy().then((ok) => {
+          if (ok === null) return; // a newer copy decides what the panel says
           if (!ok) say(filled ? `Opening ${name}. The clipboard refused: the prompt is below` : `Opening ${name}: copy the prompt below and paste it there`, true);
           else say(filled ? `Opening ${name}…` : `Opening ${name}: paste the prompt there`);
         });

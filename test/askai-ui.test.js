@@ -172,6 +172,29 @@ test('askAI on a phone: the panel is a sheet along the bottom', { skip: !chromiu
     assert.deepEqual(refused.opened, ['https://claude.ai/new']);
     assert.match(refused.value, /Long question/);
     assert.match(refused.status, /copy the prompt below/);
+
+    // copies settle out of order (VS Code's host answers each on its own): the newest decides
+    const late = await page.evaluate(() => {
+      const pending = [];
+      const ask = TeXglassAskAI.attach({ doc: document.getElementById('preview'), write: (t) => new Promise((ok, no) => pending.push({ t, ok, no })), open: () => {} });
+      const p = document.getElementById('p');
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      ask.open(r, p.getBoundingClientRect()); // copy 1, still pending
+      ask.panel.querySelector('.tg-askai-own').value = 'Newer question';
+      ask.panel.querySelector('[data-chat="chatgpt"]').click(); // copy 2
+      pending[1].no(new Error('refused'));
+      return new Promise((resolve) => setTimeout(() => {
+        pending[0].ok(); // the older one succeeds afterwards
+        setTimeout(() => {
+          const full = ask.panel.querySelector('.tg-askai-full');
+          resolve({ shown: !full.hidden, value: full.value, status: ask.panel.querySelector('.tg-askai-status').textContent });
+        }, 30);
+      }, 30));
+    });
+    assert.equal(late.shown, true, 'the failed newer copy still shows its prompt');
+    assert.match(late.value, /Newer question/);
+    assert.doesNotMatch(late.status, /Prompt copied/);
   } finally {
     await browser.close();
   }
