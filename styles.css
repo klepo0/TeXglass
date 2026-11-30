@@ -1714,7 +1714,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   .texglass-status, .copy-toast, .theme-toggle, .inline-hint, .fn-back, .no-print { display: none !important; }
 
   /* The margin column is laid out for the screen: notes float beside the text instead. */
-  .tg-margin, .tg-hlbar, .tg-note-pad, .tg-note-dock, .tg-drop-line { display: none !important; }
+  .tg-margin, .tg-hlbar, .tg-askai, .tg-note-pad, .tg-note-dock, .tg-drop-line { display: none !important; }
   #preview.tg-with-margin { max-width: none !important; padding: 0 !important; }
   .tg-with-margin .mnote > .mnote-body { display: block !important; }
   .tg-with-margin .mnote::before { content: none !important; }
@@ -2188,6 +2188,93 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 .tg-hlbar svg { width: 16px; height: 16px; }
 .tg-hlbar-del { display: none !important; }
 .tg-hlbar-existing .tg-hlbar-del { display: inline-flex !important; }
+/* askAI on the bar, and its panel (src/askai.js) */
+.tg-hlbar .tg-hlbar-ask {
+  height: 24px;
+  padding: 0 7px;
+  margin-left: 2px;
+  border-left: 1px solid var(--rule);
+  border-radius: 0 4px 4px 0;
+  font: 600 12px/1 system-ui, sans-serif;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.tg-askai {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 16px));
+  padding: 10px 12px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+.tg-askai[hidden] { display: none; }
+.tg-askai-sheet {
+  left: 0 !important;
+  right: 0;
+  bottom: 0;
+  top: auto !important;
+  width: 100%;
+  border-radius: 14px 14px 0 0;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+.tg-askai-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.tg-askai-status { flex: 1; color: var(--accent); font-size: 12px; }
+.tg-askai-close { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+.tg-askai-close:hover { color: var(--ink); background: var(--accent-soft); }
+.tg-askai-quote { margin-bottom: 8px; color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
+.tg-askai-qs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.tg-askai button:not(.tg-askai-close) {
+  padding: 5px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.tg-askai button:not(.tg-askai-close):hover { background: var(--accent-soft); }
+.tg-askai-qs button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tg-askai-own {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 5px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.tg-askai-own:focus { outline: none; border-color: var(--accent); }
+.tg-askai-full {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 40vh;
+  margin-top: 8px;
+  padding: 5px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 12px/1.4 ui-monospace, monospace;
+  resize: vertical;
+}
+.tg-askai-full[hidden] { display: none; }
+.tg-askai-go { display: flex; flex-wrap: wrap; gap: 6px; }
+.tg-askai-go .tg-askai-open { font-weight: 600; }
+.tg-askai-hint { margin-top: 8px; color: var(--muted); font-size: 11.5px; }
+@media (pointer: coarse) {
+  .tg-hlbar .tg-hlbar-ask { height: 32px; }
+  .tg-askai button:not(.tg-askai-close) { padding: 8px 11px; }
+}
 
 /* The note pad: drag it onto a line to write a note there. Its handle on top moves it. */
 .tg-note-dock {

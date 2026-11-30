@@ -936,6 +936,7 @@ ${INK_FILTERS}
 <script nonce="${nonce}" src="${res('shared', 'popover.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'copytex.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'margin.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'askai.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'insight.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'pick.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'pins.js')}"></script>
@@ -1249,7 +1250,13 @@ ${INK_FILTERS}
         break;
       case 'copy-tex':
         // The extension host's clipboard works wherever the webview's may not.
-        if (typeof m.text === 'string') vscode.env.clipboard.writeText(m.text);
+        // With an id (askAI), the webview waits for the result.
+        if (typeof m.text === 'string') {
+          Promise.resolve(vscode.env.clipboard.writeText(m.text)).then(
+            () => { if (m.id != null) this.post({ type: 'copied', id: m.id, ok: true }); },
+            () => { if (m.id != null) this.post({ type: 'copied', id: m.id, ok: false }); }
+          );
+        }
         break;
       case 'annotations':
         this.saveNotes(m.list);

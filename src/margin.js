@@ -33,6 +33,7 @@
  *     keys: true,                      // N / Shift+N jump to the next / previous note
  *     padAt: { right, bottom },        // optional: where the note pad was moved to (px from the corner)
  *     onPadMove(at) {},                // the note pad was moved by its handle (null: back to the corner)
+ *     onAsk(range, rect) {},           // optional: the bar gets an askAI button (src/askai.js)
  *   });
  *   margin.refresh();                  // after the document was rendered again
  *   margin.setAnnotations(list); margin.setStudy(on);
@@ -1060,7 +1061,8 @@
     bar.innerHTML = COLORS.map((c) => `<button type="button" class="tg-swatch" data-color="${c}" style="--sw: var(--tg-hl-${c})" aria-label="Highlight ${c}" title="Highlight ${c}"></button>`).join('') +
       `<button type="button" class="tg-hlbar-note" aria-label="Add a note" title="Add a note">${ICONS.note}</button>` +
       `<button type="button" class="tg-hlbar-pin" aria-pressed="false" aria-label="Pin this text" title="Pin this text: it joins the Pinned list in the toolbar, to come back to">${ICONS.pin}</button>` +
-      `<button type="button" class="tg-hlbar-del" aria-label="Remove highlight" title="Remove highlight">${ICONS.trash}</button>`;
+      `<button type="button" class="tg-hlbar-del" aria-label="Remove highlight" title="Remove highlight">${ICONS.trash}</button>` +
+      (opts.onAsk ? '<button type="button" class="tg-hlbar-ask" title="askAI: copy a prompt about this passage (with the statement, definitions and notation it needs) for Claude or ChatGPT">askAI</button>' : '');
     pane.appendChild(bar);
     let barFor = null; // { start, end } of a selection, or { id } of a highlight
 
@@ -1203,6 +1205,13 @@
       } else if (b.classList.contains('tg-hlbar-del') && a) {
         hideBar();
         remove(a.id);
+      } else if (b.classList.contains('tg-hlbar-ask') && opts.onAsk) {
+        // askAI (src/askai.js): the selection, or the highlight clicked
+        const at = a ? placed.get(a.id) : target;
+        const r = at && rangeOf(at.start, at.end);
+        const rect = bar.getBoundingClientRect();
+        hideBar();
+        if (r) opts.onAsk(r, rect);
       }
     });
 

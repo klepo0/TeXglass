@@ -28,6 +28,19 @@
       onWidth: (w) => store.set('texglass:margin-width', w == null ? '' : String(w)),
       // folded away with its button, or not (stored below)
       onCollapse: (on) => store.set('texglass:margin-collapsed', on ? '1' : ''),
+      // askAI on the selection bar: a prompt about the passage for Claude or ChatGPT (src/askai.js)
+      onAsk: window.TeXglassAskAI ? (range, rect) => askAI.open(range, rect) : null,
+    })
+    : null;
+  const askAI = window.TeXglassAskAI
+    ? window.TeXglassAskAI.attach({
+      doc: preview,
+      insight: () => insight,
+      title: () => (paper ? paperTitle() : ''),
+      link: () => {
+        const id = opened.arxiv || (paper && paper.key.startsWith('arxiv:') ? paper.key.slice(6) : '');
+        return id ? `https://arxiv.org/abs/${id}` : '';
+      },
     })
     : null;
   const status = $('status');

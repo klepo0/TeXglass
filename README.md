@@ -87,6 +87,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ### Study
 
 - **Highlights and margin notes** of your own, anchored to the text so they survive a revised version.
+- **askAI** on a selection: copies a prompt with the passage, its statement, definitions and notation, and opens Claude or ChatGPT with it (no API key).
 - **Handwritten notes look**: ink on squared paper, or chalk on a board in dark mode.
 - **Write with a pen** in the margin on a tablet.
 - **Pin** results and equations on an **editable dependency map**, show only the pinned ones, and **print** exactly that view.
