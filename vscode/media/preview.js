@@ -106,6 +106,18 @@
       onWidth: (w) => vscode.postMessage({ type: 'side-pref', key: 'texglass:margin-width', value: w }),
       onCollapse: (on) => vscode.postMessage({ type: 'side-pref', key: 'texglass:margin-collapsed', value: on }),
       onPadMove: (at) => vscode.postMessage({ type: 'side-pref', key: 'texglass:note-pad', value: at }),
+      // askAI on the selection bar: a prompt about the passage for Claude or ChatGPT (src/askai.js)
+      onAsk: window.TeXglassAskAI ? (range, rect) => askAI.open(range, rect) : null,
+    })
+    : null;
+  const askAI = window.TeXglassAskAI
+    ? window.TeXglassAskAI.attach({
+      doc: preview,
+      insight: () => insight,
+      title: () => { const t = preview.querySelector('.doc-title'); return t ? t.textContent : ''; },
+      // the extension host's clipboard and browser: the webview's may not reach them
+      write: (text) => { vscode.postMessage({ type: 'copy-tex', text }); return Promise.resolve(); },
+      open: (href) => vscode.postMessage({ type: 'open-link', href }),
     })
     : null;
 

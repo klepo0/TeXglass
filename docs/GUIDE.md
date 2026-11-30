@@ -743,6 +743,18 @@ Overleaf panel).
   drag the **note pad** (bottom right) onto any line. Drag the pad's dotted
   handle to move the pad itself (arrow keys on the handle work too). Drag a
   note in the margin to move it to another line.
+- **askAI**: the **askAI** button at the end of that bar (also on a
+  highlight you click) asks a chatbot about the passage, with no API key and
+  nothing sent by TeXglass. It copies a prompt holding the selected text (its
+  formulas as LaTeX), where it is (section, result or proof), the paragraph
+  around it, the statement it belongs to (in a proof: the result being proved,
+  and the proof up to the passage), the definitions and notation it uses in the
+  paper's own words, and the results and equations it refers to. A small panel
+  lets you pick the question (**Explain**, **Why is it true?**, **In simpler
+  terms**) or type your own, then **Open Claude** or **Open ChatGPT** opens the
+  chat in a new tab with the prompt filled in (a long prompt is left on the
+  clipboard to paste), or **Copy prompt** copies it again. <kbd>Esc</kbd>
+  closes the panel; on a phone it is a sheet along the bottom.
 - In a note, `$…$` is maths with the paper's own macros. <kbd>Ctrl+Enter</kbd>
   saves, <kbd>Esc</kbd> cancels. Hover a note for edit and delete.
 - Each paper's notes are one small file, `paper.texglass.json`, keyed by the

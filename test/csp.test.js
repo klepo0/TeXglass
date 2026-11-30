@@ -22,6 +22,7 @@ if (meta) {
 const LINK_ONLY = new Set([
   'github.com', 'github.dev', 'doi.org', 'klepo0.github.io', 'buymeacoffee.com',
   'www.goatcounter.com', 'cdn.jsdelivr.net', 'www.w3.org',
+  'claude.ai', 'chatgpt.com', // askAI opens them in a new tab (src/askai.js)
 ]);
 
 test('index.html has a Content-Security-Policy', () => {
