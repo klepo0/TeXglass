@@ -116,7 +116,12 @@
       insight: () => insight,
       title: () => { const t = preview.querySelector('.doc-title'); return t ? t.textContent : ''; },
       // the extension host's clipboard and browser: the webview's may not reach them
-      write: (text) => { vscode.postMessage({ type: 'copy-tex', text }); return Promise.resolve(); },
+      // resolves once the host's clipboard took it, rejects if it refused (askAI then shows the prompt)
+      write: (text) => new Promise((resolve, reject) => {
+        const id = ++noteSeq;
+        noteWaiting.set(id, (ok) => (ok ? resolve() : reject(new Error('clipboard refused'))));
+        vscode.postMessage({ type: 'copy-tex', text, id });
+      }),
       open: (href) => vscode.postMessage({ type: 'open-link', href }),
     })
     : null;
@@ -1240,6 +1245,12 @@
         const done = noteWaiting.get(m.id);
         noteWaiting.delete(m.id);
         if (done) done(m.html);
+        break;
+      }
+      case 'copied': {
+        const done = noteWaiting.get(m.id);
+        noteWaiting.delete(m.id);
+        if (done) done(!!m.ok);
         break;
       }
       case 'live-html': {
