@@ -652,6 +652,31 @@ test('ifthen string comparisons choose a branch inside formula macros', () => {
   assert.ok(r.html.includes(expected));
 });
 
+test('ifthen \\not, \\isempty, \\AND and \\OR choose the right branch; other tests stay errors', () => {
+  const r = realMath(String.raw`\newcommand{\up}[2][]{#2\ifthenelse{\not\equal{#1}{}}{^{(#1)}}{}}
+\newcommand{\dn}[2][]{#2\ifthenelse{\isempty{#1}}{}{_{#1}}}
+\newcommand{\both}[2]{\ifthenelse{\equal{#1}{a} \AND \(\equal{#2}{b} \OR \isempty{#2}\)}{p}{q}}
+\begin{document}$\up[k]{x}+\up{y}+\dn[j]{z}+\dn{w}+\both{a}{}+\both{a}{c}$\end{document}`);
+  assert.ok(r.html.includes(handMath(String.raw`x^{(k)}+y+z_{j}+w+p+q`)));
+  const unknown = TeXglass.render(String.raw`\newcommand{\f}{\ifthenelse{\boolean{draft}}{a}{b}}
+\begin{document}$\f$\end{document}`, { renderMath: (t, d, m) => {
+    try { return katex.renderToString(t, { displayMode: d, macros: m, throwOnError: true, strict: 'ignore' }); } catch (e) { return `<span class="math-error">${e.message}</span>`; }
+  } });
+  assert.match(unknown.html, /math-error[^<]*\\ifthenelse/);
+});
+
+test('\\raisebox height and depth are not printed; zero ones smash the box', () => {
+  const r = realMath(String.raw`\begin{document}$\xrightarrow{\raisebox{-.3ex}[0pt][0pt]{$a$}}$ $\raisebox{2pt}[3pt]{b}$ \raisebox{1pt}[0pt]{c}\textperthousand\end{document}`);
+  assert.doesNotMatch(text(r.html), /pt\]/);
+  assert.match(r.html, /‰/);
+  assert.ok(r.html.includes(handMath(String.raw`\xrightarrow{\smash{\raisebox{-.3ex}{\text{$a$}}}}`)));
+});
+
+test('\\penalty takes a constant like \\@M', () => {
+  const r = realMath(String.raw`\begin{document}$a\penalty\@M b\penalty-\@m c$\end{document}`);
+  assert.ok(r.html.includes(handMath('abc')));
+});
+
 test('a triple-bar delimiter from \\DeclareMathDelimiter works in paired delimiters and \\left', () => {
   const r = realKatex(String.raw`
 \DeclareFontEncoding{FMS}{}{}

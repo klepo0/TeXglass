@@ -781,7 +781,9 @@
   MATH_MACROS['\\penalty'] = (ctx) => {
     ctx.consumeSpaces();
     if (/^[-+]$/.test(ctx.future().text)) ctx.popToken();
-    while (/^\d$/.test(ctx.future().text)) ctx.popToken();
+    // a number written as a constant: \penalty\@M, \penalty\@m
+    if (/^\\@(?:M|m|MM|ne)$/.test(ctx.future().text)) ctx.popToken();
+    else while (/^\d$/.test(ctx.future().text)) ctx.popToken();
     return '';
   };
   MATH_MACROS['\\linebreak'] = (ctx) => { optBracket(ctx); return ''; };
@@ -794,6 +796,9 @@
 
   // \raisebox is a text box in LaTeX. KaTeX normally handles that itself, but
   // a box in an arrow label is parsed in math mode: keep $…$ inside \text there.
+  // KaTeX's \raisebox has no [height][depth]: a zero one becomes \smash, any
+  // other is dropped (it only changes the spacing around the box).
+  const zeroLength = (len) => len !== null && /^\s*[-+]?(?:0+\.?0*|\.0+)\s*(?:[a-z]{2})?\s*$/.test(len);
   MATH_MACROS['\\texglassRaisebox'] = () => ({ tokens: [{ text: '\\raisebox', noexpand: true }], numArgs: 0 });
   MATH_MACROS['\\raisebox'] = (ctx) => {
     const shift = group(ctx);
@@ -801,13 +806,19 @@
     const depth = optBracket(ctx);
     const content = group(ctx);
     const body = ctx.mode !== 'text' && content.includes('$') ? `\\text{${content}}` : content;
-    return `\\texglassRaisebox{${shift}}${height === null ? '' : `[${height}]`}${depth === null ? '' : `[${depth}]`}{${body}}`;
+    const box = `\\texglassRaisebox{${shift}}{${body}}`;
+    const top = zeroLength(height);
+    const bottom = zeroLength(depth);
+    if (!top && !bottom) return box;
+    const smash = `\\smash${top && bottom ? '' : top ? '[t]' : '[b]'}{${box}}`;
+    return ctx.mode === 'text' ? `$${smash}$` : smash;
   };
 
-  // ifthen's string test, used by macros that take an optional suffix. Resolve
-  // a simple macro used as either string (\newcommand{\default}{none}); other
-  // conditions cannot be evaluated here and take the false branch, like the
-  // TeX-internal conditionals below.
+  // ifthen's tests, used by macros that take an optional suffix: \equal,
+  // \isempty (xifthen), \not, \AND, \OR and \( … \). A simple macro used as a
+  // string is resolved (\newcommand{\default}{none}). A test that cannot be
+  // decided here (\boolean, numbers, \lengthtest…) stays an error rather than
+  // a guess, so a wrong branch never shows silently.
   const mathString = (ctx, value) => {
     let text = value.trim();
     for (let i = 0; i < 8; i++) {
@@ -819,17 +830,59 @@
     }
     return text;
   };
+  const ifthenTest = (ctx, src) => {
+    let i = 0;
+    const word = () => {
+      i = skipWhite(src, i);
+      const m = /^\\([A-Za-z]+|[()])/.exec(src.slice(i));
+      return m ? m[1] : null;
+    };
+    const take = (w) => { i = skipWhite(src, i) + w.length + 1; };
+    let disjunction;
+    const atom = () => {
+      const w = word();
+      if (w === 'not' || w === 'NOT') { take(w); const v = atom(); return v === null ? null : !v; }
+      if (w === '(') {
+        take(w);
+        const v = disjunction();
+        if (v === null || word() !== ')') return null;
+        take(')');
+        return v;
+      }
+      if (w === 'equal') {
+        take(w);
+        const x = readArg(src, i);
+        const y = readArg(src, x.end);
+        i = y.end;
+        return mathString(ctx, x.content) === mathString(ctx, y.content);
+      }
+      if (w === 'isempty') {
+        take(w);
+        const x = readArg(src, i);
+        i = x.end;
+        return mathString(ctx, x.content) === '';
+      }
+      return null;
+    };
+    const conjunction = () => {
+      let v = atom();
+      while (v !== null && word() === 'AND') { take('AND'); const w = atom(); v = w === null ? null : v && w; }
+      return v;
+    };
+    disjunction = () => {
+      let v = conjunction();
+      while (v !== null && word() === 'OR') { take('OR'); const w = conjunction(); v = w === null ? null : v || w; }
+      return v;
+    };
+    const value = disjunction();
+    return value !== null && skipWhite(src, i) >= src.length ? value : null;
+  };
   MATH_MACROS['\\ifthenelse'] = (ctx) => {
-    const test = group(ctx).trim();
+    const test = ifthenTest(ctx, group(ctx));
     const yes = group(ctx);
     const no = group(ctx);
-    const equal = /^\\equal\s*/.exec(test);
-    if (!equal) return no;
-    const args = test.slice(equal[0].length);
-    const a = readArg(args, 0);
-    const b = readArg(args, a.end);
-    if (args.slice(b.end).trim()) return no;
-    return mathString(ctx, a.content) === mathString(ctx, b.content) ? yes : no;
+    if (test === null) return { tokens: [{ text: '\\ifthenelse', noexpand: true }], numArgs: 0 };
+    return test ? yes : no;
   };
 
   // LaTeX allows rules in text boxes. KaTeX's built-in rule requires math mode.
@@ -1391,7 +1444,7 @@
     TeX: '<span class="latex-logo">T<sub>e</sub>X</span>', LaTeXe: '<span class="latex-logo">L<sup>a</sup>T<sub>e</sub>X 2<sub>ε</sub></span>',
     textbackslash: '\\', S: '§', P: '¶', copyright: '©', textcopyright: '©', dag: '†', ddag: '‡',
     textendash: '–', textemdash: '—', textasciitilde: '~', textasciicircum: '^', textbar: '|',
-    textless: '&lt;', textgreater: '&gt;', textbullet: '•', textdegree: '°', pounds: '£', euro: '€',
+    textless: '&lt;', textgreater: '&gt;', textbullet: '•', textdegree: '°', textperthousand: '‰', pounds: '£', euro: '€',
     quad: ' ', qquad: '  ', enspace: ' ', thinspace: ' ', enskip: ' ',
     ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', aa: 'å', AA: 'Å',
     i: 'ı', j: 'ȷ', textquoteleft: '‘', textquoteright: '’', textquotedblleft: '“', textquotedblright: '”',
