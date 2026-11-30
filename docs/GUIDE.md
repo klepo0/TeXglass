@@ -1323,6 +1323,13 @@ them all; **Offline here** shows only the ones that open with no connection,
 figures included (see [Bookmarks and saving papers for offline
 reading](#web-viewer)).
 
+**Your own .tex files.** **Open** (in the **…** menu), then **a .tex file**,
+opens the Files app. On an iPhone or iPad every file there can be picked, since
+iOS has no file type for `.tex` and would otherwise grey them out; a picture or
+PDF picked by mistake is turned away with a short message. A `.zip` or
+`.tar.gz` of the paper's folder opens the same way, with its `\input` files and
+figures.
+
 **Long papers.** A paper with thousands of formulas (a few hundred pages)
 draws its formulas only near the part on screen, so the phone's browser does
 not run out of memory and close the page. Search, **Navigate**, the notation
