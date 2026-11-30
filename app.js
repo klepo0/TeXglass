@@ -1287,13 +1287,24 @@
     suggestFolder(text, file.name);
   }
 
+  /** Whether a file other than .tex could still be LaTeX: plain text, or a name with no known binary ending. */
+  function textLike(file) {
+    if (/^text\//.test(file.type || '') || /\.(txt|sty|cls|bbl|bib)$/i.test(file.name)) return true;
+    return !/\.[a-z0-9]{2,5}$/i.test(file.name) && !/^(image|video|audio|application\/pdf)/.test(file.type || '');
+  }
+
   /** Several files (from a picker or an input): one .tex file opens alone, more as a folder. */
   async function openFiles(files) {
     files = Array.from(files);
     const archive = files.find((f) => isArchive(f.name));
     if (archive) return openArchive(archive);
     const tex = files.filter((f) => /\.(tex|ltx|latex|tmd)$/i.test(f.name));
-    if (files.length === 1 || !Local || (tex.length === 1 && files.length === 1)) return openFile(files[0]);
+    // a picture, PDF or the like (an iPhone's picker lets any file through)
+    if (files.length === 1 && !tex.length && !textLike(files[0])) {
+      flashStatus(`${files[0].name} is not a .tex file`);
+      return false;
+    }
+    if (files.length === 1 ||!Local || (tex.length === 1 && files.length === 1)) return openFile(files[0]);
     showStatus('Reading the files…');
     openRaw(await Local.readFileList(files), files.length + ' files');
   }
@@ -3368,6 +3379,16 @@
     hidePopover();
   });
   $('print').addEventListener('click', () => window.print());
+  // iPhones and iPads match a file input's `accept` by file type, and they know no
+  // type for .tex: every .tex file in Files shows greyed out and cannot be picked.
+  // There the inputs take any file, and a file that is not LaTeX text is turned
+  // away after it is picked (openFiles).
+  const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (appleTouch) {
+    for (const id of ['file-input', 'archive-input', 'compare-file-input']) {
+      if ($(id)) $(id).removeAttribute('accept');
+    }
+  }
   for (const id of ['file-input', 'archive-input']) {
     const el = $(id);
     if (el) el.addEventListener('change', (e) => {
