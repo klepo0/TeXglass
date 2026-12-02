@@ -2332,7 +2332,7 @@
             const id = key.trim();
             return (cites[id] ? cites[id].label : id).replace(/([{}\\#$%&_^~])/g, '\\$1');
           });
-          const citation = '[' + (note && postnote ? note + ', ' : '') + labels.join(', ') + (note && !postnote ? ', ' + note : '') + (postnote ? ', ' + postnote : '') + ']';
+          const citation = '[' + (note && postnote !== null ? note + ', ' : '') + labels.join(', ') + (note && postnote === null ? ', ' + note : '') + (postnote ? ', ' + postnote : '') + ']';
           return ctx.mode === 'text' ? citation : '\\text{' + citation + '}';
         };
         // natbib's parenthetical and textual citation forms in a formula
@@ -4395,6 +4395,7 @@
           }
         });
         if (group.length) parts.push({ id: groupId, rows: group });
+        if (parts.length === 1 && parts[0].diagram !== undefined) return drawDiagram(parts[0].id, parts[0].diagram, parts[0].tag);
         if (parts.length > 1 || (parts[0] && parts[0].text !== undefined)) {
           return parts
             .map((g) =>

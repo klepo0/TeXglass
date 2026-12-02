@@ -693,7 +693,7 @@ test('AMS arrows, over-under scripts, cases* and composed hooked arrows render',
 \begin{document}
 $A\xlongrightarrow{f}B + A\xlongleftarrow{g}B + \overunderset{t}{b}{X}$.
 $\lhook\joinrel\relbar\joinrel\rightarrow$ and $x\appropto\mskip -4,5mu y+\bi{r}+\rmi+\rmd+\hspace{0.3\unknownlength}z+\rule[\unknownheight]{0.95\unknownwidth}{0.1ex}+\rule[-1\gdrop]{0ex}{1\gvert}$ and $\varlim@{\displaystyle}{\rightarrowfill@}\nmlimits@_{n\to\infty}$.
-$x\citep[see][p.~2]{key}$.
+$x\citep[see][p.~2]{key}$ and $x\citep[see][]{key}$.
 $\mathbold{x} + \overrightharpoonup{v} + \overleftharpoonup{w} + 2\degr + 3\arcmin + 4\arcsec$.
 \[\begin{cases*} 0 & if $j=0$ \\ \frac{x}{2} & otherwise, \end{cases*}\]
 \end{document}`);
@@ -702,6 +702,8 @@ $\mathbold{x} + \overrightharpoonup{v} + \overleftharpoonup{w} + 2\degr + 3\arcm
   assert.match(text(r.html), /see/);
   assert.match(text(r.html), /key/);
   assert.match(text(r.html), /p.{0,2}2/);
+  assert.doesNotMatch(r.html, /\[key, see\]/);
+  assert.match(r.html, /\[see,\s*key\]/);
   assert.match(r.html, /otherwise,/);
   assert.match(r.html, /<mtext>/);
 });
@@ -726,6 +728,15 @@ y &= \pic \label{eq:y}
 See $\eqref{eq:x}$ and $\eqref{eq:y}$.
 \end{document}`);
   assert.match(text(r.html), /\(1\)[\s\S]*\(2\)/);
+  assert.equal((r.html.match(/class="tg-diagram/g) || []).length, 1);
+});
+
+test('a single diagram row in an align still reaches its diagram output', () => {
+  const r = realKatex(String.raw`\newcommand{\pic}{\begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}}
+\begin{align}y &= \pic \label{eq:y}\end{align}
+See $\eqref{eq:y}$.
+\end{document}`);
+  assert.match(text(r.html), /\(1\)/);
   assert.equal((r.html.match(/class="tg-diagram/g) || []).length, 1);
 });
 
