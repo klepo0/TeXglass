@@ -865,8 +865,9 @@
     meter: 'm', metre: 'm', hertz: 'Hz', cm: 'cm', volt: 'V', second: 's', kelvin: 'K',
     gram: 'g', joule: 'J', mole: 'mol', atom: 'atom', eV: 'eV', meV: 'meV', percent: '\\%', AA: '\\text{Å}',
   };
+  const SI_POWER = new RegExp('\\\\(square|cubic)\\s*((?:\\\\(?:nano|micro|milli|centi|kilo|mega|giga|tera)\\s*)?\\\\[A-Za-z]+\\s*)', 'g');
   const siQuantity = (number, units) => {
-    const unit = units.replace(/\\(square|cubic)\s*(\\[A-Za-z]+\s*|[A-Za-z]+)/g, (_, power, u) => `${u.trim()}^{${power === 'square' ? 2 : 3}}`)
+    const unit = units.replace(SI_POWER, (_, power, prefixAndUnit) => `${prefixAndUnit.trim()}^{${power === 'square' ? 2 : 3}}`)
       .replace(/\\per(?![A-Za-z])/g, '/')
       .replace(/\\([A-Za-z]+)(?![A-Za-z])/g, (all, name) => SI_UNITS[name] || all)
       .replace(/\s+/g, '');
@@ -878,9 +879,13 @@
     const quantity = siQuantity(number, units);
     return ctx.mode === 'text' ? `$${quantity}$` : quantity;
   };
-  // \varlim@{\displaystyle}{\rightarrowfill@}: the style argument is
-  // implicit in KaTeX; place the arrow as the limit, as in amsmath.
-  MATH_MACROS['\\varlim@'] = (ctx) => { group(ctx); return `\\lim_{${group(ctx)}}`; };
+  // \varlim@{\displaystyle}{\rightarrowfill@}: lim above its arrow, within
+  // the operator itself, so the caller can still attach a printed limit index.
+  MATH_MACROS['\\varlim@'] = (ctx) => {
+    group(ctx);
+    const arrow = group(ctx);
+    return `\\mathop{\\begin{gathered}\\operatorname{lim}\\\\{${arrow}}\\end{gathered}}`;
+  };
 
   // \raisebox is a text box in LaTeX. KaTeX normally handles that itself, but
   // a box in an arrow label is parsed in math mode: keep $…$ inside \text there.
@@ -975,15 +980,21 @@
 
   // LaTeX allows rules in text boxes. An optional raise of zero and widths of
   // 1em/0.4pt are visible fallbacks for a register whose value is unavailable.
-  const unmeasuredDimension = (s) => s !== null && /^\s*[+-]?(?:\d+\.?\d*|\.\d+)?\s*\\[A-Za-z@]+\s*$/.test(s);
+  const unmeasuredDimension = (ctx, s) => {
+    if (s === null) return false;
+    const match = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)?\s*(\\[A-Za-z@]+\s*)$/.exec(s);
+    // A user macro is already known to KaTeX and must resolve normally;
+    // only an unnamed length register gets the layout fallback.
+    return !!match && ctx.macros.get(match[1].trim()) === undefined;
+  };
   MATH_MACROS['\\texglassRule'] = () => ({ tokens: [{ text: '\\rule', noexpand: true }], numArgs: 0 });
   MATH_MACROS['\\rule'] = (ctx) => {
     const shift = optBracket(ctx);
     const width = group(ctx);
     const height = group(ctx);
-    const raise = unmeasuredDimension(shift) ? '[0pt]' : shift === null ? '' : `[${shift}]`;
-    const w = unmeasuredDimension(width) ? '1em' : width;
-    const h = unmeasuredDimension(height) ? '0.4pt' : height;
+    const raise = unmeasuredDimension(ctx, shift) ? '[0pt]' : shift === null ? '' : `[${shift}]`;
+    const w = unmeasuredDimension(ctx, width) ? '1em' : width;
+    const h = unmeasuredDimension(ctx, height) ? '0.4pt' : height;
     return (ctx.mode === 'text' ? '$\\rule' : '\\texglassRule') + raise + `{${w}}{${h}}` + (ctx.mode === 'text' ? '$' : '');
   };
   // A command that only works in math, reached in a text box inside a formula
@@ -1851,8 +1862,8 @@
     if (/\\vcenter\s*\{\s*\\offinterlineskip\s*\\halign/.test(tex)) tex = vcenterHalign(tex);
     if (/\\begin\s*\{cases\*\}/.test(tex)) tex = caseStarEnvs(tex);
     // Plain TeX's composed hooked arrows (the other joins take only spacing).
-    tex = tex.replace(/\\lhook\s*\\joinrel\s*\\relbar\s*\\joinrel\s*\\rightarrow/g, '\\hookleftarrow')
-      .replace(/\\lhook\s*\\joinrel\s*\\rightarrow/g, '\\hookleftarrow')
+    tex = tex.replace(/\\lhook\s*\\joinrel\s*\\relbar\s*\\joinrel\s*\\rightarrow/g, '\\hookrightarrow')
+      .replace(/\\lhook\s*\\joinrel\s*\\rightarrow/g, '\\hookrightarrow')
       .replace(/\\rhook\s*\\joinrel\s*\\relbar/g, '\\hookrightarrow');
     tex = tex.replace(/(?<!\\)\\[hm]box\s*\{\s*\\eufm(?![A-Za-z@])\s*([^{}]*)\}/g, '\\mathfrak{$1}');
     // TeX accepts a decimal comma in dimensions; KaTeX expects a decimal point.
@@ -2315,12 +2326,13 @@
         }
         m['\\cite'] = (ctx) => {
           const note = optBracket(ctx);
+          const postnote = optBracket(ctx);
           const cites = this.known ? this.known.cites : this.cites;
           const labels = group(ctx).split(',').map((key) => {
             const id = key.trim();
             return (cites[id] ? cites[id].label : id).replace(/([{}\\#$%&_^~])/g, '\\$1');
           });
-          const citation = '[' + labels.join(', ') + (note ? ', ' + note : '') + ']';
+          const citation = '[' + (note && postnote ? note + ', ' : '') + labels.join(', ') + (note && !postnote ? ', ' + note : '') + (postnote ? ', ' + postnote : '') + ']';
           return ctx.mode === 'text' ? citation : '\\text{' + citation + '}';
         };
         // natbib's parenthetical and textual citation forms in a formula
@@ -4309,16 +4321,19 @@
           return `<div class="math math-display diagram-display" id="${id}"${src}><span class="diagram-row"><span class="minipage">${this.flow(inner, false)}</span></span>${tag}</div>`;
         }
       }
-      if (DIAGRAM_RE.test(body) && tikz()) {
-        // A diagram (with maybe some math around it and an equation number).
-        const r = this.numberRow(body.replace(/\\\\\s*$/, ''), !starred && base !== 'displaymath', id);
-        const t = /\\tag(\*?)\{([\s\S]*)\}$/.exec(r.tag);
+      const drawDiagram = (id, tex, tag) => {
+        const t = /\\tag(\*?)\{([\s\S]*)\}$/.exec(tag);
         // with no number, an empty tag still balances the spacer on the left, so the diagram is centred
         const label = t ? unwrapMathShift(t[2]) : '';
-        const tag = `<span class="diagram-tag">${t ? this.renderMath(t[1] ? label : `(${label})`, false) : ''}</span>`;
-        return `<div class="math math-display diagram-display" id="${id}"${src}><span class="diagram-row">${this.mathWithDiagrams(r.tex)}</span>${tag}</div>`;
-      }
+        const tagHtml = `<span class="diagram-tag">${t ? this.renderMath(t[1] ? label : `(${label})`, false) : ''}</span>`;
+        return `<div class="math math-display diagram-display" id="${id}"${src}><span class="diagram-row">${this.mathWithDiagrams(tex)}</span>${tagHtml}</div>`;
+      };
       const multiRow = /^(align|gather|flalign|alignat|eqnarray)$/.test(base);
+      if (!multiRow && DIAGRAM_RE.test(body) && tikz()) {
+        // A diagram (with maybe some math around it and an equation number).
+        const r = this.numberRow(body.replace(/\\\\\s*$/, ''), !starred && base !== 'displaymath', id);
+        return drawDiagram(id, r.tex, r.tag);
+      }
       let tex;
       if (!multiRow) {
         const r = this.numberRow(body, !starred && base !== 'displaymath', id);
@@ -4365,8 +4380,19 @@
             const cells = splitTop(row, cellSep);
             if (cells.length >= 3) row = `${cells[0]} &${cells[1]}{} ${cells.slice(2).join(' ')}`;
           }
-          const r = this.numberRow(row, !starred, groupId);
-          group.push(r.tex + r.tag);
+          if (DIAGRAM_RE.test(row) && tikz()) {
+            if (group.length) {
+              parts.push({ id: groupId, rows: group });
+              group = [];
+              groupId = this.newId('eq');
+            }
+            const r = this.numberRow(row, !starred, groupId);
+            parts.push({ id: groupId, diagram: r.tex, tag: r.tag });
+            groupId = this.newId('eq');
+          } else {
+            const r = this.numberRow(row, !starred, groupId);
+            group.push(r.tex + r.tag);
+          }
         });
         if (group.length) parts.push({ id: groupId, rows: group });
         if (parts.length > 1 || (parts[0] && parts[0].text !== undefined)) {
@@ -4374,6 +4400,8 @@
             .map((g) =>
               g.text !== undefined
                 ? `<p class="intertext">${this.flow(g.text, true)}</p>`
+                : g.diagram !== undefined
+                ? drawDiagram(g.id, g.diagram, g.tag)
                 : `<div class="math math-display" id="${g.id}"${src}>${this.renderMath(`\\begin{${env}}${lead}${g.rows.join(' \\\\ ')}\\end{${env}}`, true)}</div>`
             )
             .join('');

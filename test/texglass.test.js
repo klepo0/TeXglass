@@ -692,11 +692,16 @@ test('AMS arrows, over-under scripts, cases* and composed hooked arrows render',
   \propto\cr\noalign{\kern2pt}\sim\cr\noalign{\kern-2pt}}}}}
 \begin{document}
 $A\xlongrightarrow{f}B + A\xlongleftarrow{g}B + \overunderset{t}{b}{X}$.
-$\lhook\joinrel\relbar\joinrel\rightarrow$ and $x\appropto\mskip -4,5mu y+\bi{r}+\rmi+\rmd+\hspace{0.3\unknownlength}z+\rule[\unknownheight]{0.95\unknownwidth}{0.1ex}+\rule[-1\gdrop]{0ex}{1\gvert}$ and $\varlim@{\displaystyle}{\rightarrowfill@}\nmlimits@$.
+$\lhook\joinrel\relbar\joinrel\rightarrow$ and $x\appropto\mskip -4,5mu y+\bi{r}+\rmi+\rmd+\hspace{0.3\unknownlength}z+\rule[\unknownheight]{0.95\unknownwidth}{0.1ex}+\rule[-1\gdrop]{0ex}{1\gvert}$ and $\varlim@{\displaystyle}{\rightarrowfill@}\nmlimits@_{n\to\infty}$.
+$x\citep[see][p.~2]{key}$.
 $\mathbold{x} + \overrightharpoonup{v} + \overleftharpoonup{w} + 2\degr + 3\arcmin + 4\arcsec$.
 \[\begin{cases*} 0 & if $j=0$ \\ \frac{x}{2} & otherwise, \end{cases*}\]
 \end{document}`);
   assert.doesNotMatch(r.html, /math-error|katex-error|cc0000/);
+  assert.match(r.html, /↪/);
+  assert.match(text(r.html), /see/);
+  assert.match(text(r.html), /key/);
+  assert.match(text(r.html), /p.{0,2}2/);
   assert.match(r.html, /otherwise,/);
   assert.match(r.html, /<mtext>/);
 });
@@ -710,6 +715,25 @@ $x+\pic{1}$ and $\capseg$ and \[y+\pic[2]{1}\]
 \end{document}`);
   assert.equal((r.html.match(/class="tg-diagram/g) || []).length, 3);
   assert.doesNotMatch(r.html, /math-error|katex-error|graphic-placeholder|tikz-note/);
+});
+
+test('a diagram in an aligned equation keeps its own row and equation number', () => {
+  const r = realKatex(String.raw`\newcommand{\pic}{\begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}}
+\begin{align}
+x &= 1 \label{eq:x} \\
+y &= \pic \label{eq:y}
+\end{align}
+See $\eqref{eq:x}$ and $\eqref{eq:y}$.
+\end{document}`);
+  assert.match(text(r.html), /\(1\)[\s\S]*\(2\)/);
+  assert.equal((r.html.match(/class="tg-diagram/g) || []).length, 1);
+});
+
+test('resolved dimension macros are not replaced by a fallback rule width', () => {
+  const r = realMath(String.raw`\newcommand{\mywidth}{0pt}
+\begin{document}$\rule{\mywidth}{1ex} + \rule{\z@}{1ex}$\end{document}`);
+  assert.doesNotMatch(r.html, /math-error|katex-error|cc0000/);
+  assert.doesNotMatch(r.html, /border-right-width:1em/);
 });
 
 test('a user macro does not need $ shifts again inside math', () => {
@@ -733,6 +757,7 @@ $\text{\ding{51}}\text{\ding{55}}\text{\ding{182}}\text{\ding{192}}$.
 $\makecell{h_1 \succ h_2 \\ h_2 \succ h_1}$ and $\o + \textomega$.
 $\SI{500}{\nano\meter}$, $\SI{185}{\tera\hertz}$, $\SI{20}{\square\cm\per\volt\per\second}$,
 $\SI{5.65}{\gram\per\cubic\cm}$, $\SI{0.75}{\eV}$ and $\SI{34}{\percent}$.
+$\SI{2}{\square\kilo\meter}$.
 \end{document}`);
   assert.doesNotMatch(r.html, /math-error|katex-error|cc0000/);
   assert.match(r.html, /✓✗❶➀/);
@@ -741,6 +766,7 @@ $\SI{5.65}{\gram\per\cubic\cm}$, $\SI{0.75}{\eV}$ and $\SI{34}{\percent}$.
   assert.ok(r.html.includes(handMath(String.raw`20\,\mathrm{cm^{2}/V/s}`)));
   assert.ok(r.html.includes(handMath(String.raw`5.65\,\mathrm{g/cm^{3}}`)));
   assert.ok(r.html.includes(handMath(String.raw`0.75\,\mathrm{eV}`)));
+  assert.ok(r.html.includes(handMath(String.raw`2\,\mathrm{km^{2}}`)));
 });
 
 test('a triple-bar delimiter from \\DeclareMathDelimiter works in paired delimiters and \\left', () => {
