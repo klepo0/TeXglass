@@ -1,5 +1,5 @@
 /* Slide outlines in the web viewer. Drafts keep references to paper notes and
- * pins; downloading Markdown makes a snapshot. No writes to notes or sets. */
+ * pins; present in the viewer or download a Markdown snapshot. No writes to notes or sets. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TeXglassOutline = factory();
@@ -72,6 +72,7 @@
     dialog.setAttribute('aria-labelledby', 'tg-outline-heading');
     doc.body.append(dialog);
     let paper, drafts, selected, index, cached, opener, restoreFocus, storageError, exportSpeaker = false;
+    let editorScroll = 0;
     const sessions = new Map();
     const key = () => 'texglass:slide-outlines:' + paper.key;
     const deck = () => drafts.find((d) => d.id === selected);
@@ -124,12 +125,67 @@
         button('flip', ref.place === 'speaker' ? 'Move to slide' : 'Move to speaker notes', ' data-index="' + i + '"') +
         button('remove', 'Remove', ' data-index="' + i + '"') + '</div></li>';
     }
+    function audienceSlide() {
+      const d = deck(), s = slide();
+      // Filter before resolving anything: a speaker-only source must not even
+      // supply the title or citation for a slide with no audience material.
+      const refs = s.refs.filter((ref) => ref.place === 'slide').map((ref) => ({ ref, source: resolve(ref.id) }));
+      const fallback = refs.find(({ ref, source }) => !ref.memo && source?.kind === 'pin')?.source.title;
+      const title = line(s.title) || line(fallback) || 'Slide ' + (index + 1);
+      const frame = dialog.querySelector('.tg-presentation-slide');
+      frame.innerHTML = '<h3>' + mathHtml(title, o.renderMath) + '</h3>' +
+        (s.text.trim() ? '<div class="tg-presentation-copy">' + mathHtml(s.text, o.renderMath) + '</div>' : '') +
+        refs.map(({ ref, source }) => {
+          if (!source) return '<p class="tg-presentation-source">Source no longer available.</p>';
+          const label = ref.memo ? 'Pin note' : source.kind === 'note' ? 'Reading note' : source.title;
+          const content = ref.memo ? source.memo : source.text;
+          return '<section class="tg-presentation-source">' +
+            (label && label !== title ? '<h4>' + mathHtml(label, o.renderMath) + '</h4>' : '') +
+            (content ? '<div class="tg-presentation-copy">' + mathHtml(content, o.renderMath) + '</div>' : '') +
+            (source.citation ? '<small>' + esc(source.citation) + '</small>' : '') + '</section>';
+        }).join('');
+      dialog.querySelector('[data-presentation-position]').textContent = (index + 1) + ' / ' + d.slides.length;
+      const previous = dialog.querySelector('[data-outline-act="previous"]');
+      const next = dialog.querySelector('[data-outline-act="next"]');
+      const focused = doc.activeElement;
+      previous.disabled = index === 0;
+      next.disabled = index === d.slides.length - 1;
+      if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
+        dialog.querySelector('.tg-presentation-stage').focus({ preventScroll: true });
+      }
+      dialog.querySelector('.tg-presentation-stage').scrollTop = 0;
+    }
+    function present() {
+      refreshSources();
+      editorScroll = dialog.scrollTop;
+      dialog.classList.add('tg-presentation');
+      dialog.innerHTML = '<header><h2 id="tg-outline-heading">' + esc(line(deck().title) || 'Untitled outline') + '</h2>' +
+        button('exit', 'Exit') + '</header>' +
+        '<div class="tg-presentation-stage" role="region" aria-label="Current slide" tabindex="0"><article class="tg-presentation-slide"></article></div>' +
+        '<footer><nav aria-label="Presentation controls">' + button('previous', 'Previous') +
+        '<span data-presentation-position role="status"></span>' + button('next', 'Next') + '</nav></footer>';
+      audienceSlide();
+      dialog.querySelector('[data-outline-act="exit"]').focus();
+    }
+    function exitPresentation() {
+      dialog.classList.remove('tg-presentation');
+      render();
+      dialog.scrollTop = editorScroll;
+      dialog.querySelector('[data-outline-act="present"]').focus({ preventScroll: true });
+    }
+    function movePresentation(step) {
+      const next = index + step;
+      if (next < 0 || next >= deck().slides.length) return;
+      index = next;
+      audienceSlide();
+    }
     function render(focus) {
       const d = deck(), s = slide();
       const opts = (values) => values.map((x) => '<option value="' + esc(x.id) + '">' + esc(line(x.title).slice(0, 120)) + '</option>').join('');
       const pins = [...cached.values()].filter((x) => x.kind === 'pin');
       const notes = [...cached.values()].filter((x) => x.kind === 'note');
-      dialog.innerHTML = '<header><h2 id="tg-outline-heading">Slide outline</h2>' + button('close', 'Close') + '</header>' +
+      dialog.innerHTML = '<header><h2 id="tg-outline-heading">Slide outline</h2><div class="tg-outline-row">' +
+        button('present', 'Present') + button('close', 'Close') + '</div></header>' +
         '<div class="tg-outline-work">' +
         '<nav aria-label="Slides"><div class="tg-outline-row">' + button('new', 'New blank outline') + '</div>' +
         '<label>Outline<select data-outline-draft>' + drafts.map((x) => '<option value="' + esc(x.id) + '"' +
@@ -187,6 +243,23 @@
       index = 0;
       render('[data-outline-draft]');
     });
+    dialog.addEventListener('keydown', (e) => {
+      if (!dialog.classList.contains('tg-presentation') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        exitPresentation();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        e.stopPropagation();
+        movePresentation(e.key === 'ArrowLeft' ? -1 : 1);
+      }
+    });
+    dialog.addEventListener('cancel', (e) => {
+      if (!dialog.classList.contains('tg-presentation')) return;
+      e.preventDefault();
+      exitPresentation();
+    });
     dialog.addEventListener('close', () => {
       if (dialog.open) return;
       const from = opener;
@@ -199,6 +272,9 @@
       if (!b) return;
       const act = b.dataset.outlineAct;
       const num = Number(b.dataset.index);
+      if (act === 'present') return present();
+      if (act === 'exit') return exitPresentation();
+      if (act === 'previous' || act === 'next') return movePresentation(act === 'previous' ? -1 : 1);
       if (act === 'close') return dialog.close();
       if (act === 'new') { create(null); return render('[data-outline-field="outline"]'); }
       if (act === 'select-slide') { index = num; return render('[aria-current="step"]'); }
