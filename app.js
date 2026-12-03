@@ -19,11 +19,10 @@
       // text pinned from the selection bar shows in the toolbar's Pinned list
       // the pins changed: the pin list and the Pins tab follow (through insight), and Read pinned items
       onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); } catch (e) { /* not set up yet */ } },
-      renderNote: (text) => {
-        const at = doc.indexOf('\\begin{document}');
-        const preamble = at >= 0 ? doc.slice(0, at) : '';
-        return Promise.resolve(TeXglass.render(`${preamble}\\begin{document}\n${String(text)}\n\\end{document}`).html);
-      },
+      renderNote: window.TeXglassOutline?.mathHtml
+        ? (text) => TeXglassOutline.mathHtml(text, renderNoteMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
+        : undefined,
+      noteRenderKey: () => noteMathDefs,
       // the margin's width, once its divider was dragged (stored below)
       onWidth: (w) => store.set('texglass:margin-width', w == null ? '' : String(w)),
       // folded away with its button, or not (stored below)
@@ -225,6 +224,25 @@
     });
   }
 
+  let noteMathDefs = null;
+  let noteMathDefsKey = '';
+  function setNoteMathDefs(defs) {
+    const key = JSON.stringify(defs || null);
+    if (key !== noteMathDefsKey) {
+      noteMathDefsKey = key;
+      noteMathDefs = defs || null;
+    }
+  }
+  function renderNoteMath(tex, displayMode) {
+    const [html] = TeXglass.renderSnippets(noteMathDefs, [tex], {
+      displayMode,
+      renderMath: (src, display, macros) => katex.renderToString(src, { displayMode: display, macros, throwOnError: true, trust: false, strict: 'ignore' }),
+    });
+    // Incomplete or unsupported formulas should stay as typed.
+    if (!html.includes('class="katex"')) throw new Error('Could not render note math');
+    return html;
+  }
+
   let renderedDoc = null; // the source the preview shows now
   let texFallback = null; // the host's LaTeX for what TeXglass cannot draw (setTexFallback)
   let shown = []; // [{ html, nodes }] for each top-level block in the preview, except any in the inline editor
@@ -254,6 +272,7 @@
           parserWarnings = [];
           status.removeAttribute('title');
           showStatus('Render failed', true);
+          setNoteMathDefs(null);
           showBlocks([`<pre class="render-error">${TeXglass.escapeHtml(e.stack || e.message || String(e))}</pre>`], source);
         }
       )
@@ -268,6 +287,7 @@
 
   function showResult(result, source) {
     if ($('convert-tex')) $('convert-tex').hidden = !isTeXmark();
+    setNoteMathDefs(result.defs);
     if (insight) insight.setDefinitions(result.defs);
     lastLabels = result.labels;
     lastToc = result.toc;

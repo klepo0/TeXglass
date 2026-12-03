@@ -23,7 +23,7 @@
  *     blocks: () => [{ el, line, file }], // top-level blocks and their source lines
  *     files: () => ['main.tex', ...],  // names of the source files, by number
  *     save(list) {},                   // the reader's notes changed
- *     renderNote(text) -> Promise<html>, // optional: LaTeX in notes
+ *     renderNote(text) -> html or Promise<html>, // optional: LaTeX in notes
  *     study: true,                     // the study tools are on
  *     width: 220,                      // optional: the margin's width in px, as dragged before
  *     onWidth(px) {},                  // its divider was dragged (null: back to automatic)
@@ -64,6 +64,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  const NOTE_EXCERPT = 120; // limit in visible text, not in TeX source characters
   const CONTEXT = 32; // characters of text kept before and after a quote
   const COLORS = ['yellow', 'green', 'pink', 'blue'];
   const GAP = 6; // between cards in the margin
@@ -326,7 +327,8 @@
     let list = []; // the reader's annotations, as stored
     let index = null; // text index of the document, until it changes
     let placed = new Map(); // annotation id -> { start, end, exact } where it is now
-    const noteHtml = new Map(); // note text -> rendered HTML
+    let noteHtml = new Map(); // note text -> rendered HTML for the current preamble
+    let noteRenderKey;
     let editing = null; // id of the note being edited
     let draft = null; // a new note, not included in saved annotations until Save
     let dismissEditor = null;
@@ -525,12 +527,12 @@
         const found = linkedPassage(a, at);
         let ctx = contexts.get(a.id);
         if (!ctx) contexts.set(a.id, ctx = noteContext(a));
-        const { where, quote } = ctx;
+        const { where, quote, quoteHtml } = ctx;
         const html = noteBody(a);
         const addToOutline = canOutline && typeof a.note === 'string' && !!a.note.trim();
-        const sig = [found, where, quote, a.note || '', html, addToOutline].join('\u0000');
+        const sig = [found, where, quote, quoteHtml, a.note || '', html, addToOutline].join('\u0000');
         let row = rowEls.get(a.id);
-        if (!row || row.sig !== sig) rowEls.set(a.id, row = { sig, el: noteRow({ a, found, where, quote, addToOutline }, html) });
+        if (!row || row.sig !== sig) rowEls.set(a.id, row = { sig, el: noteRow({ a, found, where, quoteHtml, addToOutline }, html) });
         seen.add(a.id);
         return { a, found, pos: found ? at.start : Infinity, el: row.el,
           // search the whole saved passage; the row shows it shortened
@@ -567,10 +569,10 @@
       context.className = 'tg-note-list-context';
       context.textContent = r.found ? r.where : 'Passage not found';
       row.append(context, content);
-      if (r.quote) {
+      if (r.quoteHtml) {
         const quote = page.createElement('p');
         quote.className = 'tg-note-list-quote';
-        quote.textContent = r.quote;
+        quote.innerHTML = r.quoteHtml;
         row.append(quote);
       }
       if (r.found) {
@@ -771,23 +773,34 @@
       if (ink) return ink + ((a.note || '').trim() ? `<div class="tg-ink-text">${noteText(a)}</div>` : '');
       return noteText(a);
     }
+    function renderNoteText(text) {
+      const key = opts.noteRenderKey?.();
+      if (key !== noteRenderKey) {
+        noteRenderKey = key;
+        noteHtml = new Map();
+      }
+      if (noteHtml.has(text)) return noteHtml.get(text);
+      const plain = plainHtml(text);
+      if (!opts.renderNote || !/[$\\]/.test(text)) return plain;
+      const cache = noteHtml;
+      try {
+        const result = opts.renderNote(text);
+        if (typeof result === 'string') {
+          cache.set(text, result);
+          return result;
+        }
+        cache.set(text, plain);
+        Promise.resolve(result).then((html) => {
+          if (cache !== noteHtml || !cache.has(text) || typeof html !== 'string') return;
+          cache.set(text, html);
+          build();
+        }, () => {});
+      } catch (e) { /* keep the original note readable */ }
+      return plain;
+    }
     function noteText(a) {
       const text = a.note || '';
-      if (!text.trim()) return '<span class="tg-mcard-empty">Empty note</span>';
-      if (noteHtml.has(text)) return noteHtml.get(text);
-      if (opts.renderNote && /[$\\]/.test(text)) {
-        noteHtml.set(text, plainHtml(text));
-        Promise.resolve(opts.renderNote(text)).then((html) => {
-          if (typeof html === 'string') {
-            noteHtml.set(text, html);
-            build();
-          }
-        }, () => {});
-        return plainHtml(text);
-      }
-      const html = plainHtml(text);
-      noteHtml.set(text, html);
-      return html;
+      return text.trim() ? renderNoteText(text) : '<span class="tg-mcard-empty">Empty note</span>';
     }
 
     function readerCards() {
@@ -837,6 +850,8 @@
     /** Make the cards again (the document or the notes changed). */
     function build() {
       if (editing) return; // not under the reader's typing; done when they finish
+      const liveText = new Set(list.map((note) => note.note));
+      for (const text of noteHtml.keys()) if (!liveText.has(text)) noteHtml.delete(text);
       const active = page.activeElement;
       const editFocus = active && layer.contains(active) && active.matches('.tg-mcard-edit')
         ? active.closest('.tg-mcard-user').dataset.id : null;
@@ -1491,6 +1506,52 @@
       return draft;
     }
 
+    /** Copy only the equation drawing and plain passage text, never the paper's controls. */
+    function passageExcerpt(a, at) {
+      const ix = at && getIndex();
+      const saved = a.anchor?.quote || '';
+      const quote = saved || (at ? ix.text.slice(at.start, at.start + NOTE_EXCERPT + 1) : '');
+      const clipped = quote.length > NOTE_EXCERPT;
+      const shorten = (text) => clipped ? text.slice(0, NOTE_EXCERPT - 3).trimEnd() + '…' : text;
+      const plain = { quote: shorten(quote), quoteHtml: escapeHtml(shorten(quote)) };
+      if (!linkedPassage(a, at)) return plain;
+      const end = saved ? at.end : ix.text.length;
+      const truncated = end - at.start > NOTE_EXCERPT;
+      const limit = Math.min(end, at.start + (truncated ? NOTE_EXCERPT - 3 : NOTE_EXCERPT));
+      const range = rangeOf(at.start, limit);
+      if (!range || range.collapsed) return plain;
+      // A highlight may start or stop inside KaTeX's visual glyphs. Do not
+      // split the drawing, even if the text excerpt ends within the formula.
+      const mathAt = (node) => (node.nodeType === 1 ? node : node.parentElement)?.closest('.math');
+      const firstMath = mathAt(range.startContainer);
+      const lastMath = mathAt(range.endContainer);
+      if (firstMath) range.setStartBefore(firstMath);
+      if (lastMath) range.setEndAfter(lastMath);
+      const fragment = range.cloneContents();
+      if (!fragment.querySelector('.katex')) return plain;
+      let hasMath = false;
+      function read(node) {
+        if (node.nodeType === 3) return escapeHtml(node.data.replace(/\s+/g, ' '));
+        if (node.matches?.(SKIP + ', button, .tg-progress-mark, .ref-preview')) return '';
+        if (node.matches?.('.katex-display')) {
+          const drawing = node.querySelector(':scope > .katex');
+          if (drawing) return '<span class="katex-display">' + read(drawing) + '</span>';
+        }
+        if (node.matches?.('.katex')) {
+          hasMath = true;
+          // On long papers the viewer may have put away the visual markup of
+          // an offscreen equation; this is its original KaTeX HTML, not TeX.
+          const lazy = node.querySelector(':scope > .katex-html.tg-lazy');
+          return lazy?.dataset.h == null ? node.outerHTML : '<span class="katex">' + lazy.dataset.h + '</span>';
+        }
+        const text = Array.from(node.childNodes, read).join('');
+        return node.matches?.(BLOCKISH) ? text + ' ' : text;
+      }
+      const html = read(fragment).trim();
+      if (!hasMath) return plain;
+      return { quote: plain.quote, quoteHtml: html + (truncated ? '…' : '') };
+    }
+
     function noteContext(a) {
       const at = placed.get(a.id);
       const point = at && toDom(getIndex(), at.start);
@@ -1527,8 +1588,7 @@
         }
       }
       const where = [proof && name ? 'Proof of ' + name : name, section].filter(Boolean).join(' · ');
-      const quote = a.anchor?.quote || (at ? getIndex().text.slice(at.start, at.start + 120) : '');
-      return { where: where || (proof ? 'Proof' : 'This passage'), quote: quote.length > 120 ? quote.slice(0, 117).trimEnd() + '…' : quote };
+      return { where: where || (proof ? 'Proof' : 'This passage'), ...passageExcerpt(a, at) };
     }
 
     function edit(a, opener, onFinish) {
@@ -1549,12 +1609,12 @@
       const editor = page.createElement(mobile ? 'dialog' : 'div');
       editor.className = 'tg-mnote-editor' + (mobile ? ' tg-mnote-sheet' : '');
       editor.setAttribute('aria-label', fresh ? 'Add note' : 'Edit note');
-      const { where, quote } = noteContext(a);
+      const { where, quoteHtml } = noteContext(a);
       const ink = inkSvg(a.ink);
       editor.innerHTML = '<strong class="tg-mnote-title">' + (fresh ? 'Add note' : 'Edit note') + '</strong>' +
         '<div class="tg-mnote-where">' + escapeHtml(where) + '</div>' +
-        (quote ? '<blockquote class="tg-mnote-quote">' + escapeHtml(quote) + '</blockquote>' : '') + ink +
-        '<label class="tg-mnote-label">Note text<textarea aria-label="Note text" class="tg-mcard-input" rows="3" placeholder="$…$ for maths"></textarea></label>' +
+        (quoteHtml ? '<blockquote class="tg-mnote-quote">' + quoteHtml + '</blockquote>' : '') + ink +
+        '<label class="tg-mnote-label">Note text<textarea aria-label="Note text" class="tg-mcard-input" rows="3" placeholder="$…$ inline · $$…$$ on its own line"></textarea></label>' +
         (opts.renderNote ? '<div class="tg-mnote-preview" role="region" aria-label="Note math preview" hidden></div>' : '') +
         '<div class="tg-mnote-actions"><button type="button" class="tg-mnote-cancel">Cancel</button><button type="button" class="tg-mnote-save">Save</button></div>';
       const ta = editor.querySelector('textarea');
@@ -1565,10 +1625,9 @@
         if (!mathPreview) return;
         win.clearTimeout(mathTimer);
         const text = ta.value;
-        if (!/\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([^\n]+?\\\)|\\\[[\s\S]+?\\\]|\\begin\s*\{/.test(text)) {
-          mathPreview.hidden = true;
-          return;
-        }
+        mathPreview.hidden = true;
+        if (!mobile) layoutSoon();
+        if (!/[$\\]/.test(text)) return;
         mathTimer = win.setTimeout(async () => {
           try {
             const html = await opts.renderNote(text);
@@ -2218,11 +2277,16 @@
         if (!study || editing || !el || !doc.contains(el)) return false;
         const ix = getIndex();
         const body = el.querySelector('.thm-body') || el;
-        const node = ix.nodes.find((x) => body.contains(x.node) && x.end > x.start);
-        if (!node) return false;
+        const i = ix.nodes.findIndex((x) => body.contains(x.node) && x.end > x.start);
+        if (i < 0) return false;
+        const node = ix.nodes[i];
+        const paragraph = node.node.parentElement.closest(BLOCKISH);
+        let end = node.end;
+        if (paragraph && body.contains(paragraph)) {
+          for (let j = i + 1; end < node.start + 80 && ix.nodes[j] && paragraph.contains(ix.nodes[j].node); j++) end = ix.nodes[j].end;
+        }
         showNoteMode('passage');
-        const end = Math.min(node.end, node.start + 80);
-        edit(newNote(node.start, end), null, onFinish);
+        edit(newNote(node.start, Math.min(end, node.start + 80)), null, onFinish);
         return true;
       },
       // A new paper should not inherit another paper's search or margin view.
