@@ -2517,6 +2517,7 @@
     let u = unit > 0 ? unit : 1;
     const out = [];
     const figures = []; // \includegraphics nodes, cut to the picture's size apart from the rest
+    const figureAt = []; // and where each is put (its lower left corner)
     // a coordinate or length in units of \unitlength
     const len = (t) => {
       const v = picLength(t, u);
@@ -2633,7 +2634,10 @@
         if (text) {
           if (/\\(?:put|multiput|qbezier|bezier)(?![A-Za-z])/.test(text)) run(text, x, y);
           // a figure takes no room of its own: the picture's size is what LaTeX lays out
-          else if (/\\includegraphics/.test(text)) figures.push(`\\node[inner sep=0pt,anchor=base west,overlay] at (${n(x)},${n(y)}) {${text}};`);
+          else if (/\\includegraphics/.test(text)) {
+            figureAt.push([x, y]);
+            figures.push(`\\node[inner sep=0pt,anchor=base west,overlay] at (${n(x)},${n(y)}) {${text}};`);
+          }
           else out.push(`\\node[inner sep=0pt,anchor=base west] at (${n(x)},${n(y)}) {${text}};`);
         }
       }
@@ -2723,6 +2727,11 @@
     let figs = figures.join('\n');
     if (figs && size && w > 0 && h > 0) {
       figs = `\\begin{scope}\\clip (${n(x0 * unit0 - mf)},${n(y0 * unit0 - mf)}) rectangle (${n((x0 + w) * unit0 + mf)},${n((y0 + h) * unit0 + mf)});\n${figs}\n\\end{scope}`;
+      // a figure put a little below or left of the picture (\put(0,-0.1cm){…}) hangs
+      // out of it, as in TeX: the picture takes that room too, up to the cut
+      const left = Math.max(x0 * unit0 - mf, Math.min(x0 * unit0, ...figureAt.map((p) => p[0])));
+      const low = Math.max(y0 * unit0 - mf, Math.min(y0 * unit0, ...figureAt.map((p) => p[1])));
+      if (left < x0 * unit0 || low < y0 * unit0) figs += `\n\\path (${n(left)},${n(low)}) rectangle (${n(x0 * unit0)},${n(y0 * unit0)});`;
     }
     return `[x=1pt,y=1pt]${size ? box0 : ''}${figs ? figs + '\n' : ''}${out.join('\n')}`;
   }
