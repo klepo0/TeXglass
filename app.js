@@ -3636,10 +3636,11 @@
     const t = TeXglassFind.rankTargets(TeXglassFind.collectTargets(preview), name, 1)[0];
     if (t) jumpTo(t.el.closest('.math-display') || t.el);
   }
-  function jumpTo(target) {
+  // o.onBack: Back reopens what the jump came from (the dependency map)
+  function jumpTo(target, o) {
     hidePopover();
     reveal(target);
-    TeXglassScroll.to(previewPane, target, { align: 'center' });
+    TeXglassScroll.to(previewPane, target, { align: 'center', onBack: o && o.onBack });
     target.classList.remove('flash');
     void target.offsetWidth;
     target.classList.add('flash');
@@ -3763,7 +3764,7 @@
   insight = window.TeXglassInsight
     ? window.TeXglassInsight.attach({
       root: preview,
-      jump: (el) => jumpTo(el),
+      jump: (el, o) => jumpTo(el, o),
       renderTex: (texs, defs) => (window.TeXglass && TeXglass.renderSnippets ? TeXglass.renderSnippets(defs, texs) : null),
       hover: featureOn('notationHover'),
       onHoverChange: (on) => setFeature('notationHover', on),
@@ -3890,6 +3891,8 @@
       insight,
       store,
       onJump: () => { if (narrow.matches) { tocWanted = false; showToc(); } },
+      // Back after "Read result" on the Map tab: the panel opens again
+      onReturn: () => { if (tocPane.hidden && !tocToggle.hidden) { tocWanted = true; showToc(); } },
       onTab: (tab) => { if (tab === 'toc') spyToc(); },
       // the Pins tab: the pin sets on top, the pin list under them (src/pins.js)
       pinsTab: window.TeXglassPins && insight ? (body) => (pinsPanel = TeXglassPins.panel({

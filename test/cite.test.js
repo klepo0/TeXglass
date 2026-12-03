@@ -492,7 +492,7 @@ test('"What does this use?" shows only what a result rests on, as a temporary se
     assert.equal(s.bar, null);
     m = await map();
     assert.equal(m.picked, false);
-    assert.match(m.detail, /No result picked/);
+    assert.match(m.detail, /Pick a result/);
     // With nothing shown on its own in the text, picking on the map only lights the map.
     await p.click('.dep-node:has-text("Lemma 1.2")');
     m = await map();

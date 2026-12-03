@@ -707,10 +707,11 @@
     jumpTo(target);
   });
 
-  function jumpTo(target) {
+  // o.onBack: Back reopens what the jump came from (the dependency map)
+  function jumpTo(target, o) {
     hidePopover();
     reveal(target);
-    TeXglassScroll.to(pane, target, { align: 'center' });
+    TeXglassScroll.to(pane, target, { align: 'center', onBack: o && o.onBack });
     target.classList.remove('flash');
     void target.offsetWidth;
     target.classList.add('flash');
@@ -1282,7 +1283,7 @@
   const insight = window.TeXglassInsight
     ? window.TeXglassInsight.attach({
       root: preview,
-      jump: (el) => jumpTo(el),
+      jump: (el, o) => jumpTo(el, o),
       renderTex: (texs) => new Promise((resolve) => {
         const id = ++texId;
         texWaiting.set(id, resolve);
@@ -1414,6 +1415,8 @@
         set: (key, value) => vscode.postMessage({ type: 'side-pref', key, value }),
       },
       onJump: () => { if (narrow.matches) { tocWanted = false; showToc(); } },
+      // Back after "Read result" on the Map tab: the panel opens again
+      onReturn: () => { if (tocPane.hidden) { tocWanted = true; showToc(); } },
       onTab: (tab) => { if (tab === 'toc') spyToc(); },
       // the Pins tab: the pin sets on top, the pin list under them (shared/pins.js)
       pinsTab: window.TeXglassPins && insight ? (body) => (pinsTabPanel = window.TeXglassPins.panel({

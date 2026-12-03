@@ -1,6 +1,7 @@
 'use strict';
 // Double-clicking (or double-tapping) a result on the dependency map jumps to it
-// in the text: the larger map closes, and Back returns to where the reader was.
+// in the text: the larger map closes, and Back returns to where the reader was
+// (and to the map, as it was).
 // A single click still only picks the result on the map. Skipped where
 // Playwright and a browser are not installed.
 const test = require('node:test');
@@ -65,10 +66,14 @@ test('a double-click on a map node jumps to that result', { skip: !chromium && '
     assert.equal(await inView('First.'), true, 'jumped to Lemma 1');
     assert.ok(await page.evaluate(() => { const b = document.querySelector('.tg-history'); return b && !b.hidden && getComputedStyle(b).display !== 'none'; }), 'Back is offered');
 
-    // Back returns to the end of the paper.
+    // Back returns to the end of the paper, and to the larger map with Lemma 1 still picked.
     await page.keyboard.press('Alt+ArrowLeft');
     await page.waitForTimeout(1200);
     assert.equal(await inView('Last.'), true, 'Back returned to the end');
+    assert.ok(await page.evaluate(() => document.querySelector('.insight-dialog').open), 'Back opens the map again');
+    assert.match(await page.locator('.insight-dialog .dep-node.dep-sel').textContent(), /Lemma 1/);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.insight-dialog').open);
 
     // The side panel's Map tab does the same.
     if (await page.locator('#toc-pane').isHidden()) await page.click('#toc-toggle');

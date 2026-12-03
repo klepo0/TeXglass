@@ -74,7 +74,7 @@ lists every feature, command, setting and shortcut.
 - **Notation on hover** and a **notation index**: where each macro and symbol
   was defined, including symbols introduced in words ("let X be"). Search the
   index by meaning, and pin the symbols you keep looking up.
-- **Dependency map**: which lemma each theorem uses, grouped by section.
+- **Dependency map**: which lemma each theorem uses, grouped by section; pick a result to see its direct links, then **Read result** (Back returns to the map).
   Press **M** for a larger map you can zoom and drag.
 - **What does this use?**: the button by a theorem's heading shows only the
   results it rests on (or, with **Used in**, the ones that rest on it), as a

@@ -142,8 +142,12 @@ test('the dependency map, the notation index and notation on hover read the rend
     await page.click('.insight-tabs [data-tab="deps"]');
     assert.equal(await page.locator('.dep-node').count(), 5);
     await page.click('.dep-node[data-n="3"]');
-    assert.equal(await page.locator('.dep-node.dep-up').count(), 4); // Theorem 2.1 rests on everything else
-    assert.match(await page.textContent('.dep-detail'), /Indirectly/);
+    // a pick lights its own links only (the whole chain is What does this use?)
+    const uses = await page.locator('.dep-detail .dep-list[data-list="uses"] li').count();
+    assert.ok(uses > 0 && uses < 4, `direct uses only (${uses})`);
+    assert.equal(await page.locator('.dep-node.dep-up').count(), uses);
+    assert.match(await page.textContent('.dep-detail'), new RegExp(`Uses \\(${uses}\\)`));
+    assert.doesNotMatch(await page.textContent('.dep-detail'), /Indirectly/);
     // Resting on a node of the larger map previews that result, inside the dialog.
     await page.mouse.move(0, 0); // off the node just picked, whose preview may be up
     await page.waitForSelector('.insight-popover', { state: 'hidden' });
@@ -155,7 +159,7 @@ test('the dependency map, the notation index and notation on hover read the rend
     assert.equal(await page.locator('.dep-node title').count(), 0); // no browser tooltip on top of it
     await page.mouse.move(0, 0);
     await page.waitForSelector('.insight-popover', { state: 'hidden' });
-    await page.click('.dep-go');
+    await page.click('.dep-detail [data-read]');
     assert.equal(await page.evaluate(() => document.querySelector('.insight-dialog').open), false);
 
     // Hover can be switched off.
@@ -387,7 +391,7 @@ test('the map reads equations, mentions and citations, groups by section and fol
     assert.equal(await page.locator('.dep-map .dep-edge.dep-stmt:not(.dep-guess)').count(), 2);
     assert.equal(await page.locator('.dep-map .dep-edge.dep-proof:not(.dep-guess)').count(), 3);
     assert.deepEqual(await page.$$eval('.dep-citenode', (els) => els.map((e) => e.textContent)), ['[1] Smith', '[2] Jones']);
-    assert.match(await page.textContent('.insight-dialog .dep-legend'), /used in a proof.*named in a statement.*guessed.*cited work/);
+    assert.match(await page.textContent('.insight-dialog .dep-legend'), /used in a proof.*named in a statement.*suggested by the wording.*cited work/);
     // Small maps are not folded until asked.
     assert.equal(await page.locator('.dep-fold').count(), 0);
     await page.check('.dep-opts input[data-opt="fold"]');
@@ -408,7 +412,7 @@ test('the map reads equations, mentions and citations, groups by section and fol
     assert.match(await page.getAttribute('.dep-detail .dep-tag-guess', 'title'), /the previous lemma/);
     // A cited work lights up what rests on it.
     await page.click('.dep-citenode[data-c="0"]');
-    assert.match(await page.textContent('.dep-detail'), /Cited in Lemma 1\.1, Theorem 3\.4/);
+    assert.deepEqual(await page.$$eval('.dep-detail .dep-list[data-list="usedBy"] .dep-li', (els) => els.map((e) => e.textContent.trim())), ['Lemma 1.1', 'Theorem 3.4']);
     assert.ok(await page.locator('.dep-node[data-n="2"].dep-down').count()); // Proposition 2.1 rests on Lemma 1.1
     // Switching citations and sections off.
     await page.uncheck('.dep-opts input[data-opt="cites"]');

@@ -23,6 +23,11 @@
  *   h.back(); h.forward(); h.clear();
  *   TeXglassScroll.remember(pane);  // for a jump made without to()
  *
+ * A jump made from somewhere other than the text (the dependency map, say) can
+ * pass { onBack() {} } to to(): Back then returns to the place and calls it, so
+ * the map opens again as it was. Such a jump is always remembered, even to
+ * something already on screen.
+ *
  * Pass { history: false } to to() for a scroll that is not a jump (following
  * the editor, say). A place is kept as the block at the top of the pane and how
  * far into it, not as a scroll offset, since blocks off screen have estimated
@@ -48,7 +53,7 @@
     let aim = dest();
     const gap = aim - pane.scrollTop;
     // A jump to something already on screen is not worth going back from.
-    if (o.history && Math.abs(gap) > pane.clientHeight / 2) remember(pane);
+    if (o.history && (o.onBack || Math.abs(gap) > pane.clientHeight / 2)) remember(pane, o.onBack);
     const near = pane.clientHeight * 0.75; // how much of the way to glide
     if (o.smooth && Math.abs(gap) > near * 2) {
       pane.scrollTop = Math.round(aim - Math.sign(gap) * near);
@@ -139,12 +144,17 @@
   }
   const near = (pane, a, b) => (a.el && a.el === b.el ? Math.abs(a.off - b.off) : Math.abs(a.top - b.top)) < pane.clientHeight / 3;
 
-  /** Remember where the reader is now, before a jump; forgets the way forward. */
-  function remember(pane) {
+  /**
+   * Remember where the reader is now, before a jump; forgets the way forward.
+   * onBack, if given, runs when Back returns here (the map the jump came from).
+   */
+  function remember(pane, onBack) {
     const t = trail(pane);
     const here = placeOf(pane);
     const last = t.back[t.back.length - 1];
+    if (onBack) here.onBack = onBack;
     if (!last || !near(pane, last, here)) t.back.push(here);
+    else if (onBack) last.onBack = onBack;
     if (t.back.length > LIMIT) t.back.shift();
     t.fwd = [];
     changed(t);
@@ -164,12 +174,16 @@
     const into = dir < 0 ? t.fwd : t.back;
     const here = placeOf(pane);
     let place = from.pop();
-    // skip a place the reader has scrolled back to by hand
-    while (place && near(pane, place, here) && from.length) place = from.pop();
-    if (!place || near(pane, place, here)) { changed(t); return false; }
+    // skip a place the reader has scrolled back to by hand (unless Back reopens something there)
+    while (place && !place.onBack && near(pane, place, here) && from.length) place = from.pop();
+    if (!place || (!place.onBack && near(pane, place, here))) { changed(t); return false; }
+    // Forward and Back again reopens it too: what to reopen travels with the trail
+    if (dir < 0) here.reopen = place.onBack;
+    else if (place.reopen) here.onBack = place.reopen;
     into.push(here);
     goTo(pane, place);
     changed(t);
+    if (dir < 0 && place.onBack) { try { place.onBack(); } catch (e) { /* the text is back where it was */ } }
     return true;
   }
 
