@@ -290,7 +290,7 @@
     let deleting = false; // asking whether to delete the set shown
     let naming = false; // the new set's name box is open
     let query = '';
-    function backTo(key) {
+    function backTo(key, action) {
       if (!o.reopen) return undefined;
       const scroller = el.closest('.toc-pane') || el;
       const state = { page, openSet, query, top: scroller.scrollTop, scope: o.scope?.() };
@@ -298,8 +298,11 @@
         if (state.scope !== o.scope?.() || !o.reopen()) return;
         setPage(state.page, state.openSet);
         query = state.query;
-        refill(sel('data-pins-go', key));
+        if (action === 'note') menuFor = key;
+        refill(action === 'note' ? '[data-pins-study="note"]' + sel('data-key', key) : sel('data-pins-go', key));
         scroller.scrollTop = state.top;
+        if (!el.contains(doc.activeElement)) el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+        return el.contains(doc.activeElement);
       };
     }
     const normalize = (str) => str.normalize('NFKC').toLowerCase();
@@ -535,9 +538,10 @@
       if (study && o.study) {
         const x = items.find((it) => it.key === study.dataset.key);
         if (x?.el) {
-          const back = backTo(x.key);
+          const action = study.dataset.pinsStudy;
+          const back = backTo(x.key, action);
           done();
-          o.study.run(study.dataset.pinsStudy, x.el, back);
+          o.study.run(action, x.el, back);
         }
         return;
       }

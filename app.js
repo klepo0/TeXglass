@@ -3664,7 +3664,7 @@
   function jumpTo(target, o) {
     hidePopover();
     reveal(target);
-    TeXglassScroll.to(previewPane, target, { align: 'center', onBack: o?.onBack, smooth: o?.smooth !== false });
+    TeXglassScroll.to(previewPane, target, { align: 'center', onBack: o?.onBack, smooth: o?.smooth !== false, history: o?.history !== false });
     target.classList.remove('flash');
     void target.offsetWidth;
     target.classList.add('flash');
@@ -3686,8 +3686,14 @@
 
   function addStudyNote(el, back) {
     if (!margin?.canAddAt() || !preview.contains(el)) return;
-    jumpTo(el, { onBack: back, smooth: false });
-    margin.addAt(el, $('find'));
+    const place = previewPane.scrollTop;
+    const restore = () => {
+      if (!preview.contains(el)) return false;
+      previewPane.scrollTop = place;
+      return back?.() === true;
+    };
+    jumpTo(el, { history: false, smooth: false });
+    if (!margin.addAt(el, back && restore)) restore();
   }
   const studyActions = {
     actions(el) {

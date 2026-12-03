@@ -312,6 +312,10 @@ test('phone: More opens an empty notebook, and Find links to the map and a readi
     const notebook = page.getByRole('region', { name: 'All my notes' });
     await notebook.waitFor();
     assert.match(await notebook.getByRole('status').textContent(), /No reading notes yet/);
+    const noteSearch = notebook.getByRole('searchbox');
+    await noteSearch.pressSequentially('abc');
+    assert.equal(await noteSearch.inputValue(), 'abc');
+    assert.equal(await noteSearch.evaluate((el) => el === el.ownerDocument.activeElement), true);
     await page.keyboard.press('Escape');
     await notebook.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => document.activeElement.id), 'more');
@@ -324,6 +328,13 @@ test('phone: More opens an empty notebook, and Find links to the map and a readi
     await actions.getByRole('button', { name: 'Show on map' }).tap();
     const map = page.locator('.insight-dialog[open]');
     await map.waitFor();
+    assert.match(await map.locator('.dep-detail-title').textContent(), /Theorem.*Main/);
+    const mapNote = map.getByRole('button', { name: 'Add note' });
+    await mapNote.tap();
+    const mapEditor = page.locator('.tg-mnote-sheet[open]');
+    await mapEditor.getByRole('button', { name: 'Cancel' }).tap();
+    await mapNote.waitFor();
+    assert.equal(await mapNote.evaluate((el) => el === el.ownerDocument.activeElement), true);
     assert.match(await map.locator('.dep-detail-title').textContent(), /Theorem.*Main/);
     await map.getByRole('button', { name: 'Read result' }).tap();
     await page.locator('.tg-history-back').tap();
@@ -364,6 +375,16 @@ test('phone: Back from reading a pinned result restores its set and row', { skip
     await page.locator('.tg-history-back').tap();
     await row.waitFor();
     assert.equal(await row.evaluate((el) => el === el.ownerDocument.activeElement), true);
+    await panel.locator('[data-pins-more]').first().tap();
+    const noteAction = panel.getByRole('menuitem', { name: 'Add note', exact: true });
+    await noteAction.tap();
+    const editor = page.locator('.tg-mnote-sheet[open]');
+    await editor.getByRole('textbox', { name: 'Note text' }).fill('Review this proof before class.');
+    await editor.getByRole('button', { name: 'Save' }).tap();
+    await noteAction.waitFor();
+    assert.equal(await noteAction.evaluate((el) => el === el.ownerDocument.activeElement), true);
+    assert.equal(await panel.getByRole('list', { name: 'Revision' }).isVisible(), true);
+    assert.match(JSON.stringify(await page.evaluate(() => window.TeXglassViewer.margin().notes())), /Review this proof before class/);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
@@ -388,6 +409,28 @@ test('keyboard: read a selected search result and return to the same result', { 
     assert.equal(await search.inputValue(), 'Lemma');
     assert.equal(await selected.textContent(), result);
     assert.equal(await search.evaluate((el) => el === el.ownerDocument.activeElement), true);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('desktop: saving a reading note from the map restores the map action', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { page, errors, pins } = await openPaper(browser, { viewport: { width: 1280, height: 800 } });
+    await page.keyboard.press('Control+g');
+    await page.locator('.find-input').fill('main');
+    await page.getByRole('button', { name: 'Show on map' }).click();
+    const map = page.locator('.insight-dialog[open]');
+    const add = map.getByRole('button', { name: 'Add note' });
+    await add.click();
+    const note = page.getByRole('textbox', { name: 'Note text' });
+    await note.fill('Revisit the positivity argument.');
+    await note.press('Control+Enter');
+    await add.waitFor();
+    assert.equal(await add.evaluate((el) => el === el.ownerDocument.activeElement), true);
+    assert.match(await map.locator('.dep-detail-title').textContent(), /Theorem.*Main/);
+    assert.deepEqual(JSON.parse(await pins()), []);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

@@ -341,7 +341,8 @@ toolbar or a swipe in from the edge).
     picked, the same zoom and place. A double-click (double-tap) on a result
     does the same as **Read result**.
   - **Add note** in the web viewer opens a reading note on the result. It's
-    separate from the note explaining why you pinned it.
+    separate from the note explaining why you pinned it. Save or Cancel
+    returns focus to the action that opened the note.
   - **Pin** pins just that result (nothing it rests on comes along), and the
     usual **Pinned · Add note · Add to set… · Undo** bar appears. **Pinned**
     unpins it again.

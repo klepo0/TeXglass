@@ -2048,7 +2048,7 @@
           e.preventDefault();
           const st = mapPlace(view);
           view.leave();
-          opts.addNote(addNote._target, () => returnTo(view, st));
+          opts.addNote(addNote._target, () => returnTo(view, st, '[data-map-note]'));
           return;
         }
         const read = e.target.closest('[data-read]');
@@ -4094,7 +4094,7 @@
     }
 
     /** Show a map again as it was at mapPlace(): Back after Read result. */
-    function returnTo(view, st) {
+    function returnTo(view, st, action = '[data-read]') {
       if (!feats.map) return;
       Object.assign(view, { selected: st.selected, selectedCite: st.selectedCite, selectedEq: st.selectedEq, expanded: new Set(st.expanded), sourceBack: st.sourceBack });
       view.scale = st.scale;
@@ -4114,8 +4114,9 @@
       const detail = view.body.querySelector('.dep-detail');
       if (detail) detail.scrollTop = st.d;
       // the keyboard carries on from the result it read
-      const read = view.body.querySelector('.dep-detail [data-read]');
-      if (read) read.focus({ preventScroll: true });
+      const control = view.body.querySelector('.dep-detail ' + action) || view.body.querySelector('.dep-detail-title');
+      control?.focus({ preventScroll: true });
+      return !!control;
     }
 
     /**

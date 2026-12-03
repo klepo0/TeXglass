@@ -436,7 +436,7 @@
       const spec = actions.map(([id, name]) => '<button type="button" data-study-act="' + escapeHtml(id) + '">' + escapeHtml(name) + '</button>').join('');
       if (studySpec !== spec) { studySpec = spec; study.innerHTML = spec; }
     }
-    function restoreFrom(t) {
+    function restoreFrom(t, action) {
       const saved = { mode, query: input.value, direct: usesDirect, top: list.scrollTop, kind: kinds[selected] };
       return () => {
         if (!rootEl.contains(t.el)) return;
@@ -446,6 +446,8 @@
         if (k >= 0) select(k);
         list.scrollTop = saved.top;
         input.setSelectionRange(saved.query.length, saved.query.length);
+        if (action === 'note') study?.querySelector('[data-study-act="note"]')?.focus({ preventScroll: true });
+        return true;
       };
     }
     let matches = []; // Ranges, in document order
@@ -974,7 +976,7 @@
         const t = results[selected];
         if (!t || !rootEl.contains(t.el)) return;
         const act = action.dataset.studyAct;
-        const back = restoreFrom(t);
+        const back = restoreFrom(t, act);
         if (act !== 'pin') close();
         options.study.run(act, t.el, back);
         if (act === 'pin') {

@@ -426,6 +426,7 @@
       if (overlay) save = false;
       const was = collapsed;
       collapsed = on;
+      if (on) notesOpener = null;
       if (was && !on && noteMode === 'mine' && study) fillNotebook();
       layout();
       if (save && (force || was !== on) && opts.onCollapse) opts.onCollapse(on);
@@ -585,6 +586,7 @@
     function showNoteMode(mode) {
       if (mode === noteMode || editing) return;
       noteMode = mode;
+      if (mode === 'passage') notesOpener = null;
       for (const button of noteModes.querySelectorAll('button')) {
         button.setAttribute('aria-pressed', String(button.dataset.noteMode === mode));
       }
@@ -1503,7 +1505,7 @@
       return { where: where || (proof ? 'Proof' : 'This passage'), quote: quote.length > 120 ? quote.slice(0, 117).trimEnd() + '…' : quote };
     }
 
-    function edit(a, opener) {
+    function edit(a, opener, onFinish) {
       if (!a || editing) return;
       const wasCollapsed = collapsed;
       const scrollTop = pane.scrollTop;
@@ -1580,6 +1582,7 @@
         else if (tookIncoming) { refresh(); if (opts.onPins) opts.onPins(); }
         else { place(); build(); }
         pane.scrollTop = scrollTop;
+        if (onFinish?.()) return;
         const trigger = collapsed ? Array.from(dots.children).find((b) => b.dataset.note === a.id) :
           cards.find((c) => c.id === a.id)?.el.querySelector('.tg-mcard-edit');
         (trigger || (opener?.isConnected && !opener.closest('[hidden]') ? opener : pad)).focus({ preventScroll: true });
@@ -1831,9 +1834,11 @@
       setCollapsed(true);
     }, true);
     page.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && overlay && !collapsed && !editing) setCollapsed(true);
-      if (notesOpener?.isConnected) notesOpener.focus({ preventScroll: true });
-      notesOpener = null;
+      if (e.key !== 'Escape' || e.defaultPrevented || collapsed || editing) return;
+      const opener = notesOpener;
+      if (overlay) setCollapsed(true);
+      else if (opener && noteMode === 'mine') showNoteMode('passage');
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
     });
     if (win.TeXglassTouch) {
       win.TeXglassTouch.swipeAway(layer, { edge: 'right', enabled: () => overlay && !collapsed, onSwipe: () => setCollapsed(true) });
@@ -2158,7 +2163,7 @@
         return true;
       },
       canAddAt: () => study && !editing,
-      addAt(el, from) {
+      addAt(el, onFinish) {
         if (!study || editing || !el || !doc.contains(el)) return false;
         const ix = getIndex();
         const body = el.querySelector('.thm-body') || el;
@@ -2166,7 +2171,7 @@
         if (!node) return false;
         showNoteMode('passage');
         const end = Math.min(node.end, node.start + 80);
-        edit(newNote(node.start, end), from);
+        edit(newNote(node.start, end), null, onFinish);
         return true;
       },
       // A new paper should not inherit another paper's search or margin view.
