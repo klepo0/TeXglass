@@ -30,6 +30,8 @@
       onCollapse: (on) => store.set('texglass:margin-collapsed', on ? '1' : ''),
       // askAI on the selection bar: a prompt about the passage for Claude or ChatGPT (src/askai.js)
       onAsk: window.TeXglassAskAI ? (range, rect) => askAI.open(range, rect) : null,
+      // a jump to a note opens the folded proof or section around it
+      reveal: (el) => reveal(el),
     })
     : null;
   const askAI = window.TeXglassAskAI
@@ -2132,6 +2134,7 @@
     if (!margin || !NotesSync) return;
     clearTimeout(notesPushTimer);
     const key = opened.gh?.private ? null : NotesSync.paperKey({ github: ghPath, name, source });
+    if (key !== (paper?.key || null)) margin.resetNoteView?.();
     paper = key ? { key, record: readNotes(key) || NotesSync.empty(key, NotesSync.titleOf(source)) } : null;
     if (paper) showNotes();
     else margin.setAnnotations([]);

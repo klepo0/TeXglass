@@ -816,6 +816,16 @@ Overleaf panel).
   as a bottom sheet above the keyboard. **Save** returns you to the passage.
   **Cancel** leaves existing notes and highlights alone. Open a note's margin
   marker and choose **Edit** to make changes, by touch or keyboard.
+- Open the margin and choose **All my notes** to see your typed and handwritten
+  reading notes in paper order. Search by note text, result, section, or quoted
+  passage (the whole passage you marked, not just the excerpt shown). Tap a note
+  to return to its passage, opening a folded proof or section around it if
+  needed. On a wide screen the list stays open beside the text with your search,
+  so you can go from note to note; on a phone the drawer gets out of the way.
+  Notes with a missing anchor stay readable under **Passage not found** and
+  don't jump to an approximate line. **This passage** returns to the regular
+  margin, with the author's notes and todos. Plain highlights and notes on Pins
+  aren't included in this list.
 - Each paper's notes are one small file, `paper.texglass.json`, keyed by the
   paper: its arXiv id, its GitHub path, or for a `.tex` file its name and title.
 - Notes are anchored to the text they mark (a quote plus its surroundings),
