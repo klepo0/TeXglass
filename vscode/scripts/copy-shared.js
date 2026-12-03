@@ -38,6 +38,7 @@ for (const [from, to] of [
   ['src/coach.js', 'coach.js'],
   ['src/textwidth.js', 'textwidth.js'],
   ['src/widemath.js', 'widemath.js'],
+  ['src/blockheights.js', 'blockheights.js'],
   ['src/diff.js', 'diff.js'],
   ['src/cited.js', 'cited.js'],
   ['src/arxiv.js', 'arxiv.js'],

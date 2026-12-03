@@ -951,6 +951,7 @@ ${INK_FILTERS}
 <script nonce="${nonce}" src="${res('shared', 'coach.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'textwidth.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'widemath.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'blockheights.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'diff.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'eps.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'pdf.js')}"></script>

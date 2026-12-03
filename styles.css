@@ -891,12 +891,18 @@ body.text-resizing #preview { transition: none; }
 }
 
 /* Long documents have tens of thousands of blocks. Let the browser skip the
-   layout and painting of the ones that are off screen; the size they had last
-   time they were shown is remembered, so the scrollbar settles as you read. */
+   layout and painting of the ones that are off screen. Each block is measured
+   once in idle moments (src/blockheights.js) and stands in at that height, so
+   the page keeps its length and a dragged scrollbar stays under the pointer;
+   120px is only the guess until then. */
 #preview > .src-block {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
 }
+/* While measured: laid out as on screen (content-visibility: auto still contains it). */
+#preview > .src-block.tg-measuring { content-visibility: visible; contain: layout style paint; }
+/* While its scrollbar is dragged, the document keeps its length (src/blockheights.js). */
+#preview.tg-frozen { box-sizing: border-box; height: var(--tg-frozen-h); min-height: 0; max-height: none; overflow-y: clip; }
 
 .document p { margin: 0 0 0.9em; }
 .document a { color: var(--accent); text-decoration: none; }
