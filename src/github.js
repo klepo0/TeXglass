@@ -103,7 +103,8 @@
     async function request(path, signal, as = 'json', missingOk = false) {
       const res = await doFetch(API + path, {
         headers: {
-          Accept: as === 'json' ? 'application/vnd.github+json' : 'application/vnd.github.raw+json',
+          // 'object': a path's kind and size without its text (works for files over 1 MB too)
+          Accept: as === 'json' ? 'application/vnd.github+json' : as === 'object' ? 'application/vnd.github.object+json' : 'application/vnd.github.raw+json',
           Authorization: 'Bearer ' + credential,
         },
         cache: 'no-store',
@@ -121,7 +122,7 @@
       // 422: a branch, tag or commit that does not exist (asked for by name in a link)
       if (res.status === 404 || (missingOk && res.status === 422)) return null;
       if (!res.ok) throw new Error(`GitHub returned ${res.status}.`);
-      return as === 'json' ? res.json() : as === 'blob' ? res.blob() : res.text();
+      return as === 'json' || as === 'object' ? res.json() : as === 'blob' ? res.blob() : res.text();
     }
 
     async function pages(path, signal) {
@@ -179,9 +180,11 @@
           for (const o of options) {
             const c = await commitOf(o.ref);
             // a shorter tag or branch may exist too (draft vs draft/review):
-            // take the split only if the commit has the file or folder asked for
-            const there = c && (!o.path || await request(`${repoPath(repo)}/contents/${encodePath(o.path)}?ref=${encodeURIComponent(c.sha)}`, signal, 'json', true));
-            if (there) {
+            // take the split only if the commit has a file (blob link) or a
+            // folder (tree link) at that path
+            const want = loc.kind === 'file' ? 'file' : 'dir';
+            const at = c && o.path ? await request(`${repoPath(repo)}/contents/${encodePath(o.path)}?ref=${encodeURIComponent(c.sha)}`, signal, 'object', true) : null;
+            if (c && (!o.path || (at && at.type === want))) {
               snapshot = { ref: o.ref, commit: c.sha, tree: c.commit.tree.sha };
               path = o.path;
               break;
@@ -267,7 +270,7 @@
         throw e;
       }
       if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
-      return as === 'json' ? res.json() : as === 'blob' ? res.blob() : res.text();
+      return as === 'json' || as === 'object' ? res.json() : as === 'blob' ? res.blob() : res.text();
     };
     const readFile = (ref, path, as) => selected ? selected.read(path, as) : get(rawUrl(ref, path), as);
 

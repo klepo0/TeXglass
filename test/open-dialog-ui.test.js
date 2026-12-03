@@ -59,7 +59,7 @@ test('browse a private repository and open an included chapter from a pinned com
       if (endpoint.startsWith('/contents/')) {
         const path = decodeURIComponent(endpoint.slice('/contents/'.length));
         // asked for metadata (does this file exist at that commit?), not the file itself
-        if (req.headers().accept !== 'application/vnd.github.raw+json') return json({ type: 'file', path });
+        if (req.headers().accept === 'application/vnd.github.object+json') return json({ type: 'file', path });
         files.push([path, url.searchParams.get('ref'), req.headers().accept]);
         if (path === 'drafts/chapter 1.tex') return bytes('% !TEX root = paper.tex\n\\section{Private Chapter}A private paragraph.');
         if (path === 'drafts/paper.tex') return bytes('\\documentclass{article}\\begin{document}\n\\input{chapter 1}\\includegraphics{figure.png}\\bibliography{paper}\\end{document}');

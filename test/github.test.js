@@ -76,7 +76,7 @@ test('a connected token opens owner/repo, folder and file links of a private rep
     [base + '/commits/main']: { sha: 'main-sha', commit: { tree: { sha: 'main-tree' } } },
     [base + '/commits/draft%2Freview']: { sha: 'review-sha', commit: { tree: { sha: 'review-tree' } } },
     [base + '/git/trees/main-tree?recursive=1']: { tree: [{ type: 'blob', path: 'notes/chapter.tex' }, { type: 'blob', path: 'notes/main.tex' }, { type: 'blob', path: 'README.md' }] },
-    [base + '/contents/notes?ref=main-sha']: [{ type: 'file', path: 'notes/main.tex' }],
+    [base + '/contents/notes?ref=main-sha']: { type: 'dir', entries: [{ type: 'file', path: 'notes/main.tex' }] },
     [base + '/contents/notes/main.tex?ref=main-sha']: main,
     [base + '/contents/notes/chapter.tex?ref=main-sha']: 'A chapter.',
     [base + '/contents/notes/main.tex?ref=review-sha']: main.replace('Main', 'Review'),
@@ -86,7 +86,11 @@ test('a connected token opens owner/repo, folder and file links of a private rep
     const body = files[url];
     if (body === undefined) return new Response(null, { status: 404 });
     // a file's text when asked raw, else its metadata
-    if (typeof body === 'string') return options.headers.Accept.includes('raw') ? new Response(body) : Response.json({ type: 'file' });
+    if (typeof body === 'string') {
+      if (options.headers.Accept.includes('raw')) return new Response(body);
+      assert.equal(options.headers.Accept, 'application/vnd.github.object+json');
+      return Response.json({ type: 'file', size: body.length });
+    }
     return Response.json(body);
   } });
   let hit = await session.openLink('o/r');
@@ -102,18 +106,24 @@ test('a connected token opens owner/repo, folder and file links of a private rep
   assert.equal(await session.openLink('other/repo'), null);
 });
 
-test('a connected token picks the branch that has the linked file when a shorter tag shares its start', async () => {
+test('a connected token picks the branch that has the linked file when a shorter tag shares its start, even with a folder of that name', async () => {
   const base = 'https://api.github.com/repos/o/r';
   const files = {
     [base]: { full_name: 'o/r', private: true, default_branch: 'main' },
     [base + '/commits/draft']: { sha: 'tag-sha', commit: { tree: { sha: 'tag-tree' } } },
     [base + '/commits/draft%2Freview']: { sha: 'branch-sha', commit: { tree: { sha: 'branch-tree' } } },
+    // the tag has a folder where the link's file would be: still not the one meant
+    [base + '/contents/review/paper.tex?ref=tag-sha']: { type: 'dir', entries: [] },
     [base + '/contents/paper.tex?ref=branch-sha']: '\\documentclass{article}\\begin{document}On the branch.\\end{document}',
   };
   const session = G.connect('github_pat_mock', { fetch: async (url, options) => {
     const body = files[url];
     if (body === undefined) return new Response(null, { status: 404 });
-    if (typeof body === 'string') return options.headers.Accept.includes('raw') ? new Response(body) : Response.json({ type: 'file' });
+    if (typeof body === 'string') {
+      if (options.headers.Accept.includes('raw')) return new Response(body);
+      assert.equal(options.headers.Accept, 'application/vnd.github.object+json');
+      return Response.json({ type: 'file', size: body.length });
+    }
     return Response.json(body);
   } });
   const hit = await session.openLink('https://github.com/o/r/blob/draft/review/paper.tex');
