@@ -242,10 +242,11 @@ test('on a phone: Settings ends with About TeXglass, linking to the repository',
   if (!browser) return;
   try {
     const { page, errors } = await open(browser, playwright.devices['iPhone 13']);
-    // Settings and Open swap places on a phone: the gear is first in the toolbar
+    // Open is first on a phone; Settings appears at the top of More.
     const first = await page.evaluate(() => [...document.querySelectorAll('.toolbar > button, .toolbar > .more-group')].find((b) => b.offsetParent).id);
-    assert.equal(first, 'settings');
-    assert.equal(await page.locator('#more-compact #open').count(), 1, 'Open is in the … menu');
+    assert.equal(first, 'open');
+    assert.equal(await page.locator('#more-compact #settings').count(), 1, 'Settings is in More');
+    await page.tap('#more');
     await page.tap('#settings');
     const repo = page.locator('.features-dialog .features-about #about-repo');
     await repo.scrollIntoViewIfNeeded();
@@ -269,11 +270,13 @@ test('on a phone: Settings ends with About TeXglass, linking to the repository',
     await page.goBack();
     await page.waitForFunction(() => !document.querySelector('.features-dialog').open);
     assert.equal(page.url(), url, 'Back closed Settings without leaving the page');
+    await page.tap('#more');
     await page.tap('#settings');
     await page.tap('.features-back');
     assert.equal(await page.evaluate(() => document.querySelector('.features-dialog').open), false, 'the Back arrow closes it');
     await page.waitForTimeout(200);
     assert.equal(await page.evaluate(() => !!(history.state && history.state.tgSettings)), false, 'and drops its history entry');
+    await page.tap('#more');
     await page.tap('#settings');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.features-dialog').open);
@@ -321,6 +324,96 @@ test('on a computer the file inputs keep their filter', { skip: !playwright && '
   try {
     const { page } = await open(browser, { viewport: { width: 1200, height: 800 } });
     assert.match(await page.getAttribute('#file-input', 'accept'), /\.tex/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('320 and 390 px: Open, Contents, Find and Pins work without More', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    for (const width of [320, 390]) {
+      const { ctx, page, errors } = await open(browser, {
+        ...playwright.devices['iPhone 13'], viewport: { width, height: 800 },
+      });
+      page.setDefaultTimeout(8000);
+      const toolbar = await page.evaluate(() => {
+        const controls = [...document.querySelectorAll('.toolbar > button, .toolbar > .more-group > button')]
+          .filter((b) => !b.hidden && b.getClientRects().length);
+        return { ids: controls.map((b) => b.id), boxes: controls.map((b) => b.getBoundingClientRect().toJSON()),
+          overflow: document.documentElement.scrollWidth > innerWidth };
+      });
+      assert.deepEqual(toolbar.ids, ['open', 'toc-toggle', 'find', 'pins', 'more'], 'the visual and DOM order agree');
+      assert.equal(toolbar.overflow, false);
+      assert.ok(toolbar.boxes.every((r, i, list) => r.width >= 44 && r.height >= 44 &&
+        r.left >= 0 && r.right <= width && (i === 0 || r.left >= list[i - 1].right)), 'non-overlapping touch targets that fit');
+
+      await page.getByRole('button', { name: 'Open', exact: true }).tap();
+      await page.locator('#arxiv-dialog[open]').waitFor();
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.tap('#arxiv-local-file')]);
+      await chooser.setFiles({ name: 'mobile-toolbar.tex', mimeType: 'application/octet-stream', buffer: Buffer.from(DOC) });
+      await page.waitForFunction(() => document.getElementById('file-name').textContent === 'mobile-toolbar.tex');
+      await page.locator('#arxiv-dialog').waitFor({ state: 'hidden' });
+
+      await page.getByRole('button', { name: 'Contents', exact: true }).tap();
+      await page.locator('#toc-pane:not([hidden]) [data-side-tab="toc"][aria-selected="true"]').waitFor();
+      await page.locator('#toc-pane').getByRole('link', { name: /Estimates/ }).tap();
+      await page.locator('#toc-pane').waitFor({ state: 'hidden' });
+
+      await page.getByRole('button', { name: 'Find', exact: true }).tap();
+      await page.getByRole('tab', { name: 'Go to', exact: true }).tap();
+      await page.fill('.find-input', 'Lemma 2.1');
+      await page.locator('.goto-list').getByRole('option').filter({ hasText: 'Lemma 2.1' }).waitFor();
+      await page.press('.find-input', 'Enter');
+      await page.keyboard.press('Escape');
+
+      await page.evaluate(() => window.TeXglassViewer.insight().pin(document.querySelector('#preview .theorem[data-label="lem:a"]')));
+      await page.getByRole('button', { name: /^Pins:/ }).tap();
+      await page.locator('.side-pins .tg-pins-go').filter({ hasText: 'Lemma 2.1' }).waitFor();
+      // Keyboard/programmatic activation of the dedicated Contents control while
+      // Pins is open should switch tabs, not toggle the whole drawer closed.
+      await page.locator('#toc-toggle').focus();
+      await page.keyboard.press('Enter');
+      await page.locator('#toc-pane:not([hidden]) [data-side-tab="toc"][aria-selected="true"]').waitFor();
+      await page.tap('#toc-close');
+      await page.getByRole('button', { name: /^Pins:/ }).tap();
+      await page.locator('.side-pins').waitFor();
+      await page.tap('#toc-close');
+      await page.getByRole('button', { name: 'Contents', exact: true }).tap();
+      await page.locator('#toc-pane:not([hidden]) [data-side-tab="toc"][aria-selected="true"]').waitFor();
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('phone More offers Settings, theme and Share to keyboard navigation; desktop gets them back', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { page } = await open(browser, { viewport: { width: 390, height: 800 } });
+    await page.locator('#more').focus();
+    await page.keyboard.press('ArrowDown');
+    const focused = () => page.evaluate(() => document.activeElement.id);
+    assert.equal(await focused(), 'settings');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focused(), 'theme-toggle');
+    await page.keyboard.press('Enter');
+    assert.equal(await focused(), 'more');
+    assert.equal(await page.locator('#more-menu').isHidden(), true);
+    assert.equal(await page.locator('#more-compact #share').getAttribute('role'), 'menuitem');
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.locator('.toolbar > #share').waitFor({ state: 'attached' });
+    for (const id of ['settings', 'theme-toggle', 'share']) {
+      const action = page.locator('.toolbar > #' + id);
+      assert.equal(await action.isVisible(), true);
+      assert.equal(await action.getAttribute('role'), null);
+    }
+    await page.keyboard.press('Control+f');
+    assert.equal(await page.locator('.find-input').isVisible(), true);
   } finally {
     await browser.close();
   }

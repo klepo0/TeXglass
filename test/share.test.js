@@ -140,7 +140,7 @@ test('on a computer: Share copies a link that reopens the paper at the same sect
   }
 });
 
-test('on a phone: Share opens the share sheet, and the toolbar still fits', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+test('on a phone: Share in More opens the share sheet, and the toolbar still fits', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
   const browser = await launch(t);
   if (!browser) return;
   try {
@@ -155,11 +155,12 @@ test('on a phone: Share opens the share sheet, and the toolbar still fits', { sk
       const bar = await page.evaluate(() => ({
         h: document.querySelector('.toolbar').offsetHeight,
         wide: document.documentElement.scrollWidth > innerWidth,
-        share: document.getElementById('share').getBoundingClientRect(),
       }));
+      await page.tap('#more');
+      const share = await page.locator('#more-compact #share').boundingBox();
       assert.ok(bar.h < 70, `${name}: toolbar is one row (${bar.h}px)`);
       assert.equal(bar.wide, false, `${name}: nothing runs off the side`);
-      assert.ok(bar.share.right <= (await page.evaluate(() => innerWidth)) && bar.share.height >= 44, `${name}: Share is on screen and large`);
+      assert.ok(share && share.x + share.width <= (await page.evaluate(() => innerWidth)) && share.height >= 44, `${name}: Share is on screen and large`);
       await page.tap('#share');
       await page.waitForFunction(() => window.__shared.length === 1);
       const d = (await page.evaluate(() => window.__shared))[0];

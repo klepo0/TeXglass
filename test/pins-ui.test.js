@@ -219,10 +219,8 @@ test('on a phone the pin takes Save for offline\'s place in the toolbar and open
     assert.equal(await page.isVisible('.toolbar > #pins'), true);
     assert.equal(await page.evaluate(() => document.getElementById('find').nextElementSibling.id), 'pins');
     assert.equal(await page.isVisible('#save-offline'), false);
-    // Contents is not in the phone toolbar either: it is in the "…" menu (and a swipe opens it)
-    assert.equal(await page.isVisible('#toc-toggle'), false);
-    await page.click('#more');
-    assert.equal(await page.isVisible('#more-compact #toc-toggle .tb-label'), true);
+    // Contents stays visible in the phone toolbar.
+    assert.equal(await page.isVisible('.toolbar > #toc-toggle .tb-label'), true);
     assert.equal(await page.locator('#more-compact #save-offline').count(), 1, 'Save for offline in the menu');
     await page.click('#toc-toggle');
     await page.waitForTimeout(300);
