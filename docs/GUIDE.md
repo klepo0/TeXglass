@@ -928,7 +928,9 @@ Overleaf panel).
   Overleaf view share it); in VS Code it is the `texglass.contrast` setting,
   also under **Look** in the preview's `…` menu.
 - **Zoom**: the **− 100% +** buttons, <kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd>
-  <kbd>Ctrl+0</kbd>, or Ctrl + scroll / pinch. Remembered.
+  <kbd>Ctrl+0</kbd>, or Ctrl + scroll / trackpad pinch. On a phone or tablet,
+  pinch with two fingers on the paper to change its zoom without enlarging the
+  toolbar. The zoom level is remembered.
 - **Text width**: hover either edge of the text until the pointer becomes
   ↔, then drag it to make the column wider or narrower (it stays centred).
   Drag it to the edge of the window to let the text fill it; double-click an

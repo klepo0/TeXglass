@@ -70,7 +70,43 @@
     });
   }
 
-  const api = { edgeSwipe, swipeAway, MIN };
+  /** Activate selected touch controls on release instead of waiting for a
+   * compatibility click. A drag, long press or second finger never activates.
+   * Mouse, keyboard and assistive technology still take the usual click path. */
+  function tap(...buttons) {
+    const doc = buttons[0]?.ownerDocument;
+    if (!doc) return;
+    let start = null;
+    const slop = 10;
+    const outside = (t) => Math.hypot(t.clientX - start.x, t.clientY - start.y) > slop;
+    doc.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 1) start = null;
+    }, { passive: true, capture: true });
+    for (const button of buttons) {
+      button.addEventListener('touchstart', (e) => {
+        start = null;
+        const t = e.touches[0];
+        if (button.disabled || e.touches.length !== 1 || t.touchType === 'stylus') return;
+        start = { button, id: t.identifier, x: t.clientX, y: t.clientY, time: e.timeStamp };
+      }, { passive: true });
+      button.addEventListener('touchmove', (e) => {
+        if (start?.button === button && (e.touches.length !== 1 || outside(e.touches[0]))) start = null;
+      }, { passive: true });
+      button.addEventListener('touchcancel', () => { start = null; }, { passive: true });
+      button.addEventListener('touchend', (e) => {
+        if (start?.button !== button) return;
+        const t = Array.from(e.changedTouches).find((x) => x.identifier === start.id);
+        const activate = t && !e.touches.length && !outside(t) && !button.disabled &&
+          e.timeStamp - start.time < 500 && button.contains(doc.elementFromPoint(t.clientX, t.clientY));
+        start = null;
+        if (!activate || !e.cancelable) return;
+        e.preventDefault();
+        button.click();
+      }, { passive: false });
+    }
+  }
+
+  const api = { edgeSwipe, swipeAway, tap, MIN };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TeXglassTouch = api;
 })(typeof window !== 'undefined' ? window : this);
