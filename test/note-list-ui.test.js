@@ -84,13 +84,31 @@ test('phone: browse reading notes in paper order, search, and go back to the pas
   });
 });
 
-test('desktop: keyboard can return to This passage, with author notes still in the regular margin', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+test('desktop: the list stays open beside the passage it jumps to, and keyboard can return to This passage', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   await withReader(t, { viewport: { width: 1280, height: 800 } }, async (page, notebook) => {
     const search = notebook.getByRole('searchbox', { name: 'Search my notes' });
-    await search.fill('opening');
+    await search.fill('estimate');
     assert.equal(await notebook.getByRole('listitem').count(), 1);
     await search.press('Tab');
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.noteJump), 'one');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.noteJump), 'two');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const pane = document.getElementById('preview-pane').getBoundingClientRect();
+      const result = document.querySelector('#preview .theorem').getBoundingClientRect();
+      return result.bottom > pane.top && result.top < pane.bottom;
+    });
+    assert.equal(await notebook.isVisible(), true, 'the list stays open on a wide screen');
+    assert.equal(await search.inputValue(), 'estimate', 'and keeps the search');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.noteJump), 'two', 'focus stays on the row');
+    // Searching shows and hides the rows drawn once, and a redraw of the margin keeps them.
+    const before = await page.evaluate(() => { window.__row = document.querySelector('[data-note-jump="one"]').closest('li'); return window.__row.hidden; });
+    assert.equal(before, true);
+    await search.fill('');
+    await page.evaluate(() => window.TeXglassViewer.margin().refresh());
+    assert.equal(await page.evaluate(() => document.querySelector('[data-note-jump="one"]').closest('li') === window.__row && !window.__row.hidden), true);
+    assert.equal(await notebook.getByRole('listitem').count(), 4);
+    await search.fill('opening');
+    await page.getByRole('button', { name: 'This passage', exact: true }).focus();
     await page.keyboard.press('Enter');
     await notebook.waitFor({ state: 'hidden' });
     assert.equal(await page.getByRole('button', { name: 'This passage', exact: true }).getAttribute('aria-pressed'), 'true');

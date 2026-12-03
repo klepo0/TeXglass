@@ -500,58 +500,83 @@
     const noteStatus = notebook.querySelector('.tg-note-search-status');
     const noteList = notebook.querySelector('.tg-note-list');
     let noteMode = 'passage';
-    let notebookRows = [];
+    let notebookRows = []; // { a, found, pos, searchable, el }, in paper order
+    // Long papers with many notes: where each note sits (result, section) is worked
+    // out once per placing of the notes, and each row is drawn once until its note
+    // changes; searching only shows and hides rows.
+    let contexts = new Map(); // annotation id -> noteContext(), until the notes are placed again
+    let rowEls = new Map(); // annotation id -> { sig, el }
+    let headings = null; // the paper's section headings, in order, until it changes
+    let headingNames = new Map(); // heading -> its number and title, as shown in the list
 
     const hasReadingNote = (a) => (typeof a.note === 'string' && a.note.trim()) || a.ink;
     const searchText = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
     const linkedPassage = (a, at) => !!at && (!a.anchor?.quote || at.end > at.start);
 
     function fillNotebook() {
+      const seen = new Set();
       notebookRows = list.filter(hasReadingNote).map((a) => {
         const at = placed.get(a.id);
         const found = linkedPassage(a, at);
-        const { where, quote } = noteContext(a);
-        return { a, found, where, quote, pos: found ? at.start : Infinity,
+        let ctx = contexts.get(a.id);
+        if (!ctx) contexts.set(a.id, ctx = noteContext(a));
+        const { where, quote } = ctx;
+        const html = noteBody(a);
+        const sig = [found, where, quote, a.note || '', html].join('\u0000');
+        let row = rowEls.get(a.id);
+        if (!row || row.sig !== sig) rowEls.set(a.id, row = { sig, el: noteRow({ a, found, where, quote }, html) });
+        seen.add(a.id);
+        return { a, found, pos: found ? at.start : Infinity, el: row.el,
           searchable: searchText([a.note, a.ink ? 'handwritten note' : '', where, quote].join(' ')) };
       }).sort((a, b) => (a.pos - b.pos) || ((a.a.anchor?.line || 0) - (b.a.anchor?.line || 0)));
+      for (const id of rowEls.keys()) if (!seen.has(id)) rowEls.delete(id);
+      // Put the rows in only where the order or the set changed.
+      const want = notebookRows.map((r) => r.el);
+      const have = noteList.children;
+      if (have.length !== want.length || want.some((el, i) => have[i] !== el)) noteList.replaceChildren(...want);
       paintNotebook();
     }
 
     function paintNotebook() {
       const words = searchText(noteSearch.value).trim().split(/\s+/).filter(Boolean);
-      const rows = notebookRows.filter((r) => words.every((word) => r.searchable.includes(word)));
-      noteStatus.textContent = rows.length
-        ? rows.length + (words.length ? (rows.length === 1 ? ' matching note' : ' matching notes') : (rows.length === 1 ? ' note' : ' notes'))
-        : words.length ? 'No notes match your search.' : 'No reading notes yet. Select a passage and choose Add note.';
-      noteList.replaceChildren();
-      for (const r of rows) {
-        const row = page.createElement('li');
-        row.className = 'tg-note-list-row';
-        const content = page.createElement('div');
-        content.className = 'tg-note-list-content';
-        content.innerHTML = noteBody(r.a);
-        const context = page.createElement('div');
-        context.className = 'tg-note-list-context';
-        context.textContent = r.found ? r.where : 'Passage not found';
-        row.append(context, content);
-        if (r.quote) {
-          const quote = page.createElement('p');
-          quote.className = 'tg-note-list-quote';
-          quote.textContent = r.quote;
-          row.append(quote);
-        }
-        if (r.found) {
-          const go = page.createElement('button');
-          go.type = 'button';
-          go.className = 'tg-note-list-jump';
-          go.dataset.noteJump = r.a.id;
-          go.textContent = 'Go to passage';
-          const summary = (r.a.note || 'Handwritten note').replace(/\s+/g, ' ').trim().slice(0, 64);
-          go.setAttribute('aria-label', 'Go to passage: ' + r.where + ' — ' + summary);
-          row.append(go);
-        }
-        noteList.append(row);
+      let shown = 0;
+      for (const r of notebookRows) {
+        const on = words.every((word) => r.searchable.includes(word));
+        if (r.el.hidden === on) r.el.hidden = !on;
+        if (on) shown++;
       }
+      noteStatus.textContent = shown
+        ? shown + (words.length ? (shown === 1 ? ' matching note' : ' matching notes') : (shown === 1 ? ' note' : ' notes'))
+        : words.length ? 'No notes match your search.' : 'No reading notes yet. Select a passage and choose Add note.';
+    }
+
+    function noteRow(r, html) {
+      const row = page.createElement('li');
+      row.className = 'tg-note-list-row';
+      const content = page.createElement('div');
+      content.className = 'tg-note-list-content';
+      content.innerHTML = html;
+      const context = page.createElement('div');
+      context.className = 'tg-note-list-context';
+      context.textContent = r.found ? r.where : 'Passage not found';
+      row.append(context, content);
+      if (r.quote) {
+        const quote = page.createElement('p');
+        quote.className = 'tg-note-list-quote';
+        quote.textContent = r.quote;
+        row.append(quote);
+      }
+      if (r.found) {
+        const go = page.createElement('button');
+        go.type = 'button';
+        go.className = 'tg-note-list-jump';
+        go.dataset.noteJump = r.a.id;
+        go.textContent = 'Go to passage';
+        const summary = (r.a.note || 'Handwritten note').replace(/\s+/g, ' ').trim().slice(0, 64);
+        go.setAttribute('aria-label', 'Go to passage: ' + r.where + ' — ' + summary);
+        row.append(go);
+      }
+      return row;
     }
 
     function showNoteMode(mode) {
@@ -566,6 +591,7 @@
       } else {
         noteSearch.value = '';
         notebookRows = [];
+        rowEls = new Map();
         noteList.replaceChildren();
         noteStatus.textContent = '';
       }
@@ -583,8 +609,12 @@
       const id = button.dataset.noteJump;
       const a = byId(id);
       if (!a || !linkedPassage(a, placed.get(id))) return;
+      // On a wide screen the list stays open beside the text, with the search, so
+      // the reader can go on from note to note; on a phone the drawer covers the
+      // passage, so it gives way to it.
+      if (!overlay) { goTo(id); return; }
       showNoteMode('passage');
-      if (overlay) setCollapsed(true);
+      setCollapsed(true);
       if (goTo(id) && e.detail === 0) {
         const marker = overlay ? Array.from(dots.children).find((el) => el.dataset.note === id) :
           cards.find((c) => c.id === id)?.el.querySelector('.tg-mcard-edit');
@@ -631,6 +661,9 @@
 
     function place() {
       placed = new Map();
+      contexts = new Map();
+      headings = null;
+      headingNames = new Map();
       const objects = forLayout();
       if (!objects.length) return;
       const ix = getIndex();
@@ -780,14 +813,24 @@
       const modeFocus = noteModes.contains(active) ? active : null;
       const jumpFocus = noteList.contains(active) ? active.dataset.noteJump : null;
       const listScroll = noteList.scrollTop;
-      layer.replaceChildren();
+      // Swap the cards only: the rail (with the list of notes, which can be long)
+      // stays where it is, as taking it out and back costs a whole layout.
+      if (cards.length && cards[0].el.parentNode === layer && grip.parentNode === layer) {
+        // the old cards sit together before the grip: take them out in one go
+        const old = page.createRange();
+        old.setStartBefore(cards[0].el);
+        old.setEndBefore(grip);
+        old.deleteContents();
+      }
       cards = texCards().concat(readerCards());
-      for (const c of cards) layer.appendChild(c.el);
-      layer.appendChild(grip);
-      stick.replaceChildren(toggle, nav, navMenu, noteModes, notebook);
-      layer.appendChild(rail);
-      layer.appendChild(dots);
-      if (inkLive) layer.appendChild(inkLive.svg);
+      const keep = [grip, rail, dots].concat(inkLive ? [inkLive.svg] : []);
+      for (const el of Array.from(layer.children)) if (!keep.includes(el)) el.remove();
+      for (const el of keep) if (el.parentNode !== layer) layer.appendChild(el);
+      const fixed = [toggle, nav, navMenu, noteModes, notebook];
+      if (stick.children.length !== fixed.length || fixed.some((el, i) => stick.children[i] !== el)) stick.replaceChildren(...fixed);
+      const fresh = page.createDocumentFragment();
+      for (const c of cards) fresh.appendChild(c.el);
+      layer.insertBefore(fresh, layer.firstChild);
       cards.forEach((c) => ro && ro.observe(c.el));
       if (noteMode === 'mine' && study && !collapsed) fillNotebook();
       layout();
@@ -872,15 +915,20 @@
       grip.style.height = doc.offsetHeight + 'px';
       grip.setAttribute('aria-valuenow', String(w));
       placeToggle();
+      // The cards are hidden under the list: placing them would only cost time.
+      if (showNotebook) return;
       const want = cards.map((c) => ({ c, y: c.top() }));
       want.sort((a, b) => (a.y == null) - (b.y == null) || a.y - b.y);
+      // All the reads first, then all the writes: a height read between two
+      // moves would lay the page out again for every card.
+      for (const { c, y } of want) c.el.hidden = y == null;
+      for (const w of want) w.h = w.y == null ? 0 : w.c.el.offsetHeight;
       let bottom = noteModes.hidden ? -Infinity : noteModes.offsetHeight + 10 - GAP;
-      for (const { c, y } of want) {
-        c.el.hidden = y == null;
+      for (const { c, y, h } of want) {
         if (y == null) continue;
         const top = Math.max(y, bottom + GAP);
         c.el.style.top = top + 'px';
-        bottom = top + c.el.offsetHeight;
+        bottom = top + h;
       }
     }
 
@@ -1424,15 +1472,28 @@
       }
       const name = result?.querySelector('.thm-name')?.textContent.trim();
       let head, section;
-      if (el) for (const h of doc.querySelectorAll(':is(h1, h2, h3, h4, h5, h6):is(.part, .chapter, .section, .subsection, .subsubsection, .appendix)')) {
-        if (!h.contains(el) && !(h.compareDocumentPosition(el) & win.Node.DOCUMENT_POSITION_FOLLOWING)) break;
-        head = h;
+      if (el) {
+        // the last heading that holds el or comes before it (headings are in document order)
+        if (!headings) headings = Array.from(doc.querySelectorAll(':is(h1, h2, h3, h4, h5, h6):is(.part, .chapter, .section, .subsection, .subsubsection, .appendix)'));
+        const upTo = (h) => h.contains(el) || !!(h.compareDocumentPosition(el) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+        let lo = 0;
+        let hi = headings.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (upTo(headings[mid])) lo = mid + 1;
+          else hi = mid;
+        }
+        head = headings[lo - 1];
       }
       if (head) {
-        const heading = head.cloneNode(true);
-        const num = heading.querySelector('.secnum');
-        if (num) num.remove();
-        section = [num?.textContent.trim(), heading.textContent.trim()].filter(Boolean).join(' ');
+        section = headingNames.get(head);
+        if (section == null) {
+          const num = head.querySelector('.secnum');
+          const all = head.textContent;
+          const rest = num ? all.replace(num.textContent, '') : all;
+          section = [num?.textContent.trim(), rest.trim()].filter(Boolean).join(' ');
+          headingNames.set(head, section);
+        }
       }
       const where = [proof && name ? 'Proof of ' + name : name, section].filter(Boolean).join(' · ');
       const quote = a.anchor?.quote || (at ? getIndex().text.slice(at.start, at.start + 120) : '');
