@@ -68,8 +68,9 @@ test('the web app manifest names the viewer and its icons, and they are cached f
   }
 });
 
-async function open(browser, device) {
+async function open(browser, device, firstVisit = false) {
   const ctx = await browser.newContext({ ...device, serviceWorkers: 'block' });
+  if (firstVisit) await ctx.addInitScript(() => localStorage.setItem('texglass:coach', 'seen'));
   await ctx.addInitScript((d) => {
     if (!localStorage.getItem('texglass:last')) {
       localStorage.setItem('texglass:last', d);
@@ -417,4 +418,138 @@ test('phone More offers Settings, theme and Share to keyboard navigation; deskto
   } finally {
     await browser.close();
   }
+});
+
+async function verifyPhoneZoom(browser) {
+  const { ctx, page, errors } = await open(browser, playwright.devices['iPhone 13'], true);
+  try {
+    assert.equal(await page.locator('.tg-coach-card').count(), 0, 'exercise the phone with no tour open');
+    // Count native touch releases and clicks to catch a delayed double activation.
+    await page.evaluate(() => {
+      window.zoomTapEvents = [];
+      for (const id of ['more', 'zoom-in', 'zoom-out', 'zoom-level']) {
+        const button = document.getElementById(id);
+        button.addEventListener('touchend', (e) => window.zoomTapEvents.push([id, 'release', e.defaultPrevented]));
+        button.addEventListener('click', () => window.zoomTapEvents.push([id, 'click']));
+      }
+    });
+    await page.tap('#more', { timeout: 2500 });
+    assert.equal(await page.getAttribute('#more', 'aria-expanded'), 'true');
+    await page.tap('#zoom-in');
+    assert.equal(await page.locator('#zoom-level').textContent(), '110%');
+    await page.tap('#zoom-in');
+    assert.equal(await page.locator('#zoom-level').textContent(), '125%');
+    await page.tap('#zoom-level');
+    assert.equal(await page.locator('#zoom-level').textContent(), '100%');
+    assert.deepEqual(await page.evaluate(() => window.zoomTapEvents),
+      ['more', 'zoom-in', 'zoom-in', 'zoom-level'].flatMap((id) => [[id, 'click'], [id, 'release', true]]));
+    const dragWasPrevented = await page.locator('#zoom-in').evaluate((b) => {
+      const r = b.getBoundingClientRect();
+      const point = { identifier: 1, clientX: r.x + r.width / 2, clientY: r.y + 10 };
+      const send = (kind, touches, changedTouches) => {
+        const e = new Event(kind, { bubbles: true, cancelable: true });
+        Object.defineProperties(e, { touches: { value: touches }, changedTouches: { value: changedTouches } });
+        b.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      send('touchstart', [point], [point]);
+      send('touchmove', [{ ...point, clientY: point.clientY + 30 }], []);
+      return send('touchend', [], [point]);
+    });
+    assert.equal(dragWasPrevented, false);
+    assert.equal(await page.locator('#zoom-level').textContent(), '100%');
+    await page.locator('#zoom-in').press('Enter');
+    assert.equal(await page.locator('#zoom-level').textContent(), '110%');
+    await page.locator('#zoom-level').press('Enter');
+    assert.equal(await page.locator('#zoom-level').textContent(), '100%');
+    await page.tap('#more');
+
+    const zoom = () => page.locator('#zoom-level').textContent();
+    const gesture = (kind, points) => page.evaluate(({ kind, points }) => {
+      const pane = document.querySelector('#preview-pane');
+      const target = pane.querySelector('.document');
+      const touches = points.map(([identifier, clientX, clientY]) => ({ target, identifier, clientX, clientY }));
+      const event = new Event(kind, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'touches', { value: touches });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, { kind, points });
+    // A normal scroll never has its touch events suppressed.
+    assert.equal(await gesture('touchstart', [[1, 160, 290]]), false);
+    assert.equal(await gesture('touchmove', [[1, 160, 245]]), false);
+    await gesture('touchend', []);
+    assert.equal(await zoom(), '100%');
+
+    const point = await page.evaluate(() => {
+      const pane = document.getElementById('preview-pane');
+      const blocks = [...document.getElementById('preview').children].filter((b) => b.getBoundingClientRect().height > 0);
+      const block = blocks[Math.floor(blocks.length / 2)];
+      pane.scrollTop += block.getBoundingClientRect().top - 245;
+      document.body.dataset.zoomTestBlock = String([...block.parentNode.children].indexOf(block));
+      return { y: block.getBoundingClientRect().top + block.getBoundingClientRect().height / 2,
+        toolbar: document.querySelector('.toolbar').getBoundingClientRect().height };
+    });
+    const points = (r) => [[1, 195 - r, point.y], [2, 195 + r, point.y]];
+    assert.equal(await gesture('touchstart', points(50)), true);
+    assert.equal(await gesture('touchmove', points(75)), true);
+    // The paper is zoomed before releasing either finger.
+    await page.waitForFunction(() => document.getElementById('zoom-level').textContent === '150%');
+    assert.equal(await gesture('touchend', points(70).slice(0, 1)), true);
+    assert.equal(await gesture('touchmove', [[1, 40, point.y + 25]]), true);
+    await gesture('touchend', []);
+    assert.equal(await zoom(), '150%');
+    // WebKit can commit its scroll offset on the next rendering frame.
+    await page.waitForFunction((y) => {
+      const block = document.getElementById('preview').children[Number(document.body.dataset.zoomTestBlock)];
+      const r = block.getBoundingClientRect();
+      return Math.abs(r.top + r.height / 2 - y) < 12;
+    }, point.y, { timeout: 2000 });
+    const after = await page.evaluate(() => ({
+      toolbar: document.querySelector('.toolbar').getBoundingClientRect().height,
+      remembered: localStorage.getItem('texglass:zoom'),
+    }));
+    assert.equal(after.toolbar, point.toolbar, 'only the paper scales');
+    assert.equal(after.remembered, '1.5');
+
+    await gesture('touchstart', points(62.5));
+    await gesture('touchmove', points(37.5));
+    await gesture('touchend', []); // flush any last move before the next frame
+    assert.equal(await zoom(), '90%');
+    await page.tap('#more');
+    assert.equal(await page.getAttribute('#more', 'aria-expanded'), 'true');
+    if (browser.browserType().name() === 'chromium') {
+      await page.tap('#more');
+      const cdp = await ctx.newCDPSession(page);
+      const touch = (type, ps) => cdp.send('Input.dispatchTouchEvent', {
+        type, touchPoints: ps.map(([id, x, y]) => ({ id, x, y })),
+      });
+      await touch('touchStart', points(60));
+      await touch('touchMove', points(100));
+      await touch('touchEnd', []);
+      await page.waitForFunction(() => document.getElementById('zoom-level').textContent === '150%');
+      const previousScroll = await page.locator('#preview-pane').evaluate((el) => el.scrollTop);
+      await touch('touchStart', [[1, 195, 510]]);
+      for (const y of [480, 440, 400, 360, 320, 280]) await touch('touchMove', [[1, 195, y]]);
+      await touch('touchEnd', []);
+      await page.waitForFunction((previous) => document.getElementById('preview-pane').scrollTop > previous + 10, previousScroll);
+      assert.equal(await zoom(), '150%', 'a native one-finger scroll does not zoom');
+      await cdp.detach();
+    }
+    const failures = browser.browserType().name() === 'webkit'
+      ? errors.filter((e) => e !== 'ResizeObserver loop completed with undelivered notifications.')
+      : errors;
+    assert.deepEqual(failures, []);
+  } finally { await ctx.close(); }
+}
+
+test('first visit on a phone: More and zoom respond on the first tap; pinch zoom keeps the text under the fingers', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try { await verifyPhoneZoom(browser); } finally { await browser.close(); }
+});
+
+test('first visit and pinch zoom also work in WebKit with the iPhone layout', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await playwright.webkit.launch(); } catch (e) { t.skip('no WebKit: ' + e.message.split('\n')[0]); return; }
+  try { await verifyPhoneZoom(browser); } finally { await browser.close(); }
 });

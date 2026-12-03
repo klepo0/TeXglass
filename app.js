@@ -713,6 +713,8 @@
     $('zoom-in').addEventListener('click', () => zoom.step(1));
     $('zoom-out').addEventListener('click', () => zoom.step(-1));
     zoomLevel.addEventListener('click', () => zoom.reset());
+    TeXglassZoom.pinch?.(previewPane, zoom, () => mode === 'preview' && !editing);
+    window.TeXglassTouch?.tap?.($('zoom-out'), zoomLevel, $('zoom-in'));
     window.addEventListener('keydown', (e) => {
       const dir = TeXglassZoom.keyStep(e);
       if (dir === null) return;
@@ -1793,6 +1795,7 @@
     if (returnFocus) moreBtn.focus({ preventScroll: true });
   }
   moreBtn.addEventListener('click', () => setMenu(moreMenu.hidden, false));
+  window.TeXglassTouch?.tap?.(moreBtn);
   moreBtn.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setMenu(true, true); }
   });

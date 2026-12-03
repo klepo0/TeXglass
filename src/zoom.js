@@ -37,11 +37,17 @@
     const style = (opts.root || document.documentElement).style;
     let level = 1;
     let redraw = 0;
+    const win = pane?.ownerDocument.defaultView;
+    let settle = null;
+    function cancelPinchSettle() {
+      if (settle !== null) win.cancelAnimationFrame(settle);
+      settle = null;
+    }
 
     // The block at the top of the pane, and how far into it the pane is
     // scrolled (as a fraction), so the same text is at the top after zooming.
-    function anchor() {
-      const top = pane.getBoundingClientRect().top;
+    function anchor(y) {
+      const top = y ?? pane.getBoundingClientRect().top;
       const doc = opts.document || pane.querySelector('.document') || pane;
       // The blocks are in order down the page: find the first one whose
       // bottom is below the top of the pane by halving (documents have tens of
@@ -61,16 +67,32 @@
       return null;
     }
 
-    function apply(z, keep) {
-      const a = keep !== false && pane ? anchor() : null;
+    function apply(z, keep, point) {
+      cancelPinchSettle();
+      const a = keep !== false && pane ? (point?.anchor || anchor(point?.y)) : null;
       const frac = pane && pane.scrollHeight > pane.clientHeight ? pane.scrollTop / (pane.scrollHeight - pane.clientHeight) : 0;
       level = z;
       if (z === 1) style.removeProperty('--zoom');
       else style.setProperty('--zoom', String(z));
       if (pane && keep !== false) {
         if (a && a.el.isConnected) {
-          const r = a.el.getBoundingClientRect();
-          pane.scrollTop += r.top + a.at * r.height - pane.getBoundingClientRect().top;
+          const place = () => {
+            if (!a.el.isConnected) return;
+            const r = a.el.getBoundingClientRect();
+            const shift = r.top + a.at * r.height - (point?.y ?? pane.getBoundingClientRect().top);
+            if (Math.abs(shift) >= 1) pane.scrollTop += shift;
+          };
+          place();
+          if (point && win) {
+            // Safari can still be using old heights for the off-screen blocks
+            // above the zoom point. Recheck once that layout has caught up.
+            let frames = 5;
+            const align = () => {
+              place();
+              settle = --frames ? win.requestAnimationFrame(align) : null;
+            };
+            settle = win.requestAnimationFrame(align);
+          }
         } else if (frac) {
           pane.scrollTop = frac * (pane.scrollHeight - pane.clientHeight);
         }
@@ -85,17 +107,75 @@
       get level() { return level; },
       label: () => label(level),
       /** Set the zoom; quiet: do not report it (when restoring a saved level). */
-      set(z, quiet) {
+      set(z, quiet, point) {
         z = clamp(z);
         if (z === level) return level;
-        apply(z, !quiet);
+        apply(z, !quiet, point);
         if (!quiet && opts.onChange) opts.onChange(level);
         return level;
       },
+      anchor, cancelPinchSettle,
       step(dir) { return api.set(next(level, dir)); },
       reset() { return api.set(1); },
     };
     return api;
+  }
+
+  /** Two fingers zoom the paper, not the toolbar. Leave single-finger events native. */
+  function pinch(pane, zoom, enabled) {
+    const win = pane.ownerDocument.defaultView;
+    const distance = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    let gesture = null, frame = null, pending = null;
+    // pan-x and pan-y still allow vertical reading and sideways equation scrolling.
+    pane.classList.add('tg-paper-pinch');
+    function apply() {
+      frame = null;
+      if (!pending) return;
+      const { level, y, anchor } = pending;
+      pending = null;
+      zoom.set(level, false, { y, anchor });
+    }
+    const consume = (e) => { if (e.cancelable) e.preventDefault(); };
+    const stop = () => {
+      if (frame !== null) win.cancelAnimationFrame(frame);
+      apply();
+      gesture = null;
+    };
+    pane.addEventListener('touchstart', (e) => {
+      const ts = Array.from(e.touches);
+      if (gesture) {
+        consume(e);
+        if (ts.length !== 2) gesture.finished = true;
+        return;
+      }
+      zoom.cancelPinchSettle();
+      if (ts.length !== 2 || !enabled() ||
+          ts.some((t) => t.touchType === 'stylus' || !pane.contains(t.target) ||
+            t.target.closest?.('button, input, textarea, select, dialog, .tg-drawer-open'))) return;
+      const d = distance(ts[0], ts[1]);
+      if (!d) return;
+      const y = (ts[0].clientY + ts[1].clientY) / 2;
+      gesture = { level: zoom.level, d, anchor: zoom.anchor(y), ids: ts.map((t) => t.identifier), finished: false };
+      consume(e);
+    }, { passive: false });
+    pane.addEventListener('touchmove', (e) => {
+      if (!gesture) return;
+      consume(e);
+      if (gesture.finished || e.touches.length !== 2) return;
+      const ts = Array.from(e.touches);
+      if (!ts.every((t) => gesture.ids.includes(t.identifier))) return;
+      const bounds = pane.getBoundingClientRect();
+      const y = Math.min(bounds.bottom, Math.max(bounds.top, (ts[0].clientY + ts[1].clientY) / 2));
+      pending = { level: gesture.level * distance(ts[0], ts[1]) / gesture.d, y, anchor: gesture.anchor };
+      if (frame === null) frame = win.requestAnimationFrame(apply);
+    }, { passive: false });
+    pane.addEventListener('touchend', (e) => {
+      if (!gesture) return;
+      consume(e);
+      if (e.touches.length < 2) gesture.finished = true;
+      if (!e.touches.length) stop();
+    }, { passive: false });
+    pane.addEventListener('touchcancel', stop, { passive: true });
   }
 
   /** Ctrl/Cmd with + (or =), - and 0, as in browsers: 1, -1, 0, or null. */
@@ -107,7 +187,7 @@
     return null;
   }
 
-  const api = { create, next, parse, label, keyStep, LEVELS, MIN, MAX };
+  const api = { create, pinch, next, parse, label, keyStep, LEVELS, MIN, MAX };
   root.TeXglassZoom = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
