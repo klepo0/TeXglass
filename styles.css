@@ -1993,6 +1993,77 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   height: 80px;
 }
 .tg-margin-stick > * { pointer-events: auto; }
+.tg-note-modes,
+.tg-notebook {
+  position: absolute;
+  inset-inline-start: 0;
+  width: var(--tg-note-panel-w);
+  box-sizing: border-box;
+  font: 13px/1.4 system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+.tg-margin-drawer :is(.tg-note-modes, .tg-notebook) {
+  inset-inline-start: 12px;
+  width: calc(var(--tg-note-panel-w) - 24px);
+}
+.tg-note-modes {
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.tg-note-modes button {
+  flex: 1 1 auto;
+  padding: 4px 5px;
+  min-height: 29px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.tg-note-modes button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--rule); }
+.tg-note-modes button:focus-visible, .tg-note-list-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tg-notebook {
+  top: var(--tg-note-modes-h, 38px);
+  max-height: var(--tg-note-panel-h, 70vh);
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  gap: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.tg-note-modes[hidden], .tg-notebook[hidden],
+.tg-margin-notebook :is(.tg-mcard, .tg-margin-nav, .tg-mnav-menu) { display: none; }
+.tg-notebook label { display: grid; gap: 3px; font-weight: 600; }
+.tg-notebook input {
+  min-width: 0; width: 100%; box-sizing: border-box;
+  border: 1px solid var(--rule); border-radius: 5px; padding: 5px 6px; color: var(--ink); background: var(--paper); font: inherit; font-weight: 400;
+}
+.tg-note-search-status { margin: 0; color: var(--muted); }
+.tg-note-list { list-style: none; margin: 0; padding: 0 2px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.tg-note-list-row { position: relative; padding: 8px 6px; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.tg-note-list-context { color: var(--muted); font-weight: 600; }
+.tg-note-list-content { overflow-wrap: anywhere; }
+.tg-note-list-content p { margin: 2px 0; }
+.tg-note-list-quote { margin: 3px 0; color: var(--muted); }
+.tg-note-list-jump {
+  position: static; padding: 2px 0; color: var(--accent); border: 0; background: none;
+  font: inherit; text-decoration: underline; cursor: pointer;
+}
+.tg-note-list-jump::after { content: ""; position: absolute; inset: 0; }
+.tg-note-list-row:has(.tg-note-list-jump:hover) { background: var(--accent-soft); }
+@media (pointer: coarse) {
+  .tg-note-modes button { min-height: 40px; }
+  .tg-notebook input { font-size: 16px; }
+}
 /* The fold button, on the divider; folded, it waits beside the text with a count. */
 .tg-margin-toggle {
   position: absolute;

@@ -2125,6 +2125,7 @@
     if (!margin || !NotesSync) return;
     clearTimeout(notesPushTimer);
     const key = opened.gh?.private ? null : NotesSync.paperKey({ github: ghPath, name, source });
+    if (key !== (paper?.key || null)) margin.resetNoteView?.();
     paper = key ? { key, record: readNotes(key) || NotesSync.empty(key, NotesSync.titleOf(source)) } : null;
     if (paper) showNotes();
     else margin.setAnnotations([]);

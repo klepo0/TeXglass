@@ -425,6 +425,7 @@
       if (overlay) save = false;
       const was = collapsed;
       collapsed = on;
+      if (was && !on && noteMode === 'mine' && study) fillNotebook();
       layout();
       if (save && (force || was !== on) && opts.onCollapse) opts.onCollapse(on);
     };
@@ -471,6 +472,7 @@
     });
     doc.addEventListener('click', (e) => {
       if (!collapsed || !e.target.closest || !e.target.closest('.mnote')) return;
+      showNoteMode('passage');
       setCollapsed(false, true);
     });
     // The button (and the note arrows under it, below) stay put on screen while the
@@ -481,6 +483,115 @@
     const stick = page.createElement('div');
     stick.className = 'tg-margin-stick';
     rail.appendChild(stick);
+
+    const noteModes = page.createElement('div');
+    noteModes.className = 'tg-note-modes';
+    noteModes.setAttribute('role', 'group');
+    noteModes.setAttribute('aria-label', 'Margin view');
+    noteModes.innerHTML = '<button type="button" data-note-mode="passage" aria-pressed="true">This passage</button>' +
+      '<button type="button" data-note-mode="mine" aria-pressed="false">All my notes</button>';
+    const notebook = page.createElement('section');
+    notebook.className = 'tg-notebook';
+    notebook.setAttribute('aria-label', 'All my notes');
+    notebook.hidden = true;
+    notebook.innerHTML = '<label>Search my notes<input type="search" placeholder="Note, result or section" autocomplete="off"></label>' +
+      '<p class="tg-note-search-status" role="status"></p><ol class="tg-note-list" aria-label="Reading notes"></ol>';
+    const noteSearch = notebook.querySelector('input');
+    const noteStatus = notebook.querySelector('.tg-note-search-status');
+    const noteList = notebook.querySelector('.tg-note-list');
+    let noteMode = 'passage';
+    let notebookRows = [];
+
+    const hasReadingNote = (a) => (typeof a.note === 'string' && a.note.trim()) || a.ink;
+    const searchText = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+    const linkedPassage = (a, at) => !!at && (!a.anchor?.quote || at.end > at.start);
+
+    function fillNotebook() {
+      notebookRows = list.filter(hasReadingNote).map((a) => {
+        const at = placed.get(a.id);
+        const found = linkedPassage(a, at);
+        const { where, quote } = noteContext(a);
+        return { a, found, where, quote, pos: found ? at.start : Infinity,
+          searchable: searchText([a.note, a.ink ? 'handwritten note' : '', where, quote].join(' ')) };
+      }).sort((a, b) => (a.pos - b.pos) || ((a.a.anchor?.line || 0) - (b.a.anchor?.line || 0)));
+      paintNotebook();
+    }
+
+    function paintNotebook() {
+      const words = searchText(noteSearch.value).trim().split(/\s+/).filter(Boolean);
+      const rows = notebookRows.filter((r) => words.every((word) => r.searchable.includes(word)));
+      noteStatus.textContent = rows.length
+        ? rows.length + (words.length ? (rows.length === 1 ? ' matching note' : ' matching notes') : (rows.length === 1 ? ' note' : ' notes'))
+        : words.length ? 'No notes match your search.' : 'No reading notes yet. Select a passage and choose Add note.';
+      noteList.replaceChildren();
+      for (const r of rows) {
+        const row = page.createElement('li');
+        row.className = 'tg-note-list-row';
+        const content = page.createElement('div');
+        content.className = 'tg-note-list-content';
+        content.innerHTML = noteBody(r.a);
+        const context = page.createElement('div');
+        context.className = 'tg-note-list-context';
+        context.textContent = r.found ? r.where : 'Passage not found';
+        row.append(context, content);
+        if (r.quote) {
+          const quote = page.createElement('p');
+          quote.className = 'tg-note-list-quote';
+          quote.textContent = r.quote;
+          row.append(quote);
+        }
+        if (r.found) {
+          const go = page.createElement('button');
+          go.type = 'button';
+          go.className = 'tg-note-list-jump';
+          go.dataset.noteJump = r.a.id;
+          go.textContent = 'Go to passage';
+          const summary = (r.a.note || 'Handwritten note').replace(/\s+/g, ' ').trim().slice(0, 64);
+          go.setAttribute('aria-label', 'Go to passage: ' + r.where + ' — ' + summary);
+          row.append(go);
+        }
+        noteList.append(row);
+      }
+    }
+
+    function showNoteMode(mode) {
+      if (mode === noteMode || editing) return;
+      noteMode = mode;
+      for (const button of noteModes.querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(button.dataset.noteMode === mode));
+      }
+      if (mode === 'mine') {
+        showMenu(false);
+        fillNotebook();
+      } else {
+        noteSearch.value = '';
+        notebookRows = [];
+        noteList.replaceChildren();
+        noteStatus.textContent = '';
+      }
+      layout();
+    }
+
+    noteModes.addEventListener('click', (e) => {
+      const button = e.target.closest('[data-note-mode]');
+      if (button) showNoteMode(button.dataset.noteMode);
+    });
+    noteSearch.addEventListener('input', paintNotebook);
+    noteList.addEventListener('click', (e) => {
+      const button = e.target.closest('[data-note-jump]');
+      if (!button) return;
+      const id = button.dataset.noteJump;
+      const a = byId(id);
+      if (!a || !linkedPassage(a, placed.get(id))) return;
+      showNoteMode('passage');
+      if (overlay) setCollapsed(true);
+      if (goTo(id) && e.detail === 0) {
+        const marker = overlay ? Array.from(dots.children).find((el) => el.dataset.note === id) :
+          cards.find((c) => c.id === id)?.el.querySelector('.tg-mcard-edit');
+        (marker || toggle).focus({ preventScroll: true });
+      }
+    });
+
 
     const highlights = win.CSS && win.CSS.highlights && typeof win.Highlight === 'function' ? win.CSS.highlights : null;
 
@@ -665,16 +776,27 @@
       const active = page.activeElement;
       const editFocus = active && layer.contains(active) && active.matches('.tg-mcard-edit')
         ? active.closest('.tg-mcard-user').dataset.id : null;
+      const searchFocus = active === noteSearch;
+      const modeFocus = noteModes.contains(active) ? active : null;
+      const jumpFocus = noteList.contains(active) ? active.dataset.noteJump : null;
+      const listScroll = noteList.scrollTop;
       layer.replaceChildren();
       cards = texCards().concat(readerCards());
       for (const c of cards) layer.appendChild(c.el);
       layer.appendChild(grip);
-      stick.replaceChildren(toggle, nav, navMenu);
+      stick.replaceChildren(toggle, nav, navMenu, noteModes, notebook);
       layer.appendChild(rail);
       layer.appendChild(dots);
       if (inkLive) layer.appendChild(inkLive.svg);
       cards.forEach((c) => ro && ro.observe(c.el));
+      if (noteMode === 'mine' && study && !collapsed) fillNotebook();
       layout();
+      noteList.scrollTop = listScroll;
+      if (searchFocus && !notebook.hidden) noteSearch.focus({ preventScroll: true });
+      if (modeFocus && !noteModes.hidden) modeFocus.focus({ preventScroll: true });
+      if (jumpFocus && !notebook.hidden) {
+        Array.from(noteList.querySelectorAll('[data-note-jump]')).find((b) => b.dataset.noteJump === jumpFocus)?.focus({ preventScroll: true });
+      }
       if (editFocus) cards.find((c) => c.id === editFocus)?.el.querySelector('.tg-mcard-edit')?.focus({ preventScroll: true });
     }
 
@@ -700,6 +822,10 @@
       layer.classList.toggle('tg-drawer-open', overlay && !collapsed);
       layer.style.height = '';
       layer.hidden = !on;
+      noteModes.hidden = !on || !study || collapsed || !!editing;
+      const showNotebook = !noteModes.hidden && noteMode === 'mine';
+      notebook.hidden = !showNotebook;
+      layer.classList.toggle('tg-margin-notebook', showNotebook);
       if (!on) return;
       const n = cards.length;
       const what = n === 1 ? '1 margin note' : n + ' margin notes';
@@ -739,12 +865,16 @@
         layer.style.left = doc.offsetLeft + doc.offsetWidth - parseFloat(cs.paddingRight) + 20 + 'px';
       }
       layer.style.width = w + 'px';
+      stick.style.setProperty('--tg-note-panel-w', w + 'px');
+      const modesH = noteModes.offsetHeight;
+      notebook.style.setProperty('--tg-note-modes-h', (modesH + 4) + 'px');
+      notebook.style.setProperty('--tg-note-panel-h', Math.max(120, pane.clientHeight - modesH - 24) + 'px');
       grip.style.height = doc.offsetHeight + 'px';
       grip.setAttribute('aria-valuenow', String(w));
       placeToggle();
       const want = cards.map((c) => ({ c, y: c.top() }));
       want.sort((a, b) => (a.y == null) - (b.y == null) || a.y - b.y);
-      let bottom = -Infinity;
+      let bottom = noteModes.hidden ? -Infinity : noteModes.offsetHeight + 10 - GAP;
       for (const { c, y } of want) {
         c.el.hidden = y == null;
         if (y == null) continue;
@@ -769,6 +899,7 @@
       e.preventDefault();
       e.stopPropagation();
       const c = cards[Number(b.dataset.card)];
+      showNoteMode('passage');
       setCollapsed(false, true);
       if (!c) return;
       const t = c.src ? { key: c.src, mnote: c.src } : { key: c.id, note: list.find((a) => a.id === c.id) };
@@ -969,6 +1100,7 @@
     /** Jump to the next (dir 1) or the previous (dir -1) note of the kind chosen. Returns the note, or null. */
     function go(dir) {
       if (layer.hidden) return null;
+      if (noteMode === 'mine') showNoteMode('passage');
       const all = targets().filter(matches);
       if (!all.length) return null;
       let i = -1;
@@ -1291,10 +1423,13 @@
         result = before?.matches('.theorem') ? before : before?.querySelector('.theorem');
       }
       const name = result?.querySelector('.thm-name')?.textContent.trim();
-      let section;
+      let head, section;
       if (el) for (const h of doc.querySelectorAll(':is(h1, h2, h3, h4, h5, h6):is(.part, .chapter, .section, .subsection, .subsubsection, .appendix)')) {
         if (!h.contains(el) && !(h.compareDocumentPosition(el) & win.Node.DOCUMENT_POSITION_FOLLOWING)) break;
-        const heading = h.cloneNode(true);
+        head = h;
+      }
+      if (head) {
+        const heading = head.cloneNode(true);
         const num = heading.querySelector('.secnum');
         if (num) num.remove();
         section = [num?.textContent.trim(), heading.textContent.trim()].filter(Boolean).join(' ');
@@ -1649,7 +1784,7 @@
     let penBlocks = false; // the touch that follows this pen's pointerdown must not scroll
 
     function marginRect() {
-      if (layer.hidden || collapsed) return null;
+      if (layer.hidden || collapsed || noteMode === 'mine') return null;
       const r = layer.getBoundingClientRect();
       const d = doc.getBoundingClientRect();
       const p = pane.getBoundingClientRect();
@@ -1794,6 +1929,7 @@
         dismissEditor();
         if (incoming) { list = cleanAnnotations(incoming); incoming = null; refresh(); if (opts.onPins) opts.onPins(); }
       }
+      if (!study) showNoteMode('passage');
       dock.hidden = !study;
       if (study) placePad();
       if (!study) hideBar();
@@ -1940,6 +2076,8 @@
 
     return {
       refresh, setAnnotations, setStudy, layout, notes,
+      // A new paper should not inherit another paper's search or margin view.
+      resetNoteView: () => showNoteMode('passage'),
       pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts,
       /** Take a highlight away altogether (Undo of a pin that made it). */
       removeText: (id) => { if (byId(id)) remove(id); },
