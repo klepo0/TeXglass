@@ -1584,3 +1584,15 @@ test('\\count registers belong to one document: separate renders do not share th
   assert.ok(visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('x'))));
   assert.ok(!visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('xx'))));
 });
+
+test('preserves math shifts inside rotatebox in a user macro', () => {
+  const src = String.raw`\newcommand{\unfsym}{\rotatebox[origin=c]{-90}{$\rightarrow$}}
+\begin{document}
+$x\unfsym$
+\end{document}`;
+  const { html } = TeXglass.render(src, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: false }),
+  });
+  assert.doesNotMatch(html, /color:#cc0000/);
+  assert.match(html, /→/);
+});
