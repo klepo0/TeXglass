@@ -23,7 +23,7 @@
  *     blocks: () => [{ el, line, file }], // top-level blocks and their source lines
  *     files: () => ['main.tex', ...],  // names of the source files, by number
  *     save(list) {},                   // the reader's notes changed
- *     renderNote(text) -> Promise<html>, // optional: LaTeX in notes
+ *     renderNote(text) -> html or Promise<html>, // optional: LaTeX in notes
  *     study: true,                     // the study tools are on
  *     width: 220,                      // optional: the margin's width in px, as dragged before
  *     onWidth(px) {},                  // its divider was dragged (null: back to automatic)
@@ -326,7 +326,8 @@
     let list = []; // the reader's annotations, as stored
     let index = null; // text index of the document, until it changes
     let placed = new Map(); // annotation id -> { start, end, exact } where it is now
-    const noteHtml = new Map(); // note text -> rendered HTML
+    let noteHtml = new Map(); // note text -> rendered HTML for the current preamble
+    let noteRenderKey;
     let editing = null; // id of the note being edited
     let draft = null; // a new note, not included in saved annotations until Save
     let dismissEditor = null;
@@ -771,23 +772,34 @@
       if (ink) return ink + ((a.note || '').trim() ? `<div class="tg-ink-text">${noteText(a)}</div>` : '');
       return noteText(a);
     }
+    function renderNoteText(text) {
+      const key = opts.noteRenderKey?.();
+      if (key !== noteRenderKey) {
+        noteRenderKey = key;
+        noteHtml = new Map();
+      }
+      if (noteHtml.has(text)) return noteHtml.get(text);
+      const plain = plainHtml(text);
+      if (!opts.renderNote || !/[$\\]/.test(text)) return plain;
+      const cache = noteHtml;
+      try {
+        const result = opts.renderNote(text);
+        if (typeof result === 'string') {
+          cache.set(text, result);
+          return result;
+        }
+        cache.set(text, plain);
+        Promise.resolve(result).then((html) => {
+          if (cache !== noteHtml || !cache.has(text) || typeof html !== 'string') return;
+          cache.set(text, html);
+          build();
+        }, () => {});
+      } catch (e) { /* keep the original note readable */ }
+      return plain;
+    }
     function noteText(a) {
       const text = a.note || '';
-      if (!text.trim()) return '<span class="tg-mcard-empty">Empty note</span>';
-      if (noteHtml.has(text)) return noteHtml.get(text);
-      if (opts.renderNote && /[$\\]/.test(text)) {
-        noteHtml.set(text, plainHtml(text));
-        Promise.resolve(opts.renderNote(text)).then((html) => {
-          if (typeof html === 'string') {
-            noteHtml.set(text, html);
-            build();
-          }
-        }, () => {});
-        return plainHtml(text);
-      }
-      const html = plainHtml(text);
-      noteHtml.set(text, html);
-      return html;
+      return text.trim() ? renderNoteText(text) : '<span class="tg-mcard-empty">Empty note</span>';
     }
 
     function readerCards() {
@@ -837,6 +849,8 @@
     /** Make the cards again (the document or the notes changed). */
     function build() {
       if (editing) return; // not under the reader's typing; done when they finish
+      const liveText = new Set(list.map((note) => note.note));
+      for (const text of noteHtml.keys()) if (!liveText.has(text)) noteHtml.delete(text);
       const active = page.activeElement;
       const editFocus = active && layer.contains(active) && active.matches('.tg-mcard-edit')
         ? active.closest('.tg-mcard-user').dataset.id : null;
@@ -1554,7 +1568,7 @@
       editor.innerHTML = '<strong class="tg-mnote-title">' + (fresh ? 'Add note' : 'Edit note') + '</strong>' +
         '<div class="tg-mnote-where">' + escapeHtml(where) + '</div>' +
         (quote ? '<blockquote class="tg-mnote-quote">' + escapeHtml(quote) + '</blockquote>' : '') + ink +
-        '<label class="tg-mnote-label">Note text<textarea aria-label="Note text" class="tg-mcard-input" rows="3" placeholder="$…$ for maths"></textarea></label>' +
+        '<label class="tg-mnote-label">Note text<textarea aria-label="Note text" class="tg-mcard-input" rows="3" placeholder="$…$ inline · $$…$$ on its own line"></textarea></label>' +
         (opts.renderNote ? '<div class="tg-mnote-preview" role="region" aria-label="Note math preview" hidden></div>' : '') +
         '<div class="tg-mnote-actions"><button type="button" class="tg-mnote-cancel">Cancel</button><button type="button" class="tg-mnote-save">Save</button></div>';
       const ta = editor.querySelector('textarea');
@@ -1565,10 +1579,9 @@
         if (!mathPreview) return;
         win.clearTimeout(mathTimer);
         const text = ta.value;
-        if (!/\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([^\n]+?\\\)|\\\[[\s\S]+?\\\]|\\begin\s*\{/.test(text)) {
-          mathPreview.hidden = true;
-          return;
-        }
+        mathPreview.hidden = true;
+        if (!mobile) layoutSoon();
+        if (!/[$\\]/.test(text)) return;
         mathTimer = win.setTimeout(async () => {
           try {
             const html = await opts.renderNote(text);

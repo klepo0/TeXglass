@@ -5418,6 +5418,7 @@
   /**
    * Render small formulas with a document's macros (render(...).defs), such
    * as the symbols of its notation index. Returns one piece of HTML per formula.
+   * Set options.displayMode for display equations instead of inline math.
    */
   function renderSnippets(defs, texs, options) {
     const r = new Renderer(options || {}, { labels: Object.create(null), toc: [], cites: Object.create(null) });
@@ -5428,7 +5429,7 @@
       r.taylorDiagrams = defs.taylorDiagrams === true;
       if (defs.diagramArrows) r.diagramArrows = Object.assign(Object.create(null), defs.diagramArrows);
     }
-    return texs.map((t) => r.renderMath(String(t), false));
+    return texs.map((t) => r.renderMath(String(t), !!options?.displayMode));
   }
 
   /**

@@ -830,7 +830,10 @@ Overleaf panel).
   paste it yourself. If the clipboard refuses, the whole prompt shows in the
   panel to copy by hand. <kbd>Esc</kbd> closes the panel; on a phone it is a
   sheet along the bottom.
-- In a note, `$…$` is maths with the paper's own macros. <kbd>Ctrl+Enter</kbd>
+- In a note, use `$…$` for inline maths and `$$…$$` for a display equation.
+  `\(…\)` and `\[…\]` also work. The editor previews maths as you type, and
+  saved maths renders in the margin and **All my notes**, using the paper's
+  own macros. <kbd>Ctrl+Enter</kbd>
   saves, <kbd>Esc</kbd> cancels. The editor shows the nearby result or section
   and a short excerpt. On desktop it opens in the margin; on phones it opens
   as a bottom sheet above the keyboard. **Save** returns you to the passage.

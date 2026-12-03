@@ -2334,6 +2334,15 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   border-inline-start: 2px solid var(--rule); overflow-wrap: anywhere;
 }
 .tg-mnote-preview p { margin: 0; }
+:is(.tg-note-list-content, .tg-mcard-user, .tg-mnote-preview) .katex-display {
+  margin-block: 0.35em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+:is(.tg-note-list-content, .tg-mcard-user, .tg-mnote-preview) .katex-display > .katex {
+  width: max-content;
+  min-width: 100%;
+}
 .tg-mnote-editor .tg-mcard-input { min-height: 3.5em; overflow-y: auto; outline: revert; }
 .tg-mnote-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
 .tg-mnote-actions button {

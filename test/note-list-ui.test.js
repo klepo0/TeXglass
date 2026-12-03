@@ -3,8 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-let chromium;
-try { ({ chromium } = require('playwright')); } catch (e) { /* optional */ }
+let chromium, webkit;
+try { ({ chromium, webkit } = require('playwright')); } catch (e) { /* optional */ }
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
@@ -21,9 +21,9 @@ const RECORDS = [
   { id: 'highlight', color: 'green', pin: true, anchor: { quote: 'Colored passage only.' } },
 ];
 
-async function withReader(t, opts, fn, { tex = TEX, records = RECORDS } = {}) {
+async function withReader(t, opts, fn, { tex = TEX, records = RECORDS, engine = chromium } = {}) {
   let browser;
-  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try { browser = await engine.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
     const page = await browser.newPage({ serviceWorkers: 'block', ...opts });
     page.setDefaultTimeout(5000);
@@ -273,4 +273,93 @@ test('desktop: deleting a note while its picker is open prevents linking and ret
     await page.waitForFunction(() => document.activeElement.matches('.tg-notebook input'));
     assert.equal(await search.inputValue(), 'opening argument');
   });
+});
+
+const NOTE_MATH = String.raw`The 95% bound < 1 uses \(\Bound \le y\).
+Compare $x$$y$ and keep \$5 in the prose.
+\begin{align*}
+a &= b+c \\
+d &= e+f
+\end{align*}
+\[\frac{1}{2}\]
+$$z^2$$
+Leave $\notACommand$ and an unfinished $x+`;
+const checkNoteMath = async (body) => {
+  await body.locator('.katex').first().waitFor();
+  assert.equal(await body.locator('.katex').count(), 6);
+  assert.equal(await body.locator('.katex-display').count(), 3);
+  assert.equal(await body.locator('.katex-error, .math-error').count(), 0);
+  assert.match(await body.textContent(), /9[59]% bound < 1/);
+  assert.match(await body.textContent(), /\\\$5 in the prose/);
+  assert.match(await body.textContent(), /\$\\notACommand\$ and an unfinished \$x\+$/);
+  assert.match(await body.locator('.katex-html').first().textContent(), /x2/);
+};
+
+for (const [name, opts, engine] of [
+  ['desktop Chromium', { viewport: { width: 1280, height: 800 } }, chromium],
+  ['phone Chromium', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, chromium],
+  ['phone WebKit', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, webkit],
+]) {
+  test(name + ': existing reading notes and the Add note editor render the same math', { skip: !engine && 'Playwright is not installed' }, async (t) => {
+    const saved = { ...RECORDS[0], note: NOTE_MATH };
+    await withReader(t, opts, async (page, notebook) => {
+      await checkNoteMath(notebook.locator('.tg-note-list-content'));
+      await notebook.getByRole('searchbox').fill('notACommand');
+      assert.equal(await notebook.getByRole('listitem').count(), 1, 'search still uses literal saved text');
+      await page.getByRole('button', { name: 'This passage', exact: true }).click();
+      const p = page.locator('#preview p', { hasText: 'First recorded line.' });
+      await p.scrollIntoViewIfNeeded();
+      await p.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.firstChild);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        document.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', shiftKey: true }));
+      });
+      await page.getByRole('button', { name: 'Add note', exact: true }).click();
+      const editor = page.locator('.tg-mnote-editor');
+      const input = editor.getByRole('textbox', { name: 'Note text' });
+      const math = editor.getByRole('region', { name: 'Note math preview' });
+      await input.fill('Not yet: $x+');
+      assert.equal(await math.isVisible(), false);
+      await input.fill(NOTE_MATH);
+      await checkNoteMath(math);
+      assert.equal(await input.inputValue(), NOTE_MATH);
+      await input.fill('Still typing $x+');
+      assert.equal(await math.isVisible(), false, 'a previous preview does not linger');
+      const next = NOTE_MATH.replace('95%', '99%');
+      await input.fill(next);
+      await checkNoteMath(math);
+      const save = editor.getByRole('button', { name: 'Save', exact: true });
+      assert.equal(await save.isVisible(), true);
+      await save.click();
+      assert.ok(await page.evaluate((value) =>
+        window.TeXglassViewer.notes().some((a) => a.note === value), next), 'only the raw note is saved');
+      await page.locator('#more').click();
+      // Study is a submenu on desktop and a group on narrow screens.
+      const all = page.getByRole('menuitem', { name: 'All my notes' });
+      if (!(await all.isVisible())) await page.getByRole('menuitem', { name: 'Study', exact: true }).click();
+      await all.click();
+      const added = notebook.locator('.tg-note-list-content').filter({ hasText: '99% bound' });
+      assert.equal(await added.locator('.katex').count(), 6);
+      if (opts.isMobile) assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    }, { engine, records: [saved] });
+  });
+}
+
+test('the same saved note uses the macros of the current paper, not the previous paper', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const records = [{ ...RECORDS[0], note: String.raw`Compare $\Bound$.` }];
+  await withReader(t, { viewport: { width: 1280, height: 800 } }, async (page, notebook) => {
+    const math = notebook.locator('.tg-note-list-content .katex-html');
+    assert.equal(await math.textContent(), 'x2');
+    await page.setInputFiles('#file-input', {
+      name: 'changed-macro.tex',
+      mimeType: 'text/x-tex',
+      buffer: Buffer.from(TEX.replace('x^2', 'y^3').replace('Warmup', 'Different warmup')),
+    });
+    await page.locator('#preview h2', { hasText: 'Different warmup' }).waitFor();
+    await page.evaluate((notes) => window.TeXglassViewer.margin().setAnnotations(notes), records);
+    await page.getByRole('button', { name: 'All my notes', exact: true }).click();
+    assert.equal(await math.textContent(), 'y3');
+  }, { records });
 });

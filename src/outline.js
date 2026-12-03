@@ -57,16 +57,16 @@
       (paper ? 'Paper: ' + clean(line(paper)) + '\n\n' : '') + slides.join('\n\n---\n\n') + '\n';
   }
 
-  function mathHtml(text, renderMath) {
+  function mathHtml(text, renderMath, literal = esc) {
     const src = String(text || '');
     let html = '', at = 0;
     for (const part of formulas(src)) {
-      html += esc(src.slice(at, part.from));
-      try { html += renderMath ? renderMath(part.tex, part.display) : esc(part.raw); }
-      catch (e) { html += esc(part.raw); }
+      html += literal(src.slice(at, part.from));
+      try { html += renderMath ? renderMath(part.tex, part.display) : literal(part.raw); }
+      catch (e) { html += literal(part.raw); }
       at = part.from + part.raw.length;
     }
-    return html + esc(src.slice(at));
+    return html + literal(src.slice(at));
   }
 
   function attach(o) {
