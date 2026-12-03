@@ -89,14 +89,30 @@ const lengths = (page) => page.evaluate(async () => {
   return out;
 });
 
+/** The height each block stands in at, before a scroll through. */
+const kept = (page) => page.evaluate(() => [...document.querySelectorAll('#preview > .src-block')].map((b) => b.style.containIntrinsicSize));
+/**
+ * For a failure: the blocks whose height changed once drawn (blocks on screen record their
+ * drawn height), and what they hold.
+ */
+const changed = (page, before) => page.evaluate((was) => {
+  const out = [];
+  document.querySelectorAll('#preview > .src-block').forEach((b, i) => {
+    if (b.style.containIntrinsicSize === was[i]) return;
+    out.push(`block ${i} kept ${was[i]} drawn ${b.style.containIntrinsicSize} (${b.querySelector('[data-cd], [data-tikz]') ? 'diagram' : 'text'}: ${b.textContent.trim().slice(0, 30)})`);
+  });
+  return out.length ? out.join('; ') : 'no block changed its kept height';
+}, before);
+
 test('the document keeps its length while it is scrolled through', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
   const s = await open(t, 1000);
   if (!s) return;
   const { browser, page, errors } = s;
   try {
     await settled(page);
+    const k = await kept(page);
     const h = await lengths(page);
-    assert.ok(Math.max(...h) - Math.min(...h) <= 4, `length changed while scrolling: ${h.join(' ')}`);
+    assert.ok(Math.max(...h) - Math.min(...h) <= 4, `length changed while scrolling: ${h.join(' ')}; ${await changed(page, k)}`);
     // each block stands in at its own height, not the guess
     const sizes = await page.evaluate(() => [...document.querySelectorAll('#preview > .src-block')].map((b) => b.style.containIntrinsicSize));
     assert.ok(new Set(sizes).size > 5, `few different heights: ${[...new Set(sizes)].join(' ')}`);
@@ -120,8 +136,9 @@ test('the document keeps its length while it is scrolled through', { skip: !play
     await page.setViewportSize({ width: 700, height: 800 });
     await page.waitForTimeout(300);
     await settled(page);
+    const k2 = await kept(page);
     const h2 = await lengths(page);
-    assert.ok(Math.max(...h2) - Math.min(...h2) <= 4, `length changed while scrolling after a resize: ${h2.join(' ')}`);
+    assert.ok(Math.max(...h2) - Math.min(...h2) <= 4, `length changed while scrolling after a resize: ${h2.join(' ')}; ${await changed(page, k2)}`);
     assert.ok(h2[0] > h[0], 'a narrower column makes a longer page');
     assert.deepEqual(errors, []);
   } finally {
