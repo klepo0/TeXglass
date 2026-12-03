@@ -25,11 +25,11 @@
 
   let preview = null;
   const done = new WeakMap(); // block → the column (width, font) its stand-in height was measured in
-  const twice = new WeakMap(); // block with diagrams → the column it was measured again in
   const DIAGRAMS = '[data-cd], [data-tikz]';
   const queue = new Set();
   let width = ''; // the column's width and font, which the heights depend on
   let down = 0; // mouse buttons held
+  let frozen = false; // the document's length held still while its scrollbar is dragged
   const anchoring = !!(global.CSS && CSS.supports && CSS.supports('overflow-anchor', 'auto'));
 
   const isBlock = (el) => el.nodeType === 1 && el.parentNode === preview && el.classList.contains('src-block');
@@ -101,14 +101,22 @@
     if (!preview || !queue.size) return;
     if (busy()) { idle = global.setTimeout(() => { idle = 0; later(); }, 200); return; }
     const t0 = global.performance.now();
-    // the whole idle period when the browser has one, else a few milliseconds
-    const end = deadline && deadline.timeRemaining ? () => deadline.timeRemaining() < 2 : () => global.performance.now() - t0 > BUDGET;
+    // The whole idle period when the browser has one, else (no requestIdleCallback, or it
+    // timed out on a busy page, with no time left) a few milliseconds: at least one batch
+    // either way, so the queue always moves.
+    const idleTime = deadline && deadline.timeRemaining && !deadline.didTimeout;
+    const end = idleTime ? () => deadline.timeRemaining() < 2 : () => global.performance.now() - t0 > BUDGET;
     const sc = scroller();
-    while (queue.size && !end()) {
+    let first = true;
+    while (queue.size && (first || !end())) {
+      first = false;
       const els = [];
       for (const el of queue) {
         queue.delete(el);
-        if (!el.isConnected || el.parentNode !== preview || done.get(el) === width || lazy(el)) continue;
+        if (!el.isConnected || el.parentNode !== preview || done.get(el) === width || lazy(el) || settling.has(el)) continue;
+        // Diagrams fit themselves to their box a frame after they are laid out
+        // (src/diagrams.js): their blocks stay laid out until then, and are measured after.
+        if (el.querySelector(DIAGRAMS)) { settle(el, sc); continue; }
         els.push(el);
         if (els.length >= batch) break;
       }
@@ -120,24 +128,47 @@
       els.forEach((el) => el.classList.add(MEASURING));
       const hs = els.map((el) => el.getBoundingClientRect().height);
       els.forEach((el, i) => { keep(el, hs[i]); el.classList.remove(MEASURING); });
-      // Diagrams fit themselves to their size once laid out (src/diagrams.js), a frame
-      // later: measure their blocks once more after that.
-      for (const el of els) {
-        if (twice.get(el) === width || !el.querySelector(DIAGRAMS)) continue;
-        twice.set(el, width);
-        global.setTimeout(() => { if (done.get(el) === width) { done.delete(el); queue.add(el); later(); } }, 250);
-      }
-      // Without scroll anchoring (Safari), a block above the screen that changed height
-      // would move the text being read: scroll by as much.
-      if (!anchoring) {
-        let shift = 0;
-        els.forEach((el, i) => { if (before[i].bottom <= top + 1) shift += hs[i] - before[i].height; });
-        if (shift) sc.scrollTop += shift;
-      }
+      if (!anchoring) compensate(sc, top, els, before, hs);
       const dt = global.performance.now() - t1;
       batch = dt < 2 ? Math.min(64, batch * 2) : dt > 6 ? Math.max(1, batch >> 1) : batch;
     }
     if (queue.size) later();
+  }
+
+  /**
+   * Without scroll anchoring (Safari), a block above the screen that changed height would
+   * move the text being read: scroll by as much.
+   */
+  function compensate(sc, top, els, before, hs) {
+    let shift = 0;
+    els.forEach((el, i) => { if (before[i].bottom <= top + 1) shift += hs[i] - before[i].height; });
+    if (shift) sc.scrollTop += shift;
+  }
+
+  const settling = new Set(); // blocks with diagrams, laid out until their diagrams have fitted
+  let settleFrame = 0;
+  /** Lay out a block with diagrams now and measure it two frames later. */
+  function settle(el, sc) {
+    const top = anchoring ? 0 : sc.getBoundingClientRect().top;
+    const before = anchoring ? null : el.getBoundingClientRect();
+    el.classList.add(MEASURING);
+    settling.add(el);
+    el._tgBefore = { top, before };
+    if (settleFrame) return;
+    // the diagrams' ResizeObserver runs in the first frame, after its animation frames
+    settleFrame = global.requestAnimationFrame(() => {
+      settleFrame = global.requestAnimationFrame(() => {
+        settleFrame = 0;
+        const els = [...settling].filter((e) => e.isConnected);
+        const hs = els.map((e) => e.getBoundingClientRect().height);
+        els.forEach((e, i) => { keep(e, hs[i]); e.classList.remove(MEASURING); });
+        if (!anchoring) {
+          els.forEach((e, i) => { const b = e._tgBefore; if (b) compensate(sc, b.top, [e], [b.before], [hs[i]]); });
+        }
+        for (const e of settling) { settling.delete(e); delete e._tgBefore; }
+        if (queue.size) later();
+      });
+    });
   }
 
   /** Watch the blocks of the document; new ones are measured in idle moments. */
@@ -169,11 +200,42 @@
     }
   }
 
-  // A held button is likely a scrollbar being dragged. In case a browser does not send
-  // the release after a scrollbar drag, a move with no button held counts as one too.
-  // (Not scrollend: that comes whenever a held thumb stops moving.)
-  global.addEventListener('pointerdown', () => { down++; }, true);
-  const up = () => { if (!down) return; down = 0; if (queue.size) later(); };
+  /** Was the press `e` on the document's vertical scrollbar (or where an overlay one shows)? */
+  function onScrollbar(e, sc) {
+    const page = sc === doc.scrollingElement || sc === doc.documentElement;
+    // a classic bar starts where the page's width ends; an overlay one is over its last pixels
+    if (page) return e.clientX >= Math.min(doc.documentElement.clientWidth, global.innerWidth - 16);
+    if (e.target !== sc) return false;
+    const r = sc.getBoundingClientRect();
+    const bar = Math.max(16, sc.offsetWidth - sc.clientWidth - sc.clientLeft * 2);
+    return e.clientX >= r.right - bar;
+  }
+
+  /**
+   * While the scrollbar is dragged, hold the document at its length: a block drawn for the
+   * first time before it was measured would otherwise change it under the thumb. What grows
+   * past the end is clipped until the release (styles.css, #preview.tg-frozen).
+   */
+  function freeze(e) {
+    if (!preview || frozen || !queue.size && !settling.size) return;
+    const sc = scroller();
+    if (!onScrollbar(e, sc)) return;
+    preview.style.setProperty('--tg-frozen-h', preview.getBoundingClientRect().height + 'px');
+    preview.classList.add('tg-frozen');
+    frozen = true;
+  }
+  function thaw() {
+    if (!frozen) return;
+    frozen = false;
+    preview.classList.remove('tg-frozen');
+    preview.style.removeProperty('--tg-frozen-h');
+  }
+
+  // A held button may be a scrollbar being dragged: nothing is measured meanwhile. In case
+  // a browser does not send the release after a scrollbar drag, a move with no button
+  // held counts as one too. (Not scrollend: that comes whenever a held thumb stops moving.)
+  global.addEventListener('pointerdown', (e) => { down++; freeze(e); }, true);
+  const up = () => { if (!down) return; down = 0; thaw(); if (queue.size) later(); };
   global.addEventListener('pointerup', up, true);
   global.addEventListener('pointercancel', up, true);
   global.addEventListener('mousemove', (e) => { if (!e.buttons) up(); }, true);

@@ -901,6 +901,8 @@ body.text-resizing #preview { transition: none; }
 }
 /* While measured: laid out as on screen (content-visibility: auto still contains it). */
 #preview > .src-block.tg-measuring { content-visibility: visible; contain: layout style paint; }
+/* While its scrollbar is dragged, the document keeps its length (src/blockheights.js). */
+#preview.tg-frozen { box-sizing: border-box; height: var(--tg-frozen-h); min-height: 0; max-height: none; overflow-y: clip; }
 
 .document p { margin: 0 0 0.9em; }
 .document a { color: var(--accent); text-decoration: none; }
