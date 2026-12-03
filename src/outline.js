@@ -71,7 +71,7 @@
     dialog.className = 'tg-outline';
     dialog.setAttribute('aria-labelledby', 'tg-outline-heading');
     doc.body.append(dialog);
-    let paper, drafts, selected, index, cached, opener, storageError, exportSpeaker = false;
+    let paper, drafts, selected, index, cached, opener, restoreFocus, storageError, exportSpeaker = false;
     const sessions = new Map();
     const key = () => 'texglass:slide-outlines:' + paper.key;
     const deck = () => drafts.find((d) => d.id === selected);
@@ -187,7 +187,13 @@
       index = 0;
       render('[data-outline-draft]');
     });
-    dialog.addEventListener('close', () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      const from = opener;
+      const restore = restoreFocus;
+      opener = restoreFocus = null;
+      if (!restore?.() && from?.isConnected && from.getClientRects().length) from.focus({ preventScroll: true });
+    });
     dialog.addEventListener('click', (e) => {
       const b = e.target.closest('[data-outline-act]');
       if (!b) return;
@@ -210,7 +216,7 @@
         const x = resolve(slide().refs[num].id);
         if (!x?.open) { render(); return notify('This source is not in the current version of the paper.'); }
         // Avoid stealing focus back to the outline button after jumping into the paper.
-        opener = null;
+        opener = restoreFocus = null;
         dialog.close();
         x.open();
         return;
@@ -250,10 +256,11 @@
       save();
       render(focus);
     });
-    function open(set, from) {
+    function open(set, from, restore) {
       paper = o.paper();
       if (!paper) return false;
       opener = from || doc.activeElement;
+      restoreFocus = restore;
       drafts = read();
       const existing = set ? [...drafts].reverse().find((x) => x.set === set) : drafts.find((x) => x.id === selected) || drafts.at(-1);
       if (existing) { selected = existing.id; index = 0; }

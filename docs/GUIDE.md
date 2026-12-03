@@ -451,8 +451,8 @@ kept per paper with your notes, so it is exported, imported and synced with them
   pinned result, **Rests on** lists what it rests on, folded (see
   [Handouts](#handouts-print-or-epub)). **‹** and **›** on its bar (or
   <kbd>J</kbd> and <kbd>K</kbd>) go to the next and previous pinned item, in
-  your reading order, with a count such as 2/5. **Print or share** opens a small
-  menu: **Print or save as PDF** and **EPUB e-book** make a handout of the view,
+  your reading order, with a count such as 2/5. **Handout & share** opens a small
+  menu: **Print handout / PDF** and **Handout as EPUB** make a handout of the view,
   **Share a link** shares it. **Change** lets you pin or unpin by ticking results and
   equations in the text; **Done** or <kbd>Esc</kbd> shows the whole paper.
 - **Pin sets**: put pins in a [pin set](#everything-pinned-in-one-place) with
@@ -527,7 +527,7 @@ previous pin. **Read pinned items** changes the view, not what is saved: it
 shows only the pinned results, proofs, equations and figures and the
 paragraphs holding pinned text, with what each pinned result rests on folded
 under it, until **Done**; **‹** **›** on its bar step from one pinned item to
-the next, and **Print or share** makes a handout of it or shares it. Opened
+the next, and **Handout & share** makes a handout of it or shares it. Opened
 from a set, it shows that set's items. On a phone the pin sits in the toolbar
 and opens the side panel as a drawer on the Pins tab.
 
@@ -585,11 +585,12 @@ the first time the paper is opened.
 
 **Draft a slide outline (web viewer and browser extension).** In a **Pin set**,
 choose **Create outline from this set…** to start with one slide per pin, in
-the set's reading order. Open **… → Slide outlines…** to resume a draft or
+the set's reading order. Open **More → Present & export → Slide outlines…** to resume a draft or
 start a **New blank outline**. Write your own on-slide text (use `$…$` for
 math) or keep remarks separately in **Speaker notes**. Use **Referenced
 material** to add saved pins or typed reading notes to either part, move
-slides up or down, or **Go to source** to jump back to the paper.
+slides up or down, or **Go to source** to jump back to the paper. Closing
+the outline returns focus to the action you opened it from.
 
 The outline links to the original notes and pins while you edit. Reordering
 or editing it doesn't change them. Drafts are per paper and stay in this
@@ -643,8 +644,9 @@ and the definitions that one refers to); the notation from the
 
 #### Handouts (print or EPUB)
 
-**Print or share** on the bar of **Read pinned items** opens a small menu whose
-**Print or save as PDF** and **EPUB e-book** turn the view into a short handout:
+**Export handout** (or **Handout & share**, when sharing is available) on the bar
+of **Read pinned items** offers **Print handout / PDF** and **Handout as EPUB**.
+Both use the current view, not the whole paper:
 
 - the title, then your **Reading order** with the notes (when you made an order
   or wrote notes);
@@ -683,7 +685,7 @@ shared view makes the same handout.
     [pin set](#everything-pinned-in-one-place) of its own ("Lemma 2 with what
     it uses"), to open later; **Keep** → **Add to my pins** pins it along with
     your other pins.
-  - **Print or share** makes a handout of what is shown, as an EPUB too, or
+  - **Handout & share** makes a handout of what is shown, as an EPUB too, or
     copies a link to this view; the **Rests on** line under each result
     folds out the definitions and notation it uses.
   - A map on show lights up the same results, and picking a result on the map
@@ -734,7 +736,7 @@ shared view makes the same handout.
   - The proof of a shown result comes along folded to its first line. Click
     it to open it; its fold arrow folds it again.
   - **‹** **›** (or <kbd>J</kbd> / <kbd>K</kbd>) go from one pinned item to the next.
-  - **Print or share** → **Print or save as PDF** on the bar prints exactly that view, to a printer or as a PDF:
+  - **Handout & share** → **Print handout / PDF** on the bar prints exactly that view, to a printer or as a PDF:
     the pinned results and equations, and only the proofs you opened. For
     example, pin Theorem 1 with what it uses and (3.4), open the proof of
     Theorem 1, and print. <kbd>Ctrl+P</kbd> (web viewer) and **TeXglass:
@@ -1050,7 +1052,7 @@ install; after the first visit it opens and renders offline.
   it), **What does this use?** (or what uses it), or a search by use. Links
   made before these opened in Read pinned items (with **Hide the rest** or
   without) still work. The bar of **Read pinned items** has
-  **Share a link** under its **Print or share** button too. The view rides along in the link as `&view=…`.
+  **Share a link** under its **Handout & share** button too. The view rides along in the link as `&view=…`.
 - Whoever opens such a link sees a **Shared view** bar. Their own pins stay as
   they are: **Keep these pins** adds the shared ones to theirs, **Dismiss** (or
   <kbd>Esc</kbd>) goes back to the whole paper. Sharing again from a shared view
@@ -1110,16 +1112,13 @@ can be bookmarked, saved offline, both or neither.
 **The … menu**, in groups:
 
 - **Papers**: **OAI preprints…**, **Your papers…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
-- **Save and export**: **Save** (<kbd>Ctrl+S</kbd>, back to the file, with live
-  reload when it changes on disk in Chrome and Edge), **Print or save as PDF**
-  (<kbd>Ctrl+P</kbd>; prints what the page shows, so pinned results or **Hide the
-  rest** prints as shown), **Export as HTML** (one standalone page that works
-  offline), **Export with reading tools** (the same page with reference previews,
-  notation on hover, the side panel and Navigate; see [Command line](#command-line)
-  for what it holds) and **Export as EPUB** (an e-book for e-readers; see
-  [E-books (EPUB)](#e-books-epub)).
-- **Reading**: **Highlights and notes** and **Reading progress**. (Show only
-  these is in the Pins tab, which the toolbar's pin opens.)
+- **Save**: save changes to the source (<kbd>Ctrl+S</kbd>) or convert a
+  TeXmark file to ordinary LaTeX.
+- **Present & export**: open **Slide outlines…** or export the full paper
+  as PDF, standalone HTML (optionally with reading tools), or EPUB. These
+  exports use the full paper, even while reading a pin set. Use the reading
+  view's **Export handout** or **Handout & share** menu for a scoped handout.
+- **Study**: **All my notes**, **Highlights and notes**, and **Reading progress**.
 - **Your notes**: **Sync notes with GitHub…** (**Syncing with GitHub…** once
   signed in), **Export notes** and **Import notes…**.
 - **For authors**: **Copy AI prompt for authors** (see
@@ -1361,7 +1360,7 @@ folder, and `npx texglass --ai-prompt` prints the
 [prompt for an AI chatbot](#let-an-ai-chatbot-suggest-the-hints) that suggests
 its hints.
 
-`--reader` (or **Export with reading tools** in the web viewer's **…** menu)
+`--reader` (or **Full paper as HTML with reading tools** under **More → Present & export** in the web viewer)
 adds the reading tools to the page, about 650 KB more, still one file that
 works offline:
 
@@ -1380,10 +1379,10 @@ in the browser that opens it.
 
 ## E-books (EPUB)
 
-**Export as EPUB** (web viewer, **…** menu), **TeXglass: Export to EPUB** (VS
+**Full paper as EPUB** (web viewer, **More → Present & export**), **TeXglass: Export to EPUB** (VS
 Code) and `npx texglass paper.tex --epub` (command line, writes `paper.epub`)
 make an EPUB 3 e-book for Apple Books, Kobo, Thorium, Calibre, Google Play
-Books or a Kindle (send it with Send to Kindle). **EPUB** on the bar of **Show
+Books or a Kindle (send it with Send to Kindle). **Handout as EPUB** on the bar of **Show
 only these** makes a short one of the pinned view (see
 [Handouts](#handouts-print-or-epub)).
 

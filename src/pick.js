@@ -743,7 +743,7 @@
         bar = document_.createElement('div');
         bar.className = 'uses-bar pick-bar';
         bar.setAttribute('role', 'status');
-        // the bar's menus (Print or share, Keep): a button with data-menu opens the menu after it
+        // the bar's menus (handout, Keep): a button with data-menu opens the menu after it
         const closeMenus = (except) => {
           let closed = null;
           for (const m of bar.querySelectorAll('.pick-out-menu')) {
@@ -765,7 +765,8 @@
             if (menu) { menu.hidden = !menu.hidden; b.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) { const f = menu.querySelector('button'); if (f) f.focus(); } }
             return;
           }
-          closeMenus();
+          const launcher = closeMenus();
+          if (act === 'print' || act === 'epub') launcher?.focus({ preventScroll: true });
           if (act === 'show') show();
           else if (act === 'keep') { if (isTemp()) keepTemp(); else keepShared(); }
           else if (act === 'save') saveTemp();
@@ -806,11 +807,11 @@
       // Print, EPUB and Share in one button
       const outMenu = (share) => {
         const items = [
-          opts.print ? '<button type="button" role="menuitem" data-act="print" title="Print a handout of this view, or save it as a PDF: the pins in your reading order with their notes, open proofs, and the definitions and notation they rest on">Print or save as PDF</button>' : '',
-          opts.epub ? '<button type="button" role="menuitem" data-act="epub" title="Download a handout of this view as an EPUB e-book, for an e-reader or a tablet">EPUB e-book</button>' : '',
+          opts.print ? '<button type="button" role="menuitem" data-act="print" title="Print a handout of this view, or save it as a PDF: the pins in your reading order with their notes, open proofs, and the definitions and notation they rest on">Print handout / PDF</button>' : '',
+          opts.epub ? '<button type="button" role="menuitem" data-act="epub" title="Download a handout of this view as an EPUB e-book, for an e-reader or a tablet">Handout as EPUB</button>' : '',
           share && opts.share && (!opts.canShare || opts.canShare()) ? '<button type="button" role="menuitem" data-act="share" title="Share a link that opens the paper with this view">Share a link</button>' : '',
         ].filter(Boolean);
-        return menu('out', share ? 'Print or share' : 'Print', share ? 'Print this view, download it as an EPUB, or share a link to it' : 'Print this view, or download it as an EPUB', items);
+        return menu('out', share ? 'Handout & share' : 'Export handout', share ? 'Print this view, download it as an EPUB, or share a link to it' : 'Print a handout of this view, or download it as an EPUB', items);
       };
       // ‹ 2/5 ›: step through the pins shown (J / K too), as the "What does this use?" bar does
       const stepper = stops.length > 1

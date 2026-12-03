@@ -1763,7 +1763,8 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
      and folded proofs stay out. */
   .pick-box, .pick-bar { display: none !important; }
   .pick-mode .pick-able { outline: none !important; }
-  .pick-view .pick-proof:not(.pick-open) { display: none !important; }
+  .pick-view:not(.tg-print-paper) :is(.pick-hide, .pick-proof:not(.pick-open)) { display: none !important; }
+  .tg-print-paper :is(.pick-sheet, .pick-memo, .pick-context, .pick-branch) { display: none !important; }
   /* a page printed from VS Code with a view applied (src/export.js) */
   .tg-view-hide { display: none !important; }
   :root {
@@ -3270,7 +3271,7 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 .pick-box[aria-checked="true"] { border-color: var(--accent); background: var(--accent); }
 .pick-box[aria-checked="true"]::after { content: "✓"; font-size: 0.8em; font-weight: 700; }
 .math-display > .pick-box { right: auto; left: 0.3em; top: 50%; transform: translateY(-50%); }
-.pick-view .pick-hide { display: none !important; }
+@media screen { .pick-view .pick-hide { display: none !important; } }
 /* What a pinned result rests on (Show only these): definitions and notation, folded */
 .pick-context { margin: -0.2em 0 1em; padding: 4px 10px; border-left: 3px solid var(--rule); font-size: 0.9em; color: var(--muted); }
 .pick-context > summary { cursor: pointer; line-height: 1.6; }
