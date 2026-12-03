@@ -30,6 +30,8 @@
       onCollapse: (on) => store.set('texglass:margin-collapsed', on ? '1' : ''),
       // askAI on the selection bar: a prompt about the passage for Claude or ChatGPT (src/askai.js)
       onAsk: window.TeXglassAskAI ? (range, rect) => askAI.open(range, rect) : null,
+      // a jump to a note opens the folded proof or section around it
+      reveal: (el) => reveal(el),
     })
     : null;
   const askAI = window.TeXglassAskAI

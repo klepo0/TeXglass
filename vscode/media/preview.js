@@ -108,6 +108,8 @@
       onPadMove: (at) => vscode.postMessage({ type: 'side-pref', key: 'texglass:note-pad', value: at }),
       // askAI on the selection bar: a prompt about the passage for Claude or ChatGPT (src/askai.js)
       onAsk: window.TeXglassAskAI ? (range, rect) => askAI.open(range, rect) : null,
+      // a jump to a note opens the folded proof or section around it
+      reveal: (el) => reveal(el),
     })
     : null;
   const askAI = window.TeXglassAskAI

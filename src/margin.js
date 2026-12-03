@@ -34,6 +34,7 @@
  *     padAt: { right, bottom },        // optional: where the note pad was moved to (px from the corner)
  *     onPadMove(at) {},                // the note pad was moved by its handle (null: back to the corner)
  *     onAsk(range, rect) {},           // optional: the bar gets an askAI button (src/askai.js)
+ *     reveal(el) {},                   // optional: unfold the proof or section hiding el, before a jump to it
  *   });
  *   margin.refresh();                  // after the document was rendered again
  *   margin.setAnnotations(list); margin.setStudy(on);
@@ -527,7 +528,8 @@
         if (!row || row.sig !== sig) rowEls.set(a.id, row = { sig, el: noteRow({ a, found, where, quote }, html) });
         seen.add(a.id);
         return { a, found, pos: found ? at.start : Infinity, el: row.el,
-          searchable: searchText([a.note, a.ink ? 'handwritten note' : '', where, quote].join(' ')) };
+          // search the whole saved passage; the row shows it shortened
+          searchable: searchText([a.note, a.ink ? 'handwritten note' : '', where, a.anchor?.quote || quote].join(' ')) };
       }).sort((a, b) => (a.pos - b.pos) || ((a.a.anchor?.line || 0) - (b.a.anchor?.line || 0)));
       for (const id of rowEls.keys()) if (!seen.has(id)) rowEls.delete(id);
       // Put the rows in only where the order or the set changed.
@@ -2013,6 +2015,12 @@
       const at = a && placed.get(id);
       const r = at && rangeOf(at.start, at.end);
       if (!r) return false;
+      if (opts.reveal) {
+        // a folded proof or section hides the passage: open it before measuring where it is
+        const n = r.startContainer;
+        const el = n.nodeType === 1 ? n : n.parentElement;
+        if (el) opts.reveal(el);
+      }
       const t = { kind: 'mine', key: id, note: a, range: r };
       current = { key: id, scroll: null };
       const target = { getBoundingClientRect: () => rectOf(t) || { top: 0, height: 0 } };

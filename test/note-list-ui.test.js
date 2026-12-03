@@ -21,7 +21,7 @@ const RECORDS = [
   { id: 'highlight', color: 'green', pin: true, anchor: { quote: 'Colored passage only.' } },
 ];
 
-async function withReader(t, opts, fn) {
+async function withReader(t, opts, fn, { tex = TEX, records = RECORDS } = {}) {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
@@ -38,9 +38,9 @@ async function withReader(t, opts, fn) {
     await page.route(/^https?:\/\/(?!texglass\.test)/, (route) => route.fulfill({ status: 503, body: '' }));
     await page.goto('http://texglass.test/index.html');
     await page.waitForSelector('#preview h1, #preview h2');
-    await page.setInputFiles('#file-input', { name: 'reading-notes.tex', mimeType: 'text/x-tex', buffer: Buffer.from(TEX) });
-    await page.locator('#preview .theorem').filter({ hasText: 'Second recorded line.' }).waitFor({ state: 'attached' });
-    await page.evaluate((notes) => window.TeXglassViewer.margin().setAnnotations(notes), RECORDS);
+    await page.setInputFiles('#file-input', { name: 'reading-notes.tex', mimeType: 'text/x-tex', buffer: Buffer.from(tex) });
+    await page.locator('#preview .theorem').first().waitFor({ state: 'attached' });
+    await page.evaluate((notes) => window.TeXglassViewer.margin().setAnnotations(notes), records);
     if (!(await page.getByRole('button', { name: 'All my notes', exact: true }).isVisible())) {
       await page.getByRole('button', { name: /^Show the margin \(/ }).click();
     }
@@ -125,3 +125,38 @@ test('desktop: the list stays open beside the passage it jumps to, and keyboard 
     assert.match(await notebook.getByRole('status').textContent(), /No reading notes yet/);
   });
 });
+
+const LONG = 'A deliberately long selection that runs on past the shortened excerpt shown in the list, ' +
+  'so the last words only live in the saved quote: zygomorphic conclusion.';
+const PROOF_TEX = '\\documentclass{article}\n\\newtheorem{theorem}{Theorem}\n\\begin{document}\n\\section{Folding}\n' +
+  '\\begin{theorem}[Folded bound] A statement.\\end{theorem}\n\\begin{proof}\nThe opening step of the proof.\n\n' +
+  'The hidden second step.\n\\end{proof}\n\n' + LONG + '\n\n' + lines + '\\end{document}';
+const PROOF_NOTES = [
+  { id: 'step', note: 'Why does the second step hold?', anchor: { quote: 'The hidden second step.' } },
+  { id: 'long', note: 'Long selection.', anchor: { quote: LONG } },
+];
+
+for (const [name, opts] of [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+  test(name + ': Go to passage opens a folded proof, and search reads the whole saved passage', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+    await withReader(t, opts, async (page, notebook) => {
+      const search = notebook.getByRole('searchbox', { name: 'Search my notes' });
+      await search.fill('zygomorphic');
+      assert.equal(await notebook.getByRole('listitem').count(), 1);
+      assert.match(await notebook.getByRole('listitem').first().textContent(), /Long selection/);
+      assert.doesNotMatch(await notebook.getByRole('listitem').first().textContent(), /zygomorphic/, 'the row shows the shortened excerpt');
+      await search.fill('second step');
+      // fold the proof under the list
+      await page.evaluate(() => document.querySelector('#preview .proof .fold-toggle').click());
+      await page.waitForFunction(() => document.querySelector('#preview .proof.folded'));
+      assert.equal(await page.locator('#preview').getByText('The hidden second step.').isVisible(), false);
+      await notebook.getByRole('button', { name: /Go to passage/ }).click();
+      await page.waitForFunction(() => !document.querySelector('#preview .proof.folded'));
+      await page.locator('#preview').getByText('The hidden second step.').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => {
+        const pane = document.getElementById('preview-pane').getBoundingClientRect();
+        const step = Array.from(document.querySelectorAll('#preview .proof p')).find((p) => p.textContent.includes('hidden second step')).getBoundingClientRect();
+        return step.height > 0 && step.bottom > pane.top && step.top < pane.bottom;
+      });
+    }, { tex: PROOF_TEX, records: PROOF_NOTES });
+  });
+}
