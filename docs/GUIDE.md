@@ -592,6 +592,13 @@ material** to add saved pins or typed reading notes to either part, move
 slides up or down, or **Go to source** to jump back to the paper. Closing
 the outline returns focus to the action you opened it from.
 
+From **All my notes**, use **Add to slide…** on a typed note. Pick an outline
+and slide, then choose **Show on slide** or **Keep in speaker notes**. This
+links the original note, so later edits appear when you present or export
+again. Ink-only notes can't be linked yet, but a typed note can be linked even
+if its original passage is missing. Math renders in the note editor preview,
+in the slide picker, and on the slide. Both dollar and LaTeX bracket math work.
+
 Choose **Present** to open the audience view on the selected slide. Use
 **Previous** and **Next** or the left and right arrow keys. Long slides scroll
 without hiding the controls. The audience sees your on-slide text, math, and

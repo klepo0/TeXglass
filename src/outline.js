@@ -11,7 +11,7 @@
   const http = (s) => /^https?:\/\/[^\s<>]+$/i.test(s || '') ? s : '';
   const blank = () => ({ title: '', text: '', speaker: '', refs: [] });
   // Keep inequality signs usable in TeX without emitting raw HTML in Markdown.
-  const formulaPattern = () => /(^|[^\\])(\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$)/g;
+  const formulaPattern = () => /(^|[^\\])(\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\))/g;
   function clean(s) {
     const text = String(s || '');
     const literal = (part) => part.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
@@ -57,7 +57,7 @@
     for (const m of src.matchAll(re)) {
       const start = m.index + m[1].length;
       html += esc(src.slice(at, start));
-      try { html += renderMath ? renderMath(m[3] || m[4], !!m[3]) : esc(m[2]); }
+      try { html += renderMath ? renderMath(m[3] || m[4] || m[5] || m[6], !!(m[3] || m[5])) : esc(m[2]); }
       catch (e) { html += esc(m[2]); }
       at = start + m[2].length;
     }
@@ -72,7 +72,7 @@
     dialog.setAttribute('aria-labelledby', 'tg-outline-heading');
     doc.body.append(dialog);
     let paper, drafts, selected, index, cached, opener, restoreFocus, storageError, exportSpeaker = false;
-    let editorScroll = 0;
+    let editorScroll = 0, linkingNote = null;
     const sessions = new Map();
     const key = () => 'texglass:slide-outlines:' + paper.key;
     const deck = () => drafts.find((d) => d.id === selected);
@@ -179,6 +179,50 @@
       index = next;
       audienceSlide();
     }
+    function addReference(id, place) {
+      if (slide().refs.some((r) => r.id === id && r.place === place && !r.memo)) return false;
+      slide().refs.push({ id, place });
+      return true;
+    }
+    function renderNoteLink(focus) {
+      const note = resolve(linkingNote), d = deck();
+      const target = d ? '<label>Outline<select data-outline-draft aria-label="Outline">' + drafts.map((x) =>
+        '<option value="' + esc(x.id) + '"' + (x.id === selected ? ' selected' : '') + '>' +
+        esc(line(x.title) || 'Untitled outline') + '</option>').join('') + '</select></label>' +
+        '<label>Slide<select data-outline-target aria-label="Slide">' + d.slides.map((s, i) => {
+          const ref = s.refs.find((r) => r.place === 'slide');
+          const title = line(s.title) || (ref && resolve(ref.id)?.title) || 'Untitled slide';
+          return '<option value="' + i + '"' + (i === index ? ' selected' : '') + '>' + (i + 1) + '. ' + esc(title) + '</option>';
+        }).join('') + '</select></label>' :
+        '<p>No outlines for this paper yet.</p>' + button('new-to-link', 'New blank outline');
+      dialog.classList.add('tg-outline-link');
+      dialog.innerHTML = '<header><h2 id="tg-outline-heading">Add reading note</h2>' + button('close', 'Cancel') + '</header>' +
+        '<section class="tg-outline-editor">' +
+        '<p class="tg-outline-linked-note tg-outline-copy" aria-label="Reading note preview">' +
+        (note ? mathHtml(note.text, o.renderMath) : 'This reading note is no longer available.') + '</p>' +
+        '<p>Link this note to a slide. Later edits to the note will appear in the outline.</p>' +
+        (note ? target : '') +
+        (note && d ? '<div class="tg-outline-row">' + button('link-slide', 'Show on slide') +
+          button('link-speaker', 'Keep in speaker notes') + '</div><small>Speaker notes are hidden in Present.</small>' : '') +
+        '<div data-outline-status role="status"></div></section>';
+      if (focus) dialog.querySelector(focus)?.focus();
+    }
+    function finishNoteLink(place) {
+      refreshSources();
+      if (!resolve(linkingNote)) {
+        renderNoteLink('[data-outline-act="close"]');
+        return;
+      }
+      if (!addReference(linkingNote, place)) return notify('This note is already in that part of the slide.');
+      linkingNote = null;
+      dialog.classList.remove('tg-outline-link');
+      save();
+      render('[data-outline-act="present"]');
+      notify(place === 'slide' ? 'Reading note added to the slide.' : 'Reading note added to speaker notes.');
+    }
+    function speakerPreview(text) {
+      return formulaPattern().test(text) ? mathHtml(text, o.renderMath) : '';
+    }
     function render(focus) {
       const d = deck(), s = slide();
       const opts = (values) => values.map((x) => '<option value="' + esc(x.id) + '">' + esc(line(x.title).slice(0, 120)) + '</option>').join('');
@@ -188,7 +232,7 @@
         button('present', 'Present') + button('close', 'Close') + '</div></header>' +
         '<div class="tg-outline-work">' +
         '<nav aria-label="Slides"><div class="tg-outline-row">' + button('new', 'New blank outline') + '</div>' +
-        '<label>Outline<select data-outline-draft>' + drafts.map((x) => '<option value="' + esc(x.id) + '"' +
+        '<label>Outline<select data-outline-draft aria-label="Outline">' + drafts.map((x) => '<option value="' + esc(x.id) + '"' +
           (x.id === selected ? ' selected' : '') + '>' + esc(line(x.title) || 'Untitled outline') + '</option>').join('') + '</select></label>' +
         '<ol class="tg-outline-slides">' + d.slides.map((x, i) => '<li>' +
           button('select-slide', (i + 1) + '. ' + (line(x.title) || (x.refs[0] && resolve(x.refs[0].id)?.title) || 'Untitled slide'),
@@ -201,6 +245,7 @@
         '<div class="tg-outline-preview tg-outline-copy" aria-label="On-slide text preview">' + mathHtml(s.text, o.renderMath) + '</div>' +
         '<label>Speaker notes <small>Not included in downloads unless you choose to include them.</small>' +
         '<textarea data-outline-field="speaker" aria-label="Speaker notes" rows="3" placeholder="What will you say about this slide?">' + formText(s.speaker) + '</textarea></label>' +
+        '<div class="tg-outline-preview tg-outline-copy" data-outline-speaker-preview aria-label="Speaker notes math preview">' + speakerPreview(s.speaker) + '</div>' +
         '<fieldset><legend>Referenced material</legend>' +
         (s.refs.length ? '<ul class="tg-outline-sources">' + s.refs.map(refHtml).join('') + '</ul>' : '<p>No references on this slide.</p>') +
         ((pins.length || notes.length) ? '<label>Source<select data-outline-source><option value="">Choose a pin or reading note</option>' +
@@ -227,6 +272,7 @@
       } else {
         slide()[k] = e.target.value;
         if (k === 'text') dialog.querySelector('.tg-outline-preview').innerHTML = mathHtml(e.target.value, o.renderMath);
+        if (k === 'speaker') dialog.querySelector('[data-outline-speaker-preview]').innerHTML = speakerPreview(e.target.value);
         if (k === 'title') {
           const ref = slide().refs[0];
           dialog.querySelector('[aria-current="step"]').textContent = (index + 1) + '. ' +
@@ -238,10 +284,12 @@
     dialog.addEventListener('input', handleInput);
     dialog.addEventListener('change', (e) => {
       if (e.target.matches('[data-outline-export-speaker]')) exportSpeaker = e.target.checked;
+      if (linkingNote && e.target.matches('[data-outline-target]')) { index = Number(e.target.value); return; }
       if (!e.target.matches('[data-outline-draft]')) return;
       selected = e.target.value;
       index = 0;
-      render('[data-outline-draft]');
+      if (linkingNote) renderNoteLink('[data-outline-draft]');
+      else render('[data-outline-draft]');
     });
     dialog.addEventListener('keydown', (e) => {
       if (!dialog.classList.contains('tg-presentation') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
@@ -265,6 +313,8 @@
       const from = opener;
       const restore = restoreFocus;
       opener = restoreFocus = null;
+      linkingNote = null;
+      dialog.classList.remove('tg-outline-link');
       if (!restore?.() && from?.isConnected && from.getClientRects().length) from.focus({ preventScroll: true });
     });
     dialog.addEventListener('click', (e) => {
@@ -276,6 +326,13 @@
       if (act === 'exit') return exitPresentation();
       if (act === 'previous' || act === 'next') return movePresentation(act === 'previous' ? -1 : 1);
       if (act === 'close') return dialog.close();
+      if (act === 'new-to-link') {
+        refreshSources();
+        if (!resolve(linkingNote)) return renderNoteLink('[data-outline-act="close"]');
+        create(null);
+        return renderNoteLink('[data-outline-target]');
+      }
+      if (act === 'link-slide' || act === 'link-speaker') return finishNoteLink(act === 'link-slide' ? 'slide' : 'speaker');
       if (act === 'new') { create(null); return render('[data-outline-field="outline"]'); }
       if (act === 'select-slide') { index = num; return render('[aria-current="step"]'); }
       if (act === 'delete-outline') {
@@ -320,8 +377,7 @@
         const id = select.value;
         const place = act === 'add-source' ? 'slide' : 'speaker';
         if (!cached.has(id)) { select.focus(); return notify('Choose a source first.'); }
-        if (slide().refs.some((r) => r.id === id && r.place === place && !r.memo)) return notify('That source is already here.');
-        slide().refs.push({ id, place });
+        if (!addReference(id, place)) return notify('That source is already here.');
         focus = '[data-outline-source]';
       } else if (act === 'flip') {
         const ref = slide().refs[num];
@@ -348,7 +404,26 @@
       dialog.querySelector('[data-outline-field="title"]').focus();
       return true;
     }
-    return { open };
+    function openNote(id, from, restore) {
+      if (dialog.open) return false;
+      paper = o.paper();
+      if (!paper) return false;
+      refreshSources();
+      if (resolve(id)?.kind !== 'note') return false;
+      drafts = read();
+      selected = (drafts.find((x) => x.id === selected) || drafts.at(-1))?.id;
+      index = 0;
+      linkingNote = id;
+      opener = from || doc.activeElement;
+      restoreFocus = restore;
+      exportSpeaker = false;
+      renderNoteLink();
+      dialog.showModal();
+      dialog.scrollTop = 0;
+      dialog.querySelector(deck() ? '[data-outline-draft]' : '[data-outline-act="new-to-link"]').focus();
+      return true;
+    }
+    return { open, openNote };
   }
   return { attach, markdown, mathHtml };
 });

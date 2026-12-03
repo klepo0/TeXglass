@@ -25,5 +25,6 @@ test('outline text escapes HTML and still renders inline and display math', () =
   const render = (tex, display) => '[' + (display ? 'display ' : 'inline ') + tex + ']';
   const html = mathHtml('A <note>, $x^2$, and $$y=1$$', render);
   assert.equal(html, 'A &lt;note&gt;, [inline x^2], and [display y=1]');
+  assert.equal(mathHtml('Inline \\(x\\) and \\[y=1\\]', render), 'Inline [inline x] and [display y=1]');
   assert.equal(mathHtml('Unsafe <script> and $broken$', () => { throw Error('invalid'); }), 'Unsafe &lt;script&gt; and $broken$');
 });
