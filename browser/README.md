@@ -111,10 +111,15 @@ can switch to the TeXglass website instead (default
 
 ## Install
 
-The builds are zip files: `texglass-arxiv-chrome-<version>.zip` for Chrome and
-Edge, `texglass-arxiv-firefox-<version>.zip` for Firefox.
+### Firefox
 
-**Chrome or Edge**
+[Install TeXglass for arXiv from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/).
+The add-on is available for Firefox on desktop and Android.
+
+### Chrome or Edge
+
+Download `texglass-arxiv-chrome-<version>.zip` from the
+[latest release](https://github.com/klepo0/TeXglass/releases/latest).
 
 1. Unzip `texglass-arxiv-chrome-<version>.zip` to a folder you will keep (the
    browser loads it from there each time it starts).
@@ -128,19 +133,16 @@ Edge, `texglass-arxiv-firefox-<version>.zip` for Firefox.
 To update, unzip the new version over the same folder and click the reload
 arrow on the extension's card.
 
-**Firefox**
+### Firefox development builds
+
+To test a local build on Firefox desktop, load it as a temporary add-on:
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…** and pick the zip file itself (or
    `manifest.json` in the unzipped folder).
 
-Firefox removes temporary add-ons when it quits. To keep it installed, the
-zip has to be signed by Mozilla: upload it at
-[addons.mozilla.org/developers](https://addons.mozilla.org/developers/) as
-*On your own* (unlisted; signing is automatic and free) and install the
-signed `.xpi` it returns. Firefox Developer Edition and Nightly can instead
-set `xpinstall.signatures.required` to `false` in `about:config` and install
-the zip directly.
+Firefox removes temporary add-ons when it quits. For normal use, install the
+signed version from Mozilla Add-ons instead.
 
 ## Build
 
