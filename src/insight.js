@@ -3782,7 +3782,8 @@
     function fillDeps(view) {
       const body = view.body;
       const active = document_.activeElement;
-      const restorePinFocus = body.contains(active) && active.matches('.dep-pin-one');
+      // a redraw (a pin, or a note saved from the map) keeps the keyboard on the same control
+      const refocus = body.contains(active) && ['.dep-pin-one', '[data-map-note]'].find((q) => active.matches(q));
       const g = getGraph();
       if (!view.expanded) view.expanded = new Set();
       const linked = g.nodes.filter((n) => n.uses.size || n.usedBy.size || n.cites.size);
@@ -3861,7 +3862,7 @@
         else if (view.selectedEq != null && eqs.some((q) => q.key === view.selectedEq)) selectEq(view, eqs.find((q) => q.key === view.selectedEq).order);
         else body.querySelector('.dep-detail').innerHTML = `<p class="insight-muted">${NOTHING_PICKED}</p>`;
       }
-      if (restorePinFocus) body.querySelector('.dep-pin-one')?.focus({ preventScroll: true });
+      if (refocus) body.querySelector('.dep-detail ' + refocus)?.focus({ preventScroll: true });
     }
 
     // --- reading progress on the map (src/progress.js) ---------------------------
