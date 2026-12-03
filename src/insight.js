@@ -3773,6 +3773,8 @@
 
     function fillDeps(view) {
       const body = view.body;
+      const active = document_.activeElement;
+      const restorePinFocus = body.contains(active) && active.matches('.dep-pin-one');
       const g = getGraph();
       if (!view.expanded) view.expanded = new Set();
       const linked = g.nodes.filter((n) => n.uses.size || n.usedBy.size || n.cites.size);
@@ -3845,11 +3847,13 @@
       body.querySelector('.dep-map').classList.toggle('dep-linking', !!view.linking);
       body.querySelector('.dep-map').classList.toggle('dep-locked', locked);
       if (view.naming) { const inp = body.querySelector('.dep-view-name'); if (inp) { inp.focus(); inp.select(); } }
-      if (focusState && !view.linking && syncMap(view)) return;
-      if (view.selected != null && g.nodes[view.selected]) select(view, view.selected);
-      else if (view.selectedCite != null && g.cites[view.selectedCite]) selectCite(view, view.selectedCite);
-      else if (view.selectedEq != null && eqs.some((q) => q.key === view.selectedEq)) selectEq(view, eqs.find((q) => q.key === view.selectedEq).order);
-      else body.querySelector('.dep-detail').innerHTML = `<p class="insight-muted">${NOTHING_PICKED}</p>`;
+      if (!(focusState && !view.linking && syncMap(view))) {
+        if (view.selected != null && g.nodes[view.selected]) select(view, view.selected);
+        else if (view.selectedCite != null && g.cites[view.selectedCite]) selectCite(view, view.selectedCite);
+        else if (view.selectedEq != null && eqs.some((q) => q.key === view.selectedEq)) selectEq(view, eqs.find((q) => q.key === view.selectedEq).order);
+        else body.querySelector('.dep-detail').innerHTML = `<p class="insight-muted">${NOTHING_PICKED}</p>`;
+      }
+      if (restorePinFocus) body.querySelector('.dep-pin-one')?.focus({ preventScroll: true });
     }
 
     // --- reading progress on the map (src/progress.js) ---------------------------

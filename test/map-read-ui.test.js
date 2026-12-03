@@ -243,3 +243,60 @@ test('Pin pins just the picked result, once, with a note and in an existing set'
     await browser.close();
   }
 });
+
+test('Forward keeps Back to the map after reading a result already on screen', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { page, inView } = await openPaper(browser, { viewport: { width: 1200, height: 800 } });
+    assert.equal(await inView('Squares are not negative'), true, 'the first lemma is already visible');
+    await page.keyboard.press('m');
+    const dlg = page.locator('.insight-dialog');
+    await dlg.locator('.dep-node', { hasText: 'Lemma 1.1' }).click();
+    await dlg.locator('[data-read]').click();
+
+    const back = page.locator('.tg-history-back');
+    await back.click();
+    assert.match(await dlg.locator('.dep-node.dep-sel').textContent(), /Lemma 1\.1/);
+    await dlg.getByRole('button', { name: 'Close' }).click();
+    await page.locator('.tg-history-fwd').click();
+    await back.click({ timeout: 3000 });
+    assert.equal(await dlg.evaluate((d) => d.open), true);
+    assert.match(await dlg.locator('.dep-node.dep-sel').textContent(), /Lemma 1\.1/);
+    // A second map jump from the same text position must not replace the first pick.
+    await dlg.locator('[data-read]').click();
+    await page.keyboard.press('m');
+    await dlg.locator('.dep-node', { hasText: 'Lemma 1.2' }).click();
+    await dlg.locator('[data-read]').click();
+    await back.click();
+    assert.match(await dlg.locator('.dep-node.dep-sel').textContent(), /Lemma 1\.2/);
+    await dlg.getByRole('button', { name: 'Close' }).click();
+    await back.click({ timeout: 3000 });
+    assert.match(await dlg.locator('.dep-node.dep-sel').textContent(), /Lemma 1\.1/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('keyboard focus stays on Pin when the larger map redraws', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { page, pins } = await openPaper(browser, { viewport: { width: 1200, height: 800 } });
+    await page.keyboard.press('m');
+    const dlg = page.locator('.insight-dialog');
+    await dlg.locator('.dep-node', { hasText: 'Lemma 1.1' }).focus();
+    await page.keyboard.press('Enter');
+    const pin = dlg.locator('.dep-pin-one');
+    await pin.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await pin.getAttribute('aria-pressed'), 'true');
+    assert.equal(await pin.evaluate((b) => b === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    assert.equal(await pin.getAttribute('aria-pressed'), 'false');
+    assert.equal(await pin.evaluate((b) => b === document.activeElement), true);
+    assert.deepEqual(JSON.parse(await pins()), []);
+  } finally {
+    await browser.close();
+  }
+});

@@ -153,8 +153,8 @@
     const here = placeOf(pane);
     const last = t.back[t.back.length - 1];
     if (onBack) here.onBack = onBack;
-    if (!last || !near(pane, last, here)) t.back.push(here);
-    else if (onBack) last.onBack = onBack;
+    // Two nearby reads can come from different map selections. Keep both origins.
+    if (onBack || !last || !near(pane, last, here)) t.back.push(here);
     if (t.back.length > LIMIT) t.back.shift();
     t.fwd = [];
     changed(t);
@@ -174,9 +174,10 @@
     const into = dir < 0 ? t.fwd : t.back;
     const here = placeOf(pane);
     let place = from.pop();
-    // skip a place the reader has scrolled back to by hand (unless Back reopens something there)
-    while (place && !place.onBack && near(pane, place, here) && from.length) place = from.pop();
-    if (!place || (!place.onBack && near(pane, place, here))) { changed(t); return false; }
+    // Skip nearby text positions, but not either half of a jump from the map.
+    const redundant = (p) => !p.onBack && !p.reopen && near(pane, p, here);
+    while (place && redundant(place) && from.length) place = from.pop();
+    if (!place || redundant(place)) { changed(t); return false; }
     // Forward and Back again reopens it too: what to reopen travels with the trail
     if (dir < 0) here.reopen = place.onBack;
     else if (place.reopen) here.onBack = place.reopen;
