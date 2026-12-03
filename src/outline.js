@@ -117,6 +117,9 @@
     }
     const resolve = (id) => cached.get(id);
     const formText = (x) => esc(x);
+    function usePaperFont() {
+      dialog.style.setProperty('--tg-outline-paper-font', o.paperFont?.() || '');
+    }
     const button = (act, label, extra = '') => '<button type="button" data-outline-act="' + act + '"' + extra + '>' + esc(label) + '</button>';
     function refHtml(ref, i) {
       const x = resolve(ref.id);
@@ -161,6 +164,7 @@
       dialog.querySelector('.tg-presentation-stage').scrollTop = 0;
     }
     function present() {
+      usePaperFont();
       refreshSources();
       editorScroll = dialog.scrollTop;
       dialog.classList.add('tg-presentation');
@@ -396,6 +400,7 @@
     function open(set, from, restore) {
       paper = o.paper();
       if (!paper) return false;
+      usePaperFont();
       opener = from || doc.activeElement;
       restoreFocus = restore;
       drafts = read();
@@ -419,6 +424,7 @@
       selected = (drafts.find((x) => x.id === selected) || drafts.at(-1))?.id;
       index = 0;
       linkingNote = id;
+      usePaperFont();
       opener = from || doc.activeElement;
       restoreFocus = restore;
       exportSpeaker = false;

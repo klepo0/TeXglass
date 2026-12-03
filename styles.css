@@ -3513,6 +3513,7 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 .tg-outline-slides button { width: 100%; }
 .tg-outline-sources li { padding: 8px 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .tg-outline-copy { white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; margin: 5px 0; }
+.tg-outline-copy, .tg-presentation-slide { font-family: var(--tg-outline-paper-font, inherit); }
 .tg-outline-preview:not(:empty) { border-left: 2px solid var(--rule); padding: 4px 8px; }
 .tg-outline-link { width: min(510px, calc(100% - 24px)); }
 .tg-outline-linked-note {

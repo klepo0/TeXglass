@@ -3983,6 +3983,7 @@
     paper: () => paper && { key: paper.key, title: paperTitle(), localOnly: !!opened.gh?.private },
     setItems: outlineSetItems,
     sources: outlineSources,
+    paperFont: () => getComputedStyle(preview).fontFamily,
     renderMath(tex, displayMode) {
       try {
         return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });

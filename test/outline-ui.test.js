@@ -245,16 +245,22 @@ test('a pin set preserves pinned display equations and math inside a pinned pass
     const slides = dialog.locator('[data-outline-act="select-slide"]');
     const source = dialog.locator('.tg-outline-sources .tg-outline-copy');
     const audience = page.getByRole('region', { name: 'Current slide' });
+    const font = (el) => el.evaluate((node) => getComputedStyle(node).fontFamily);
+    const paperFont = await font(page.locator('#preview'));
     assert.equal(await slides.count(), 2);
     for (let i = 0; i < 2; i++) {
       await slides.nth(i).tap();
       assert.equal(await source.locator('.katex').count(), 1);
+      assert.equal(await font(source), paperFont);
       const display = await source.locator('.katex-display').count();
       const written = '\\begin{align*}a&=b\\\\c&=d\\end{align*}';
       await dialog.getByLabel('On-slide text', { exact: true }).fill(written);
       assert.equal(await dialog.locator('[aria-label="On-slide text preview"] .katex-display').count(), 1);
       await dialog.getByRole('button', { name: 'Present', exact: true }).tap();
       assert.equal(await audience.locator('.katex').count(), 2);
+      assert.equal(await font(audience.getByRole('heading', { level: 3 })), paperFont);
+      assert.equal(await font(audience.locator('.tg-presentation-copy').first()), paperFont);
+      assert.notEqual(await font(dialog.getByRole('button', { name: 'Exit', exact: true })), paperFont);
       assert.equal(await audience.locator('.katex-display').count(), 1 + display);
       assert.equal(await audience.locator('.math-error, .katex-error').count(), 0);
       await page.keyboard.press('Escape');
