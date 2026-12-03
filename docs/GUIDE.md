@@ -241,7 +241,10 @@ with three tabs:
   pick from the list. You can also type a `\label` key, whole or in part:
   `thm:main`, `main` or `eq:heat` finds the theorem, equation, section or
   figure with that label, and the list shows the key beside it. A key typed
-  whole, or with a `:` in it, comes first.
+  whole, or with a `:` in it, comes first. In the web viewer, the selected
+  result offers **Read result**, **Show on map**, **Add note**, and **Pin**
+  where available. **Back** after reading restores your query and selected
+  result. Closing a map opened from search returns to that search.
 - **Uses**: what a result uses and what uses it, or a search by structure.
   - With nothing typed it lists every theorem, lemma and definition ("uses 3 ·
     used in 5"). Pick one, or type its number or part of its name (`Lemma 2`,
@@ -337,6 +340,8 @@ toolbar or a swipe in from the edge).
     text where you were *and* to the map as you left it: the same result
     picked, the same zoom and place. A double-click (double-tap) on a result
     does the same as **Read result**.
+  - **Add note** in the web viewer opens a reading note on the result. It's
+    separate from the note explaining why you pinned it.
   - **Pin** pins just that result (nothing it rests on comes along), and the
     usual **Pinned · Add note · Add to set… · Undo** bar appears. **Pinned**
     unpins it again.
@@ -816,6 +821,16 @@ Overleaf panel).
   as a bottom sheet above the keyboard. **Save** returns you to the passage.
   **Cancel** leaves existing notes and highlights alone. Open a note's margin
   marker and choose **Edit** to make changes, by touch or keyboard.
+- Choose **More → Study → All my notes** in the web viewer (or choose **All my notes** in the margin) to see your typed and handwritten
+  reading notes in paper order. Search by note text, result, section, or quoted
+  passage (the whole passage you marked, not just the excerpt shown). Tap a note
+  to return to its passage, opening a folded proof or section around it if
+  needed. On a wide screen the list stays open beside the text with your search,
+  so you can go from note to note; on a phone the drawer gets out of the way.
+  Notes with a missing anchor stay readable under **Passage not found** and
+  don't jump to an approximate line. **This passage** returns to the regular
+  margin, with the author's notes and todos. Plain highlights and notes on Pins
+  aren't included in this list.
 - Each paper's notes are one small file, `paper.texglass.json`, keyed by the
   paper: its arXiv id, its GitHub path, or for a `.tex` file its name and title.
 - Notes are anchored to the text they mark (a quote plus its surroundings),

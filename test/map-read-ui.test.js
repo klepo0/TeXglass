@@ -300,3 +300,94 @@ test('keyboard focus stays on Pin when the larger map redraws', { skip: !chromiu
     await browser.close();
   }
 });
+
+
+test('phone: More opens an empty notebook, and Find links to the map and a reading note', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { page, errors, pins } = await openPaper(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await page.locator('#more').tap();
+    await page.getByRole('menuitem', { name: 'All my notes' }).tap();
+    const notebook = page.getByRole('region', { name: 'All my notes' });
+    await notebook.waitFor();
+    assert.match(await notebook.getByRole('status').textContent(), /No reading notes yet/);
+    await page.keyboard.press('Escape');
+    await notebook.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'more');
+
+    await page.locator('#find').tap();
+    const search = page.locator('.find-input');
+    await page.locator('.find-bar').getByRole('tab', { name: 'Go to' }).tap();
+    await search.fill('main');
+    const actions = page.getByRole('group', { name: 'Selected result actions' });
+    await actions.getByRole('button', { name: 'Show on map' }).tap();
+    const map = page.locator('.insight-dialog[open]');
+    await map.waitFor();
+    assert.match(await map.locator('.dep-detail-title').textContent(), /Theorem.*Main/);
+    await map.getByRole('button', { name: 'Read result' }).tap();
+    await page.locator('.tg-history-back').tap();
+    await map.waitFor();
+    await map.getByRole('button', { name: 'Close' }).tap();
+    assert.equal(await search.inputValue(), 'main');
+    await actions.getByRole('button', { name: 'Add note' }).tap();
+    const editor = page.locator('.tg-mnote-sheet[open]');
+    await editor.getByRole('textbox', { name: 'Note text' }).fill('Why is this positive?');
+    assert.match(await editor.textContent(), /Theorem.*Results/s);
+    await editor.getByRole('button', { name: 'Save' }).tap();
+    assert.deepEqual(JSON.parse(await pins()), []);
+    await page.locator('#more').tap();
+    await page.getByRole('menuitem', { name: 'All my notes' }).tap();
+    assert.match(await notebook.textContent(), /Why is this positive/);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('phone: Back from reading a pinned result restores its set and row', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { page, errors } = await openPaper(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await page.evaluate(() => {
+      const insight = window.TeXglassViewer.insight();
+      const el = [...document.querySelectorAll('#preview .theorem')].find((t) => t.textContent.includes('The form is positive'));
+      insight.togglePin(el);
+      insight.saveView('Revision');
+    });
+    await page.locator('#pins').tap();
+    const panel = page.locator('#toc-pane');
+    await panel.getByRole('button', { name: /^Pin sets/ }).tap();
+    await panel.locator('[data-pins-open="Revision"]').tap();
+    const row = panel.locator('[data-pins-go]').first();
+    await row.tap();
+    await panel.waitFor({ state: 'hidden' });
+    await page.locator('.tg-history-back').tap();
+    await row.waitFor();
+    assert.equal(await row.evaluate((el) => el === el.ownerDocument.activeElement), true);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('keyboard: read a selected search result and return to the same result', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { page, errors, pins } = await openPaper(browser, { viewport: { width: 1280, height: 800 } });
+    await page.keyboard.press('Control+g');
+    const search = page.locator('.find-input');
+    await search.fill('Lemma');
+    await search.press('ArrowDown');
+    const selected = page.locator('.goto-list [aria-selected="true"]');
+    const result = await selected.textContent();
+    const actions = page.getByRole('group', { name: 'Selected result actions' });
+    await actions.getByRole('button', { name: 'Pin', exact: true }).click();
+    assert.equal(JSON.parse(await pins()).length, 1);
+    await search.press('Enter');
+    await page.locator('.find-bar').waitFor({ state: 'hidden' });
+    await page.keyboard.press('Alt+ArrowLeft');
+    assert.equal(await search.inputValue(), 'Lemma');
+    assert.equal(await selected.textContent(), result);
+    assert.equal(await search.evaluate((el) => el === el.ownerDocument.activeElement), true);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

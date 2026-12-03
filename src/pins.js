@@ -89,7 +89,9 @@
     if (open) {
       const sets = (x.sets || []).filter((n) => n !== o.set);
       html += `<div class="tg-pins-rowmenu" role="menu" aria-label="${esc('More for ' + what)}">` +
-        `<button type="button" role="menuitem" data-pins-memo="${esc(x.key)}">${memo ? 'Edit note' : 'Add note'}</button>` +
+        (o.study && x.el && ['map', 'note'].map((id) => o.study.actions(x.el).find((a) => a[0] === id)).filter(Boolean)
+          .map(([id, label]) => `<button type="button" role="menuitem" data-pins-study="${esc(id)}" data-key="${esc(x.key)}">${esc(label)}</button>`).join('') || '') +
+        `<button type="button" role="menuitem" data-pins-memo="${esc(x.key)}">${memo ? 'Edit pin note' : 'Add pin note'}</button>` +
         `<span class="tg-pins-menu-dest" data-pins-destination="${esc(x.key)}"></span>` +
         (o.first ? '' : `<button type="button" role="menuitem" data-pins-move="-1" data-key="${esc(x.key)}">Move up</button>`) +
         (o.last ? '' : `<button type="button" role="menuitem" data-pins-move="1" data-key="${esc(x.key)}">Move down</button>`) +
@@ -124,7 +126,7 @@
     const page = o.page || 'mine';
     let html = topHtml(page, o.count != null ? o.count : items.length, sets.length);
     const rows = (list, set) => '<div class="tg-pins-list" role="list"' + (set ? ` aria-label="${esc(set)}"` : ' aria-label="My pins"') + '>' +
-      list.map((x, i) => rowHtml(x, { set, menuFor: o.menuFor, editing: o.editing, flash: o.flash, first: i === 0, last: i === list.length - 1 })).join('') + '</div>';
+      list.map((x, i) => rowHtml(x, { set, study: o.study, menuFor: o.menuFor, editing: o.editing, flash: o.flash, first: i === 0, last: i === list.length - 1 })).join('') + '</div>';
     const search = o.search ? '<div class="tg-pins-tools"><input type="search" data-pins-search aria-label="Search pins" placeholder="Search pins"></div>' +
       '<p class="tg-pins-empty" data-pins-no-matches role="status" hidden>No pins match this search.</p>' : '';
 
@@ -288,6 +290,18 @@
     let deleting = false; // asking whether to delete the set shown
     let naming = false; // the new set's name box is open
     let query = '';
+    function backTo(key) {
+      if (!o.reopen) return undefined;
+      const scroller = el.closest('.toc-pane') || el;
+      const state = { page, openSet, query, top: scroller.scrollTop, scope: o.scope?.() };
+      return () => {
+        if (state.scope !== o.scope?.() || !o.reopen()) return;
+        setPage(state.page, state.openSet);
+        query = state.query;
+        refill(sel('data-pins-go', key));
+        scroller.scrollTop = state.top;
+      };
+    }
     const normalize = (str) => str.normalize('NFKC').toLowerCase();
     function setPage(p, set) {
       const was = page + ':' + openSet;
@@ -385,7 +399,7 @@
       el.innerHTML = listHtml(items, {
         page, set: openSet, sets, count: mine.length,
         showPinned: !!o.showPinned, readSet: !!o.readSet, pinMore: !!o.pinMore, outlineSet: !!o.outlineSet,
-        menuFor, editing, flash, clearing, deleting, naming, starter,
+        menuFor, editing, flash, clearing, deleting, naming, starter, study: o.study,
         search: items.length > 6, destination: has('setDestination'),
       });
       for (const dest of el.querySelectorAll('[data-pins-destination]')) {
@@ -517,12 +531,24 @@
         refill('.tg-pins-back');
         return;
       }
+      const study = e.target.closest('[data-pins-study]');
+      if (study && o.study) {
+        const x = items.find((it) => it.key === study.dataset.key);
+        if (x?.el) {
+          const back = backTo(x.key);
+          done();
+          o.study.run(study.dataset.pinsStudy, x.el, back);
+        }
+        return;
+      }
       const go = e.target.closest('[data-pins-go]');
       if (go) {
         const x = items.find((it) => it.key === go.dataset.pinsGo);
         if (!x) return;
+        const onBack = backTo(x.key);
         if (has('visitPin')) insight.visitPin(x.key);
-        if (x.kind === 'text') { if (margin && margin.goTo) { done(); margin.goTo(x.id); } } else if (x.el) { done(); o.jump(x.el); }
+        if (x.kind === 'text') { if (margin && margin.goTo) { done(); margin.goTo(x.id, { onBack }); } }
+        else if (x.el) { done(); o.jump(x.el, { onBack }); }
         return;
       }
       const more = e.target.closest('[data-pins-more]');
@@ -680,7 +706,7 @@
     const list = controller(menu, {
       insight, margin, jump: opts.jump, showPinned: opts.showPinned, readSet: opts.readSet, pinMore: opts.pinMore, outlineSet: opts.outlineSet,
       view: opts.view, viewAct: opts.viewAct,
-      done: () => close(), placed: () => place(),
+      done: () => close(), placed: () => place(), study: opts.study, scope: opts.scope, reopen: () => { open(); return true; },
     });
 
     function refreshBadge() {
@@ -1006,7 +1032,7 @@
     const list = controller(listEl, {
       insight, margin: opts.margin, jump: opts.jump, showPinned: opts.showPinned, readSet: opts.readSet, pinMore: opts.pinMore, outlineSet: opts.outlineSet,
       view: opts.view, viewAct: opts.viewAct,
-      done: () => { if (opts.onJump) opts.onJump(); },
+      done: () => { if (opts.onJump) opts.onJump(); }, study: opts.study, scope: opts.scope, reopen: opts.reopen,
       onPage: () => fillColl(),
       collectionDestination,
     });
