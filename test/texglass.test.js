@@ -1607,3 +1607,55 @@ $x\boxedmath$
     assert.match(html, /α/);
   });
 }
+
+test('a paper wrapped in \\begin{spacing}{1} … is still split into blocks, with no stray argument', () => {
+  // One block for the whole paper would make the viewer lay out all of it again on
+  // every width change (text-width drag, side panel, window), and draw it all at once.
+  for (const [begin, end] of [[String.raw`\begin{spacing}{1.2}`, String.raw`\end{spacing}`], [String.raw`\begin{doublespace}`, String.raw`\end{doublespace}`], [String.raw`\begin{linenumbers}[7]`, String.raw`\end{linenumbers}`]]) {
+    const src = String.raw`\documentclass{article}
+\usepackage{setspace,lineno}
+\begin{document}
+${begin}
+\section{One}
+First paragraph.
+
+Second paragraph with $x$.
+\[ y = 2 \]
+${end}
+After.
+\end{document}`;
+    for (const sourceMap of [true, false]) {
+      const r = TeXglass.render(src, { sourceMap, renderMath: () => 'M' });
+      if (sourceMap) {
+        assert.ok(r.blocks.length >= 5, `${begin}: ${r.blocks.length} blocks`);
+        assert.equal(r.blocks.join('\n'), r.html);
+        assert.doesNotMatch(r.html, /env-(?:spacing|doublespace|linenumbers)/);
+      }
+      assert.doesNotMatch(text(r.html), /1\.2|\[7\]/, `${begin}: no stray argument`);
+      assert.match(text(r.html), /Second paragraph with M\./);
+      assert.match(r.html, /<p>After\.<\/p>/, `${begin}: its own paragraph after the environment`);
+    }
+  }
+  // a document's own environment or theorem of that name still wins
+  const own = plain(String.raw`\newenvironment{spacing}[1]{<#1>}{}
+\begin{document}
+\begin{spacing}{X}Body\end{spacing}
+\end{document}`);
+  assert.match(text(own.html), /&lt;X&gt;\s*Body/);
+  const thm = TeXglass.render(String.raw`\newtheorem{sloppypar}{Lemma}
+\begin{document}
+\begin{sloppypar}Body.\end{sloppypar}
+\end{document}`, { sourceMap: true, renderMath: () => 'M' });
+  assert.match(text(thm.html), /Lemma 1\.\s*Body/);
+});
+
+test('a layout-only environment at the top of a paper is still a group', () => {
+  const r = TeXglass.render(String.raw`\begin{document}
+\section{Outer}
+\begin{doublespace}\bfseries Inside.\end{doublespace} After.
+\begin{spacing}{1}\section{Inner}Body.\end{spacing}\label{after} See \ref{after}.
+\end{document}`, { sourceMap: true, renderMath: () => 'M' });
+  assert.match(r.html, /<p>After\.<\/p>/, 'a font switch ends with the environment, which ends the paragraph');
+  assert.doesNotMatch(r.html, /<(?:b|strong)[^>]*>[^<]*After/);
+  assert.match(text(r.html), /See 1\./, 'a \\label after it refers to the section outside');
+});

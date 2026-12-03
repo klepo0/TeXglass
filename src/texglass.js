@@ -2005,6 +2005,26 @@
 
   const SECTIONS = { part: 0, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5, subparagraph: 6 };
 
+  /**
+   * Environments that only change line spacing, line numbering or line breaking (setspace,
+   * lineno, \begin{sloppypar}): name → the arguments \begin takes ('{}' required, '[]'
+   * optional). The viewer draws nothing for them: their content is drawn as a group of
+   * its own, without a box, and at the top of a paper its blocks stay top-level blocks.
+   */
+  const LAYOUT_ONLY_ENVS = new Map([
+    ['spacing', '{}'], ['singlespace', ''], ['singlespace*', ''], ['onehalfspace', ''], ['doublespace', ''],
+    ['linenumbers', '[]'], ['linenumbers*', '[]'], ['runninglinenumbers', '[]'], ['runninglinenumbers*', '[]'],
+    ['pagewiselinenumbers', ''], ['sloppypar', ''],
+  ]);
+  /** Where the content of a layout-only environment starts: after its arguments. */
+  function layoutBodyStart(name, src, i) {
+    for (const a of LAYOUT_ONLY_ENVS.get(name).match(/\{\}|\[\]/g) || []) {
+      if (a === '{}') i = readArg(src, i).end;
+      else { const o = readOpt(src, i); if (o) i = o.end; }
+    }
+    return i;
+  }
+
   const MATH_ENVS = new Set([
     'equation', 'equation*', 'align', 'align*', 'gather', 'gather*', 'multline', 'multline*', 'flalign',
     'flalign*', 'alignat', 'alignat*', 'eqnarray', 'eqnarray*', 'displaymath', 'dmath', 'dmath*',
@@ -2712,7 +2732,13 @@
           if (inline) add(' ');
           else flush(pos);
         }
-        if (!r.html) return;
+        if (!r.html && !r.parts) return;
+        if (r.parts && !inline) {
+          // blocks already carrying their source ranges (a layout-only environment)
+          flush(pos);
+          out.push(...r.parts);
+          return;
+        }
         if (r.block && !inline) {
           flush(pos);
           out.push(r.html);
@@ -2917,7 +2943,30 @@
 
       if (name === 'begin') {
         const a = readArg(src, i);
-        return this.environment(a.content.trim(), src, a.end, inline);
+        const env = a.content.trim();
+        // Line spacing, line numbers, sloppy breaking draw nothing: at the top of a paper
+        // (\begin{spacing}{1} around all of it), what such an environment holds is split
+        // into top-level blocks as usual, so the viewer still redraws and lays out a block
+        // at a time and skips off-screen ones, instead of the whole paper at once.
+        if (this.layoutOnly(env) && !inline && this.srcMap && this.depth === this.trackDepth) {
+          const from = layoutBodyStart(env, src, a.end);
+          const e = findEnvEnd(src, from, env);
+          const saved = { depth: this.trackDepth, base: this.trackBase, blocks: this.blocks, target: this.target };
+          this.trackDepth = this.depth + 1;
+          this.trackBase = saved.base + from;
+          let parts;
+          try {
+            this.flow(src.slice(from, e.contentEnd), false); // a group: what it sets ends with it
+            parts = this.blocks || [];
+          } finally {
+            this.trackDepth = saved.depth;
+            this.trackBase = saved.base;
+            this.blocks = saved.blocks;
+            this.target = saved.target; // labels are scoped like TeX groups
+          }
+          return res(parts.join('\n'), e.end, { block: true, parts });
+        }
+        return this.environment(env, src, a.end, inline);
       }
       if (name === 'end') return res('', readArg(src, i).end);
 
@@ -4027,6 +4076,10 @@
         return `<div class="env env-${escapeHtml(name)}">${this.flow(sub(e.begin) + '\n' + body.slice(j) + '\n' + e.end, false)}</div>`;
       }
 
+      if (this.layoutOnly(name)) {
+        return `<div class="env env-${escapeHtml(name.replace(/\*/g, ''))}">${this.flow(body.slice(layoutBodyStart(name, body, 0)), false)}</div>`;
+      }
+
       switch (name) {
         case 'document':
           return this.flow(body, false);
@@ -4122,6 +4175,11 @@
         default:
           return `<div class="env env-${escapeHtml(name.replace(/\*/g, ''))}">${this.flow(body.replace(/^\s*\[[^\]]*\]/, ''), false)}</div>`;
       }
+    }
+
+    /** A layout-only environment (LAYOUT_ONLY_ENVS) that the document did not define itself. */
+    layoutOnly(name) {
+      return LAYOUT_ONLY_ENVS.has(name) && !this.envs[name] && !this.theoremDef(name);
     }
 
     theoremDef(name) {
