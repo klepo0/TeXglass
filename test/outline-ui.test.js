@@ -97,6 +97,42 @@ test('a Pin set becomes a phone-editable outline, with live references and priva
     assert.doesNotMatch(stored, /Explain the key bound|Check the/);
     assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.insight().pinnedList().map((x) => x.key)), ['label:first']);
 
+    const present = dialog.getByRole('button', { name: 'Present', exact: true });
+    const audience = page.locator('.tg-presentation[open]');
+    const stage = audience.getByRole('region', { name: 'Current slide' });
+    const position = audience.getByRole('status');
+    const prev = audience.getByRole('button', { name: 'Previous' });
+    const next = audience.getByRole('button', { name: 'Next' });
+    await present.tap();
+    assert.equal(await position.textContent(), '1 / 2');
+    assert.ok(await prev.isDisabled());
+    assert.match(await stage.textContent(), /My opening.*A slide I wrote from scratch/s);
+    assert.equal(await audience.locator('textarea, select').count(), 0, 'editor controls and notes are absent from the audience DOM');
+    assert.equal(await audience.evaluate((el) => el.getBoundingClientRect().width), 390);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await position.textContent(), '1 / 2', 'do not wrap');
+    await next.tap();
+    assert.equal(await position.textContent(), '2 / 2');
+    assert.ok(await next.isDisabled());
+    assert.match(await stage.textContent(), /Bound.*First compare.*First\./s);
+    assert.equal(await stage.locator('.katex').count(), 2);
+    assert.match(await stage.textContent(), /Sets · first/);
+    assert.doesNotMatch(await audience.textContent(), /rehearsal|Explain the key bound|Check the/,
+      'even when the download checkbox includes notes');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await position.textContent(), '2 / 2');
+    await page.keyboard.press('Escape');
+    assert.equal(await audience.count(), 0);
+    assert.equal(await dialog.getByLabel('Slide title', { exact: true }).inputValue(), 'Bound');
+    assert.ok(await present.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('Enter');
+    assert.equal(await position.textContent(), '2 / 2', 'starts at the selected slide');
+    await page.keyboard.press('ArrowLeft');
+    await audience.getByRole('button', { name: 'Exit', exact: true }).tap();
+    assert.equal(await dialog.getByLabel('Slide title', { exact: true }).inputValue(), 'My opening');
+    assert.ok(await present.evaluate((el) => el === document.activeElement));
+    assert.equal(await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('texglass:slide-outlines:'))[1]), stored);
+
     const before = await setLaunch.elementHandle();
     await page.evaluate(() => window.TeXglassViewer.insight().refreshPins());
     assert.equal(await before.evaluate((el) => el.isConnected), false, 'the set launcher was redrawn');
@@ -119,6 +155,60 @@ test('a Pin set becomes a phone-editable outline, with live references and priva
     assert.equal(await dialog.isVisible(), false);
     assert.equal(await page.locator('#preview .theorem[data-label="first"]').evaluate((el) => el.classList.contains('flash')), true);
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('desktop audience view keeps controls reachable on a long slide and displays only audience material', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.setInputFiles('#file-input', { name: 'audience.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem[data-label]').length === 3);
+    await page.evaluate(() => {
+      window.TeXglassViewer.margin().setAnnotations([
+        { id: 'private', note: 'Private note title', anchor: { quote: 'First.', prefix: '', suffix: '' } },
+        { id: 'audience', note: 'Public explanation: $x < y$.', anchor: { quote: 'Second.', prefix: '', suffix: '' } },
+      ]);
+    });
+    await page.click('#more');
+    await page.click('#outline-open');
+    const dialog = page.locator('.tg-outline[open]');
+    const source = dialog.locator('[data-outline-source]');
+    await source.selectOption('note:private');
+    await dialog.getByRole('button', { name: 'Add to speaker notes' }).click();
+    await source.selectOption('note:audience');
+    await dialog.getByRole('button', { name: 'Add to slide', exact: true }).click();
+    await dialog.getByLabel('On-slide text', { exact: true }).fill('<em>Literal text</em>\n' + 'Long discussion of the proof.\n'.repeat(60) + '\n$$x^2 \\le y$$');
+    await dialog.getByRole('button', { name: 'Present', exact: true }).click();
+    const audience = page.locator('.tg-presentation[open]');
+    const stage = audience.getByRole('region', { name: 'Current slide' });
+    assert.equal(await stage.getByRole('heading', { level: 3 }).textContent(), 'Slide 1');
+    assert.match(await stage.textContent(), /<em>Literal text<\/em>/);
+    assert.equal(await stage.locator('em').count(), 0);
+    assert.doesNotMatch(await audience.textContent(), /Private note title/);
+    assert.match(await stage.textContent(), /Public explanation/);
+    assert.equal(await stage.locator('.katex-display').count(), 1);
+    assert.equal(await stage.locator('.katex').count(), 2);
+    assert.equal(await audience.getByRole('status').textContent(), '1 / 1');
+    assert.ok(await audience.getByRole('button', { name: 'Previous' }).isDisabled());
+    assert.ok(await audience.getByRole('button', { name: 'Next' }).isDisabled());
+    assert.ok(await stage.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop > 0;
+    }));
+    for (const name of ['Exit', 'Next']) {
+      const box = await audience.getByRole('button', { name, exact: true }).boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 640 && box.height >= 44);
+    }
+    await page.keyboard.press('Escape');
+    assert.ok(await dialog.getByRole('button', { name: 'Present', exact: true }).isVisible());
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement.id === 'outline-open');
   } finally {
     await browser.close();
   }

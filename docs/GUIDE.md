@@ -592,12 +592,17 @@ material** to add saved pins or typed reading notes to either part, move
 slides up or down, or **Go to source** to jump back to the paper. Closing
 the outline returns focus to the action you opened it from.
 
+Choose **Present** to open the audience view on the selected slide. Use
+**Previous** and **Next** or the left and right arrow keys. Long slides scroll
+without hiding the controls. The audience sees your on-slide text, math, and
+sources placed on the slide, never speaker notes. **Exit** or Escape returns
+to the same slide in the editor.
+
 The outline links to the original notes and pins while you edit. Reordering
 or editing it doesn't change them. Drafts are per paper and stay in this
 browser. Slide outlines aren't available for private GitHub papers.
 **Download Markdown** makes a copy of the current outline, with source
 citations and links where available. Speaker notes are excluded by default.
-This is an outline for editing or importing elsewhere, not a slideshow.
 
 
 **Pin sets.** A set is a theme you file pins under, such as *Proof techniques*
