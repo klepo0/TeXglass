@@ -213,3 +213,59 @@ test('desktop audience view keeps controls reachable on a long slide and display
     await browser.close();
   }
 });
+
+test('a pin set preserves pinned display equations and math inside a pinned passage', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.setInputFiles('#file-input', { name: 'pin-math.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelector('#preview .math-display[data-tex] .katex'));
+    const pins = await page.evaluate(() => {
+      const p = Array.from(document.querySelectorAll('#preview p')).find((el) => el.textContent.includes('be smooth.'));
+      // Start the selection inside a formula and finish in the following prose.
+      const q = p.querySelector('.katex-html').textContent.trim().slice(1) + ' be smooth.';
+      const viewer = window.TeXglassViewer;
+      const count = viewer.margin().pinTexts([{ q }]);
+      const g = viewer.insight();
+      g.pin(document.querySelector('#preview .math-display[data-tex]'));
+      g.saveView('Equations and passages');
+      return { count, entries: g.pinnedList().map((x) => x.kind) };
+    });
+    assert.equal(pins.count, 1);
+    assert.ok(pins.entries.includes('equation'));
+
+    await openPins(page);
+    await page.locator('.side-pins [data-pins-page="sets"]').first().tap();
+    await page.locator('.side-pins [data-pins-open="Equations and passages"]').tap();
+    await page.locator('.side-pins [data-pins-act="outline-set"]').tap();
+    const dialog = page.locator('.tg-outline[open]');
+    const slides = dialog.locator('[data-outline-act="select-slide"]');
+    const source = dialog.locator('.tg-outline-sources .tg-outline-copy');
+    const audience = page.getByRole('region', { name: 'Current slide' });
+    const font = (el) => el.evaluate((node) => getComputedStyle(node).fontFamily);
+    const paperFont = await font(page.locator('#preview'));
+    assert.equal(await slides.count(), 2);
+    for (let i = 0; i < 2; i++) {
+      await slides.nth(i).tap();
+      assert.equal(await source.locator('.katex').count(), 1);
+      assert.equal(await font(source), paperFont);
+      const display = await source.locator('.katex-display').count();
+      const written = '\\begin{align*}a&=b\\\\c&=d\\end{align*}';
+      await dialog.getByLabel('On-slide text', { exact: true }).fill(written);
+      assert.equal(await dialog.locator('[aria-label="On-slide text preview"] .katex-display').count(), 1);
+      await dialog.getByRole('button', { name: 'Present', exact: true }).tap();
+      assert.equal(await audience.locator('.katex').count(), 2);
+      assert.equal(await font(audience.getByRole('heading', { level: 3 })), paperFont);
+      assert.equal(await font(audience.locator('.tg-presentation-copy').first()), paperFont);
+      assert.notEqual(await font(dialog.getByRole('button', { name: 'Exit', exact: true })), paperFont);
+      assert.equal(await audience.locator('.katex-display').count(), 1 + display);
+      assert.equal(await audience.locator('.math-error, .katex-error').count(), 0);
+      await page.keyboard.press('Escape');
+    }
+  } finally {
+    await browser.close();
+  }
+});

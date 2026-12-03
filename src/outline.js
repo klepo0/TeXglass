@@ -11,15 +11,22 @@
   const http = (s) => /^https?:\/\/[^\s<>]+$/i.test(s || '') ? s : '';
   const blank = () => ({ title: '', text: '', speaker: '', refs: [] });
   // Keep inequality signs usable in TeX without emitting raw HTML in Markdown.
-  const formulaPattern = () => /(^|[^\\])(\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\))/g;
+  function* formulas(text) {
+    // Consume escaped dollars and backslashes without consuming the character
+    // before real math: two formulas may immediately follow each other.
+    const pattern = /\\[\\$]|\$\$([\s\S]+?)\$\$|\$((?:\\[^\n]|[^\\$\n])+)\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\)|\\begin\s*\{((?:alignat|align|equation|gather|split|aligned|gathered)\*?)\}[\s\S]*?\\end\s*\{\5\}/g;
+    for (const m of text.matchAll(pattern)) {
+      const tex = m[1] ?? m[2] ?? m[3] ?? m[4] ?? (m[5] ? m[0] : null);
+      if (tex !== null) yield { from: m.index, raw: m[0], tex, display: !!(m[1] || m[3] || m[5]) };
+    }
+  }
   function clean(s) {
     const text = String(s || '');
     const literal = (part) => part.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
     let result = '', at = 0;
-    for (const m of text.matchAll(formulaPattern())) {
-      const start = m.index + m[1].length;
-      result += literal(text.slice(at, start)) + m[2].replace(/[<>]/g, (c) => c === '<' ? '\\lt{}' : '\\gt{}');
-      at = start + m[2].length;
+    for (const part of formulas(text)) {
+      result += literal(text.slice(at, part.from)) + part.raw.replace(/[<>]/g, (c) => c === '<' ? '\\lt{}' : '\\gt{}');
+      at = part.from + part.raw.length;
     }
     return (result + literal(text.slice(at))).replace(/^[ \t]*---+[ \t]*$/gm, '\\---');
   }
@@ -52,14 +59,12 @@
 
   function mathHtml(text, renderMath) {
     const src = String(text || '');
-    const re = formulaPattern();
     let html = '', at = 0;
-    for (const m of src.matchAll(re)) {
-      const start = m.index + m[1].length;
-      html += esc(src.slice(at, start));
-      try { html += renderMath ? renderMath(m[3] || m[4] || m[5] || m[6], !!(m[3] || m[5])) : esc(m[2]); }
-      catch (e) { html += esc(m[2]); }
-      at = start + m[2].length;
+    for (const part of formulas(src)) {
+      html += esc(src.slice(at, part.from));
+      try { html += renderMath ? renderMath(part.tex, part.display) : esc(part.raw); }
+      catch (e) { html += esc(part.raw); }
+      at = part.from + part.raw.length;
     }
     return html + esc(src.slice(at));
   }
@@ -112,6 +117,9 @@
     }
     const resolve = (id) => cached.get(id);
     const formText = (x) => esc(x);
+    function usePaperFont() {
+      dialog.style.setProperty('--tg-outline-paper-font', o.paperFont?.() || '');
+    }
     const button = (act, label, extra = '') => '<button type="button" data-outline-act="' + act + '"' + extra + '>' + esc(label) + '</button>';
     function refHtml(ref, i) {
       const x = resolve(ref.id);
@@ -156,6 +164,7 @@
       dialog.querySelector('.tg-presentation-stage').scrollTop = 0;
     }
     function present() {
+      usePaperFont();
       refreshSources();
       editorScroll = dialog.scrollTop;
       dialog.classList.add('tg-presentation');
@@ -221,7 +230,7 @@
       notify(place === 'slide' ? 'Reading note added to the slide.' : 'Reading note added to speaker notes.');
     }
     function speakerPreview(text) {
-      return formulaPattern().test(text) ? mathHtml(text, o.renderMath) : '';
+      return formulas(text).next().done ? '' : mathHtml(text, o.renderMath);
     }
     function render(focus) {
       const d = deck(), s = slide();
@@ -391,6 +400,7 @@
     function open(set, from, restore) {
       paper = o.paper();
       if (!paper) return false;
+      usePaperFont();
       opener = from || doc.activeElement;
       restoreFocus = restore;
       drafts = read();
@@ -414,6 +424,7 @@
       selected = (drafts.find((x) => x.id === selected) || drafts.at(-1))?.id;
       index = 0;
       linkingNote = id;
+      usePaperFont();
       opener = from || doc.activeElement;
       restoreFocus = restore;
       exportSpeaker = false;

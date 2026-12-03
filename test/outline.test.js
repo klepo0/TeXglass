@@ -28,3 +28,12 @@ test('outline text escapes HTML and still renders inline and display math', () =
   assert.equal(mathHtml('Inline \\(x\\) and \\[y=1\\]', render), 'Inline [inline x] and [display y=1]');
   assert.equal(mathHtml('Unsafe <script> and $broken$', () => { throw Error('invalid'); }), 'Unsafe &lt;script&gt; and $broken$');
 });
+
+test('slide formulas include adjacent inline math and bare equation environments', () => {
+  const render = (tex, display) => '[' + (display ? 'display ' : 'inline ') + tex + ']';
+  assert.equal(mathHtml('$x$$y$ and \\(z\\)\\(w\\)', render), '[inline x][inline y] and [inline z][inline w]');
+  assert.equal(mathHtml('Use \\$5 and $\\$x$.', render), 'Use \\$5 and [inline \\$x].');
+  const align = '\\begin{align*}\na&=b\\\\\nc&<d\n\\end{align*}';
+  assert.equal(mathHtml('Steps:\n' + align, render), 'Steps:\n[display ' + align + ']');
+  assert.match(markdown({ title: '', slides: [{ title: '', text: align, speaker: '', refs: [] }] }, () => null, false), /c&\\lt\{\}d/);
+});

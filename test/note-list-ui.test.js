@@ -210,6 +210,8 @@ test('phone: link a filtered reading note to slide two, keep other notes private
     assert.equal(await chooser.locator('.katex').count(), 1);
     assert.equal(await deckStorage(page), before, 'opening and choosing a slide do not link anything');
     assert.ok(await showOnSlide.isVisible());
+    const font = (el) => el.evaluate((node) => getComputedStyle(node).fontFamily);
+    assert.equal(await font(chooser.locator('.tg-outline-linked-note')), await font(page.locator('#preview')));
     await capture(page, '02-slide-picker');
     await showOnSlide.tap();
     assert.match(await dialog.locator('[aria-current="step"]').textContent(), /^2[.]/);

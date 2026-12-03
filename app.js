@@ -3899,16 +3899,39 @@
 
   // Slide drafts belong to the open paper. Source records are resolved live from
   // the reader's pins/notes; the outline never writes changes back to them.
+  function outlineExcerptText(root) {
+    const exclude = 'button, .ref-preview, .proof-head, .thm-head, .eqnum, .katex-html[aria-hidden="true"]';
+    const block = 'p, li, div, blockquote, h1, h2, h3, h4, h5, h6';
+    function read(node) {
+      if (node.nodeType === Node.TEXT_NODE) return node.data.replace(/\s+/g, ' ');
+      if (node.matches?.(exclude)) return '';
+      if (node.matches?.('.math[data-tex]')) {
+        // This includes the root of a pinned equation. Use the TeX KaTeX
+        // actually saw, so split align rows and resolved refs stay intact.
+        const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent || node.dataset.tex;
+        return node.matches('.math-display') ? '\n\n$$' + tex + '$$\n\n' : '$' + tex + '$';
+      }
+      const inner = Array.from(node.childNodes, read).join('');
+      return node.matches?.(block) ? inner + ' ' : inner;
+    }
+    return read(root).trim();
+  }
+
   function outlineExcerpt(el) {
     if (!el || !preview.contains(el)) return '';
-    const target = el.matches('.theorem') ? el.querySelector('.thm-body') || el : el;
-    const copy = target.cloneNode(true);
-    for (const x of copy.querySelectorAll('button, .ref-preview, .proof-head, .thm-head, .eqnum, .katex-html[aria-hidden="true"]')) x.remove();
-    for (const m of copy.querySelectorAll('.math[data-tex]')) {
-      const d = m.classList.contains('math-display') || !!m.parentElement?.closest('.math-display') ? '$$' : '$';
-      m.replaceWith(d + m.dataset.tex + d);
-    }
-    return copy.textContent.replace(/\s+/g, ' ').trim();
+    return outlineExcerptText(el.matches('.theorem') ? el.querySelector('.thm-body') || el : el);
+  }
+
+  function outlinePassage(id, quote) {
+    const range = margin?.textRangeOf?.(id);
+    if (!range) return quote;
+    // A saved selection may start or end inside KaTeX's visual glyphs. Include
+    // the complete formula at either boundary rather than flattening it.
+    const mathAt = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.math[data-tex]');
+    const firstMath = mathAt(range.startContainer), lastMath = mathAt(range.endContainer);
+    if (firstMath) range.setStartBefore(firstMath);
+    if (lastMath) range.setEndAfter(lastMath);
+    return outlineExcerptText(range.cloneContents()) || quote;
   }
 
   function outlineSource(id, title, text, el, jump, kind, memo, name) {
@@ -3928,7 +3951,7 @@
     const passage = x.kind === 'text' && margin && margin.textOf(x.id);
     const el = x.kind === 'text' ? margin?.textElOf(x.id) : x.el;
     const title = passage ? 'Passage: ' + passage.quote.replace(/\s+/g, ' ').trim().slice(0, 72) : x.name || x.key;
-    const text = passage ? passage.quote : x.kind === 'notation' && x.tex ? '$' + x.tex + '$' : outlineExcerpt(el?.closest('.math-display') || el);
+    const text = passage ? outlinePassage(x.id, passage.quote) : x.kind === 'notation' && x.tex ? '$' + x.tex + '$' : outlineExcerpt(el?.closest('.math-display') || el);
     const jump = passage && passage.placed ? () => { closeOutlineDrawer(); margin.goTo(x.id); } :
       el && preview.contains(el) ? () => { closeOutlineDrawer(); jumpTo(el.closest('.math-display') || el); } : null;
     return outlineSource('pin:' + x.key, title, text, el, jump, 'pin', insight.pinNote(x.key), passage ? '' : x.name);
@@ -3960,6 +3983,7 @@
     paper: () => paper && { key: paper.key, title: paperTitle(), localOnly: !!opened.gh?.private },
     setItems: outlineSetItems,
     sources: outlineSources,
+    paperFont: () => getComputedStyle(preview).fontFamily,
     renderMath(tex, displayMode) {
       try {
         return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
