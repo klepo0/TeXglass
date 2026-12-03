@@ -65,7 +65,7 @@ function manifest(target) {
     name: 'TeXglass for arXiv',
     short_name: 'TeXglass',
     version: VERSION,
-    description: 'Open arXiv papers in TeXglass: their LaTeX source rendered as a readable page, with math, numbered theorems and working references. Also on alphaXiv, HAL and ResearchGate, a live preview beside the editor on Overleaf, and .tex files on your computer.',
+    description: 'Read arXiv papers with rendered math and linked references. Preview LaTeX on Overleaf and open local .tex files.',
     icons: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' },
     action: {
       default_title: 'View this arXiv paper in TeXglass',
@@ -131,6 +131,10 @@ function manifest(target) {
       gecko_android: { strict_min_version: '142.0' },
     };
   } else {
+    // The Chrome Web Store rejects longer descriptions at upload.
+    if (!m.description.trim() || m.description.length > 132) {
+      throw new Error(`Chrome manifest description must be 1–132 characters (got ${m.description.length}).`);
+    }
     m.background = { service_worker: 'background.js' };
     // .tex files on this computer: Chrome and Edge let an extension read file:// addresses
     // once the person turns on "Allow access to file URLs" for it (off by default).
