@@ -23,6 +23,12 @@ test('the browser extension takes its version from browser/package.json and rele
   assert.doesNotMatch(release, /browser\/build\.js|browser\/dist|web-ext|AMO_JWT/, 'the VS Code Release leaves the browser extension alone');
 });
 
+test('the Chrome manifest description fits the Chrome Web Store limit', () => {
+  const { description } = manifest('chrome');
+  assert.ok(description.trim().length > 0);
+  assert.ok(description.length <= 132, `description is ${description.length} characters`);
+});
+
 function fakeBrowser(stored = {}) {
   const listeners = {};
   const on = (name) => ({ addListener: (fn) => (listeners[name] = fn) });
