@@ -59,7 +59,8 @@ test('a Pin set becomes a phone-editable outline, with live references and priva
     await openPins(page);
     await page.locator('.side-pins [data-pins-page="sets"]').first().tap();
     await page.locator('.side-pins [data-pins-open="Exam revision"]').tap();
-    await page.locator('.side-pins [data-pins-act="outline-set"]').tap();
+    const setLaunch = page.locator('.side-pins [data-pins-act="outline-set"]');
+    await setLaunch.tap();
 
     const dialog = page.locator('.tg-outline[open]');
     assert.equal(await dialog.locator('.tg-outline-slides li').count(), 1);
@@ -96,17 +97,22 @@ test('a Pin set becomes a phone-editable outline, with live references and priva
     assert.doesNotMatch(stored, /Explain the key bound|Check the/);
     assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.insight().pinnedList().map((x) => x.key)), ['label:first']);
 
+    const before = await setLaunch.elementHandle();
+    await page.evaluate(() => window.TeXglassViewer.insight().refreshPins());
+    assert.equal(await before.evaluate((el) => el.isConnected), false, 'the set launcher was redrawn');
     await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await page.waitForFunction(() => document.activeElement.matches('[data-pins-act="outline-set"]'));
     await open();
     await page.tap('#more');
     await page.tap('#outline-open');
     assert.match(await dialog.locator('.tg-outline-slides li').first().textContent(), /My opening/);
     assert.equal(await dialog.getByLabel('On-slide text', { exact: true }).inputValue(), 'A slide I wrote from scratch.');
     assert.equal(await dialog.locator('[data-outline-export-speaker]').isChecked(), false);
-    await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement.id === 'outline-open');
+    assert.equal(await page.locator('#more').getAttribute('aria-expanded'), 'true');
     await page.evaluate(() => window.TeXglassViewer.insight().setPinNote('label:first', 'Updated after creating the outline.'));
-    await page.tap('#more');
-    await page.tap('#outline-open');
+    await page.keyboard.press('Enter');
     await dialog.locator('.tg-outline-slides button').nth(1).tap();
     assert.match(await dialog.locator('.tg-outline-sources').textContent(), /Updated after creating the outline/);
     await dialog.getByRole('button', { name: 'Go to source' }).first().tap();

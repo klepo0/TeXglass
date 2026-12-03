@@ -3437,7 +3437,15 @@
     if (editing) closeEditor();
     hidePopover();
   });
-  $('print').addEventListener('click', () => window.print());
+  // The More action prints the whole paper; the pin-view action still uses
+  // its handout builder. Don't exit or rearrange the reader's active view.
+  window.addEventListener('afterprint', () => preview.classList.remove('tg-print-paper'));
+  $('print').addEventListener('click', () => {
+    setMenu(false);
+    preview.classList.add('tg-print-paper');
+    try { window.print(); }
+    catch (err) { preview.classList.remove('tg-print-paper'); throw err; }
+  });
   // iPhones and iPads match a file input's `accept` by file type, and they know no
   // type for .tex: every .tex file in Files shows greyed out and cannot be picked.
   // With no `accept` they offer Photo Library and Take Photo first, though. There
@@ -3960,15 +3968,22 @@
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     },
   });
-  function openOutline(set, from) {
+  function openOutline(set, from, restore) {
     if (!outline) return;
     setMenu(false);
     hidePopover();
-    if (!outline.open(set, from)) flashStatus('Open a paper before starting a slide outline.');
+    if (!outline.open(set, from, restore)) flashStatus('Open a paper before starting a slide outline.');
   }
   if (outline && $('outline-open')) {
     $('outline-open').hidden = false;
-    $('outline-open').addEventListener('click', () => openOutline(null, $('more')));
+    const launch = $('outline-open');
+    launch.addEventListener('click', () => openOutline(null, moreBtn, () => {
+      if (launch.hidden || launch.disabled || !moreBtn.getClientRects().length) return false;
+      setMenu(true);
+      launch.focus({ preventScroll: true });
+      launch.scrollIntoView({ block: 'nearest' });
+      return true;
+    }));
   }
 
   // The pin in the toolbar: how many things are pinned, and a list of them all

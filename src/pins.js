@@ -299,7 +299,9 @@
         setPage(state.page, state.openSet);
         query = state.query;
         if (action === 'note') menuFor = key;
-        refill(action === 'note' ? '[data-pins-study="note"]' + sel('data-key', key) : sel('data-pins-go', key));
+        const target = action === 'outline' ? '[data-pins-act="outline-set"]'
+          : action === 'note' ? '[data-pins-study="note"]' + sel('data-key', key) : sel('data-pins-go', key);
+        refill(target);
         scroller.scrollTop = state.top;
         if (!el.contains(doc.activeElement)) el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
         return el.contains(doc.activeElement);
@@ -525,7 +527,17 @@
         return;
       }
       const outline = e.target.closest('[data-pins-act="outline-set"]');
-      if (outline && openSet && o.outlineSet) { o.outlineSet(openSet, outline); return; }
+      if (outline && openSet && o.outlineSet) {
+        const restoreSet = backTo(null, 'outline');
+        o.outlineSet(openSet, outline, () => {
+          if (outline.isConnected && outline.getClientRects().length) {
+            outline.focus({ preventScroll: true });
+            return true;
+          }
+          return restoreSet?.();
+        });
+        return;
+      }
       const openBtn = e.target.closest('[data-pins-open]');
       if (openBtn) { setPage('set', openBtn.dataset.pinsOpen); refill('.tg-pins-back'); return; }
       if (e.target.closest('[data-pins-starter]')) {

@@ -84,7 +84,7 @@
     <input id="folder-input" type="file" webkitdirectory hidden>
     <input id="notes-file" type="file" accept=".json,application/json" hidden>
     <div class="more-group">
-      <button id="more" class="more-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: papers, save and export, reading, notes" title="More: OAI preprints and your papers, save, export and print, reading tools, your highlights and notes"><span class="more-glyph" aria-hidden="true">…</span><span class="tb-phone-label" aria-hidden="true">More</span></button>
+      <button id="more" class="more-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: papers, save, present and export, study, notes" title="More: papers, save, present and export, study, notes"><span class="more-glyph" aria-hidden="true">…</span><span class="tb-phone-label" aria-hidden="true">More</span></button>
       <div id="more-menu" class="more-menu" role="menu" aria-labelledby="more" hidden>
         <!-- On a phone the toolbar keeps a few large buttons; the rest move up here (app.js, compact toolbar). -->
         <div id="more-compact" class="more-compact" hidden></div>
@@ -93,14 +93,18 @@
         <button id="library-open" type="button" role="menuitem" title="Your bookmarked papers, with their tags, and the papers saved on this device for offline reading">Your papers…</button>
         <button id="compare-open" type="button" role="menuitem" title="Compare two versions of this paper (arXiv v1 and v2, or another .tex file): changed, new and removed theorems, proofs, equations and text are marked">Compare versions…</button>
         <div class="more-sep" role="separator"></div>
-        <div class="more-head" role="presentation">Save and export</div>
+        <div class="more-head" role="presentation">Save</div>
         <button id="save" type="button" role="menuitem" title="Save your changes (Ctrl+S)">Save<kbd>Ctrl+S</kbd></button>
         <button id="convert-tex" type="button" role="menuitem" title="Download this TeXmark (.tmd) file as an ordinary LaTeX .tex file, with a standard preamble, ready for arXiv or a journal" hidden>Convert to .tex</button>
-        <button id="outline-open" type="button" role="menuitem" hidden>Slide outlines…</button>
-        <button id="print" type="button" role="menuitem" title="Print the document, or save it as a PDF, laid out like a paper (Ctrl+P)">Print or save as PDF<kbd>Ctrl+P</kbd></button>
-        <button id="export" type="button" role="menuitem" title="Download the document as a standalone HTML page, math and numbering included">Export as HTML</button>
-        <button id="export-reader" type="button" role="menuitem" title="Download the document as a standalone HTML page with the reading tools: reference previews, notation on hover, contents, map, notation index and Navigate">Export with reading tools</button>
-        <button id="export-epub" type="button" role="menuitem" title="Download the document as an EPUB e-book for Apple Books, Kobo, Kindle (Send to Kindle) or any e-book app: formulas as MathML, which grow with the reader's font size">Export as EPUB</button>
+        <div class="more-sep" role="separator"></div>
+        <div class="more-head" id="more-present-heading" role="presentation">Present &amp; export</div>
+        <div role="group" aria-labelledby="more-present-heading">
+          <button id="outline-open" type="button" role="menuitem" hidden>Slide outlines…</button>
+          <button id="print" type="button" role="menuitem" title="Print the entire paper or save it as a PDF, even while reading a pin set">Print full paper / PDF</button>
+          <button id="export" type="button" role="menuitem" title="Download the entire paper as a standalone HTML page, math and numbering included">Full paper as HTML</button>
+          <button id="export-reader" type="button" role="menuitem" title="Download the entire paper as HTML with reference previews, notation, contents, the map and search">Full paper as HTML with reading tools</button>
+          <button id="export-epub" type="button" role="menuitem" title="Download the entire paper as an EPUB e-book with MathML formulas">Full paper as EPUB</button>
+        </div>
         <div class="more-sep" role="separator"></div>
         <div class="more-head" role="presentation">Study</div>
         <button id="all-notes" type="button" role="menuitem" hidden>All my notes</button>
