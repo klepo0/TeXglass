@@ -4683,13 +4683,27 @@
       // Connected with a token (Browse my GitHub repositories): links and
       // owner/repo open through it, so private repositories open here too.
       // A repository the token cannot see is tried without it, as before.
-      const viaToken = githubSession ? await githubSession.openLink(input) : null;
+      // A token GitHub refuses (expired, say) does not block public links: they
+      // are tried without it, and the token's error is shown if that fails too.
+      let viaToken = null;
+      let tokenError = null;
+      try {
+        viaToken = githubSession ? await githubSession.openLink(input) : null;
+      } catch (e) {
+        if (!e.auth) throw e;
+        tokenError = e;
+      }
       if (viaToken) {
         if (arxivDialog.open) arxivDialog.close();
         showGitHubFile(viaToken.file, isPrivateRepo(viaToken.repo));
         return true;
       }
-      const file = await TeXglassGitHub.importFile(input);
+      let file;
+      try {
+        file = await TeXglassGitHub.importFile(input);
+      } catch (e) {
+        throw tokenError || e;
+      }
       if (arxivDialog.open) arxivDialog.close();
       showGitHubFile(file);
       return true;
@@ -4907,7 +4921,9 @@
     githubRetry.hidden = true;
     retryGitHub = null;
     githubBrowserSay('Disconnected from GitHub.');
-    if (opened.gh?.private) loadWelcome();
+    // back to what was open before the private paper (it is still in storage,
+    // which private papers never write to), or the welcome page
+    if (opened.gh?.private) reopenStored();
     githubTokenInput.focus();
   });
   $('github-browser-close').addEventListener('click', () => githubBrowser.close());
@@ -5169,6 +5185,16 @@
         showStatus('The tour could not be loaded.', true);
         return loadWelcome();
       });
+  }
+
+  /** The document kept in storage (the last one opened that was not private), or the welcome page. */
+  function reopenStored() {
+    const last = store.get('texglass:last');
+    if (!last) return loadWelcome();
+    fileHandle = null;
+    let lastGh = null;
+    try { lastGh = JSON.parse(store.get('texglass:last-gh') || 'null'); } catch (e) { /* ignore */ }
+    return load(last, store.get('texglass:last-name'), null, lastGh, store.get('texglass:last-arxiv') || null);
   }
 
   function start() {

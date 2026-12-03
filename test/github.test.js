@@ -76,15 +76,18 @@ test('a connected token opens owner/repo, folder and file links of a private rep
     [base + '/commits/main']: { sha: 'main-sha', commit: { tree: { sha: 'main-tree' } } },
     [base + '/commits/draft%2Freview']: { sha: 'review-sha', commit: { tree: { sha: 'review-tree' } } },
     [base + '/git/trees/main-tree?recursive=1']: { tree: [{ type: 'blob', path: 'notes/chapter.tex' }, { type: 'blob', path: 'notes/main.tex' }, { type: 'blob', path: 'README.md' }] },
+    [base + '/contents/notes?ref=main-sha']: [{ type: 'file', path: 'notes/main.tex' }],
     [base + '/contents/notes/main.tex?ref=main-sha']: main,
     [base + '/contents/notes/chapter.tex?ref=main-sha']: 'A chapter.',
     [base + '/contents/notes/main.tex?ref=review-sha']: main.replace('Main', 'Review'),
   };
-  const session = G.connect('github_pat_mock', { fetch: async (url) => {
+  const session = G.connect('github_pat_mock', { fetch: async (url, options) => {
     if (url === base + '/commits/draft') return new Response(null, { status: 422 });
     const body = files[url];
     if (body === undefined) return new Response(null, { status: 404 });
-    return typeof body === 'string' ? new Response(body) : Response.json(body);
+    // a file's text when asked raw, else its metadata
+    if (typeof body === 'string') return options.headers.Accept.includes('raw') ? new Response(body) : Response.json({ type: 'file' });
+    return Response.json(body);
   } });
   let hit = await session.openLink('o/r');
   assert.deepEqual(hit.repo, repo);
@@ -97,6 +100,30 @@ test('a connected token opens owner/repo, folder and file links of a private rep
   assert.match(hit.file.source, /Review text\./);
   // a repository this token cannot see: null, so the public importer gets a go
   assert.equal(await session.openLink('other/repo'), null);
+});
+
+test('a connected token picks the branch that has the linked file when a shorter tag shares its start', async () => {
+  const base = 'https://api.github.com/repos/o/r';
+  const files = {
+    [base]: { full_name: 'o/r', private: true, default_branch: 'main' },
+    [base + '/commits/draft']: { sha: 'tag-sha', commit: { tree: { sha: 'tag-tree' } } },
+    [base + '/commits/draft%2Freview']: { sha: 'branch-sha', commit: { tree: { sha: 'branch-tree' } } },
+    [base + '/contents/paper.tex?ref=branch-sha']: '\\documentclass{article}\\begin{document}On the branch.\\end{document}',
+  };
+  const session = G.connect('github_pat_mock', { fetch: async (url, options) => {
+    const body = files[url];
+    if (body === undefined) return new Response(null, { status: 404 });
+    if (typeof body === 'string') return options.headers.Accept.includes('raw') ? new Response(body) : Response.json({ type: 'file' });
+    return Response.json(body);
+  } });
+  const hit = await session.openLink('https://github.com/o/r/blob/draft/review/paper.tex');
+  assert.equal(hit.file.ref, 'draft/review');
+  assert.match(hit.file.source, /On the branch\./);
+});
+
+test('a refused token is marked, so public links can still be tried without it', async () => {
+  const session = G.connect('github_pat_expired', { fetch: async () => new Response(null, { status: 401 }) });
+  await assert.rejects(session.openLink('o/r'), (e) => e.auth === true);
 });
 
 test('authenticated browsing explains rejected credentials', async () => {

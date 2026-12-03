@@ -927,7 +927,10 @@ install; after the first visit it opens and renders offline.
     the same way as public ones (one the token cannot see is opened without
     it). GitHub
     scopes each token to one account or organization. To switch owners,
-    disconnect and connect with a token for the other owner. TeXglass fetches
+    disconnect and connect with a token for the other owner. Disconnecting
+    closes a private paper and goes back to the document you had open
+    before it. If GitHub stops accepting the token (it expired, say), public
+    links still open without it. TeXglass fetches
     the project directly from GitHub and keeps the token and private source
     in the current tab. Private papers keep the reading tools (contents,
     notation, map, pins for the tab), but nothing about them is stored or

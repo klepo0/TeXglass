@@ -111,10 +111,12 @@
         redirect: 'error',
         signal,
       });
-      if (res.status === 401) throw new Error('GitHub could not authenticate this token. Reconnect with a valid token.');
+      // e.auth: the token itself was refused (expired, revoked, not allowed here)
+      const refused = (msg) => Object.assign(new Error(msg), { auth: true });
+      if (res.status === 401) throw refused('GitHub could not authenticate this token. Reconnect with a valid token.');
       if (res.status === 403 || res.status === 429) {
         if (res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub’s rate limit was reached. Try again later.');
-        throw new Error('GitHub denied access. Check the token’s repository selection, Contents read permission and any organization approval.');
+        throw refused('GitHub denied access. Check the token’s repository selection, Contents read permission and any organization approval.');
       }
       // 422: a branch, tag or commit that does not exist (asked for by name in a link)
       if (res.status === 404 || (missingOk && res.status === 422)) return null;
@@ -176,7 +178,10 @@
           if (loc.kind === 'tree') options.push({ ref: loc.rest.join('/'), path: '' });
           for (const o of options) {
             const c = await commitOf(o.ref);
-            if (c) {
+            // a shorter tag or branch may exist too (draft vs draft/review):
+            // take the split only if the commit has the file or folder asked for
+            const there = c && (!o.path || await request(`${repoPath(repo)}/contents/${encodePath(o.path)}?ref=${encodeURIComponent(c.sha)}`, signal, 'json', true));
+            if (there) {
               snapshot = { ref: o.ref, commit: c.sha, tree: c.commit.tree.sha };
               path = o.path;
               break;
