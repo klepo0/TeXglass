@@ -385,6 +385,16 @@ test('phone: Back from reading a pinned result restores its set and row', { skip
     assert.equal(await noteAction.evaluate((el) => el === el.ownerDocument.activeElement), true);
     assert.equal(await panel.getByRole('list', { name: 'Revision' }).isVisible(), true);
     assert.match(JSON.stringify(await page.evaluate(() => window.TeXglassViewer.margin().notes())), /Review this proof before class/);
+    const beforeRefresh = await noteAction.elementHandle();
+    await page.evaluate(() => {
+      const margin = window.TeXglassViewer.margin();
+      margin.setAnnotations(margin.notes().concat({
+        id: 'incoming-note', note: 'Synced reading note', anchor: { quote: 'Squares are not negative.' },
+      }));
+    });
+    assert.equal(await beforeRefresh.evaluate((el) => el.isConnected), false, 'incoming notes redraw the menu');
+    assert.equal(await noteAction.evaluate((el) => el === el.ownerDocument.activeElement), true,
+      'the refreshed Pins menu keeps keyboard focus on Add note');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

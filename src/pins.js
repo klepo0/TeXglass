@@ -645,10 +645,15 @@
     /** Fill again after a change elsewhere: a note being written keeps its text and focus. */
     function refresh() {
       if (quiet) return;
+      const active = doc.activeElement;
       const inp = el.querySelector('.tg-pins-memo-in');
-      const keep = inp && doc.activeElement === inp ? { key: inp.dataset.pinsMemoIn, value: inp.value } : null;
-      const search = doc.activeElement && doc.activeElement.matches('[data-pins-search]') ? doc.activeElement : null;
-      const menuSelect = doc.activeElement && doc.activeElement.closest && doc.activeElement.closest('.tg-pins-rowmenu') ? menuFor : null;
+      const keep = inp && active === inp ? { key: inp.dataset.pinsMemoIn, value: inp.value } : null;
+      const search = el.contains(active) && active.matches('[data-pins-search]') ? active : null;
+      const inMenu = el.contains(active) && active.closest('.tg-pins-rowmenu');
+      const study = inMenu && active.dataset.pinsStudy
+        ? { act: active.dataset.pinsStudy, key: active.dataset.key }
+        : null;
+      const menuSelect = inMenu ? menuFor : null;
       fill();
       if (o.placed) o.placed();
       if (keep) {
@@ -662,7 +667,12 @@
           again.setSelectionRange(search.selectionStart, search.selectionEnd);
         }
       }
-      if (menuSelect) el.querySelector('.tg-pins-rowmenu select')?.focus({ preventScroll: true });
+      if (study) {
+        // Incoming notes redraw the menu, but must not move focus from Add note
+        // (or Show on map) to the set picker.
+        const action = el.querySelector(sel('data-pins-study', study.act) + sel('data-key', study.key));
+        (action || el.querySelector(sel('data-pins-more', study.key)))?.focus({ preventScroll: true });
+      } else if (menuSelect) el.querySelector('.tg-pins-rowmenu select')?.focus({ preventScroll: true });
     }
     return {
       fill,
