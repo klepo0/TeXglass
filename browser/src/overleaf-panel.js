@@ -534,11 +534,12 @@
   }
 
   /** Go to `target` in the preview (a reference, the contents, Go to), unfolding what hides it. */
-  function jumpTo(target) {
+  // o.onBack: Back reopens what the jump came from (the dependency map)
+  function jumpTo(target, o) {
     hidePopover();
     reveal(target);
     hold();
-    TeXglassScroll.to(pane, target, { align: 'center' });
+    TeXglassScroll.to(pane, target, { align: 'center', onBack: o && o.onBack });
     target.classList.remove('flash');
     void target.offsetWidth;
     target.classList.add('flash');
@@ -826,7 +827,7 @@
   insight = window.TeXglassInsight
     ? TeXglassInsight.attach({
       root: preview,
-      jump: (el) => jumpTo(el),
+      jump: (el, o) => jumpTo(el, o),
       renderTex: (texs, defs) => (TeXglass.renderSnippets ? TeXglass.renderSnippets(defs, texs) : null),
       hover: featureOn('notationHover'),
       onHoverChange: (on) => setFeature('notationHover', on),
@@ -889,6 +890,8 @@
       insight,
       store: sideStore,
       onJump: () => { hold(); if (narrow.matches) { tocWanted = false; showToc(); } },
+      // Back after "Read result" on the Map tab: the panel opens again
+      onReturn: () => { if (tocPane.hidden) { tocWanted = true; showToc(); } },
       onTab: (tab) => { if (tab === 'toc') spyToc(); },
       // the Pins tab: the pin sets on top, the pin list under them (src/pins.js)
       pinsTab: window.TeXglassPins ? (body) => (pinsTabPanel = TeXglassPins.panel({

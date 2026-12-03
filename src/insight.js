@@ -1585,7 +1585,7 @@
     const any = (f) => lay.edges.some(f);
     if (any((e) => !e.cite && !e.eq && !e.mine && e.proof && !e.guessed)) items.push(`${line('dep-proof')} used in a proof`);
     if (any((e) => !e.cite && !e.eq && !e.mine && !e.proof && !e.guessed)) items.push(`${line('dep-stmt')} named in a statement`);
-    if (any((e) => !e.cite && !e.eq && e.guessed)) items.push(`${line('dep-proof dep-guess')} guessed from the wording (no link)`);
+    if (any((e) => !e.cite && !e.eq && e.guessed)) items.push(`${line('dep-proof dep-guess')} suggested by the wording (no link in the text)`);
     if (any((e) => e.mine)) items.push(`${line('dep-mine')} your own link`);
     if (lay.pinned.size) items.push(`<svg width="14" height="14" aria-hidden="true"><g class="dep-pin-mark" transform="translate(7,7)"><circle r="6.5"/><path d="${PIN_PATH}" transform="scale(0.8)"/></g></svg> pinned`);
     if (lay.cites.length) items.push('<span class="dep-key-cite" aria-hidden="true"></span> cited work');
@@ -2004,6 +2004,7 @@
         const go = e.target.closest('[data-go]');
         if (go && go._target) {
           e.preventDefault();
+          if (go.closest('.dep-detail')) { readResult(view, go._target); return; } // Back returns to the map
           view.leave();
           opts.jump(go._target);
           return;
@@ -2042,6 +2043,12 @@
           return;
         }
         if (!e.target.closest('.dep-node')) view.lastNodeClick = null; // a double click is two on the node, nothing between
+        const read = e.target.closest('[data-read]');
+        if (read) {
+          e.preventDefault();
+          readResult(view, read._target);
+          return;
+        }
         if (mapClick(view, e)) return;
         const fold = e.target.closest('[data-fold]');
         if (fold) {
@@ -2068,9 +2075,13 @@
             return;
           }
           if (node.matches('.dep-node') && twice(view, node, e)) return;
+          const fromDetail = !!node.closest('.dep-detail');
           if (node.dataset.c != null) selectCite(view, Number(node.dataset.c));
           else if (node.dataset.e != null) selectEq(view, Number(node.dataset.e));
           else pick(view, Number(node.dataset.n != null ? node.dataset.n : node.dataset.pick));
+          // picked from the lists: the detail now shows it, and the keyboard carries on from there
+          const title = fromDetail && body.querySelector('.dep-detail-title');
+          if (title) title.focus({ preventScroll: true });
         }
       });
       body.addEventListener('keydown', (e) => {
@@ -2161,6 +2172,13 @@
         [keys[k], keys[j]] = [keys[j], keys[k]];
         orderPins(keys, item.dataset.pinItem);
       });
+      // Uses / Used in, unfolded or folded by hand, stay so for the next result picked
+      body.addEventListener('toggle', (e) => {
+        const g = e.target;
+        if (!g.matches || !g.matches('.dep-list[data-list]')) return;
+        if (!view.listOpen) view.listOpen = {};
+        view.listOpen[g.dataset.list] = g.open;
+      }, true);
       // a group folded by hand stays folded when the list is drawn again
       body.addEventListener('toggle', (e) => {
         const g = e.target;
@@ -3726,13 +3744,12 @@
     function editRowHtml(view, x) {
       const d = pinMap().get(x.key) || '';
       const pinB = (dir, label, title) => `<button type="button" data-mpin="${dir}" aria-pressed="${d === dir}" title="${esc(title)}">${label}</button>`;
-      let html = '<div class="dep-edit"><span class="insight-usedby-k">Pin</span> <span class="dep-pin-btns" role="group" aria-label="Pin">' +
-        pinB('self', 'Just this', 'Pin just this') +
-        (x.eq || x.cite ? '' : pinB('uses', '+ uses', 'Pin it with everything it uses, directly or not') +
+      if ((x.eq || x.cite) && locked) return ''; // Pin (above) is all there is
+      let html = '<div class="dep-edit">' + (x.eq || x.cite ? '' : '<span class="insight-usedby-k">Pin with</span> <span class="dep-pin-btns" role="group" aria-label="Pin it with">' +
+        pinB('uses', '+ uses', 'Pin it with everything it uses, directly or not') +
           pinB('usedBy', '+ used in', 'Pin it with everything that uses it, directly or not') +
-          pinB('both', '+ both', 'Pin it with what it uses and what uses it')) +
-        (d ? '<button type="button" data-mpin="" title="Take the pin away">Unpin</button>' : '') + '</span>' +
-        (x.eq || x.cite ? '' : ' <button type="button" class="dep-pin-set" data-mset="uses" title="Pin it with everything it uses and keep that as a pin set of its own (your other pins stay)">+ uses, as a set</button>');
+          pinB('both', '+ both', 'Pin it with what it uses and what uses it') + '</span>' +
+          ' <button type="button" class="dep-pin-set" data-mset="uses" title="Pin it with everything it uses and keep that as a pin set of its own (your other pins stay)">+ uses, as a set</button>');
       if (!locked) {
         const hid = hiddenSet().has(x.key);
         html += ` <button type="button" data-mhide="${hid ? '0' : '1'}" title="${hid ? 'Draw it on the map again' : 'Leave it off the map (Hidden brings it back)'}">${hid ? 'Show on map' : 'Hide from map'}</button>`;
@@ -3756,6 +3773,8 @@
 
     function fillDeps(view) {
       const body = view.body;
+      const active = document_.activeElement;
+      const restorePinFocus = body.contains(active) && active.matches('.dep-pin-one');
       const g = getGraph();
       if (!view.expanded) view.expanded = new Set();
       const linked = g.nodes.filter((n) => n.uses.size || n.usedBy.size || n.cites.size);
@@ -3779,7 +3798,7 @@
       let mine = 0;
       for (const n of g.nodes) for (const e of n.edges.values()) { links++; if (e.guessed) guessed++; if (e.mine) mine++; }
       const counts = `${linked.length} result${linked.length === 1 ? '' : 's'}, ${links} link${links === 1 ? '' : 's'} between them` +
-        (guessed || mine ? ` (${[guessed ? `${guessed} guessed from the wording` : '', mine ? `${mine} of your own` : ''].filter(Boolean).join(', ')})` : '') +
+        (guessed || mine ? ` (${[guessed ? `${guessed} suggested by the wording` : '', mine ? `${mine} of your own` : ''].filter(Boolean).join(', ')})` : '') +
         (g.cites.length ? `, ${g.cites.length} cited work${g.cites.length === 1 ? '' : 's'}` : '');
       const box = (k, label, on, title) => `<label title="${esc(title)}"><input type="checkbox" data-opt="${k}"${on ? ' checked' : ''}> ${label}</label>`;
       const opts_ = [];
@@ -3811,13 +3830,15 @@
       const controls = `<div class="dep-opts">${opts_.join('')}${zoomBar}</div>` + confirmHtml + pinsRowHtml(view) + noteHtml;
       const oldWrap = body.querySelector('.dep-wrap');
       const kept = oldWrap ? { l: oldWrap.scrollLeft, t: oldWrap.scrollTop } : null;
+      // the map, and the picked result's detail: under it in the side panel, beside it in the larger map
+      const detailBox = '<div class="dep-detail" role="region" aria-label="Picked result" aria-live="polite"></div>';
       body.innerHTML = view.side
-        ? `<p class="insight-lead">${counts}. Each arrow goes to a result that uses the one it starts from; pick one to light up what it rests on${locked ? '' : ', drag one to move it'}. <a href="#" class="dep-larger" title="Open the larger map (M)">Larger map</a></p>` +
-          controls + `<div class="dep-wrap">${mapSvg(lay)}</div>${legendHtml(lay)}<div class="dep-detail" aria-live="polite"></div>`
+        ? `<p class="insight-lead">${counts}. Each arrow goes to a result that uses the one it starts from; pick one to see what it uses and where it is used${locked ? '' : ', drag one to move it'}. <a href="#" class="dep-larger" title="Open the larger map (M)">Larger map</a></p>` +
+          controls + `<div class="dep-wrap">${mapSvg(lay)}</div>${legendHtml(lay)}${detailBox}`
         : `<p class="insight-lead">${counts}, read from the links in statements and proofs, from results named by hand, and from citations. ` +
-          'Each arrow goes from a result to one that uses it. Pick a result to light up what it rests on and what rests on it. ' +
+          'Each arrow goes from a result to one that uses it. Pick a result to see what it uses and where it is used. ' +
           (locked ? 'Drag the background to move around' : 'Drag a result to move it (a finger holds still first), the background to move around') + '; Ctrl + scroll or pinch to zoom.</p>' +
-          controls + `<div class="dep-wrap">${mapSvg(lay)}</div>${legendHtml(lay)}<div class="dep-detail" aria-live="polite"></div>`;
+          controls + `<div class="dep-stage"><div class="dep-map-col"><div class="dep-wrap">${mapSvg(lay)}</div>${legendHtml(lay)}</div>${detailBox}</div>`;
       view.synced = false;
       paintStatus(view);
       if (view.zoomable) zoomTo(view, view.scale || 1);
@@ -3826,11 +3847,13 @@
       body.querySelector('.dep-map').classList.toggle('dep-linking', !!view.linking);
       body.querySelector('.dep-map').classList.toggle('dep-locked', locked);
       if (view.naming) { const inp = body.querySelector('.dep-view-name'); if (inp) { inp.focus(); inp.select(); } }
-      if (focusState && !view.linking && syncMap(view)) return;
-      if (view.selected != null && g.nodes[view.selected]) select(view, view.selected);
-      else if (view.selectedCite != null && g.cites[view.selectedCite]) selectCite(view, view.selectedCite);
-      else if (view.selectedEq != null && eqs.some((q) => q.key === view.selectedEq)) selectEq(view, eqs.find((q) => q.key === view.selectedEq).order);
-      else body.querySelector('.dep-detail').innerHTML = '<p class="insight-muted">No result picked.</p>';
+      if (!(focusState && !view.linking && syncMap(view))) {
+        if (view.selected != null && g.nodes[view.selected]) select(view, view.selected);
+        else if (view.selectedCite != null && g.cites[view.selectedCite]) selectCite(view, view.selectedCite);
+        else if (view.selectedEq != null && eqs.some((q) => q.key === view.selectedEq)) selectEq(view, eqs.find((q) => q.key === view.selectedEq).order);
+        else body.querySelector('.dep-detail').innerHTML = `<p class="insight-muted">${NOTHING_PICKED}</p>`;
+      }
+      if (restorePinFocus) body.querySelector('.dep-pin-one')?.focus({ preventScroll: true });
     }
 
     // --- reading progress on the map (src/progress.js) ---------------------------
@@ -4044,10 +4067,60 @@
       const m = thingOf(view.body, key);
       const el = m && m.el;
       if (!el || !doc.contains(el)) return false;
+      readResult(view, el);
+      return true;
+    }
+
+    // --- Read result, and Back to the map --------------------------------------------
+
+    /** Where a map is: what is picked, folded open, zoom, and how far it (and its panel) is scrolled. */
+    function mapPlace(view) {
+      const wrap = view.body.querySelector('.dep-wrap');
+      const detail = view.body.querySelector('.dep-detail');
+      return {
+        selected: view.selected, selectedCite: view.selectedCite, selectedEq: view.selectedEq,
+        expanded: new Set(view.expanded || []), scale: view.scale || 1,
+        l: wrap ? wrap.scrollLeft : 0, t: wrap ? wrap.scrollTop : 0,
+        top: view.scroller ? view.scroller.scrollTop : null, d: detail ? detail.scrollTop : 0,
+      };
+    }
+
+    /** Show a map again as it was at mapPlace(): Back after Read result. */
+    function returnTo(view, st) {
+      if (!feats.map) return;
+      Object.assign(view, { selected: st.selected, selectedCite: st.selectedCite, selectedEq: st.selectedEq, expanded: new Set(st.expanded) });
+      view.scale = st.scale;
+      if (view === dialogView) {
+        dialogView.tab = 'deps';
+        fillDialog();
+        if (!dialog.open) dialog.showModal();
+      } else if (view.reopen) {
+        view.tab = 'deps';
+        view.reopen(); // opens the panel on its Map tab, which draws the map
+        if (!view.isShown()) return;
+        if (!view.body.querySelector('.dep-map')) fillDeps(view);
+      } else return;
+      const wrap = view.body.querySelector('.dep-wrap');
+      if (wrap) { wrap.scrollLeft = st.l; wrap.scrollTop = st.t; }
+      if (view.scroller && st.top != null) view.scroller.scrollTop = st.top;
+      const detail = view.body.querySelector('.dep-detail');
+      if (detail) detail.scrollTop = st.d;
+      // the keyboard carries on from the result it read
+      const read = view.body.querySelector('.dep-detail [data-read]');
+      if (read) read.focus({ preventScroll: true });
+    }
+
+    /**
+     * Read a result (or a cited work, an equation) picked on a map: go there in
+     * the text, closing the larger map (or, on a phone, the side panel). Back
+     * returns to the map as it was: the same result picked, zoom and place.
+     */
+    function readResult(view, el) {
+      if (!el || !doc.contains(el)) return;
+      const st = mapPlace(view);
       hidePop();
       view.leave();
-      opts.jump(el);
-      return true;
+      opts.jump(el, { onBack: () => returnTo(view, st) });
     }
 
     /** What a key on the map (data-n, data-from…) stands for: a result, or "c3", a cited work. */
@@ -4058,8 +4131,12 @@
       return body._nodes[Number(s)];
     };
 
-    /** Light up these on a map: { sel, up: Set, down: Set }, results or cited works, as drawn. */
-    function lightMap(view, sel, up, down) {
+    /**
+     * Light up these on a map: { sel, up: Set, down: Set }, results or cited works,
+     * as drawn. With `direct`, only the links that touch sel light up (its own
+     * neighbours), not the links among the others.
+     */
+    function lightMap(view, sel, up, down, direct) {
       const body = view.body;
       const svg = body.querySelector('.dep-map');
       const lay = view.lay;
@@ -4078,9 +4155,28 @@
       svg.querySelectorAll('.dep-edge').forEach((p) => {
         const a = thingOf(body, p.dataset.from);
         const b = thingOf(body, p.dataset.to);
-        const on = ((U.has(a) || a === sel) && (U.has(b) || b === sel)) || ((D.has(a) || a === sel) && (D.has(b) || b === sel));
+        const on = direct
+          ? (a === sel && D.has(b)) || (b === sel && U.has(a))
+          : ((U.has(a) || a === sel) && (U.has(b) || b === sel)) || ((D.has(a) || a === sel) && (D.has(b) || b === sel));
         p.classList.toggle('dep-lit', on);
       });
+      // a ring around the picked one, so it stands out without its colour
+      const old = svg.querySelector('.dep-sel-ring');
+      if (old) old.remove();
+      const box = svg.querySelector(sel.cite ? `.dep-node[data-c="${sel.order}"] rect` : sel.eq ? `.dep-node[data-e="${sel.order}"] rect` : `.dep-node[data-n="${sel.order}"] rect`);
+      if (box) {
+        const ring = document_.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        ring.setAttribute('class', 'dep-sel-ring');
+        ring.setAttribute('aria-hidden', 'true');
+        const num = (k) => Number(box.getAttribute(k));
+        ring.setAttribute('x', String(num('x') - 3.5));
+        ring.setAttribute('y', String(num('y') - 3.5));
+        ring.setAttribute('width', String(num('width') + 7));
+        ring.setAttribute('height', String(num('height') + 7));
+        ring.setAttribute('rx', String(num('rx') + 3));
+        const g = box.parentNode; // beside the node, not in it: a node's first rect is its box
+        g.parentNode.insertBefore(ring, g);
+      }
       const node = svg.querySelector(sel.cite ? `.dep-node[data-c="${sel.order}"] rect` : sel.eq ? `.dep-node[data-e="${sel.order}"] rect` : `.dep-node[data-n="${sel.order}"] rect`);
       const wrap = body.querySelector('.dep-wrap');
       if (node && wrap) {
@@ -4091,6 +4187,36 @@
         if (r.top < w.top || r.bottom > w.bottom) wrap.scrollTop += r.top - w.top - (w.height - r.height) / 2;
       }
     }
+
+    /** What kind of link: in a proof, in a statement, suggested by the wording, or the reader's own. */
+    function linkTag(e) {
+      if (!e) return '';
+      if (e.mine) return ' <span class="dep-tag dep-tag-mine" title="A link you drew">Your link</span>';
+      if (e.guessed) return ` <span class="dep-tag dep-tag-guess" title="${esc(`Suggested: there is no link in the text, only the words “${e.why}”`)}">Suggested</span>`;
+      if (e.proof) return ' <span class="dep-tag dep-tag-proof" title="Referred to in a proof">in proof</span>';
+      return ' <span class="dep-tag dep-tag-stmt" title="Named in the statement, not in a proof">in statement</span>';
+    }
+
+    /**
+     * "Uses (3)": a result's direct links of one side, as a list to pick from (each
+     * with what kind of link it is), folded on phones. key: 'uses' | 'usedBy'.
+     */
+    function linkListHtml(view, key, label, set, edgeOf, unlinkKey) {
+      const items = Array.from(set).sort((a, b) => a.order - b.order);
+      if (!items.length) return `<p class="dep-list dep-list-empty"><span class="insight-usedby-k">${label} (0)</span> <span class="insight-muted">${key === 'uses' ? 'refers to no other result' : 'no result refers to it'}</span></p>`;
+      const open = view.listOpen && Object.hasOwn(view.listOpen, key) ? view.listOpen[key] : !compactDetail();
+      const rows = items.map((m) => {
+        const e = edgeOf(m);
+        const un = unlinkKey ? ` <button type="button" class="dep-unlink" data-unlink="${esc(unlinkKey(m))}" aria-label="${esc('Take away the link with ' + m.name)}" title="Take this link away">×</button>` : '';
+        return `<li><button type="button" class="dep-li${e && e.guessed ? ' dep-l-guess' : ''}" data-pick="${m.order}">${esc(m.name)}${m.note ? ` <span class="insight-muted">${esc(m.note)}</span>` : ''}</button>${linkTag(e)}${un}</li>`;
+      }).join('');
+      return `<details class="dep-list" data-list="${key}"${open ? ' open' : ''}><summary><span class="insight-usedby-k">${label}</span> <span class="dep-count">(${items.length})</span></summary><ul>${rows}</ul></details>`;
+    }
+    // On a phone the detail is a small sheet: its lists start folded
+    const compactDetail = () => {
+      const w = doc.defaultView || window;
+      return !!(w.matchMedia && w.matchMedia('(max-width: 760px)').matches);
+    };
 
     /** "Lemma 2.1 (guessed)": a list of results to pick, each with how it is linked. */
     function pickList(set, edgeOf, unlinkKey) {
@@ -4127,20 +4253,17 @@
       view.selectedCite = null;
       view.selectedEq = null;
       view.synced = !!dir;
-      const up = dir === 'usedBy' ? new Set() : closure(n, 'uses', scope && scope.expand);
-      const down = dir === 'uses' ? new Set() : closure(n, 'usedBy', scope && scope.expand);
-      // the works cited by what it rests on
+      // picked on the map: its own links only; with "What does this use?" on, the whole chain on that side
+      const up = dir === 'usedBy' ? new Set() : dir ? closure(n, 'uses', scope && scope.expand) : new Set(n.uses);
+      const down = dir === 'uses' ? new Set() : dir ? closure(n, 'usedBy', scope && scope.expand) : new Set(n.usedBy);
+      // the works cited by what it rests on (by it alone, when picked)
       const cited = new Set();
-      if (dir !== 'usedBy') for (const m of [n, ...up]) for (const c of m.cites.keys()) cited.add(c);
+      if (dir !== 'usedBy') for (const m of dir ? [n, ...up] : [n]) for (const c of m.cites.keys()) cited.add(c);
       if (scope) for (const c of cited) if (!scope.keep.has(c.el)) cited.delete(c);
       const svg = body.querySelector('.dep-map');
       if (!svg) return;
       svg.classList.toggle('dep-synced', !!dir);
-      lightMap(view, n, new Set([...up, ...cited]), down);
-      const indirect = (all, direct) => {
-        const rest = new Set(Array.from(all).filter((m) => !direct.has(m)));
-        return rest.size ? `<br><span class="insight-usedby-k">Indirectly</span> ${pickList(rest)}` : '';
-      };
+      lightMap(view, n, new Set([...up, ...cited]), down, !dir);
       const detail = body.querySelector('.dep-detail');
       const lit = focusState && focusState.id === n.id;
       const folded = view.lay.shownFold.get(n);
@@ -4156,21 +4279,20 @@
       const removedHtml = lost.length
         ? `<p><span class="insight-usedby-k">Taken away</span> ${lost.map(([m, k]) => `${esc(m.name)} <button type="button" class="dep-relink" data-relink="${esc(k)}" title="Bring this link of the paper back">Restore</button>`).join(', ')}</p>`
         : '';
+      const sec = n.section ? (n.section.num ? `§${n.section.num} ` : '') + n.section.title : '';
       detail.innerHTML =
-        `<div class="dep-detail-head"><strong>${esc(n.name)}</strong>${n.note ? ` <span class="insight-muted">(${esc(n.note)})</span>` : ''} <a href="#" class="dep-go">Go to it</a>` +
+        detailHead(n.name, n.note, sec, n) +
+        linkListHtml(view, 'uses', 'Uses', n.uses, (m) => n.edges.get(m), unlink((m) => m.key + ' > ' + n.key)) +
+        linkListHtml(view, 'usedBy', 'Used in', n.usedBy, (m) => m.edges.get(n), unlink((m) => n.key + ' > ' + m.key)) +
         (lit
-          ? ` <span class="insight-muted">shown in the text</span> <a href="#" class="dep-unfocus" title="Show the whole page again">Done</a></div>`
-          : ` <a href="#" class="dep-focus" title="Show only it and what it uses in the text (your own pins stay as they are)">Show what it uses</a></div>`) +
-        `<p><span class="insight-usedby-k">Uses</span> ${pickList(n.uses, (m) => n.edges.get(m), unlink((m) => m.key + ' > ' + n.key))}${indirect(up, n.uses)}</p>` +
-        `<p><span class="insight-usedby-k">Used in</span> ${pickList(n.usedBy, (m) => m.edges.get(n), unlink((m) => n.key + ' > ' + m.key))}${indirect(down, n.usedBy)}</p>` +
+          ? '<p class="dep-chain"><span class="insight-muted">Its whole chain is shown in the text.</span> <a href="#" class="dep-unfocus" title="Show the whole page again">Done</a></p>'
+          : (feats.uses && picker() ? '<p class="dep-chain"><a href="#" class="dep-focus" title="Show only it and everything it rests on, directly or not, in the text (your own pins stay as they are)">What does this use?</a> <span class="insight-muted">the whole chain, in the text</span></p>' : '')) +
         removedHtml +
-        notUnderstood(n, up) +
+        notUnderstood(n, closure(n, 'uses')) +
         (cites.length ? `<p><span class="insight-usedby-k">Cites</span> ${cites.map((c) => (c.el ? `<a href="#" data-cite="${c.order}">${esc(`${c.label} ${c.who}`.trim())}</a>` : `<span>${esc(c.label)}</span>`)).join(', ')}</p>` : '') +
         (folded ? `<p><span class="insight-usedby-k">Folded in</span> ${pickList(new Set(folded))} <a href="#" data-fold="${esc(n.id)}">Show them</a></p>` : '') +
         editRowHtml(view, n);
-      const go = detail.querySelector('.dep-go');
-      go.dataset.go = '';
-      go._target = n.el;
+      finishDetail(view, detail, n.el);
       detail.querySelectorAll('a[data-cite]').forEach((a) => {
         a.dataset.go = '';
         a._target = body._cites[Number(a.dataset.cite)].el;
@@ -4181,6 +4303,30 @@
         view.leave();
         focus(n.el, 'uses', true);
       });
+    }
+
+    /**
+     * The top of a picked thing's detail, kept in view while its lists scroll:
+     * its name and title, its section, and Read result and Pin.
+     */
+    function detailHead(name, note, sec, x) {
+      const d = pinMap().get(x.key) || '';
+      const pin = d
+        ? `<button type="button" class="dep-pin-one" data-mpin="" aria-pressed="true" title="${esc(d === 'self' ? 'Pinned. Press to unpin it' : 'Pinned with ' + ({ uses: 'what it uses', usedBy: 'what uses it', both: 'what it uses and what uses it' })[d] + '. Press to unpin it')}">${PIN_ICON}Pinned</button>`
+        : `<button type="button" class="dep-pin-one" data-mpin="self" aria-pressed="false" title="Pin just this (to your pins, with a note and a set if you like)">${PIN_ICON}Pin</button>`;
+      return '<div class="dep-detail-head">' +
+        `<div class="dep-detail-title" tabindex="-1"><strong>${esc(name)}</strong>${note ? ` <span class="dep-detail-note">${esc(note)}</span>` : ''}</div>` +
+        (sec ? `<div class="dep-detail-sec">${esc(sec)}</div>` : '') +
+        `<div class="dep-actions"><button type="button" class="dep-read" data-read title="Open it in the paper; Back returns to this map">Read result</button>${pin}</div></div>`;
+    }
+
+    /** Wire Read result in a detail just drawn (or hide it when there is nothing to go to). */
+    function finishDetail(view, detail, el) {
+      detail.classList.add('dep-detail-on');
+      const read = detail.querySelector('[data-read]');
+      if (!read) return;
+      if (el && doc.contains(el)) read._target = el;
+      else read.remove();
     }
 
     /** "Not yet understood": what a result rests on that the reader has not marked understood. */
@@ -4211,14 +4357,10 @@
       const rest = new Set(Array.from(down).filter((m) => !direct.has(m)));
       const detail = body.querySelector('.dep-detail');
       detail.innerHTML =
-        `<div class="dep-detail-head"><strong>${esc(`${c.label} ${c.who}`.trim())}</strong> <span class="insight-muted">${c.el ? 'cited work' : 'cited work, not in the bibliography on this page'}</span>${c.el ? ' <a href="#" class="dep-go">Go to it</a>' : ''}</div>` +
-        `<p><span class="insight-usedby-k">Cited in</span> ${pickList(direct)}` +
-        (rest.size ? `<br><span class="insight-usedby-k">Indirectly</span> ${pickList(rest)}` : '') + '</p>' + editRowHtml(view, c);
-      const go = detail.querySelector('.dep-go');
-      if (go) {
-        go.dataset.go = '';
-        go._target = c.el;
-      }
+        detailHead(`${c.label} ${c.who}`.trim(), '', c.el ? 'Cited work' : 'Cited work, not in the bibliography on this page', c) +
+        linkListHtml(view, 'usedBy', 'Cited in', direct, (m) => ({ proof: !!(m.cites.get(c) || {}).proof })) +
+        (rest.size ? `<p><span class="insight-usedby-k">Indirectly</span> ${pickList(rest)}</p>` : '') + editRowHtml(view, c);
+      finishDetail(view, detail, c.el);
     }
 
     /** Ctrl+Z (undo), Ctrl+Shift+Z or Ctrl+Y (redo) on a map. True if it did something. */
@@ -4294,13 +4436,13 @@
       lightMap(view, q, new Set(), down);
       const detail = body.querySelector('.dep-detail');
       detail.innerHTML =
-        `<div class="dep-detail-head"><strong>Equation ${esc(q.name)}</strong> <a href="#" class="dep-go">Go to it</a></div>` +
-        `<p><span class="insight-usedby-k">Referred to in</span> ${pickList(q.usedBy)}</p>` + editRowHtml(view, q);
-      const go = detail.querySelector('.dep-go');
-      go.dataset.go = '';
-      go._target = q.el;
+        detailHead('Equation ' + q.name, '', 'Pinned equation', q) +
+        linkListHtml(view, 'usedBy', 'Referred to in', q.usedBy, () => ({ proof: true })) +
+        editRowHtml(view, q);
+      finishDetail(view, detail, q.el);
     }
 
+    const NOTHING_PICKED = 'Pick a result to see what it uses and where it is used.';
     /** A map with nothing picked. */
     function clearPick(view, note) {
       const body = view.body;
@@ -4312,9 +4454,10 @@
       if (svg) {
         svg.classList.remove('dep-picked', 'dep-synced');
         svg.querySelectorAll('.dep-sel, .dep-up, .dep-down, .dep-lit').forEach((x) => x.classList.remove('dep-sel', 'dep-up', 'dep-down', 'dep-lit'));
+        svg.querySelectorAll('.dep-sel-ring').forEach((x) => x.remove());
       }
       const detail = body.querySelector('.dep-detail');
-      if (detail) detail.innerHTML = `<p class="insight-muted">${note || 'No result picked.'}</p>`;
+      if (detail) { detail.classList.remove('dep-detail-on'); detail.innerHTML = `<p class="insight-muted">${note || NOTHING_PICKED}</p>`; }
     }
 
     /**
@@ -4488,6 +4631,9 @@
         leave: mopts.onJump || (() => {}),
         onPins: mopts.onPins || null, // the side panel's Pins tab, which holds the pin sets
         isShown: () => view.shown,
+        // Back after "Read result": show this map again (the host opens the panel)
+        reopen: mopts.onReturn || null,
+        scroller: mopts.scroller || null, // what scrolls the map and its detail, to put it back
       };
       wire(view);
       return {
@@ -4889,6 +5035,8 @@
     refreshViews = () => {
       clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => {
+        // not in the middle of a drag on a map (it would drop the drag): a moment later
+        if (Array.from(views).some((v) => v.isShown() && v.body.querySelector('.dep-dragging, .dep-node-dragging'))) { refreshViews(); return; }
         for (const v of views) if (v.isShown()) fill(v);
       }, 300);
     };
@@ -5161,7 +5309,13 @@
     body.hidden = true;
     o.list.after(body);
     // the map's pin sets live in the Pins tab, when there is one (pinsTab below)
-    const view = o.insight ? o.insight.mount(body, { onJump: o.onJump, onPins: o.pinsTab ? () => show('pins', true) : null }) : null;
+    const view = o.insight ? o.insight.mount(body, {
+      onJump: o.onJump,
+      onPins: o.pinsTab ? () => show('pins', true) : null,
+      // Back after "Read result": the panel (o.onReturn opens it) on its Map tab again
+      onReturn: () => { if (o.onReturn) o.onReturn(); show('deps', true); },
+      scroller: o.pane,
+    }) : null;
     if (!view) tabs.querySelectorAll('[data-side-tab="notation"], [data-side-tab="deps"]').forEach((b) => b.remove());
     // the Pins tab: the pin sets on top, the pin list under them
     const pinsBody = doc.createElement('div');

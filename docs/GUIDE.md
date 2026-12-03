@@ -282,8 +282,8 @@ Web viewer links can go straight to a result: `?arxiv=<id>&goto=Theorem 4.1`.
 ### Back to where you were
 
 Every jump remembers where you were reading: clicking a reference or a
-citation, an entry in **Contents**, a result on the **Map** (double-click, or
-**Go there**) or in the notation
+citation, an entry in **Contents**, a result on the **Map** (**Read result**
+or a double-click; **Back** then opens the map again as you left it) or in the notation
 index, **Go to**, **Uses**, the first match of **Find**, **Go there** in a
 preview, and the next or previous margin note. A jump to something already on
 screen doesn't count.
@@ -315,17 +315,34 @@ closes it (on a phone too); **Contents** opens it again (on a phone, from the
 - **Map**: which results each theorem uses, read from the `\ref`s in its
   statement and proof.
   - Solid lines: used in a proof. Dotted: only named in a statement. Dashed:
-    a guess from a result named without a link ("Lemma 2.3" typed by hand,
-    "the previous lemma").
+    suggested by the wording, where a result is named without a link ("Lemma
+    2.3" typed by hand, "the previous lemma"). A link says a result is
+    referred to there, not that the proof needs it.
   - A cited equation links to the result it sits in, or whose proof holds it;
     cited works (`\cite`) are leaves.
   - Results are grouped by section; on big maps chains of lemmas that serve one
     result fold into it (**+3** on the result shows them).
-  - Click a result to light up what it uses and what uses it; double-click
-    (double-tap on a touch screen) to jump to it in the text, which also
-    closes the larger map. **Back** returns you.
-  - Drag the background to pan. **Show what it uses** starts "What does this
-    use?" there.
+  - **Click or tap a result once** to pick it: it gets a ring, its own links
+    light up and the results it uses (solid outline) and that use it (dashed
+    outline) stay bright; the rest fades but stays where it was. With the
+    keyboard, <kbd>Tab</kbd> to a result and press <kbd>Enter</kbd>.
+  - Under the map in the side panel (beside it in the larger map, and as a
+    small sheet at the bottom on a phone) you see its number, title and
+    section, then **Uses (n)** and **Used in (n)**: only its direct links,
+    each marked **in proof**, **in statement**, **Suggested** (no link in the
+    text) or **Your link**. Pick one there to move to it on the map. On a
+    phone the lists start folded; tap **Uses (n)** to open it.
+  - **Read result** opens it in the paper (closing the larger map, or the
+    side panel on a phone). **Back** (or <kbd>Alt+Left</kbd>) returns to the
+    text where you were *and* to the map as you left it: the same result
+    picked, the same zoom and place. A double-click (double-tap) on a result
+    does the same as **Read result**.
+  - **Pin** pins just that result (nothing it rests on comes along), and the
+    usual **Pinned · Add note · Add to set… · Undo** bar appears. **Pinned**
+    unpins it again.
+  - **What does this use?** under the lists shows the whole chain it rests on,
+    directly or not, in the text.
+  - Drag the background to pan.
   - <kbd>M</kbd> (or **Larger map**; VS Code: **TeXglass: Show Larger
     Dependency Map**) opens the map filling the window: drag to move, Ctrl +
     scroll or pinch to zoom, or **−**, **100%**, **+**, **Fit** (keys
@@ -406,9 +423,9 @@ kept per paper with your notes, so it is exported, imported and synced with them
   screen hold your finger still for a moment first, so a swipe still scrolls.
   <kbd>Alt</kbd> + arrow keys move the focused result. **Reset layout** puts
   everything back.
-- **Pin**: pick a result on the map and choose under **Pin**: **Just this** (just
-  the result), **+ uses** (with everything it uses, directly or not), **+ used
-  in** (with everything that uses it) or **+ both**. Pinned results get a pin on
+- **Pin**: pick a result on the map and press **Pin** (just the result), or
+  under **Pin with** choose **+ uses** (with everything it uses, directly or
+  not), **+ used in** (with everything that uses it) or **+ both**. Pinned results get a pin on
   the map; what a pin brings along gets a dashed outline. You can also pin from
   the text: a pin appears by a result's heading when you rest on it, and
   **Keep** → **Add to my pins** on the "What does this use?" bar pins the

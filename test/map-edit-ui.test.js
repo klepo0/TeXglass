@@ -56,10 +56,10 @@ test('the dependency map can be edited, pinned and locked', { skip: !chromium &&
     await page.mouse.move(b0.x + 30, b0.y + 70, { steps: 4 });
     await page.mouse.move(b0.x + 40, b0.y + 130, { steps: 4 });
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(600); // the map is drawn again after the drag
     const b1 = await box('Lemma 1');
     assert.ok(b1.y - b0.y > 100, `moved down (${b0.y} → ${b1.y})`);
-    assert.equal(await page.locator('.insight-dialog .dep-detail').innerText().then((s) => /No result picked/.test(s)), true, 'a drag picks nothing');
+    assert.equal(await page.locator('.insight-dialog .dep-detail').innerText().then((s) => /Pick a result/.test(s)), true, 'a drag picks nothing');
     assert.ok(await page.locator('.insight-dialog [data-reset-layout]').count(), 'Reset layout is offered');
 
     // Pick Theorem 1 and pin it with what it uses.

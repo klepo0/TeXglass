@@ -786,6 +786,9 @@
           onResult(message) { showToast(key, message); toast.querySelector('select')?.focus({ preventScroll: true }); },
         }));
       } else dest.remove();
+      // over the larger map (a modal dialog sits above the page) when it is open
+      const host = doc.querySelector('dialog[open]') || doc.body;
+      if (toast.parentNode !== host) host.appendChild(toast);
       toast.hidden = false;
       toastShownAt = Date.now();
       armToast();

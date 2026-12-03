@@ -75,7 +75,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 
 ### Understand
 
-- **Dependency map** of which results each theorem uses, read from the paper's own references; double-click a result to jump to it.
+- **Dependency map** of which results each theorem uses, read from the paper's own references; tap a result to see what it uses and where it is used, then **Read result** (Back returns to the map).
 - **What does this use?** shows direct links or all levels, and lets you expand individual branches.
 - **Search by structure**: every result that uses a lemma, an assumption or an equation, and not another ("Theorem 1 but not Assumption A").
 - **Hypothesis checker**: a cited lemma's hypotheses split out, each with a box to tick.
