@@ -1,7 +1,10 @@
 /*
- * The reader's library: papers saved for offline reading.
+ * The reader's library: bookmarked papers and papers saved for offline reading.
+ * The two are separate: a bookmark is a line on a list that follows the reader
+ * to their other devices (with tags of their own); an offline copy is the whole
+ * paper, kept on one device. A paper can be either, both or neither.
  *
- * A saved paper is kept whole on this device, in IndexedDB (database
+ * An offline copy is kept whole on this device, in IndexedDB (database
  * "texglass-library", store "papers"): its LaTeX source with \input files
  * already inlined, its figures as Blobs, and where it came from, so it opens
  * with no connection, figures and all.
@@ -11,16 +14,17 @@
  * The key is the paper's notes key (src/notes-sync.js paperKey): "arxiv:<id>",
  * "github:<owner>/<repo>/<path>" or "tex:<name>#<hash>".
  *
- * The list of saved papers (not their contents) can follow the reader to their
- * other devices through the notes gist. It rides there as one more record, under
- * the key "library", whose "notes" are the saved papers:
+ * The bookmarks follow the reader to their other devices through the notes
+ * gist. They ride there as one more record, under the key "library", whose
+ * "notes" are the bookmarked papers:
  *
- *   { id: "<paper key>", kind: "saved", anchor: { title, arxiv?, gh? }, created, updated }
+ *   { id: "<paper key>", kind: "saved", anchor: { title, arxiv?, gh?, tags? }, created, updated }
  *
- * so it merges like notes do: a paper saved on two devices is saved once, and a
- * paper removed on one device is removed from the list everywhere (each device
- * keeps or drops its own copy). A paper saved on another device shows in the
- * list with a Download button when it came from arXiv or GitHub.
+ * so they merge like notes do: a paper bookmarked on two devices is bookmarked
+ * once, and a bookmark removed on one device is removed everywhere; the latest
+ * change to a bookmark's tags wins. (Before bookmarks and offline copies were
+ * separate, this list was "the saved papers": every paper saved offline was on
+ * it, so those papers are bookmarks now and keep their offline copies.)
  *
  * Works in browsers; the list functions also in Node (tests).
  */
@@ -38,25 +42,44 @@
 
   /** An empty list record (shaped like a paper's notes record, see notes-sync.js). */
   function emptyList() {
-    return { paper: LIST_KEY, title: 'Saved papers', notes: [], deleted: {}, progress: {} };
+    return { paper: LIST_KEY, title: 'Bookmarks', notes: [], deleted: {}, progress: {} };
   }
 
   const isEntry = (n) => n && typeof n.id === 'string' && n.kind === 'saved' && n.anchor && typeof n.anchor === 'object';
 
-  /** What the list keeps of a saved paper: enough to show it and download it again. */
+  /**
+   * Tags as the list keeps them: trimmed, inner spaces squeezed, at most 40
+   * characters each and 20 in all, the same tag (ignoring case) once.
+   */
+  function cleanTags(tags) {
+    const out = [];
+    const seen = new Set();
+    for (const t of Array.isArray(tags) ? tags : []) {
+      const s = String(t == null ? '' : t).replace(/[\s,]+/g, ' ').trim().slice(0, 40);
+      if (!s || seen.has(s.toLowerCase())) continue;
+      seen.add(s.toLowerCase());
+      out.push(s);
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+
+  /** What the list keeps of a bookmarked paper: enough to show it and open it again. */
   function anchorOf(info) {
     const a = { title: String((info && info.title) || '').slice(0, 300) };
     if (info && info.arxiv) a.arxiv = String(info.arxiv);
     if (info && info.gh && typeof info.gh === 'string') a.gh = info.gh;
+    const tags = cleanTags(info && info.tags);
+    if (tags.length) a.tags = tags;
     return a;
   }
 
-  /** The list with this paper on it ({ key, title, arxiv?, gh? }). */
+  /** The list with this paper bookmarked ({ key, title, arxiv?, gh?, tags? }); tags left out keep the ones it has. */
   function addEntry(list, info, now) {
     const t = (now || new Date()).toISOString();
     const r = Object.assign(emptyList(), list || {});
     const had = (r.notes || []).find((n) => n.id === info.key);
-    const anchor = anchorOf(info);
+    const anchor = anchorOf(info.tags === undefined && had && had.anchor ? Object.assign({}, info, { tags: had.anchor.tags }) : info);
     if (had && JSON.stringify(had.anchor) === JSON.stringify(anchor)) return r;
     const notes = (r.notes || []).filter((n) => n.id !== info.key);
     notes.push({ id: info.key, kind: 'saved', anchor, created: (had && had.created) || t, updated: t });
@@ -76,11 +99,64 @@
     });
   }
 
-  /** The papers on the list, most recently saved first: [{ key, title, arxiv?, gh?, saved }]. */
+  /** Is this paper bookmarked? */
+  function has(list, key) {
+    return ((list && list.notes) || []).some((n) => isEntry(n) && n.id === key);
+  }
+
+  /** The list with this bookmark's tags replaced (no bookmark: unchanged). */
+  function setTags(list, key, tags, now) {
+    const r = Object.assign(emptyList(), list || {});
+    const had = (r.notes || []).find((n) => isEntry(n) && n.id === key);
+    if (!had) return r;
+    const clean = cleanTags(tags);
+    if (JSON.stringify(clean) === JSON.stringify(had.anchor.tags || [])) return r;
+    const anchor = Object.assign({}, had.anchor);
+    if (clean.length) anchor.tags = clean;
+    else delete anchor.tags;
+    const t = (now || new Date()).toISOString();
+    return Object.assign(r, { notes: r.notes.map((n) => (n === had ? Object.assign({}, n, { anchor, updated: t }) : n)) });
+  }
+
+  /** The bookmarked papers, most recently bookmarked first: [{ key, title, arxiv?, gh?, tags, saved }]. */
   function entries(list) {
     return ((list && list.notes) || []).filter(isEntry)
-      .map((n) => Object.assign({ key: n.id, saved: n.created }, n.anchor))
+      .map((n) => Object.assign({ key: n.id, saved: n.created }, n.anchor, { tags: cleanTags(n.anchor.tags) }))
       .sort((a, b) => (Date.parse(b.saved) || 0) - (Date.parse(a.saved) || 0));
+  }
+
+  /** Every tag on the list with how many bookmarks have it, A–Z: [{ tag, count }]. */
+  function allTags(list) {
+    const by = new Map();
+    for (const e of entries(list)) {
+      for (const t of e.tags) {
+        const k = t.toLowerCase();
+        const had = by.get(k);
+        if (had) had.count++;
+        else by.set(k, { tag: t, count: 1 });
+      }
+    }
+    return [...by.values()].sort((a, b) => a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' }));
+  }
+
+  /** Does this row (anything with tags) carry this tag, ignoring case? */
+  const hasTag = (row, tag) => ((row && row.tags) || []).some((t) => t.toLowerCase() === String(tag).toLowerCase());
+
+  /**
+   * Bookmarks and offline copies were one thing before ("saved papers"): every
+   * offline copy was on the list. Bookmark the offline copies on this device that
+   * are not on the list and were not taken off it, so none goes missing from the
+   * list. `here`: the offline records ({ key, title, arxiv?, gh? }).
+   */
+  function migrate(list, here, now) {
+    let r = Object.assign(emptyList(), list || {});
+    for (const rec of here || []) {
+      if (!rec || !rec.key || has(r, rec.key) || (r.deleted && r.deleted[rec.key])) continue;
+      r = addEntry(r, rec, now);
+      const e = r.notes.find((n) => n.id === rec.key);
+      if (e && rec.saved) e.created = rec.saved;
+    }
+    return r;
   }
 
   // --- naming and sizing -------------------------------------------------------------------
@@ -181,5 +257,5 @@
     };
   }
 
-  return { LIST_KEY, emptyList, addEntry, removeEntry, entries, plainTitle, sizeOf, formatSize, open };
+  return { LIST_KEY, emptyList, cleanTags, addEntry, removeEntry, has, setTags, entries, allTags, hasTag, migrate, plainTitle, sizeOf, formatSize, open };
 });

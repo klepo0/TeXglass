@@ -248,6 +248,12 @@ test('the side panel has Contents, Map and Notation tabs, in that order, and a d
     tabs = await tabsAt();
     assert.equal(new Set(tabs.map((b) => b.top)).size, 3, 'narrow: stacked');
     assert.ok(tabs.every((b) => b.inside), 'every tab is inside the panel');
+    // Tabs switched off in Settings: the one left fits a row again at the same width.
+    await page.evaluate(() => window.side.setTabs({ deps: false, notation: false, pins: false }));
+    assert.equal(await page.evaluate(() => document.querySelector('.side-tabs').classList.contains('side-tabs-stacked')), false, 'one tab left: not stacked');
+    await page.evaluate(() => window.side.setTabs({ deps: true, notation: true, pins: true }));
+    tabs = await tabsAt();
+    assert.equal(new Set(tabs.map((b) => b.top)).size, 3, 'back on: stacked again');
     // The tabs stay at the top while the panel scrolls, stacked or not, on either side.
     await page.evaluate(() => {
       document.getElementById('toc-list').innerHTML = Array.from({ length: 120 }, (_, i) => `<li><a href="#">${i + 1} Section</a></li>`).join('');
@@ -275,7 +281,7 @@ test('the side panel has Contents, Map and Notation tabs, in that order, and a d
     assert.equal(await page.locator('#toc-list').isHidden(), true);
     await page.click('[data-side-tab="toc"]');
     await page.dblclick('.side-resizer');
-    assert.equal(await width(), 280);
+    assert.equal(await width(), 300);
   } finally {
     await browser.close();
   }

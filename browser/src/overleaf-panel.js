@@ -66,6 +66,7 @@
   // show it: that scroll must not drag the preview away from what was clicked.
   let quietUntil = 0;
   let lastToc = [];
+  let lastLabels = null; // the \label keys, for Go to
   let cursor = -1;
   let insight = null; // notation on hover, notation index, dependency map (src/insight.js)
   let picker = null; // Show only these: where "What does this use?" shows (src/pick.js)
@@ -167,6 +168,7 @@
         patch(result.blocks.length ? result.blocks : ['<p class="empty-doc">This file is empty.</p>']);
         applyFolds();
         lastToc = result.toc || [];
+        lastLabels = result.labels || null;
         updateToc();
         if (insight) insight.invalidate(); // read the page again when next needed
         if (picker) picker.refresh(); // the same view, on the new page
@@ -503,6 +505,8 @@
     // A plain click on a formula copies it (copytex.js); Ctrl/Cmd+click or a double-click goes to its source.
     const mod = e.ctrlKey || e.metaKey;
     if (!mod && e.target.closest('.math[data-tex]')) return;
+    if (!mod && copier && copier.labelAt(e.target)) return; // a theorem's name copies its \label instead
+
     if (!mod && String(window.getSelection())) return;
     jumpToSource(e);
   });
@@ -540,8 +544,9 @@
     target.classList.add('flash');
   }
 
-  // Click a formula to copy its LaTeX; the delay lets a double-click (go to the source) cancel it.
-  const copier = window.TeXglassCopyTex ? TeXglassCopyTex.attach({ roots: [preview, popover], delay: 250 }) : null;
+  // Click a formula to copy its LaTeX, or a theorem's name to copy its \label; the delay lets a
+  // double-click (go to the source) cancel it.
+  const copier = window.TeXglassCopyTex ? TeXglassCopyTex.attach({ roots: [preview, popover], delay: 250, labels: true }) : null;
 
   // Settings (src/features.js): the same choices as the extension's viewer (same storage).
   const Features = window.TeXglassFeatures || null;
@@ -772,6 +777,13 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && narrow.matches && tocWanted) { tocWanted = false; showToc(); }
   });
+  // The X in the panel's head closes it, like the toolbar button; that button opens it again.
+  $('toc-close').addEventListener('click', () => {
+    tocWanted = false;
+    if (!narrow.matches) store.set('texglass:overleaf-toc', 'off');
+    showToc();
+    tocToggle.focus({ preventScroll: true });
+  });
   window.addEventListener('resize', showToc);
 
   // The contents go on the left of the document, or on the right.
@@ -904,6 +916,7 @@
       scroller: pane,
       reveal,
       onJump: () => { hold(); hidePopover(); },
+      labels: () => lastLabels, // Go to by \label key
       // Uses tab: pick a result, see what it uses and what uses it, or show only one side
       onFocus: (el, o) => { if (insight) insight.focus(el, (o && o.dir) || 'both', { at: o && o.at }); },
       pinSet: (el) => (insight && insight.pinAsSet ? insight.pinAsSet(el, 'uses') : null),
@@ -959,7 +972,6 @@
 
   const handButton = $('hand-toggle');
   function setHandwritten(on, save) {
-    if (on && window.TeXglassInk && !document.querySelector('.tg-ink-filters')) document.body.insertAdjacentHTML('afterbegin', window.TeXglassInk);
     if (on) rootEl.dataset.look = 'notes';
     else delete rootEl.dataset.look;
     handButton.setAttribute('aria-pressed', String(on));
@@ -995,12 +1007,29 @@
     features = Features.read(store);
     applyFeatures();
   }
-  const settingsPanel = Features ? Features.panel({ get: () => features, set: setFeature, ids: SETTINGS }) : null;
+  // Contrast (src/contrast.js): the same step as the extension's viewer (same storage).
+  const Contrast = window.TeXglassContrast || null;
+  const contrast = Contrast ? Contrast.attach({ doc: document, level: Contrast.read(store) }) : null;
+  const settingsPanel = Features ? Features.panel({
+    get: () => features,
+    set: setFeature,
+    ids: SETTINGS,
+    contrast: contrast ? {
+      levels: Contrast.LEVELS,
+      get: () => contrast.get(),
+      set: (id) => { contrast.set(id); Contrast.write(store, id); },
+    } : null,
+  }) : null;
   if (settingsPanel) $('settings').addEventListener('click', () => settingsPanel.open());
   else $('settings').hidden = true;
   handButton.addEventListener('click', () => { if (Features) features = Features.read(store); });
   // changed in the extension's viewer or another Overleaf tab
   window.addEventListener('storage', (e) => {
+    if (contrast && e.key === Contrast.KEY) {
+      contrast.set(Contrast.read(store));
+      if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
+      return;
+    }
     if (!Features || !e.key || !Features.LIST.some((f) => Features.keyOf(f) === e.key)) return;
     features = Features.read(store);
     applyFeatures();

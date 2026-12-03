@@ -29,8 +29,9 @@ lists every feature, command, setting and shortcut.
 - **Live, as you type**, beside the editor or in place, and scrolled along
   with the editor both ways.
 - **Jump between source and preview**: Ctrl+click or double-click in the
-  preview to put the cursor on that spot of the source; **Ctrl+K J** brings
-  the spot you are editing to the preview, highlighted.
+  preview to put the cursor on that spot of the source; **Ctrl+K V** (or
+  **Ctrl+K J**) brings the spot you are editing to the preview, highlighted,
+  opening the preview first if it is closed.
 - **Documents in several files**: `\input`, `\include`, `\subfile`, `\import`
   and `\includeonly`, live across files. Previewing a chapter shows the whole
   document (from `% !TEX root`, subfiles, or the file that includes it).
@@ -49,7 +50,8 @@ lists every feature, command, setting and shortcut.
   `\tgparam[2]{p}{1}{4}` gives the preview a slider for `p`; formulas and TikZ
   pictures that use `\p` or `\tgvalue{p}` are redrawn as you drag. The PDF
   shows the start value.
-- **Click a formula** to copy its LaTeX.
+- **Click a formula** to copy its LaTeX, or a **theorem's name** (also in a
+  hover preview) to copy its `\label`.
 - **Export to HTML** (one standalone page that works offline), **Export to
   EPUB** (an e-book) and **Print / Save as PDF**, laid out like a paper.
 - **texglass.sty** (optional): `\tgdefine`, `\tguses`, `\tgstep` and friends
@@ -114,6 +116,8 @@ lists every feature, command, setting and shortcut.
 ## Looks
 
 - **Light and dark**, following VS Code's theme or chosen by hand.
+- **Contrast** from softer to higher (`texglass.contrast`, or the slider in the
+  preview's Settings), in light, dark and the handwritten look.
 - **Handwritten notes look**: the document as notes in ink on squared paper,
   or chalk on a board in dark mode, with a choice of paper, hand and pen.
 - **Zoom**, and drag the edge of the text to make the column **wider or

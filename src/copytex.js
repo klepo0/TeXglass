@@ -12,6 +12,7 @@
  *     roots: [preview, popover],          // where formulas can be clicked
  *     write(text) { ... },                // optional; defaults to the clipboard
  *     delay: 0,                           // ms to wait for a second click
+ *     labels: false,                      // also: a click on a theorem's name copies its \label key
  *   });
  *   copier.setEnabled(false);             // e.g. while clicks edit the page
  */
@@ -24,6 +25,21 @@
     if (target.closest('a, button, input, textarea, .fold-toggle')) return null;
     const el = target.closest('.math[data-tex]');
     return el && el.dataset.tex ? el : null;
+  }
+
+  /**
+   * The theorem name ("Theorem 2.1", or the head of a hypotheses preview) a
+   * click on `target` should copy the \label of, as { el, text }, or null.
+   * Results from a cited paper (inside .cite-note) have that paper's labels, so not those.
+   */
+  function labelAt(target) {
+    if (!target || !target.closest) return null;
+    if (target.closest('a, button, input, textarea, .fold-toggle, .cite-note')) return null;
+    const name = target.closest('.thm-name, .hyp-title');
+    if (!name) return null;
+    const owner = name.closest(name.classList.contains('hyp-title') ? '.hyp-view' : '.theorem');
+    const text = owner && owner.dataset.label;
+    return text ? { el: name, text } : null;
   }
 
   /** Copy text with the async clipboard API, or with a hidden textarea where that is missing or refused. */
@@ -53,12 +69,16 @@
     const roots = (opts.roots || [opts.root]).filter(Boolean);
     const write = opts.write || writeClipboard;
     const delay = opts.delay || 0;
+    const labels = !!opts.labels;
     let enabled = opts.enabled !== false;
     let pending = null;
     let toast = null;
     let toastTimer = 0;
 
-    const setClass = () => roots.forEach((r) => r.classList.toggle('math-copyable', enabled));
+    const setClass = () => roots.forEach((r) => {
+      r.classList.toggle('math-copyable', enabled);
+      r.classList.toggle('label-copyable', enabled && labels);
+    });
     setClass();
 
     function showToast(x, y, text, failed) {
@@ -83,15 +103,24 @@
       toastTimer = setTimeout(() => { toast.classList.remove('show'); toast.hidden = true; }, 1200);
     }
 
-    function copy(el, x, y) {
+    /** What a click on `target` copies: { el, text, done } or null. */
+    function copyAt(target) {
+      const el = formulaAt(target);
+      if (el) return { el, text: el.dataset.tex, done: 'Copied LaTeX' };
+      const l = labels ? labelAt(target) : null;
+      return l ? { el: l.el, text: l.text, done: 'Copied label ' + l.text } : null;
+    }
+
+    function copy(what, x, y) {
+      const el = what.el;
       el.classList.remove('copied');
       void el.offsetWidth;
       el.classList.add('copied');
       setTimeout(() => el.classList.remove('copied'), 700);
       Promise.resolve()
-        .then(() => write(el.dataset.tex))
+        .then(() => write(what.text))
         .then(
-          () => showToast(x, y, 'Copied LaTeX'),
+          () => showToast(x, y, what.done),
           () => showToast(x, y, 'Could not copy', true)
         );
     }
@@ -103,7 +132,7 @@
         pending = null;
         return;
       }
-      const el = formulaAt(e.target);
+      const el = copyAt(e.target);
       if (!el) return;
       // A press here and a release elsewhere is the reader selecting text.
       if (!down || Math.abs(e.clientX - down.x) > 4 || Math.abs(e.clientY - down.y) > 4) return;
@@ -126,11 +155,14 @@
         setClass();
       },
       get enabled() { return enabled; },
+      /** The theorem name under `target` whose label a click copies here, or null. */
+      labelAt(target) { return enabled && labels ? labelAt(target) : null; },
       detach() {
         roots.forEach((r) => {
           r.removeEventListener('mousedown', onDown);
           r.removeEventListener('click', onClick);
           r.classList.remove('math-copyable');
+          r.classList.remove('label-copyable');
         });
         clearTimeout(pending);
         if (toast) toast.remove();
@@ -138,7 +170,7 @@
     };
   }
 
-  const api = { attach, formulaAt, writeClipboard };
+  const api = { attach, formulaAt, labelAt, writeClipboard };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeXglassCopyTex = api;
 })(typeof window !== 'undefined' ? window : this);

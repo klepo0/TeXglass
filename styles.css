@@ -37,76 +37,126 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #17181b;
-    --paper: #1e1f23;
-    --ink: #e6e4df;
-    --muted: #9a9aa2;
-    --rule: #34353b;
-    --accent: #8fb2f0;
-    --accent-soft: #23304a;
-    --on-accent: #10172a;
-    --thm-bg: #20242d;
-    --thm-border: #4f6894;
-    --def-border: #8a7646;
-    --def-bg: #25231d;
-    --warn: #f0a46c;
-    --missing: #ff7b7b;
-    --code-bg: #2a2b30;
-    --toolbar: #1e1f23ee;
-    --flash: #4a4320;
-    --hl-cmd: #8fb2f0;
-    --hl-env: #e0a3d8;
-    --hl-math: #8fd6a8;
-    --hl-math-bg: rgba(143, 214, 168, 0.08);
-    --hl-label: #f0a46c;
+    --bg: #191a1d;
+    --paper: #222327;
+    --ink: #d8d3c8;
+    --muted: #9b9994;
+    --rule: #37383d;
+    --accent: #8eaad8;
+    --accent-soft: #283244;
+    --on-accent: #13161f;
+    --thm-bg: #262930;
+    --thm-border: #4c5f84;
+    --def-border: #7d6d47;
+    --def-bg: #292721;
+    --warn: #dda27a;
+    --missing: #ec8c86;
+    --code-bg: #2c2d32;
+    --toolbar: #222327ee;
+    --flash: #4a4426;
+    --hl-cmd: #8eaad8;
+    --hl-env: #d2a5cc;
+    --hl-math: #92c9a5;
+    --hl-math-bg: rgba(146, 201, 165, 0.07);
+    --hl-label: #dda27a;
     --hl-comment: #7d7d85;
     --hl-punct: #8a8a92;
-    --hl-align: #ff8a80;
-    --rp-skimmed: #e0b057;
+    --hl-align: #ec8c86;
+    --rp-skimmed: #d3ab62;
     --rp-skimmed-bg: #3a3020;
-    --rp-read: #7fb0ec;
+    --rp-read: #85a9d8;
     --rp-read-bg: #1f3048;
-    --rp-understood: #74c995;
+    --rp-understood: #80bf98;
     --rp-understood-bg: #1d3a2a;
-    --rp-q: #ff8a80;
+    --rp-q: #ec8c86;
+    /* softer xcolor names for TikZ and \color in maths (src/tikz.js, below) */
+    --tg-red: #e8837c; --tg-green: #86c18f; --tg-blue: #8aa9e0; --tg-cyan: #7cc4cf; --tg-magenta: #d68ac4;
+    --tg-yellow: #d9c06a; --tg-orange: #e0a066; --tg-violet: #ad97dc; --tg-purple: #c08fd4; --tg-brown: #c09a7c;
+    --tg-pink: #e59ab6; --tg-teal: #6fbcb3; --tg-olive: #b5b36c; --tg-lime: #a8cf7a;
+    /* highlights: less glow on a dark page */
+    --tg-hl-yellow: rgba(222, 186, 70, 0.3);
+    --tg-hl-green: rgba(98, 180, 122, 0.28);
+    --tg-hl-pink: rgba(222, 110, 165, 0.26);
+    --tg-hl-blue: rgba(100, 145, 220, 0.3);
+    /* white-backed figures dimmed to the page; full brightness on hover */
+    --tg-img-filter: brightness(0.82);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #17181b;
-  --paper: #1e1f23;
-  --ink: #e6e4df;
-  --muted: #9a9aa2;
-  --rule: #34353b;
-  --accent: #8fb2f0;
-  --accent-soft: #23304a;
-  --on-accent: #10172a;
-  --thm-bg: #20242d;
-  --thm-border: #4f6894;
-  --def-border: #8a7646;
-  --def-bg: #25231d;
-  --warn: #f0a46c;
-  --missing: #ff7b7b;
-  --code-bg: #2a2b30;
-  --toolbar: #1e1f23ee;
-  --flash: #4a4320;
-  --hl-cmd: #8fb2f0;
-  --hl-env: #e0a3d8;
-  --hl-math: #8fd6a8;
-  --hl-math-bg: rgba(143, 214, 168, 0.08);
-  --hl-label: #f0a46c;
+  --bg: #191a1d;
+  --paper: #222327;
+  --ink: #d8d3c8;
+  --muted: #9b9994;
+  --rule: #37383d;
+  --accent: #8eaad8;
+  --accent-soft: #283244;
+  --on-accent: #13161f;
+  --thm-bg: #262930;
+  --thm-border: #4c5f84;
+  --def-border: #7d6d47;
+  --def-bg: #292721;
+  --warn: #dda27a;
+  --missing: #ec8c86;
+  --code-bg: #2c2d32;
+  --toolbar: #222327ee;
+  --flash: #4a4426;
+  --hl-cmd: #8eaad8;
+  --hl-env: #d2a5cc;
+  --hl-math: #92c9a5;
+  --hl-math-bg: rgba(146, 201, 165, 0.07);
+  --hl-label: #dda27a;
   --hl-comment: #7d7d85;
   --hl-punct: #8a8a92;
-  --hl-align: #ff8a80;
-  --rp-skimmed: #e0b057;
+  --hl-align: #ec8c86;
+  --rp-skimmed: #d3ab62;
   --rp-skimmed-bg: #3a3020;
-  --rp-read: #7fb0ec;
+  --rp-read: #85a9d8;
   --rp-read-bg: #1f3048;
-  --rp-understood: #74c995;
+  --rp-understood: #80bf98;
   --rp-understood-bg: #1d3a2a;
-  --rp-q: #ff8a80;
+  --rp-q: #ec8c86;
+  /* softer xcolor names for TikZ and \color in maths (src/tikz.js, below) */
+  --tg-red: #e8837c; --tg-green: #86c18f; --tg-blue: #8aa9e0; --tg-cyan: #7cc4cf; --tg-magenta: #d68ac4;
+  --tg-yellow: #d9c06a; --tg-orange: #e0a066; --tg-violet: #ad97dc; --tg-purple: #c08fd4; --tg-brown: #c09a7c;
+  --tg-pink: #e59ab6; --tg-teal: #6fbcb3; --tg-olive: #b5b36c; --tg-lime: #a8cf7a;
+  /* highlights: less glow on a dark page */
+  --tg-hl-yellow: rgba(222, 186, 70, 0.3);
+  --tg-hl-green: rgba(98, 180, 122, 0.28);
+  --tg-hl-pink: rgba(222, 110, 165, 0.26);
+  --tg-hl-blue: rgba(100, 145, 220, 0.3);
+  /* white-backed figures dimmed to the page; full brightness on hover */
+  --tg-img-filter: brightness(0.82);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   color-scheme: dark;
+}
+
+
+/* The dark theme, made for long reading: an off-black page, warm off-white text a
+   little below full contrast, and muted accents. Named colours from the paper
+   (\color{red} in maths, TikZ's red, blue, …) take the softer --tg-<name> tints
+   set above; with no tint set (the light theme) they keep their own colour. */
+.katex :is([style^="color:red;"], [style*=";color:red;"]) { color: var(--tg-red, red) !important; }
+.katex :is([style^="color:green;"], [style*=";color:green;"]) { color: var(--tg-green, green) !important; }
+.katex :is([style^="color:blue;"], [style*=";color:blue;"]) { color: var(--tg-blue, blue) !important; }
+.katex :is([style^="color:cyan;"], [style*=";color:cyan;"]) { color: var(--tg-cyan, cyan) !important; }
+.katex :is([style^="color:magenta;"], [style*=";color:magenta;"]) { color: var(--tg-magenta, magenta) !important; }
+.katex :is([style^="color:yellow;"], [style*=";color:yellow;"]) { color: var(--tg-yellow, yellow) !important; }
+.katex :is([style^="color:orange;"], [style*=";color:orange;"]) { color: var(--tg-orange, orange) !important; }
+.katex :is([style^="color:violet;"], [style*=";color:violet;"]) { color: var(--tg-violet, violet) !important; }
+.katex :is([style^="color:purple;"], [style*=";color:purple;"]) { color: var(--tg-purple, purple) !important; }
+.katex :is([style^="color:brown;"], [style*=";color:brown;"]) { color: var(--tg-brown, brown) !important; }
+.katex :is([style^="color:pink;"], [style*=";color:pink;"]) { color: var(--tg-pink, pink) !important; }
+.katex :is([style^="color:teal;"], [style*=";color:teal;"]) { color: var(--tg-teal, teal) !important; }
+.katex :is([style^="color:olive;"], [style*=";color:olive;"]) { color: var(--tg-olive, olive) !important; }
+.katex :is([style^="color:lime;"], [style*=";color:lime;"]) { color: var(--tg-lime, lime) !important; }
+@media screen {
+  img.graphic { filter: var(--tg-img-filter, none); transition: filter 0.2s; }
+  img.graphic:hover { filter: none; }
 }
 
 * { box-sizing: border-box; }
@@ -322,6 +372,14 @@ body {
 .feature-label { font-weight: 500; }
 .feature-hint { font-size: 12.5px; color: var(--muted); }
 .feature-blocked .feature-label, .feature-blocked .feature-hint { opacity: 0.55; }
+.features-contrast .contrast-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-top: 2px; }
+.features-contrast .contrast-value { font-size: 13px; color: var(--muted); }
+.features-contrast .contrast-control { display: flex; align-items: center; gap: 10px; margin: 4px 0 2px; font-size: 12.5px; color: var(--muted); }
+.features-contrast input[type="range"] { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.features-contrast .feature-hint { margin: 2px 0 6px; }
+.features-contrast .contrast-reset { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.features-contrast .contrast-reset:hover { border-color: var(--muted); }
+.features-contrast .contrast-reset[hidden] { display: none; }
 .features-foot { display: flex; justify-content: space-between; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--rule); }
 .features-foot button {
   font: inherit; font-size: 13.5px; padding: 5px 14px; border-radius: 6px;
@@ -490,6 +548,42 @@ img.graphic { max-width: 100%; height: auto; }
 .library-download { color: var(--accent); border-color: var(--accent); }
 .library-foot { margin: 0; padding: 8px 20px 14px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--muted); }
 .library-foot:empty { display: none; }
+/* bookmarks: All / Bookmarked / Offline here, tags (app.js renderLibrary, renderTagEditor) */
+.library-kinds { display: flex; gap: 0; margin: 0 20px 8px; }
+.library-kinds[hidden], .library-tagbar[hidden] { display: none; }
+.library-kinds button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--muted); cursor: pointer; }
+.library-kinds button + button { border-left: 0; }
+.library-kinds button:first-child { border-radius: 6px 0 0 6px; }
+.library-kinds button:last-child { border-radius: 0 6px 6px 0; }
+.library-kinds button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); }
+.library-tagbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 20px 8px; font-size: 13px; color: var(--muted); }
+.tag-chip { display: inline-flex; align-items: center; gap: 2px; font: inherit; font-size: 12.5px; line-height: 1.5; padding: 0 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); color: var(--ink); }
+button.tag-chip { cursor: pointer; }
+.tag-count { margin-left: 4px; font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.tag-filter:hover { border-color: var(--accent); }
+.tag-filter[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+.tag-chip-remove { font: inherit; padding: 0 2px; margin-right: -4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.tag-chip-remove:hover { color: var(--ink); }
+.tag-editor { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tag-input { flex: 1; min-width: 9em; font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.library-item { flex-wrap: wrap; }
+.library-actions { display: flex; gap: 6px; align-items: center; flex: none; }
+.library-bookmark { display: inline-flex; align-items: center; padding: 3px 6px; }
+.library-bookmark svg { width: 16px; height: 16px; }
+.library-bookmark[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.library-bookmark[aria-pressed="true"] .bookmark-mark { fill: currentColor; }
+.library-tags { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; }
+.library-tags > .tag-editor { flex: 1; }
+.library-tags .link-button { font-size: 12.5px; }
+.bookmark-pop { position: fixed; z-index: 60; width: min(320px, calc(100vw - 16px)); box-sizing: border-box; padding: 12px 14px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); font-size: 14px; }
+.bookmark-pop[hidden] { display: none; }
+.bookmark-pop-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.bookmark-pop-head .link-button { font-size: 13px; }
+.bookmark-pop-title { margin: 4px 0 10px; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bookmark-pop-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; }
+.bookmark-pop-foot .link-button { font-size: 13px; }
+.bookmark-pop-foot button.primary { font: inherit; font-size: 13px; padding: 4px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+.bookmark-pop-foot .link-button:disabled { color: var(--muted); text-decoration: none; cursor: default; }
 @media (max-width: 760px) {
   .library-item { padding: 10px 4px; }
   .library-action { min-height: 40px; padding: 6px 12px; font-size: 14px; }
@@ -521,8 +615,9 @@ img.graphic { max-width: 100%; height: auto; }
 .pane { flex: 1; min-width: 0; overflow: auto; position: relative; }
 
 /* Table of contents sidebar (Preview and Edit) */
+/* 300px by default: room for the four tabs and the head's two buttons on one row */
 .toc-pane {
-  flex: 0 0 var(--side-width, 280px);
+  flex: 0 0 var(--side-width, 300px);
   position: relative;
   overflow: auto;
   padding: 20px 10px 32px 16px;
@@ -576,7 +671,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 body.side-resizing iframe { pointer-events: none; }
 .toc-pane-title { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .toc-pane-head .toc-pane-title { margin: 0; }
-.toc-side {
+.toc-side, .toc-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -589,8 +684,11 @@ body.side-resizing iframe { pointer-events: none; }
   color: var(--muted);
   cursor: pointer;
 }
-.toc-side:hover { color: var(--ink); border-color: var(--rule); background: var(--paper); }
-.toc-side svg { width: 15px; height: 15px; }
+.toc-side:hover, .toc-close:hover { color: var(--ink); border-color: var(--rule); background: var(--paper); }
+.toc-side svg, .toc-close svg { width: 15px; height: 15px; }
+/* the side panel's close button: the last thing in its head row */
+.toc-close { margin-left: -6px; }
+.toc-side, .toc-close { flex: none; width: 22px; }
 body.toc-right .toc-side svg { transform: scaleX(-1); }
 
 /* Zoom: − 100% + in the toolbar, and a small floating one in the VS Code preview. */
@@ -803,12 +901,18 @@ body.text-resizing #preview { transition: none; }
 }
 
 /* Long documents have tens of thousands of blocks. Let the browser skip the
-   layout and painting of the ones that are off screen; the size they had last
-   time they were shown is remembered, so the scrollbar settles as you read. */
+   layout and painting of the ones that are off screen. Each block is measured
+   once in idle moments (src/blockheights.js) and stands in at that height, so
+   the page keeps its length and a dragged scrollbar stays under the pointer;
+   120px is only the guess until then. */
 #preview > .src-block {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
 }
+/* While measured: laid out as on screen (content-visibility: auto still contains it). */
+#preview > .src-block.tg-measuring { content-visibility: visible; contain: layout style paint; }
+/* While its scrollbar is dragged, the document keeps its length (src/blockheights.js). */
+#preview.tg-frozen { box-sizing: border-box; height: var(--tg-frozen-h); min-height: 0; max-height: none; overflow-y: clip; }
 
 .document p { margin: 0 0 0.9em; }
 .document a { color: var(--accent); text-decoration: none; }
@@ -867,6 +971,22 @@ body.text-resizing #preview { transition: none; }
 /* Math */
 .math-display { margin: 0.8em 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
 .math-display .katex-display { margin: 0; }
+/* A formula wider than the column scrolls sideways, but its scrollbar stays
+   hidden until the pointer is over the formula (or it has keyboard focus; src/widemath.js
+   lets Tab reach a formula that overflows):
+   the bar keeps its space, only its colours fade, so nothing moves on hover.
+   On touch screens there is no bar at all; a swipe still scrolls. */
+.math-display { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.math-display:hover, .math-display:focus-within { scrollbar-color: color-mix(in srgb, currentColor 35%, transparent) transparent; }
+.math-display:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.math-display::-webkit-scrollbar { height: 8px; }
+.math-display::-webkit-scrollbar-track { background: transparent; }
+.math-display::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+.math-display:hover::-webkit-scrollbar-thumb, .math-display:focus-within::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 35%, transparent); }
+@media (hover: none) {
+  .math-display { scrollbar-width: none; }
+  .math-display::-webkit-scrollbar { display: none; }
+}
 /* KaTeX puts an equation number at the right edge of the box (position:
    absolute), so in a box narrower than the formula, such as the hover popover
    or a narrow pane, it is drawn over the formula. Lay the number out beside the
@@ -1218,6 +1338,10 @@ body.text-resizing #preview { transition: none; }
 .math-copyable .math[data-tex] { cursor: copy; border-radius: 4px; transition: background-color 0.15s; }
 .math-copyable .math[data-tex]:hover { background: var(--accent-soft); }
 .math-copyable .math[data-tex].copied { animation: flash 0.7s ease-out; }
+/* …and, in VS Code and Overleaf, a theorem's name to copy its \label. */
+.label-copyable .theorem[data-label] .thm-name, .label-copyable .hyp-view[data-label] .hyp-title { cursor: copy; border-radius: 4px; transition: background-color 0.15s; }
+.label-copyable .theorem[data-label] .thm-name:hover, .label-copyable .hyp-view[data-label] .hyp-title:hover { background: var(--accent-soft); }
+.label-copyable .thm-name.copied, .label-copyable .hyp-title.copied { animation: flash 0.7s ease-out; }
 .copy-toast {
   position: fixed;
   z-index: 30;
@@ -1287,6 +1411,7 @@ body.text-resizing #preview { transition: none; }
 .tikz-node.tikz-multi { white-space: normal; text-align: center; }
 .tikz-node.tikz-under { z-index: -1; line-height: 0; }
 .tikz-node img.graphic { max-width: none; }
+.tg-math-figure img.graphic { max-width: none; vertical-align: baseline; }
 .tikz-note { display: block; font-size: 0.75em; color: var(--muted); margin-top: 0.3em; }
 .tikz-fallback { text-align: left; display: inline-block; max-width: 100%; }
 .tikz-fallback pre { font-size: 0.8em; max-height: 16em; overflow: auto; margin: 0.4em 0 0; }
@@ -1509,6 +1634,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
 }
 .goto-list li[aria-selected="true"] { background: var(--accent-soft); }
 .goto-name { flex: none; font-weight: 600; }
+.goto-key { flex: none; font-size: 0.85em; color: var(--muted); }
 .goto-title { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .goto-rel { flex: none; margin-left: auto; padding-left: 8px; font-size: 0.9em; color: var(--muted); }
 .goto-list li.goto-empty { color: var(--muted); cursor: default; white-space: normal; }
@@ -1579,6 +1705,22 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
     --accent: #000 !important;
     --missing: #c62828 !important;
     --code-bg: transparent !important;
+    /* the paper's own colours and undimmed figures, even from the dark theme */
+    --tg-red: initial !important;
+    --tg-green: initial !important;
+    --tg-blue: initial !important;
+    --tg-cyan: initial !important;
+    --tg-magenta: initial !important;
+    --tg-yellow: initial !important;
+    --tg-orange: initial !important;
+    --tg-violet: initial !important;
+    --tg-purple: initial !important;
+    --tg-brown: initial !important;
+    --tg-pink: initial !important;
+    --tg-teal: initial !important;
+    --tg-olive: initial !important;
+    --tg-lime: initial !important;
+    --tg-img-filter: none !important;
     color-scheme: light !important;
   }
 
@@ -1588,7 +1730,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   .texglass-status, .copy-toast, .theme-toggle, .inline-hint, .fn-back, .no-print { display: none !important; }
 
   /* The margin column is laid out for the screen: notes float beside the text instead. */
-  .tg-margin, .tg-hlbar, .tg-note-pad, .tg-note-dock, .tg-drop-line { display: none !important; }
+  .tg-margin, .tg-hlbar, .tg-askai, .tg-note-pad, .tg-note-dock, .tg-drop-line { display: none !important; }
   #preview.tg-with-margin { max-width: none !important; padding: 0 !important; }
   .tg-with-margin .mnote > .mnote-body { display: block !important; }
   .tg-with-margin .mnote::before { content: none !important; }
@@ -1668,8 +1810,8 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
 
 /* todonotes \todo{…}: an inline author's note */
 .todo { font-size: 0.8em; background: #fff3b0; color: #5a4a00; border-radius: 3px; padding: 0 0.3em; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .todo { background: #4a4010; color: #f4e6a6; } }
-:root[data-theme="dark"] .todo { background: #4a4010; color: #f4e6a6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .todo { background: #3f3819; color: #e3d6a2; } }
+:root[data-theme="dark"] .todo { background: #3f3819; color: #e3d6a2; }
 
 /* ulem underlines and strike-outs */
 u.uuline { text-decoration-style: double; }
@@ -1691,6 +1833,19 @@ s.xout { text-decoration-thickness: 0.15em; }
 ::highlight(tg-hl-pink) { background-color: rgba(255, 95, 170, 0.3); }
 ::highlight(tg-hl-blue) { background-color: rgba(70, 150, 255, 0.3); }
 ::highlight(tg-hl-focus) { background-color: rgba(255, 140, 0, 0.45); }
+/* the dark theme: the same colours with less glow (as --tg-hl-* there) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) ::highlight(tg-hl-yellow) { background-color: rgba(222, 186, 70, 0.3); }
+  :root:not([data-theme="light"]) ::highlight(tg-hl-green) { background-color: rgba(98, 180, 122, 0.28); }
+  :root:not([data-theme="light"]) ::highlight(tg-hl-pink) { background-color: rgba(222, 110, 165, 0.26); }
+  :root:not([data-theme="light"]) ::highlight(tg-hl-blue) { background-color: rgba(100, 145, 220, 0.3); }
+  :root:not([data-theme="light"]) ::highlight(tg-hl-focus) { background-color: rgba(230, 140, 40, 0.34); }
+}
+:root[data-theme="dark"] ::highlight(tg-hl-yellow) { background-color: rgba(222, 186, 70, 0.3); }
+:root[data-theme="dark"] ::highlight(tg-hl-green) { background-color: rgba(98, 180, 122, 0.28); }
+:root[data-theme="dark"] ::highlight(tg-hl-pink) { background-color: rgba(222, 110, 165, 0.26); }
+:root[data-theme="dark"] ::highlight(tg-hl-blue) { background-color: rgba(100, 145, 220, 0.3); }
+:root[data-theme="dark"] ::highlight(tg-hl-focus) { background-color: rgba(230, 140, 40, 0.34); }
 
 /* Without the viewer's script (exported HTML, print): notes float right of the text. */
 .mnote-body {
@@ -1708,8 +1863,8 @@ s.xout { text-decoration-thickness: 0.15em; }
 .mnote-todo > .mnote-body {
   padding: 0.25em 0.45em;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--note-c, orange) 28%, var(--paper));
-  border-left: 3px solid var(--note-c, orange);
+  background: color-mix(in srgb, var(--note-c, var(--tg-orange, orange)) 28%, var(--paper));
+  border-left: 3px solid var(--note-c, var(--tg-orange, orange));
 }
 
 /* With it, the text makes room for a margin column and the notes go there. */
@@ -1727,7 +1882,7 @@ s.xout { text-decoration-thickness: 0.15em; }
   margin: 0 0.1em;
   border-radius: 50%;
   vertical-align: 0.4em;
-  background: var(--note-c, orange);
+  background: var(--note-c, var(--tg-orange, orange));
 }
 
 .tg-margin {
@@ -1925,7 +2080,7 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   opacity: 0.7;
   transition: opacity 0.15s, transform 0.15s;
 }
-.tg-mdot-todo::before { background: var(--note-c, orange); opacity: 0.9; }
+.tg-mdot-todo::before { background: var(--note-c, var(--tg-orange, orange)); opacity: 0.9; }
 .tg-mdot-mine::before { background: var(--note-c, var(--tg-hl-yellow)); opacity: 1; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
 .tg-mdot-more::before { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--muted); }
 .tg-mdot:hover::before, .tg-mdot:focus-visible::before { opacity: 1; transform: scale(1.3); }
@@ -1949,8 +2104,8 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 .tg-mcard-todo {
   padding: 0.3em 0.5em;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--note-c, orange) 26%, var(--paper));
-  border-left: 3px solid var(--note-c, orange);
+  background: color-mix(in srgb, var(--note-c, var(--tg-orange, orange)) 26%, var(--paper));
+  border-left: 3px solid var(--note-c, var(--tg-orange, orange));
 }
 .tg-mcard-user {
   padding: 0.3em 0.5em;
@@ -2049,6 +2204,93 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 .tg-hlbar svg { width: 16px; height: 16px; }
 .tg-hlbar-del { display: none !important; }
 .tg-hlbar-existing .tg-hlbar-del { display: inline-flex !important; }
+/* askAI on the bar, and its panel (src/askai.js) */
+.tg-hlbar .tg-hlbar-ask {
+  height: 24px;
+  padding: 0 7px;
+  margin-left: 2px;
+  border-left: 1px solid var(--rule);
+  border-radius: 0 4px 4px 0;
+  font: 600 12px/1 system-ui, sans-serif;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.tg-askai {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 16px));
+  padding: 10px 12px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+.tg-askai[hidden] { display: none; }
+.tg-askai-sheet {
+  left: 0 !important;
+  right: 0;
+  bottom: 0;
+  top: auto !important;
+  width: 100%;
+  border-radius: 14px 14px 0 0;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+.tg-askai-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.tg-askai-status { flex: 1; color: var(--accent); font-size: 12px; }
+.tg-askai-close { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+.tg-askai-close:hover { color: var(--ink); background: var(--accent-soft); }
+.tg-askai-quote { margin-bottom: 8px; color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
+.tg-askai-qs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.tg-askai button:not(.tg-askai-close) {
+  padding: 5px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.tg-askai button:not(.tg-askai-close):hover { background: var(--accent-soft); }
+.tg-askai-qs button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tg-askai-own {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 5px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.tg-askai-own:focus { outline: none; border-color: var(--accent); }
+.tg-askai-full {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 40vh;
+  margin-top: 8px;
+  padding: 5px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 12px/1.4 ui-monospace, monospace;
+  resize: vertical;
+}
+.tg-askai-full[hidden] { display: none; }
+.tg-askai-go { display: flex; flex-wrap: wrap; gap: 6px; }
+.tg-askai-go .tg-askai-open { font-weight: 600; }
+.tg-askai-hint { margin-top: 8px; color: var(--muted); font-size: 11.5px; }
+@media (pointer: coarse) {
+  .tg-hlbar .tg-hlbar-ask { height: 32px; }
+  .tg-askai button:not(.tg-askai-close) { padding: 8px 11px; }
+}
 
 /* The note pad: drag it onto a line to write a note there. Its handle on top moves it. */
 .tg-note-dock {
@@ -2317,11 +2559,13 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 
 .tb-icon { display: none; width: 20px; height: 20px; flex: none; }
 /* Save for offline: a bookmark, filled once the paper is saved */
-#save-offline { display: inline-flex; align-items: center; gap: 5px; }
-#save-offline .tb-icon { display: block; width: 18px; height: 18px; }
-#save-offline[aria-pressed="true"] .save-offline-mark { fill: currentColor; }
-#save-offline[aria-pressed="true"] { color: var(--accent); }
-#save-offline[hidden] { display: none; }
+#save-offline, #bookmark { display: inline-flex; align-items: center; gap: 5px; }
+#save-offline .tb-icon, #bookmark .tb-icon { display: block; width: 18px; height: 18px; }
+#bookmark[aria-pressed="true"] .bookmark-mark { fill: currentColor; }
+#save-offline .save-offline-check, #save-offline[aria-pressed="true"] .save-offline-arrow { display: none; }
+#save-offline[aria-pressed="true"] .save-offline-check { display: inline; }
+#save-offline[aria-pressed="true"], #bookmark[aria-pressed="true"] { color: var(--accent); }
+#save-offline[hidden], #bookmark[hidden] { display: none; }
 #share { display: inline-flex; align-items: center; gap: 5px; }
 #share .tb-icon { display: block; width: 18px; height: 18px; }
 #share[hidden] { display: none; }
@@ -2562,13 +2806,13 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
   .toolbar button { min-height: 44px; min-width: 44px; font-size: 15px; padding: 6px 12px; }
   .toolbar .icon-button svg, .tb-icon { width: 22px; height: 22px; }
   .tb-icon { display: block; }
-  #toc-toggle .tb-label, #find .tb-label, #save-offline .tb-label, #share .tb-label { display: none; }
-  .more-compact #toc-toggle .tb-label, .more-compact #save-offline .tb-label { display: inline; }
+  #toc-toggle .tb-label, #find .tb-label, #save-offline .tb-label, #bookmark .tb-label, #share .tb-label { display: none; }
+  .more-compact #toc-toggle .tb-label, .more-compact #save-offline .tb-label, .more-compact #bookmark .tb-label { display: inline; }
   .toolbar .tb-iconic .tb-icon { width: 22px; height: 22px; }
   .toolbar .more-compact .tb-iconic .tb-icon { width: 18px; height: 18px; }
-  #save-offline .tb-icon, #share .tb-icon { width: 22px; height: 22px; }
-  .toolbar .more-compact #save-offline .tb-icon { width: 18px; height: 18px; }
-  #toc-toggle, #find, #save-offline, #share { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
+  #save-offline .tb-icon, #bookmark .tb-icon, #share .tb-icon { width: 22px; height: 22px; }
+  .toolbar .more-compact #save-offline .tb-icon, .toolbar .more-compact #bookmark .tb-icon { width: 18px; height: 18px; }
+  #toc-toggle, #find, #save-offline, #bookmark, #share { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
   .toolbar .more-button { padding: 6px 12px; font-size: 18px; line-height: 1; }
   .toolbar .more-button[data-render-warnings]::after {
     content: attr(data-render-warnings);

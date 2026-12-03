@@ -122,6 +122,9 @@
       peek() {
         return i >= n ? -1 : src.charCodeAt(i);
       },
+      rest() {
+        return src.slice(i);
+      },
       readLine() {
         const e = src.slice(i).search(/\r\n?|\n/);
         const line = e < 0 ? src.slice(i) : src.slice(i, i + e);
@@ -225,6 +228,9 @@
     const rgb = (c) => `rgb(${c.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)).join(',')})`;
     const scaleOf = (m) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
     const clipAttr = () => (gs.clip ? ` clip-path="url(#${gs.clip})"` : '');
+    // an element with a transform of its own: the clip goes on a group around it, since a
+    // clip path on the element itself would be read in its transformed coordinates
+    const clipped = (element) => (gs.clip ? `<g clip-path="url(#${gs.clip})">${element}</g>` : element);
     function paint(kind) {
       if (gs.path.length) {
         const d = pathD(gs.path);
@@ -260,7 +266,7 @@
       // glyph space -> device: font matrix, then the CTM from the current point
       const m = mul(mul([1, 0, 0, -1, 0, 0], f.matrix), [gs.ctm[0], gs.ctm[1], gs.ctm[2], gs.ctm[3], gs.cp[0], gs.cp[1]]);
       const svgM = [m[0], -m[1], m[2], -m[3], m[4], -m[5]];
-      if (visible) out.push(`<text transform="matrix(${svgM.map(f2).join(' ')})" style="font-family:${family};font-size:1px${weight}${italic};fill:${rgb(gs.color)}"${clipAttr()}>${esc(visible)}</text>`);
+      if (visible) out.push(clipped(`<text transform="matrix(${svgM.map(f2).join(' ')})" style="font-family:${family};font-size:1px${weight}${italic};fill:${rgb(gs.color)}">${esc(visible)}</text>`));
       // advance by an estimate of the width
       const w = textWidth(s, f);
       const d = dapply(f.matrix, w, 0);
@@ -395,7 +401,7 @@
         if (a && a.t === 'arr') for (const v of a.v.slice()) { os.push(v); execObj(p); }
         else if (a && a.t === 'proc') for (const v of a.v.slice()) { os.push(v); execObj(p); }
         else if (a && a.t === 'str') for (const ch of a.v) { os.push(ch.charCodeAt(0)); execObj(p); }
-        else if (a && a.t === 'dict') for (const [k, v] of [...a.m]) { os.push(name(k.replace(/^[/#]/, ''), true), v); execObj(p); }
+        else if (a && (a.t === 'dict' || a.t === 'font')) for (const [k, v] of [...entries(a)]) { os.push(name(k.replace(/^[/#]/, ''), true), v); execObj(p); }
       });
     });
     def('quit', () => { throw new Quit('quit'); });
@@ -432,9 +438,10 @@
     // arrays, strings, dictionaries
     def('array', () => { const n = num(); os.push({ t: 'arr', v: new Array(n).fill(NULL) }); });
     def('string', () => { const n = num(); os.push(str('\0'.repeat(n))); });
-    def('length', () => { const a = pop(); os.push(a.t === 'font' ? 0 : a.t === 'dict' ? a.m.size : a.t === 'name' ? a.v.length : a.v.length); });
+    def('length', () => { const a = pop(); os.push(a.t === 'font' || a.t === 'dict' ? entries(a).size : a.v.length); });
     def('get', () => {
-      const k = pop(); const a = pop();
+      const k = pop(); let a = pop();
+      if (a.t === 'font') a = { t: 'dict', m: entries(a) };
       if (a.t === 'dict') { const v = a.m.get(key(k)); if (v === undefined) throw new Error('undefined'); os.push(v); } else if (a.t === 'str') os.push(a.v.charCodeAt(k)); else os.push(a.v[k]);
     });
     def('put', () => {
@@ -452,7 +459,7 @@
     def('store', () => { const v = pop(); const k = pop(); (whereIs(k) || ds[ds.length - 1]).m.set(key(k), v); });
     def('load', () => { const k = pop(); const v = lookup(k); if (v === undefined) throw new Error('undefined'); os.push(v); });
     def('where', () => { const k = pop(); const d = whereIs(k); if (d) os.push(d, true); else os.push(false); });
-    def('known', () => { const k = pop(); const d = pop(); os.push(d.m.has(key(k))); });
+    def('known', () => { const k = pop(); const d = pop(); os.push(entries(d).has(key(k))); });
     def('undef', () => { const k = pop(); const d = pop(); d.m.delete(key(k)); });
     def('currentdict', () => os.push(ds[ds.length - 1]));
     def('countdictstack', () => os.push(ds.length));
@@ -517,7 +524,20 @@
       const i = Math.floor(h * 6); const f = h * 6 - i; const p = v * (1 - s); const q = v * (1 - f * s); const t = v * (1 - (1 - f) * s);
       gs.color = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][((i % 6) + 6) % 6];
     });
-    def('setcolor', () => { const n = os.length && typeof os[os.length - 1] === 'number' ? 1 : 0; if (n) { const g = num(); gs.color = [g, g, g]; } });
+    // as many components as the colour space has (a pattern, a dictionary, is drawn grey)
+    def('setcolor', () => {
+      const top = os[os.length - 1];
+      if (top && top.t === 'dict') { pop(); gs.color = [0.5, 0.5, 0.5]; return; }
+      const cs = gs.cs || { n: 1 };
+      const v = [];
+      while (v.length < cs.n && typeof os[os.length - 1] === 'number') v.unshift(num());
+      if (cs.cmyk && v.length === 4) gs.color = [(1 - v[0]) * (1 - v[3]), (1 - v[1]) * (1 - v[3]), (1 - v[2]) * (1 - v[3])];
+      else if (v.length === 3) gs.color = v;
+      else if (v.length) gs.color = cs.indexed ? [0, 0, 0] : [v[0], v[0], v[0]];
+    });
+    // patterns (Level 2): filled with grey
+    def('makepattern', () => { pop(); const d = pop(); os.push(d && d.t === 'dict' ? d : dict()); });
+    def('setpattern', () => { pop(); gs.color = [0.5, 0.5, 0.5]; });
     def('currentrgbcolor', () => os.push(...gs.color));
     def('currenthsbcolor', () => {
       const [r, g, b] = gs.color;
@@ -604,6 +624,16 @@
     });
     for (const n of ['flattenpath', 'strokepath', 'reversepath']) def(n, () => {});
     def('showpage', () => {});
+    // string token: the first token of a string and the rest of it (ImageMagick reads its numbers so)
+    def('token', () => {
+      const s = pop();
+      if (!s || s.t !== 'str') { os.push(false); return; }
+      const t = scan(s.v);
+      let v;
+      do v = t.next(); while (v === null);
+      if (v === undefined) { os.push(false); return; }
+      os.push(str(t.rest()), v, true);
+    });
     def('copypage', () => {});
     def('erasepage', () => {});
     // --- files and filters (image data that follows in the program itself)
@@ -676,6 +706,91 @@
         return buf.length ? buf.shift() : -1;
       } });
     };
+    /** zlib/deflate data (RFC 1950/1951) inflated at once: an array of bytes. */
+    const inflate = (src) => {
+      let pos = 0; let bit = 0; let bits = 0;
+      const out = [];
+      const need = (n) => {
+        while (bits < n) { if (pos >= src.length) throw new Error('eof'); bit |= src[pos++] << bits; bits += 8; }
+        const v = bit & ((1 << n) - 1); bit >>>= n; bits -= n; return v;
+      };
+      // a Huffman table from code lengths: counts and symbols in code order
+      const table = (lens) => {
+        const count = new Array(16).fill(0); const offs = new Array(16).fill(0);
+        for (const l of lens) count[l]++;
+        count[0] = 0;
+        for (let k = 1; k < 16; k++) offs[k] = offs[k - 1] + count[k - 1];
+        const sym = [];
+        lens.forEach((l, s) => { if (l) sym[offs[l]++] = s; });
+        return { count, sym };
+      };
+      const decode = (t) => {
+        let code = 0; let first = 0; let index = 0;
+        for (let l = 1; l < 16; l++) {
+          code |= need(1);
+          const c = t.count[l];
+          if (code - first < c) return t.sym[index + code - first];
+          index += c; first = (first + c) << 1; code <<= 1;
+        }
+        throw new Error('bad code');
+      };
+      const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+      const LE = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+      const DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+      const DE = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+      let fixed = null;
+      if ((src[0] & 15) === 8 && ((src[0] << 8) | src[1]) % 31 === 0) pos = 2; // the zlib header
+      try {
+        for (let last = 0; !last;) {
+          last = need(1);
+          const type = need(2);
+          if (type === 0) {
+            bit = 0; bits = 0;
+            const len = src[pos] | (src[pos + 1] << 8); pos += 4;
+            for (let k = 0; k < len && pos < src.length; k++) out.push(src[pos++]);
+            continue;
+          }
+          let lt; let dt;
+          if (type === 1) {
+            if (!fixed) {
+              const l = []; for (let k = 0; k < 288; k++) l.push(k < 144 ? 8 : k < 256 ? 9 : k < 280 ? 7 : 8);
+              fixed = [table(l), table(new Array(30).fill(5))];
+            }
+            [lt, dt] = fixed;
+          } else if (type === 2) {
+            const hl = need(5) + 257; const hd = need(5) + 1; const hc = need(4) + 4;
+            const ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+            const cl = new Array(19).fill(0);
+            for (let k = 0; k < hc; k++) cl[ORDER[k]] = need(3);
+            const ct = table(cl);
+            const lens = [];
+            while (lens.length < hl + hd) {
+              const s = decode(ct);
+              if (s < 16) lens.push(s);
+              else if (s === 16) { const p = lens[lens.length - 1] || 0; for (let r = 3 + need(2); r > 0; r--) lens.push(p); } else if (s === 17) { for (let r = 3 + need(3); r > 0; r--) lens.push(0); } else for (let r = 11 + need(7); r > 0; r--) lens.push(0);
+            }
+            lt = table(lens.slice(0, hl)); dt = table(lens.slice(hl, hl + hd));
+          } else throw new Error('bad block');
+          for (;;) {
+            const s = decode(lt);
+            if (s < 256) { out.push(s); continue; }
+            if (s === 256) break;
+            const len = LB[s - 257] + need(LE[s - 257]);
+            const d = decode(dt);
+            const dist = DB[d] + need(DE[d]);
+            for (let k = 0; k < len; k++) out.push(out[out.length - dist]);
+          }
+        }
+      } catch (e) { /* what was read so far */ }
+      return out;
+    };
+    const flateFile = (f) => {
+      let data = null; let k = 0;
+      return { t: 'file', byte() {
+        if (!data) { const src = []; for (let b = f.byte(); b >= 0; b = f.byte()) src.push(b); data = inflate(src); }
+        return k < data.length ? data[k++] : -1;
+      } };
+    };
     const asFile = (src) => {
       if (src && src.t === 'file') return src;
       if (src && src.t === 'str') { let k = 0; return { t: 'file', byte: () => (k < src.v.length ? src.v.charCodeAt(k++) & 255 : -1) }; }
@@ -696,6 +811,7 @@
       if (n === 'ASCIIHexDecode') os.push(hexFile(f));
       else if (n === 'ASCII85Decode') os.push(a85File(f));
       else if (n === 'RunLengthDecode') os.push(rleFile(f));
+      else if (n === 'FlateDecode') os.push(flateFile(f));
       else if (n === 'DCTDecode') os.push({ t: 'file', byte: f.byte, dct: f, ends: f.ends, under: f });
       else if (n === 'SubFileDecode' || n === 'NullEncode') os.push(f);
       else throw new Error('unsupported filter ' + n);
@@ -751,7 +867,7 @@
       // image space (w × h, first row first) -> user space -> device
       const m = mul(invert(matrix), gs.ctm);
       const svgM = [m[0], -m[1], m[2], -m[3], m[4], -m[5]];
-      out.push(`<image width="${w}" height="${h}" preserveAspectRatio="none" transform="matrix(${svgM.map((x) => String(Math.round(x * 1e4) / 1e4)).join(' ')})" href="${href}"${clipAttr()}/>`);
+      out.push(clipped(`<image width="${w}" height="${h}" preserveAspectRatio="none" transform="matrix(${svgM.map((x) => String(Math.round(x * 1e4) / 1e4)).join(' ')})" href="${href}"/>`));
     }
     const MAX_PIXELS = 4e6;
     /** Read and draw an image: { w, h, bits, matrix, files: [file], cs, decode, mask }. */
@@ -778,7 +894,13 @@
       const perRow = o.files.length > 1 ? Math.ceil(w * bits / 8) : Math.ceil(w * ncomp * bits / 8);
       // one source per colour (colorimage with multi true) is read a row of each in turn
       const parts = o.files.map(() => []);
-      for (let y = 0; y < h; y++) o.files.forEach((f, q) => parts[q].push(readBytes(f, perRow).padEnd(perRow, '\0')));
+      const mPerRow = Math.ceil(w / 8);
+      const mask = [];
+      for (let y = 0; y < h; y++) {
+        if (o.alpha) mask.push(readBytes(o.alpha.file, mPerRow).padEnd(mPerRow, '\0'));
+        o.files.forEach((f, q) => parts[q].push(readBytes(f, perRow).padEnd(perRow, '\0')));
+      }
+      const shown = (y, x) => !o.alpha || ((mask[y].charCodeAt(x >> 3) >> (7 - (x & 7))) & 1) === o.alpha.on;
       const planes = parts.map((p) => p.join(''));
       const max = (1 << bits) - 1;
       const dec = o.decode || null;
@@ -815,13 +937,24 @@
           if (cs.n === 3) rgb = v;
           else if (cs.n === 4) rgb = [(1 - v[0]) * (1 - v[3]), (1 - v[1]) * (1 - v[3]), (1 - v[2]) * (1 - v[3])];
           else rgb = [v[0], v[0], v[0]];
-          px.push(String.fromCharCode(...rgb.map((t) => Math.round(Math.max(0, Math.min(1, t)) * 255)), 255));
+          px.push(String.fromCharCode(...rgb.map((t) => Math.round(Math.max(0, Math.min(1, t)) * 255)), shown(y, x) ? 255 : 0));
         }
       }
       placeImage(w, h, o.matrix, 'data:image/png;base64,' + base64(png(w, h, px.join(''))));
     }
     const imageDict = (d, mask) => {
       const g = (k) => d.m.get('/' + k);
+      if (g('ImageType') === 3 && g('DataDict') && g('MaskDict')) {
+        // an image with a 1-bit mask: rows of mask and image in one source (InterleaveType 2) or in two (3)
+        const o = imageDict(g('DataDict'), false);
+        const md = g('MaskDict');
+        const m = (k) => md.m.get('/' + k);
+        const mdec = m('Decode');
+        const type = g('InterleaveType');
+        if ((type !== 2 && type !== 3) || m('Width') !== o.w || m('Height') !== o.h) { partial = true; return o; }
+        o.alpha = { on: mdec && mdec.v[0] === 1 ? 1 : 0, file: type === 3 ? asFile(m('DataSource')) : o.files[0] };
+        return o;
+      }
       const src = g('DataSource');
       const dec = g('Decode');
       return {
@@ -852,13 +985,26 @@
     def('rcheck', () => { pop(); os.push(true); });
 
     // fonts and text
+    // a font read as a dictionary (Windows printer drivers copy fonts with forall and read their /Encoding)
+    const entries = (a) => {
+      if (!a || a.t !== 'font') return a && a.m ? a.m : new Map();
+      return new Map([
+        ['/FontName', name(a.name, true)], ['/FontType', 1], ['/FontMatrix', { t: 'arr', v: [0.001, 0, 0, 0.001, 0, 0] }],
+        ['/Encoding', systemdict.m.get('/StandardEncoding')], ['/FID', NULL],
+      ]);
+    };
     def('findfont', () => { const n = pop(); os.push({ t: 'font', name: n.v, matrix: [1, 0, 0, 1, 0, 0] }); });
     def('scalefont', () => { const s = num(); const f = pop(); os.push(Object.assign({}, f, { matrix: mul(f.matrix, [s, 0, 0, s, 0, 0]) })); });
     def('makefont', () => { const m = pop(); const f = pop(); os.push(Object.assign({}, f, { matrix: mul(f.matrix, m.v) })); });
     def('selectfont', () => { const s = pop(); const n = pop(); const m = typeof s === 'number' ? [s, 0, 0, s, 0, 0] : s.v; gs.font = { t: 'font', name: n.v, matrix: m }; });
     def('setfont', () => { gs.font = pop(); });
     def('currentfont', () => os.push(gs.font || { t: 'font', name: 'Times-Roman', matrix: [10, 0, 0, 10, 0, 0] }));
-    def('definefont', () => { const f = pop(); const k = pop(); os.push(f && f.t === 'dict' ? { t: 'font', name: k.v, matrix: [1, 0, 0, 1, 0, 0] } : f); });
+    def('definefont', () => {
+      const f = pop(); const k = pop();
+      // a copy of a font made with forall keeps the name of the font it was copied from
+      const own = f && f.t === 'dict' && (f.m.get('/OrigFontName') || f.m.get('/FontName'));
+      os.push(f && f.t === 'dict' ? { t: 'font', name: own && own.v ? own.v : k.v, matrix: [1, 0, 0, 1, 0, 0] } : f);
+    });
     def('show', () => show(pop().v));
     def('ashow', () => { const s = pop(); pop(); pop(); show(s.v); });
     def('widthshow', () => { const s = pop(); pop(); pop(); pop(); show(s.v); });
@@ -917,6 +1063,23 @@
     return { out, defs, partial };
   }
 
+  /**
+   * ImageMagick's EPS reads its pixels with a procedure called once a pixel, too
+   * slow for big pictures: an uncompressed DirectClass picture is handed to
+   * colorimage directly instead.
+   */
+  function imageMagick(text) {
+    if (!/^%%Creator: \(?ImageMagick/m.test(text)) return text;
+    const m = /^DisplayImage\r?\n\s*([-\d.]+)\s+([-\d.]+)\s*\r?\n\s*([-\d.]+)\s+([-\d.]+)\s*\r?\n[^\n]*\n\s*(\d+)\s+(\d+)\s*\r?\n\s*0\s*\r?\n\s*0\s*\r?\n/m.exec(text);
+    if (!m) return text;
+    const [, x, y, sx, sy, cols, rows] = m;
+    const rest = text.slice(m.index + m[0].length);
+    const end = /^end\b/m.exec(rest);
+    const hex = end ? rest.slice(0, end.index) : rest;
+    return `%!PS\ngsave ${x} ${y} translate ${sx} ${sy} scale ${cols} ${rows} 8 [${cols} 0 0 ${-rows} 0 ${rows}] ` +
+      `currentfile /ASCIIHexDecode filter false 3 colorimage\n${hex}>\ngrestore\n`;
+  }
+
   /** The figure as an SVG document, from the PostScript source of an EPS file. */
   function toSvg(text) {
     text = String(text);
@@ -926,6 +1089,7 @@
       text = text.substr(at(4), at(8));
     }
     const bbM = /%%(?:HiRes)?BoundingBox:\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/.exec(text);
+    text = imageMagick(text);
     let r;
     try { r = run(text); } catch (e) { return null; }
     if (!r.out.length) return null;

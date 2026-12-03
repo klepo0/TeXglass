@@ -1,8 +1,13 @@
 <!doctype html>
-<html lang="en" data-paper="grid" data-hand="kalam" data-hand-math="on" data-ink="ballpoint" data-ink-texture="on">
+<html lang="en" data-paper="grid" data-hand="kalam" data-hand-math="on" data-ink="ballpoint">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- What this page may load and talk to. It keeps the notes-sync token (in this browser's
+       storage) away from any script that is not the site's own. A new host the viewer
+       fetches from must be added to connect-src; test/csp.test.js checks. The browser
+       extension drops this tag and keeps its own policy (browser/build.js). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' blob: data: https://arxiv.org https://api.github.com https://raw.githubusercontent.com https://gist.githubusercontent.com https://api.datacite.org https://api.crossref.org https://api.openalex.org https://api.semanticscholar.org https://texglass.goatcounter.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>TeXglass</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -40,6 +45,7 @@
   <script defer src="src/touch.js"></script>
   <script defer src="src/copytex.js"></script>
   <script defer src="src/margin.js"></script>
+  <script defer src="src/askai.js"></script>
   <script defer src="src/notes-sync.js"></script>
   <script defer src="src/library.js"></script>
   <script defer src="src/collections.js"></script>
@@ -54,10 +60,12 @@
   <script defer src="src/cited.js"></script>
   <script defer src="src/cite.js"></script>
   <script defer src="src/features.js"></script>
+  <script defer src="src/contrast.js"></script>
   <script defer src="src/coach.js"></script>
   <script defer src="src/textwidth.js"></script>
+  <script defer src="src/widemath.js"></script>
+  <script defer src="src/blockheights.js"></script>
   <script defer src="src/diff.js"></script>
-  <script defer src="vscode/ink.js"></script>
   <script defer src="app.js"></script>
   <script defer src="src/stats.js"></script>
 </head>
@@ -70,17 +78,18 @@
       <button id="mode-edit" type="button" aria-pressed="false" title="Click any part of the document to edit it (Ctrl+E)">Edit</button>
     </div>
     <button id="open" type="button" class="tb-iconic" title="Open a paper from arXiv, a repository from GitHub, or a .tex file from this computer (Ctrl+K). Ctrl+O picks a .tex file; Shift+click or Ctrl+Shift+O, a folder" aria-label="Open" aria-keyshortcuts="Control+K Meta+K"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.5V6a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2.2H18A1.5 1.5 0 0 1 19.5 8.2V10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M3.5 18.5l2.6-7.1a1.5 1.5 0 0 1 1.4-1h13.1a1 1 0 0 1 .9 1.3l-2.3 6.1a1.5 1.5 0 0 1-1.4.9H3.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="tb-label">Open</span></button>
-    <input id="file-input" type="file" accept=".tex,.ltx,.latex,.tmd,text/x-tex,text/plain" multiple hidden>
+    <input id="file-input" type="file" accept=".tex,.ltx,.latex,.tmd,.zip,.tar,.gz,.tgz,text/x-tex,text/plain" multiple hidden>
+    <input id="archive-input" type="file" accept=".zip,.tar,.gz,.tgz,application/zip,application/gzip,application/x-tar" hidden>
     <input id="folder-input" type="file" webkitdirectory hidden>
     <input id="notes-file" type="file" accept=".json,application/json" hidden>
     <div class="more-group">
-      <button id="more" class="more-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: papers, save and export, reading, notes" title="More: OAI preprints and saved papers, save, export and print, reading tools, your highlights and notes">…</button>
+      <button id="more" class="more-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: papers, save and export, reading, notes" title="More: OAI preprints and your papers, save, export and print, reading tools, your highlights and notes">…</button>
       <div id="more-menu" class="more-menu" role="menu" aria-labelledby="more" hidden>
         <!-- On a phone the toolbar keeps a few large buttons; the rest move up here (app.js, compact toolbar). -->
         <div id="more-compact" class="more-compact" hidden></div>
         <div class="more-head" role="presentation">Papers</div>
         <button id="preprints" type="button" role="menuitem" title="Browse OpenAI's mathematical preprints on GitHub and open one">OAI preprints…</button>
-        <button id="library-open" type="button" role="menuitem" title="The papers you saved for offline reading">Saved papers…</button>
+        <button id="library-open" type="button" role="menuitem" title="Your bookmarked papers, with their tags, and the papers saved on this device for offline reading">Your papers…</button>
         <button id="compare-open" type="button" role="menuitem" title="Compare two versions of this paper (arXiv v1 and v2, or another .tex file): changed, new and removed theorems, proofs, equations and text are marked">Compare versions…</button>
         <div class="more-sep" role="separator"></div>
         <div class="more-head" role="presentation">Save and export</div>
@@ -118,7 +127,8 @@
     </div>
     <button id="find" type="button" title="Search the document (Ctrl+F) or go to a theorem by its number (Ctrl+G)" aria-label="Navigate"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><span class="tb-label">Navigate</span></button>
     <button id="pins" class="tb-iconic" type="button" aria-label="Pinned" title="Pinned: results, equations and symbols you pin gather here"><span class="tb-label">Pinned</span></button>
-    <button id="save-offline" class="tb-iconic" type="button" aria-pressed="false" title="Save this paper on this device, figures and all, to read it with no connection" aria-label="Save for offline"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="save-offline-mark" d="M7 3.5h10a1 1 0 0 1 1 1V20.5l-6-4.2-6 4.2V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="tb-label">Save offline</span></button>
+    <button id="bookmark" class="tb-iconic" type="button" aria-pressed="false" title="Bookmark this paper: it goes on your list (synced with your notes), with tags if you like" aria-label="Bookmark"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="bookmark-mark" d="M7 3.5h10a1 1 0 0 1 1 1V20.5l-6-4.2-6 4.2V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="tb-label">Bookmark</span></button>
+    <button id="save-offline" class="tb-iconic" type="button" aria-pressed="false" title="Keep this paper on this device, figures and all, to read it with no connection" aria-label="Save offline"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="save-offline-arrow" d="M12 3.5v10.5M7.5 9.5l4.5 4.5 4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path class="save-offline-check" d="M7.5 9.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><span class="tb-label">Save offline</span></button>
     <button id="share" class="tb-iconic" type="button" disabled title="Share a link that opens this paper in TeXglass, at the section you are reading" aria-label="Share"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="6" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="18.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><span class="tb-label">Share</span></button>
     <button id="fold-proofs" class="tb-iconic" type="button" aria-pressed="false" title="Hide proofs: fold every proof to its first line" aria-label="Hide proofs"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="fold-mark-hide" d="M7 4.5l5 4.5 5-4.5M7 19.5l5-4.5 5 4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path class="fold-mark-show" d="M7 9l5-4.5L17 9M7 15l5 4.5 5-4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg><span class="tb-label">Hide proofs</span></button>
     <span id="file-name" class="file-name"></span>
@@ -152,6 +162,7 @@
         <button id="toc-side" class="toc-side" type="button" aria-label="Move the contents to the right" title="Move the contents to the right">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path class="toc-side-bar" d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg>
         </button>
+        <button id="toc-close" class="toc-close" type="button" aria-label="Close the side panel" title="Close the side panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
       </div>
       <ol id="toc-list" class="toc-list"></ol>
     </nav>
@@ -172,17 +183,17 @@
   <dialog id="arxiv-dialog" class="arxiv-dialog" aria-labelledby="arxiv-title">
     <form id="arxiv-form" method="dialog">
       <h2 id="arxiv-title">Open a document</h2>
-      <label for="arxiv-input">Search arXiv, or start with <code>github</code> to search GitHub. Paste an arXiv id or a GitHub link to open it.</label>
-      <input id="arxiv-input" type="search" autocomplete="off" spellcheck="false" placeholder="rough paths signature, github thesis template, 2301.00001">
+      <label for="arxiv-input">Search arXiv, or start with <code>gh</code> (or <code>github</code>) to search GitHub. Paste an arXiv id or a GitHub link, or type <code>gh owner/repo</code>, to open it.</label>
+      <input id="arxiv-input" type="search" autocomplete="off" spellcheck="false" placeholder="rough paths signature, gh thesis template, gh owner/repo, 2301.00001">
       <p id="arxiv-message" class="arxiv-message" role="status"></p>
       <a id="arxiv-original-pdf" class="arxiv-original-pdf" target="_blank" rel="noopener" hidden>Open original PDF</a>
       <ol id="arxiv-results" class="preprints-list arxiv-results" hidden></ol>
       <p class="local-hint"><button type="button" id="arxiv-my-github" class="link-button" aria-haspopup="dialog" aria-controls="github-browser-dialog">Browse my GitHub repositories</button></p>
       <div id="library-recent" class="library-recent" hidden>
-        <div class="library-recent-head"><span>Saved papers</span><button type="button" id="arxiv-library" class="link-button">All saved papers</button></div>
+        <div class="library-recent-head"><span>Your papers</span><button type="button" id="arxiv-library" class="link-button">All your papers</button></div>
         <ol id="library-recent-list" class="library-recent-list"></ol>
       </div>
-      <p class="local-hint">Or open a document on this computer: <button type="button" id="arxiv-local-file" class="link-button">a .tex file</button> or <button type="button" id="arxiv-local-folder" class="link-button">its folder</button>, with its <code>\input</code> files and figures.</p>
+      <p class="local-hint">Or open a document on this computer: <button type="button" id="arxiv-local-file" class="link-button">a .tex file</button>, <button type="button" id="arxiv-local-folder" class="link-button">its folder</button>, or <button type="button" id="arxiv-local-archive" class="link-button">a .zip or .tar.gz</button> of it, with its <code>\input</code> files and figures.</p>
       <p class="bookmarklet-hint">Drag <a id="bookmarklet" class="bookmarklet" href="#" title="Drag me to your bookmarks bar">Open in TeXglass</a> to your bookmarks bar. Click it on any GitHub page to open that file here.</p>
       <div class="arxiv-actions">
         <button type="button" id="arxiv-cancel">Cancel</button>
@@ -223,9 +234,10 @@
     <form id="notes-sync-form" method="dialog">
       <h2 id="notes-sync-title">Sync notes with GitHub</h2>
       <p id="notes-sync-state" class="notes-sync-state" role="status" hidden></p>
-      <p id="notes-sync-about" class="local-note">Your highlights, notes, reading progress and list of saved papers go to a private gist, <code>texglass-notes.json</code>, in your own GitHub account, and come back on every device where you sign in. Nothing passes through any other server. Notes made on two devices at once are merged. <strong>You sign in once</strong>: after that everything syncs automatically.</p>
+      <p id="notes-sync-about" class="local-note">Your highlights, notes, reading progress, bookmarks and their tags go to a private gist, <code>texglass-notes.json</code>, in your own GitHub account, and come back on every device where you sign in. Nothing passes through any other server. Notes made on two devices at once are merged. <strong>You sign in once</strong>: after that everything syncs automatically.</p>
       <div id="notes-sync-token-box">
         <label for="notes-sync-token">A GitHub token that may use gists: <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=TeXglass%20notes" target="_blank" rel="noopener">make one</a> with only the <code>gist</code> scope, and paste it here. It is kept in this browser only.</label>
+        <p class="local-note notes-sync-advice">Give it an expiry date, such as 90 days, rather than <em>No expiration</em>: when it runs out, TeXglass asks you to sign in again. The token can read and change all your gists, so on a shared computer, sign out when you are done.</p>
         <input id="notes-sync-token" type="password" autocomplete="off" spellcheck="false">
       </div>
       <p id="notes-sync-message" class="arxiv-message" role="status"></p>
@@ -262,10 +274,11 @@
   <dialog id="local-dialog" class="arxiv-dialog" aria-labelledby="local-title">
     <div class="local-body">
       <h2 id="local-title">Open from this computer</h2>
-      <p>Choose a <code>.tex</code> file, or the folder it is in to bring in its <code>\input</code> files, bibliography and figures. You can also drop either on this page.</p>
+      <p>Choose a <code>.tex</code> file, or the folder it is in to bring in its <code>\input</code> files, bibliography and figures, or a <code>.zip</code>, <code>.tar</code> or <code>.tar.gz</code> of that folder (such as an arXiv or Overleaf download). You can also drop any of them on this page.</p>
       <p id="local-file-access" class="local-note" hidden>To view <code>.tex</code> files that you open in the browser itself (<code>file://</code> addresses), turn on <strong>Allow access to file URLs</strong> for TeXglass in your extension settings: <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>), then <em>Details</em>.</p>
       <div class="arxiv-actions">
         <button type="button" id="local-cancel">Cancel</button>
+        <button type="button" id="local-archive">Choose a .zip or .tar.gz</button>
         <button type="button" id="local-folder">Choose a folder</button>
         <button type="button" id="local-file" class="primary">Choose a .tex file</button>
       </div>
@@ -286,14 +299,28 @@
     <ol id="preprints-list" class="preprints-list"></ol>
   </dialog>
 
+  <div id="bookmark-pop" class="bookmark-pop" role="dialog" aria-labelledby="bookmark-pop-head" hidden>
+    <div class="bookmark-pop-head"><strong id="bookmark-pop-head">Bookmarked</strong><button type="button" id="bookmark-remove" class="link-button">Remove bookmark</button></div>
+    <div id="bookmark-pop-title" class="bookmark-pop-title"></div>
+    <div id="bookmark-tags" class="tag-editor"></div>
+    <div class="bookmark-pop-foot"><button type="button" id="bookmark-offline" class="link-button">Also save offline</button><button type="button" id="bookmark-done" class="primary">Done</button></div>
+  </div>
+  <datalist id="tag-suggestions"></datalist>
+
   <dialog id="library-dialog" class="arxiv-dialog preprints-dialog library-dialog" aria-labelledby="library-title">
     <div class="preprints-head">
-      <h2 id="library-title">Saved papers</h2>
+      <h2 id="library-title">Your papers</h2>
       <button type="button" id="library-close" class="preprints-close" aria-label="Close">×</button>
     </div>
-    <p class="library-intro">Papers you saved open here with no connection, figures included. To save one, open it and press <strong>Save offline</strong> (the bookmark) in the toolbar (or <strong>Save for offline</strong> in the <strong>…</strong> menu).</p>
+    <p class="library-intro">Your bookmarks with their tags, and the papers saved offline on this device. Use <strong>Bookmark</strong> and <strong>Save offline</strong> in the toolbar (on a phone, in the <strong>…</strong> menu).</p>
+    <div class="library-kinds" id="library-kinds" role="group" aria-label="Show" hidden>
+      <button type="button" data-kind="all" aria-pressed="true">All</button>
+      <button type="button" data-kind="bookmarks" aria-pressed="false">Bookmarked</button>
+      <button type="button" data-kind="offline" aria-pressed="false">Offline here</button>
+    </div>
+    <div class="library-tagbar" id="library-tagbar" role="group" aria-label="Filter by tag" hidden></div>
     <div class="preprints-filters" id="library-filters" hidden>
-      <input id="library-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search your saved papers" aria-label="Search your saved papers">
+      <input id="library-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search your papers and tags" aria-label="Search your papers and tags">
     </div>
     <p id="library-message" class="arxiv-message" role="status"></p>
     <ol id="library-list" class="preprints-list library-list"></ol>

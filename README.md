@@ -44,7 +44,7 @@
   that open on a tap, notes written with Apple Pencil or a stylus, and a
   home-screen app that works offline.
 - **Your notes go with you.** Highlights, margin notes, reading progress and
-  your list of saved papers sync through your own GitHub gist, with no
+  your bookmarks (with your tags) sync through your own GitHub gist, with no
   TeXglass server. Sign in once; after that it syncs automatically.
 - **Works offline and stays private.** Save papers for a train or a plane and
   read them with no connection. Your files never leave your browser or editor.
@@ -53,7 +53,7 @@
 
 | | How | Best for |
 | --- | --- | --- |
-| **[Web viewer](https://klepo0.github.io/TeXglass/)** | Open the link. Search arXiv, paste an arXiv or GitHub link, or drop a `.tex` file. | Reading papers in any browser |
+| **[Web viewer](https://klepo0.github.io/TeXglass/)** | Open the link. Search arXiv, paste an arXiv or GitHub link (or type `gh owner/repo`), or open a `.tex` file, folder, `.zip` or `.tar.gz`. | Reading papers in any browser |
 | **[VS Code extension](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)** | `ext install klepo1.texglass`, open a `.tex` file, press **Ctrl+K V**. Also on [Open VSX](https://open-vsx.org/extension/klepo1/texglass). | Writing LaTeX with a live preview |
 | **[Home Screen app](docs/GUIDE.md#on-phones-and-tablets)** | On a phone or tablet, open the [web viewer](https://klepo0.github.io/TeXglass/), then Share → **Add to Home Screen** (iPhone, iPad) or **Install TeXglass as an app** in the **…** menu (Android). | Reading on the go, offline too |
 | **[arXiv browser extension](browser/README.md)** | For **Chrome, Edge and Firefox**. Download the zips from the [latest release](https://github.com/klepo0/TeXglass/releases/latest) and follow the install steps. | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
@@ -67,11 +67,11 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ### Read
 
 - **Rendered like the paper**: KaTeX math, numbered theorems, equations and sections, BibTeX, biblatex and amsrefs bibliographies.
-- **Diagrams drawn**: `tikz-cd`, `xymatrix` and TikZ pictures.
+- **Diagrams drawn**: `tikz-cd`, `xymatrix`, `diagrams.sty` grids and TikZ pictures.
 - **Hover previews** of references, footnotes, citations (with the cited paper's abstract) and cited theorems.
-- **Go to** any theorem, equation or section by number, and **Back** to where you were after any jump.
-- **Contents** that follows you, folding sections and proofs, search, zoom, a text width you drag, light and dark.
-- **Open anything**: arXiv search, GitHub repositories, OpenAI's math preprints, or local files and folders.
+- **Go to** any theorem, equation or section by number or `\label` key, and **Back** to where you were after any jump.
+- **Contents** that follows you, folding sections and proofs, search, zoom, a text width you drag, light and dark, and a contrast setting from softer to higher.
+- **Open anything**: arXiv search, GitHub repositories, OpenAI's math preprints, or local files, folders and `.zip` / `.tar.gz` archives.
 
 ### Understand
 
@@ -87,11 +87,12 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ### Study
 
 - **Highlights and margin notes** of your own, anchored to the text so they survive a revised version.
+- **askAI** on a selection: copies a prompt with the passage, its statement, definitions and notation, and opens Claude or ChatGPT with it (no API key).
 - **Handwritten notes look**: ink on squared paper, or chalk on a board in dark mode.
 - **Write with a pen** in the margin on a tablet.
 - **Pin** results and equations on an **editable dependency map**, show only the pinned ones, and **print** exactly that view.
 - **Pins** lets you search and select results, equations, symbols and passages. Add items to named sets from previews and pin rows, switch sets and resume your drafts, or open an on-screen **study sheet** in your reading order.
-- **Save for offline**: keep papers on your device and find them under **Saved papers**.
+- **Bookmark** papers and tag them (synced), and **Save offline** to keep a paper on your device; find both under **Your papers**, filtered by tag.
 - **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Show only these**, **What does this use?**).
 - **Show me around**: a short first-run tour of the controls, on phones too, replayable from Settings or the **…** menu.
 - **Sync** notes automatically through a private GitHub gist (sign in once), your browser's sync or VS Code Settings Sync.

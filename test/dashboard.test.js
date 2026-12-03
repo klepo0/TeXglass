@@ -92,6 +92,27 @@ test('a run lists what got worse, what got better, and the macros behind the mos
   assert.equal(night2.papers.sort((x, y) => y.badness - x.badness)[0].id, 'c', 'broken papers come first');
 });
 
+test('each set of papers is its own file, and no paper is in two sets', () => {
+  const { corpusFile } = require('../dashboard/run.js');
+  const { SETS } = require('../dashboard/pick-corpus.js');
+  assert.equal(path.basename(corpusFile(1)), 'papers.json');
+  assert.equal(path.basename(corpusFile(2)), 'papers-2.json');
+  const seen = new Map();
+  for (const n of Object.keys(SETS).map(Number)) {
+    const papers = JSON.parse(fs.readFileSync(corpusFile(n), 'utf8'));
+    assert.ok(papers.length > 100, `set ${n} has ${papers.length} papers`);
+    for (const p of papers) {
+      assert.ok(p.id && p.field, `set ${n}: every paper has an id and a field`);
+      assert.ok(!seen.has(p.id), `${p.id} is in set ${seen.get(p.id)} and set ${n}`);
+      seen.set(p.id, n);
+    }
+  }
+  const page = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'index.html'), 'utf8');
+  for (const n of Object.keys(SETS)) assert.ok(page.includes(`data-set="${n}"`), `the page has a button for set ${n}`);
+  const flow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-dashboard.yml'), 'utf8');
+  for (const n of Object.keys(SETS).filter((k) => k !== '1')) assert.ok(flow.includes(`--set ${n}`), `the workflow renders set ${n}`);
+});
+
 // A paper's source as arXiv sends it: a gzipped tar of main.tex.
 function tarGz(files) {
   const blocks = [];

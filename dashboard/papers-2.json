@@ -1,0 +1,1952 @@
+[
+ {
+  "id": "0810.0354",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2008,
+  "title": "Arithmetic infinite Grassmannians and the induced central extensions",
+  "tikz": 0,
+  "diagrams": 17,
+  "macros": 48
+ },
+ {
+  "id": "1410.0420",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2014,
+  "title": "Permutation Groups and Orbits on Power Sets",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 51
+ },
+ {
+  "id": "1910.00251",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2019,
+  "title": "Local geometry of Jordan classes in semisimple algebraic groups",
+  "tikz": 0,
+  "diagrams": 3,
+  "macros": 43
+ },
+ {
+  "id": "2310.00765",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2023,
+  "title": "Semi-Generalized co-Bassian Groups",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 94
+ },
+ {
+  "id": "2510.00713",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2025,
+  "title": "Canonical Reduction Systems in Artin-Tits groups of spherical type",
+  "tikz": 2,
+  "diagrams": 0,
+  "macros": 55
+ },
+ {
+  "id": "0810.1017",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2008,
+  "title": "On linear resolution of powers of an ideal",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 57
+ },
+ {
+  "id": "1410.0150",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2014,
+  "title": "Degree Bounds on Homology and a Conjecture of Derksen",
+  "tikz": 0,
+  "diagrams": 1,
+  "macros": 40
+ },
+ {
+  "id": "1910.00516",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2019,
+  "title": "A structure result for Gorenstein algebras of odd codimension",
+  "tikz": 8,
+  "diagrams": 0,
+  "macros": 32
+ },
+ {
+  "id": "2310.00733",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2023,
+  "title": "Flat covers and injective hulls of persistence modules",
+  "tikz": 0,
+  "diagrams": 11,
+  "macros": 20
+ },
+ {
+  "id": "2510.01343",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2025,
+  "title": "Kostant $ρ$-decomposition of homology I. Finite-dimensional representations",
+  "tikz": 5,
+  "diagrams": 4,
+  "macros": 291
+ },
+ {
+  "id": "0810.0184",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2008,
+  "title": "Hochschild Cohomology and Deformations of Clifford-Weyl Algebras",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 145
+ },
+ {
+  "id": "1410.0483",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2014,
+  "title": "Tensor products and regularity properties of Cuntz semigroups",
+  "tikz": 0,
+  "diagrams": 21,
+  "macros": 149
+ },
+ {
+  "id": "1910.00165",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2019,
+  "title": "Kloosterman sums over finite Frobenius rings",
+  "tikz": 0,
+  "diagrams": 2,
+  "macros": 25
+ },
+ {
+  "id": "2310.00565",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2023,
+  "title": "Extensions of Multilinear Module Expansions",
+  "tikz": 0,
+  "diagrams": 3,
+  "macros": 17
+ },
+ {
+  "id": "2510.00470",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2025,
+  "title": "Silting reduction, relative AGK's construction and Higgs construction",
+  "tikz": 1,
+  "diagrams": 20,
+  "macros": 68
+ },
+ {
+  "id": "0810.0118",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2008,
+  "title": "Fibrations with noncommutative fibers",
+  "tikz": 0,
+  "diagrams": 17,
+  "macros": 99
+ },
+ {
+  "id": "1410.1466",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2014,
+  "title": "The Index Map in Algebraic K-Theory",
+  "tikz": 0,
+  "diagrams": 44,
+  "macros": 224
+ },
+ {
+  "id": "1910.00448",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2019,
+  "title": "On the relative K-group in the ETNC, Part III",
+  "tikz": 0,
+  "diagrams": 18,
+  "macros": 10
+ },
+ {
+  "id": "2310.01219",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2023,
+  "title": "The Novikov conjecture, the group of diffeomorphisms and continuous fields of Hilbert-Hadamard spaces",
+  "tikz": 0,
+  "diagrams": 23,
+  "macros": 1578
+ },
+ {
+  "id": "2510.01390",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2025,
+  "title": "Motivic homotopy theory for perfect schemes",
+  "tikz": 0,
+  "diagrams": 27,
+  "macros": 200
+ },
+ {
+  "id": "0810.0687",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2008,
+  "title": "Bordered Heegaard Floer homology: Invariance and pairing",
+  "tikz": 38,
+  "diagrams": 9,
+  "macros": 349
+ },
+ {
+  "id": "1410.0609",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2014,
+  "title": "Normal Crossings Singularities for Symplectic Topology",
+  "tikz": 0,
+  "diagrams": 4,
+  "macros": 117
+ },
+ {
+  "id": "1910.00691",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2019,
+  "title": "Average number of solutions",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 4
+ },
+ {
+  "id": "2310.00764",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2023,
+  "title": "Equilibria and bifurcations in contact dynamics",
+  "tikz": 0,
+  "diagrams": 14,
+  "macros": 53
+ },
+ {
+  "id": "2510.01151",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2025,
+  "title": "End Khovanov homology and exotic Lagrangian planes",
+  "tikz": 0,
+  "diagrams": 39,
+  "macros": 45
+ },
+ {
+  "id": "0810.1526",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2008,
+  "title": "Characterizing hyperbolic spaces and real trees",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 32
+ },
+ {
+  "id": "1410.0092",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2014,
+  "title": "On the complexity of the set of unconditional convex bodies",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 46
+ },
+ {
+  "id": "1910.00615",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2019,
+  "title": "A translation of Henri Joris' \"Le chasseur perdu dans la forêt\" (1980)",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 66
+ },
+ {
+  "id": "2310.02114",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2023,
+  "title": "On dual quaternions, dual split quaternions and Cartan-Schouten metrics on perfect Lie groups",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 53
+ },
+ {
+  "id": "2510.00420",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2025,
+  "title": "Uniqueness of the asymptotic limits for Ricci-flat manifolds with linear volume growth",
+  "tikz": 0,
+  "diagrams": 1,
+  "macros": 474
+ },
+ {
+  "id": "0810.0206",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2008,
+  "title": "On real analytic Banach manifolds",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 371
+ },
+ {
+  "id": "1410.0134",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2014,
+  "title": "A Note on the Maximum Number of Zeros of $r(z) - \\bar{z}$",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 50
+ },
+ {
+  "id": "1910.00564",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2019,
+  "title": "Riemann-Hilbert Theory without local Parametrix Problems: Applications to Orthogonal Polynomials",
+  "tikz": 0,
+  "diagrams": 5,
+  "macros": 69
+ },
+ {
+  "id": "2310.01052",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2023,
+  "title": "A dynamical system over a non-archimedean field",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 47
+ },
+ {
+  "id": "2510.00789",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2025,
+  "title": "$\\log$-Hölder regularity of currents and equidistribution towards Green currents",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 83
+ },
+ {
+  "id": "0810.0234",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2008,
+  "title": "Integer Knapsacks: Average Behavior of the Frobenius Numbers",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 43
+ },
+ {
+  "id": "1410.0136",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2014,
+  "title": "A finite element method for Dirichlet boundary control problems governed by parabolic PDEs",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 72
+ },
+ {
+  "id": "1910.00277",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2019,
+  "title": "Polynomial-Time Data Reduction for Weighted Problems Beyond Additive Goal Functions",
+  "tikz": 3,
+  "diagrams": 0,
+  "macros": 101
+ },
+ {
+  "id": "2310.00589",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2023,
+  "title": "Structural Controllability of Bilinear Systems on $\\mathbb{SE(n)}$",
+  "tikz": 4,
+  "diagrams": 0,
+  "macros": 60
+ },
+ {
+  "id": "2510.00417",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2025,
+  "title": "Progressively Sampled Equality-Constrained Optimization",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 373
+ },
+ {
+  "id": "0810.3021",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2008,
+  "title": "$k^*$-Metrizable Spaces and their Applications",
+  "tikz": 0,
+  "diagrams": 4,
+  "macros": 52
+ },
+ {
+  "id": "1410.0559",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2014,
+  "title": "A homogeneous space whose complement is rigid",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 47
+ },
+ {
+  "id": "1910.01014",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2019,
+  "title": "Codensity: Isbell duality, pro-objects, compactness and accessibility",
+  "tikz": 0,
+  "diagrams": 19,
+  "macros": 85
+ },
+ {
+  "id": "2310.00956",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2023,
+  "title": "Semiframes: the algebra of semitopologies and actionable coalitions",
+  "tikz": 1,
+  "diagrams": 2,
+  "macros": 430
+ },
+ {
+  "id": "2510.00987",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2025,
+  "title": "Joins of closed sublocales are not always a coframe",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 44
+ },
+ {
+  "id": "0810.0209",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2008,
+  "title": "$L^p$ spectral theory and heat dynamics of locally symmetric spaces",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 105
+ },
+ {
+  "id": "1410.0101",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2014,
+  "title": "Cantor spectrum for a class of $C^2$ quasiperiodic Schrödinger operators",
+  "tikz": 6,
+  "diagrams": 0,
+  "macros": 49
+ },
+ {
+  "id": "1910.00624",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2019,
+  "title": "Discrete Laplacian in a half-space with a periodic surface potential I: Resolvent expansions, scattering matrix, and wave operators",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 52
+ },
+ {
+  "id": "2310.00756",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2023,
+  "title": "Stability and bifurcation for logistic Keller--Segel models on compact graphs",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 134
+ },
+ {
+  "id": "2510.00811",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2025,
+  "title": "Spectral minimal partitions of unbounded domains",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 27
+ },
+ {
+  "id": "0810.2070",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2008,
+  "title": "Applied Categories and Functors for Undergraduates",
+  "tikz": 0,
+  "diagrams": 63,
+  "macros": 567
+ },
+ {
+  "id": "1410.2304",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2014,
+  "title": "Two Motivated Concrete Proofs (much better than the usual one) that the Square-Root of 2 is Irrational",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 8
+ },
+ {
+  "id": "1910.03379",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2019,
+  "title": "The Triangle",
+  "tikz": 0,
+  "diagrams": 162,
+  "macros": 1
+ },
+ {
+  "id": "2310.01150",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2023,
+  "title": "Café conversations: A tribute to Norbert A'Campo",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 64
+ },
+ {
+  "id": "2510.15924",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2025,
+  "title": "The Shape of Math To Come",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 84
+ },
+ {
+  "id": "0810.0060",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2008,
+  "title": "Invariants, Kronecker Products, and Combinatorics of Some Remarkable Diophantine Systems (Extended Version)",
+  "tikz": 0,
+  "diagrams": 6,
+  "macros": 91
+ },
+ {
+  "id": "1410.0079",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2014,
+  "title": "Dual immaculate creation operators and a dendriform algebra structure on the quasisymmetric functions",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 60
+ },
+ {
+  "id": "1910.00168",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2019,
+  "title": "Leaky Forcing: A New Variation of Zero Forcing",
+  "tikz": 13,
+  "diagrams": 0,
+  "macros": 8
+ },
+ {
+  "id": "2310.00580",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2023,
+  "title": "Lollipop and Cubic Weight Functions for Graph Pebbling",
+  "tikz": 4,
+  "diagrams": 0,
+  "macros": 11
+ },
+ {
+  "id": "2510.00409",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2025,
+  "title": "The hat polykite as an Iterated Function System",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 27
+ },
+ {
+  "id": "0810.0979",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2008,
+  "title": "Vector Fields and Flows on Differentiable Stacks",
+  "tikz": 0,
+  "diagrams": 86,
+  "macros": 44
+ },
+ {
+  "id": "1410.0856",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2014,
+  "title": "Infinite index subfactors and the GICAR categories",
+  "tikz": 116,
+  "diagrams": 3,
+  "macros": 99
+ },
+ {
+  "id": "1910.00539",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2019,
+  "title": "The Greenberg Functor is Site Cocontinuous",
+  "tikz": 0,
+  "diagrams": 64,
+  "macros": 128
+ },
+ {
+  "id": "2310.02647",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2023,
+  "title": "Quotient toposes of discrete dynamical systems",
+  "tikz": 10,
+  "diagrams": 24,
+  "macros": 91
+ },
+ {
+  "id": "2510.00854",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2025,
+  "title": "Stable first order theories as simplicial profinite sets",
+  "tikz": 0,
+  "diagrams": 36,
+  "macros": 276
+ },
+ {
+  "id": "0810.0324",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2008,
+  "title": "Smooth varieties up to A^1-homotopy and algebraic h-cobordisms",
+  "tikz": 0,
+  "diagrams": 12,
+  "macros": 48
+ },
+ {
+  "id": "1410.0102",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2014,
+  "title": "Motivic Birational Covers and Finite Filtrations on Chow Groups",
+  "tikz": 0,
+  "diagrams": 36,
+  "macros": 48
+ },
+ {
+  "id": "1910.00559",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2019,
+  "title": "The Hochschild Complex of a Finite Tensor Category",
+  "tikz": 0,
+  "diagrams": 7,
+  "macros": 115
+ },
+ {
+  "id": "2310.00536",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2023,
+  "title": "Computing the alpha complex using dual active set methods",
+  "tikz": 5,
+  "diagrams": 0,
+  "macros": 140
+ },
+ {
+  "id": "2510.00366",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2025,
+  "title": "The mapping class group invariants of the truncated group ring",
+  "tikz": 0,
+  "diagrams": 3,
+  "macros": 273
+ },
+ {
+  "id": "0810.0261",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2008,
+  "title": "The asymptotic behavior of least pseudo-Anosov dilatations",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 57
+ },
+ {
+  "id": "1410.0525",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2014,
+  "title": "Optimistic limit of the colored Jones polynomial and the existence of a solution",
+  "tikz": 0,
+  "diagrams": 6,
+  "macros": 8
+ },
+ {
+  "id": "1910.00519",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2019,
+  "title": "Cohomology of Fuchsian Groups and Non-Euclidean Crystallographic Groups",
+  "tikz": 0,
+  "diagrams": 6,
+  "macros": 13
+ },
+ {
+  "id": "2310.01131",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2023,
+  "title": "Categorified Jones-Wenzl Projectors and Generalizations",
+  "tikz": 393,
+  "diagrams": 26,
+  "macros": 235
+ },
+ {
+  "id": "2510.00613",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2025,
+  "title": "Classification for smooth manifolds looking like $\\mathbb{CP}^3\\times S^7$",
+  "tikz": 0,
+  "diagrams": 12,
+  "macros": 3
+ },
+ {
+  "id": "0810.0067",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2008,
+  "title": "Moduli of bundles on exotic del Pezzo orders",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 76
+ },
+ {
+  "id": "1410.0262",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2014,
+  "title": "Type $\\hat{\\mathrm C}$ Brauer loop schemes and loop model with boundaries",
+  "tikz": 98,
+  "diagrams": 0,
+  "macros": 513
+ },
+ {
+  "id": "1910.00155",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2019,
+  "title": "Bondal-Orlov Fully Faithfulness Criterion for Deligne-Mumford Stacks",
+  "tikz": 0,
+  "diagrams": 3,
+  "macros": 170
+ },
+ {
+  "id": "2310.00682",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2023,
+  "title": "On the Hilbert scheme of smooth curves of degree $d=15$ in $\\mathbb{P}^5$",
+  "tikz": 0,
+  "diagrams": 2,
+  "macros": 141
+ },
+ {
+  "id": "2510.00580",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2025,
+  "title": "The Bruhat-Tits stratification for basic unramified $GU(1,n-1)$ Rapoport-Zink spaces at arbitrary parahoric level",
+  "tikz": 0,
+  "diagrams": 39,
+  "macros": 0
+ },
+ {
+  "id": "0810.0084",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2008,
+  "title": "The half-twist for U_q(g) representations",
+  "tikz": 41,
+  "diagrams": 44,
+  "macros": 118
+ },
+ {
+  "id": "1410.0081",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2014,
+  "title": "Finite-dimensional Representations of Yangians",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 54
+ },
+ {
+  "id": "1910.01134",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2019,
+  "title": "Unifying Lattice Models, Links and Quantum Geometric Langlands via Branes in String Theory",
+  "tikz": 2,
+  "diagrams": 0,
+  "macros": 214
+ },
+ {
+  "id": "2310.01086",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2023,
+  "title": "Double Poisson brackets and involutive representation spaces",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 35
+ },
+ {
+  "id": "2510.01809",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2025,
+  "title": "The ribbon category of representations of a crossed module",
+  "tikz": 1,
+  "diagrams": 2,
+  "macros": 143
+ },
+ {
+  "id": "0810.0085",
+  "field": "physics",
+  "cat": "hep-lat",
+  "year": 2008,
+  "title": "Topological susceptibility in (2+1)-flavor lattice QCD with overlap fermion",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 50
+ },
+ {
+  "id": "1410.0124",
+  "field": "physics",
+  "cat": "hep-lat",
+  "year": 2014,
+  "title": "Locating the critical end point of QCD",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 65
+ },
+ {
+  "id": "1910.00257",
+  "field": "physics",
+  "cat": "hep-lat",
+  "year": 2019,
+  "title": "Review on novel methods for lattice gauge theories",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 43
+ },
+ {
+  "id": "2310.01354",
+  "field": "physics",
+  "cat": "hep-lat",
+  "year": 2023,
+  "title": "Separation-of-charge confinement and the Higgs transition in SU(3) gauge Higgs theory",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 141
+ },
+ {
+  "id": "2510.01328",
+  "field": "physics",
+  "cat": "hep-lat",
+  "year": 2025,
+  "title": "Combining complex Langevin dynamics with score-based and energy-based diffusion models",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 84
+ },
+ {
+  "id": "0810.0320",
+  "field": "physics",
+  "cat": "nucl-th",
+  "year": 2008,
+  "title": "Elastic and total reaction cross sections of oxygen isotopes in Glauber theory",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 2
+ },
+ {
+  "id": "1410.0372",
+  "field": "physics",
+  "cat": "nucl-th",
+  "year": 2014,
+  "title": "Equilibrium Statistical-Thermal Models in High-Energy Physics",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 37
+ },
+ {
+  "id": "1910.00283",
+  "field": "physics",
+  "cat": "nucl-th",
+  "year": 2019,
+  "title": "A new angle on an old problem: Helicity approach to neutron beta decay in the Standard Model",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 14
+ },
+ {
+  "id": "2310.01372",
+  "field": "physics",
+  "cat": "nucl-th",
+  "year": 2023,
+  "title": "Electric dipole transitions in the relativistic quasiparticle random phase approximation at finite temperature",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 39
+ },
+ {
+  "id": "2510.00800",
+  "field": "physics",
+  "cat": "nucl-th",
+  "year": 2025,
+  "title": "Next highest weight and other lower $SU(3)$ irreducible representations with proxy-$SU(4)$ symmetry for nuclei with $32 \\le \\mbox{Z,N} \\le 46$",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 34
+ },
+ {
+  "id": "1410.0135",
+  "field": "physics",
+  "cat": "astro-ph.HE",
+  "year": 2014,
+  "title": "Millihertz quasi-periodic oscillations and broad iron line from LMC X-1",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 177
+ },
+ {
+  "id": "1910.00200",
+  "field": "physics",
+  "cat": "astro-ph.HE",
+  "year": 2019,
+  "title": "Monitoring the Superorbital Period Variation and the Spin Period Evolution of SMC X-1",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 25
+ },
+ {
+  "id": "2310.00610",
+  "field": "physics",
+  "cat": "astro-ph.HE",
+  "year": 2023,
+  "title": "In-plane Tidal Disruption of Stars in Disks of Active Galactic Nuclei",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 35
+ },
+ {
+  "id": "2510.00648",
+  "field": "physics",
+  "cat": "astro-ph.HE",
+  "year": 2025,
+  "title": "Diffuse neutrino flux from coronal magnetospheric current sheets of accreting black holes",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 137
+ },
+ {
+  "id": "0810.0109",
+  "field": "physics",
+  "cat": "cond-mat.mes-hall",
+  "year": 2008,
+  "title": "Proximity-induced superconductivity in graphene",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 10
+ },
+ {
+  "id": "1410.0174",
+  "field": "physics",
+  "cat": "cond-mat.mes-hall",
+  "year": 2014,
+  "title": "Excitation spectra of a quantum ring embedded in a photon cavity",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 38
+ },
+ {
+  "id": "1910.00242",
+  "field": "physics",
+  "cat": "cond-mat.mes-hall",
+  "year": 2019,
+  "title": "Geometric effects on the electronic structure and the bound states in annular corrugated wires",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 36
+ },
+ {
+  "id": "2310.00547",
+  "field": "physics",
+  "cat": "cond-mat.mes-hall",
+  "year": 2023,
+  "title": "{SSH coupled-spring systems",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 111
+ },
+ {
+  "id": "2510.00473",
+  "field": "physics",
+  "cat": "cond-mat.mes-hall",
+  "year": 2025,
+  "title": "Oxygen-deficiency-driven phase segregation enables enhanced hole transport in amorphous tellurium oxides",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 43
+ },
+ {
+  "id": "0810.0147",
+  "field": "physics",
+  "cat": "cond-mat.soft",
+  "year": 2008,
+  "title": "Changing the mechanical unfolding pathway of FnIII10 by tuning the pulling strength",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 84
+ },
+ {
+  "id": "1410.0145",
+  "field": "physics",
+  "cat": "cond-mat.soft",
+  "year": 2014,
+  "title": "Electrostatic interactions in the presence of surface charge regulation: exact results",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 3
+ },
+ {
+  "id": "1910.00247",
+  "field": "physics",
+  "cat": "cond-mat.soft",
+  "year": 2019,
+  "title": "Formation of self-propelling clusters starting from randomly dispersed Brownian particles",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 40
+ },
+ {
+  "id": "2310.00802",
+  "field": "physics",
+  "cat": "cond-mat.soft",
+  "year": 2023,
+  "title": "Exact moments and re-entrant transitions in the inertial dynamics of active Brownian particles",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 87
+ },
+ {
+  "id": "2510.00740",
+  "field": "physics",
+  "cat": "cond-mat.soft",
+  "year": 2025,
+  "title": "Superdiffusion and antidiffusion in an aligned active suspension",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 84
+ },
+ {
+  "id": "0810.0263",
+  "field": "physics",
+  "cat": "physics.optics",
+  "year": 2008,
+  "title": "Invisibility and Inverse Problems",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 105
+ },
+ {
+  "id": "1410.0244",
+  "field": "physics",
+  "cat": "physics.optics",
+  "year": 2014,
+  "title": "Observation of supersymmetric scattering in photonic lattices",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 79
+ },
+ {
+  "id": "1910.04686",
+  "field": "physics",
+  "cat": "physics.optics",
+  "year": 2019,
+  "title": "Weak signal enhancement by non-linear resonance control in a forced nano-electromechanical resonator",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 35
+ },
+ {
+  "id": "2310.00858",
+  "field": "physics",
+  "cat": "physics.optics",
+  "year": 2023,
+  "title": "Impact of transforming interface geometry on edge states in valley photonic crystals",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 30
+ },
+ {
+  "id": "2510.00371",
+  "field": "physics",
+  "cat": "physics.optics",
+  "year": 2025,
+  "title": "Electrically-pumped soliton microcombs on thin-film lithium niobate",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 773
+ },
+ {
+  "id": "0810.0557",
+  "field": "physics",
+  "cat": "physics.comp-ph",
+  "year": 2008,
+  "title": "Re`class'ification of `quant'ified classical simulated annealing",
+  "tikz": 0,
+  "diagrams": 1,
+  "macros": 5
+ },
+ {
+  "id": "1410.0383",
+  "field": "physics",
+  "cat": "physics.comp-ph",
+  "year": 2014,
+  "title": "Geometry and scaling of tangled vortex lines in three-dimensional random wave fields",
+  "tikz": 0,
+  "diagrams": 2,
+  "macros": 108
+ },
+ {
+  "id": "1910.00928",
+  "field": "physics",
+  "cat": "physics.comp-ph",
+  "year": 2019,
+  "title": "Deep learning at scale for subgrid modeling in turbulent flows",
+  "tikz": 0,
+  "diagrams": 15,
+  "macros": 588
+ },
+ {
+  "id": "2310.00889",
+  "field": "physics",
+  "cat": "physics.comp-ph",
+  "year": 2023,
+  "title": "Efficient Convergent Boundary Integral Methods for Slender Bodies",
+  "tikz": 16,
+  "diagrams": 0,
+  "macros": 94
+ },
+ {
+  "id": "2510.00493",
+  "field": "physics",
+  "cat": "physics.comp-ph",
+  "year": 2025,
+  "title": "Correlation function metrology for warm dense matter: Recent developments and practical guidelines",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 43
+ },
+ {
+  "id": "0810.0100",
+  "field": "physics",
+  "cat": "hep-th",
+  "year": 2008,
+  "title": "On the large spin limit of twist operators in N=4 SYM",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 8
+ },
+ {
+  "id": "1410.0103",
+  "field": "physics",
+  "cat": "hep-th",
+  "year": 2014,
+  "title": "Kac boundary conditions of the logarithmic minimal models",
+  "tikz": 0,
+  "diagrams": 110,
+  "macros": 123
+ },
+ {
+  "id": "1910.01023",
+  "field": "physics",
+  "cat": "hep-th",
+  "year": 2019,
+  "title": "Post-Newtonian limit of generalized scalar-torsion theories of gravity",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 33
+ },
+ {
+  "id": "2310.01447",
+  "field": "physics",
+  "cat": "hep-th",
+  "year": 2023,
+  "title": "Space-Time from quantum Physics",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 53
+ },
+ {
+  "id": "2510.00655",
+  "field": "physics",
+  "cat": "hep-th",
+  "year": 2025,
+  "title": "Classical BV cohomology of the $N=1$ spinning particle",
+  "tikz": 3,
+  "diagrams": 0,
+  "macros": 89
+ },
+ {
+  "id": "0810.0087",
+  "field": "physics",
+  "cat": "quant-ph",
+  "year": 2008,
+  "title": "Why do cosmological perturbations look classical to us?",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 14
+ },
+ {
+  "id": "1410.0089",
+  "field": "physics",
+  "cat": "quant-ph",
+  "year": 2014,
+  "title": "Internal Spin Control, Squeezing and Decoherence in Ensembles of Alkali Atomic Spins",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 101
+ },
+ {
+  "id": "1910.00221",
+  "field": "physics",
+  "cat": "quant-ph",
+  "year": 2019,
+  "title": "Optimal two-qubit states for quantum teleportation vis-à-vis state properties",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 9
+ },
+ {
+  "id": "2310.00577",
+  "field": "physics",
+  "cat": "quant-ph",
+  "year": 2023,
+  "title": "Conceptual study of a two-layer silicon pixel detector to tag the passage of muons from cosmic sources through quantum processors",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 616
+ },
+ {
+  "id": "2510.00443",
+  "field": "physics",
+  "cat": "quant-ph",
+  "year": 2025,
+  "title": "Mathematical and numerical analysis of quantum signal processing",
+  "tikz": 2,
+  "diagrams": 0,
+  "macros": 218
+ },
+ {
+  "id": "1410.0589",
+  "field": "cs",
+  "cat": "cs.FL",
+  "year": 2014,
+  "title": "An Algorithmic Metatheorem for Directed Treewidth",
+  "tikz": 0,
+  "diagrams": 8,
+  "macros": 180
+ },
+ {
+  "id": "1910.00849",
+  "field": "cs",
+  "cat": "cs.FL",
+  "year": 2019,
+  "title": "Synthesis of Orchestrations and Choreographies: Bridging the Gap between Supervisory Control and Coordination of Services",
+  "tikz": 5,
+  "diagrams": 3,
+  "macros": 176
+ },
+ {
+  "id": "2310.01941",
+  "field": "cs",
+  "cat": "cs.FL",
+  "year": 2023,
+  "title": "Bandwidth of Timed Automata: 3 Classes",
+  "tikz": 11,
+  "diagrams": 0,
+  "macros": 73
+ },
+ {
+  "id": "2510.01490",
+  "field": "cs",
+  "cat": "cs.FL",
+  "year": 2025,
+  "title": "MightyPPL: Verification of MITL with Past and Pnueli Modalities",
+  "tikz": 27,
+  "diagrams": 0,
+  "macros": 194
+ },
+ {
+  "id": "0810.1316",
+  "field": "cs",
+  "cat": "cs.DM",
+  "year": 2008,
+  "title": "The meaning of concurrent programs",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 35
+ },
+ {
+  "id": "1410.0276",
+  "field": "cs",
+  "cat": "cs.DM",
+  "year": 2014,
+  "title": "Improved Bounds for the Flat Wall Theorem",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 164
+ },
+ {
+  "id": "1910.00581",
+  "field": "cs",
+  "cat": "cs.DM",
+  "year": 2019,
+  "title": "On the Parameterized Complexity of Reconfiguration of Connected Dominating Sets",
+  "tikz": 11,
+  "diagrams": 0,
+  "macros": 23
+ },
+ {
+  "id": "2310.00526",
+  "field": "cs",
+  "cat": "cs.DM",
+  "year": 2023,
+  "title": "Are Graph Neural Networks Optimal Approximation Algorithms?",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 619
+ },
+ {
+  "id": "2510.00928",
+  "field": "cs",
+  "cat": "cs.DM",
+  "year": 2025,
+  "title": "Cube Height, Cube Width and Related Extremal Problems for Posets",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 77
+ },
+ {
+  "id": "0810.0747",
+  "field": "cs",
+  "cat": "cs.AI",
+  "year": 2008,
+  "title": "A New Upper Bound on the Capacity of a Class of Primitive Relay Channels",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 63
+ },
+ {
+  "id": "1410.0210",
+  "field": "cs",
+  "cat": "cs.AI",
+  "year": 2014,
+  "title": "A Multi-World Approach to Question Answering about Real-World Scenes based on Uncertain Input",
+  "tikz": 0,
+  "diagrams": 2,
+  "macros": 1314
+ },
+ {
+  "id": "1910.00192",
+  "field": "cs",
+  "cat": "cs.AI",
+  "year": 2019,
+  "title": "Writing habits and telltale neighbors: analyzing clinical concept usage patterns with sublanguage embeddings",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 103
+ },
+ {
+  "id": "2310.00533",
+  "field": "cs",
+  "cat": "cs.AI",
+  "year": 2023,
+  "title": "SELF: Self-Evolution with Language Feedback",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 483
+ },
+ {
+  "id": "2510.03315",
+  "field": "cs",
+  "cat": "cs.AI",
+  "year": 2025,
+  "title": "Decomposing Attention To Find Context-Sensitive Neurons",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 75
+ },
+ {
+  "id": "0810.3468",
+  "field": "cs",
+  "cat": "cs.SE",
+  "year": 2008,
+  "title": "A Call-Graph Profiler for GNU Octave",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 10
+ },
+ {
+  "id": "1410.1258",
+  "field": "cs",
+  "cat": "cs.SE",
+  "year": 2014,
+  "title": "Cyber-Virtual Systems: Simulation, Validation &amp; Visualization",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 60
+ },
+ {
+  "id": "1910.00188",
+  "field": "cs",
+  "cat": "cs.SE",
+  "year": 2019,
+  "title": "Beyond Textual Issues: Understanding the Usage and Impact of GitHub Reactions",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 31
+ },
+ {
+  "id": "2310.00718",
+  "field": "cs",
+  "cat": "cs.SE",
+  "year": 2023,
+  "title": "Analyzing Quantum Programs with LintQ: A Static Analysis Framework for Qiskit",
+  "tikz": 0,
+  "diagrams": 1,
+  "macros": 200
+ },
+ {
+  "id": "2510.02393",
+  "field": "cs",
+  "cat": "cs.SE",
+  "year": 2025,
+  "title": "AP2O-Coder: Adaptively Progressive Preference Optimization for Reducing Compilation and Runtime Errors in LLM-Generated Code",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 69
+ },
+ {
+  "id": "0810.1624",
+  "field": "cs",
+  "cat": "cs.DC",
+  "year": 2008,
+  "title": "Peer-to-Peer Secure Multi-Party Numerical Computation",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 74
+ },
+ {
+  "id": "1410.0329",
+  "field": "cs",
+  "cat": "cs.DC",
+  "year": 2014,
+  "title": "Parallel scheduling of task trees with limited memory",
+  "tikz": 13,
+  "diagrams": 0,
+  "macros": 832
+ },
+ {
+  "id": "1910.00178",
+  "field": "cs",
+  "cat": "cs.DC",
+  "year": 2019,
+  "title": "NGEMM: Optimizing GEMM for Deep Learning via Compiler-based Techniques",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 68
+ },
+ {
+  "id": "2310.00627",
+  "field": "cs",
+  "cat": "cs.DC",
+  "year": 2023,
+  "title": "Intelligent Client Selection for Federated Learning using Cellular Automata",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 17
+ },
+ {
+  "id": "2510.00471",
+  "field": "cs",
+  "cat": "cs.DC",
+  "year": 2025,
+  "title": "ThirstyFLOPS: Water Footprint Modeling and Analysis Toward Sustainable HPC Systems",
+  "tikz": 1,
+  "diagrams": 0,
+  "macros": 30
+ },
+ {
+  "id": "0810.3357",
+  "field": "cs",
+  "cat": "cs.NE",
+  "year": 2008,
+  "title": "Two Remarkable Computational Competencies of the Simple Genetic Algorithm",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 470
+ },
+ {
+  "id": "1410.0162",
+  "field": "cs",
+  "cat": "cs.NE",
+  "year": 2014,
+  "title": "Reservoir Computing using Cellular Automata",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 52
+ },
+ {
+  "id": "1910.00370",
+  "field": "cs",
+  "cat": "cs.NE",
+  "year": 2019,
+  "title": "Sub-Architecture Ensemble Pruning in Neural Architecture Search",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 56
+ },
+ {
+  "id": "2310.00564",
+  "field": "cs",
+  "cat": "cs.NE",
+  "year": 2023,
+  "title": "DYNAP-SE2: a scalable multi-core dynamic neuromorphic asynchronous spiking neural network processor",
+  "tikz": 7,
+  "diagrams": 19,
+  "macros": 13
+ },
+ {
+  "id": "2510.00960",
+  "field": "cs",
+  "cat": "cs.NE",
+  "year": 2025,
+  "title": "A Neuro-Fuzzy System for Interpretable Long-Term Stock Market Forecasting",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 39
+ },
+ {
+  "id": "0810.1997",
+  "field": "cs",
+  "cat": "cs.RO",
+  "year": 2008,
+  "title": "Characterizing 1-Dof Henneberg-I graphs with efficient configuration spaces",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 16
+ },
+ {
+  "id": "1410.0879",
+  "field": "cs",
+  "cat": "cs.RO",
+  "year": 2014,
+  "title": "Priority-based coordination of mobile robots",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 154
+ },
+ {
+  "id": "1910.00230",
+  "field": "cs",
+  "cat": "cs.RO",
+  "year": 2019,
+  "title": "Exploring Self-Assembling Behaviors in a Swarm of Bio-micro-robots using Surrogate-Assisted MAP-Elites",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 8
+ },
+ {
+  "id": "2310.00684",
+  "field": "cs",
+  "cat": "cs.RO",
+  "year": 2023,
+  "title": "How Many Views Are Needed to Reconstruct an Unknown Object Using NeRF?",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 18
+ },
+ {
+  "id": "2510.00406",
+  "field": "cs",
+  "cat": "cs.RO",
+  "year": 2025,
+  "title": "VLA-RFT: Vision-Language-Action Reinforcement Fine-tuning with Verified Rewards in World Simulators",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 493
+ },
+ {
+  "id": "0810.2061",
+  "field": "cs",
+  "cat": "cs.LO",
+  "year": 2008,
+  "title": "On characterising strong bisimilarity in a fragment of CCS with replication",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 131
+ },
+ {
+  "id": "1410.0833",
+  "field": "cs",
+  "cat": "cs.LO",
+  "year": 2014,
+  "title": "Improved Algorithms for Parity and Streett objectives",
+  "tikz": 6,
+  "diagrams": 0,
+  "macros": 656
+ },
+ {
+  "id": "1910.00907",
+  "field": "cs",
+  "cat": "cs.LO",
+  "year": 2019,
+  "title": "Complete Intuitionistic Temporal Logics in Topological Dynamics",
+  "tikz": 1,
+  "diagrams": 0,
+  "macros": 144
+ },
+ {
+  "id": "2310.00705",
+  "field": "cs",
+  "cat": "cs.LO",
+  "year": 2023,
+  "title": "Concurrent Hyperproperties",
+  "tikz": 32,
+  "diagrams": 0,
+  "macros": 673
+ },
+ {
+  "id": "2510.01853",
+  "field": "cs",
+  "cat": "cs.LO",
+  "year": 2025,
+  "title": "Learning Representations Through Contrastive Neural Model Checking",
+  "tikz": 8,
+  "diagrams": 0,
+  "macros": 572
+ },
+ {
+  "id": "0810.0753",
+  "field": "cs",
+  "cat": "cs.PL",
+  "year": 2008,
+  "title": "Definition and Implementation of a Points-To Analysis for C-like Languages",
+  "tikz": 36,
+  "diagrams": 0,
+  "macros": 540
+ },
+ {
+  "id": "1410.2813",
+  "field": "cs",
+  "cat": "cs.PL",
+  "year": 2014,
+  "title": "Space-Efficient Manifest Contracts",
+  "tikz": 7,
+  "diagrams": 1,
+  "macros": 296
+ },
+ {
+  "id": "1910.00241",
+  "field": "cs",
+  "cat": "cs.PL",
+  "year": 2019,
+  "title": "Optimal Dyck Reachability for Data-Dependence and Alias Analysis",
+  "tikz": 12,
+  "diagrams": 0,
+  "macros": 144
+ },
+ {
+  "id": "2310.01069",
+  "field": "cs",
+  "cat": "cs.PL",
+  "year": 2023,
+  "title": "Fully Abstract Normal Form Bisimulation for Call-by-Value PCF",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 488
+ },
+ {
+  "id": "2510.02579",
+  "field": "cs",
+  "cat": "cs.PL",
+  "year": 2025,
+  "title": "Designing Walrus: Relational Programming with Rich Types, On-Demand Laziness, and Structured Traces",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 21
+ },
+ {
+  "id": "0810.0901",
+  "field": "other",
+  "cat": "stat.ML",
+  "year": 2008,
+  "title": "Large Scale Variational Inference and Experimental Design for Sparse Generalized Linear Models",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 398
+ },
+ {
+  "id": "1410.0334",
+  "field": "other",
+  "cat": "stat.ML",
+  "year": 2014,
+  "title": "Domain adaptation of weighted majority votes via perturbed variation-based self-labeling",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 310
+ },
+ {
+  "id": "1910.00164",
+  "field": "other",
+  "cat": "stat.ML",
+  "year": 2019,
+  "title": "Predicting with High Correlation Features",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 482
+ },
+ {
+  "id": "2310.02278",
+  "field": "other",
+  "cat": "stat.ML",
+  "year": 2023,
+  "title": "A Stable and Efficient Covariate-Balancing Estimator for Causal Survival Effects",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 506
+ },
+ {
+  "id": "2510.00386",
+  "field": "other",
+  "cat": "stat.ML",
+  "year": 2025,
+  "title": "Train on Validation (ToV): Fast data selection with applications to fine-tuning",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 336
+ },
+ {
+  "id": "0810.0430",
+  "field": "other",
+  "cat": "stat.ME",
+  "year": 2008,
+  "title": "Estimating the Parameters of Binomial and Poisson Distributions via Multistage Sampling",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 114
+ },
+ {
+  "id": "1410.0247",
+  "field": "other",
+  "cat": "stat.ME",
+  "year": 2014,
+  "title": "A Practical Scheme and Fast Algorithm to Tune the Lasso With Optimality Guarantees",
+  "tikz": 8,
+  "diagrams": 0,
+  "macros": 353
+ },
+ {
+  "id": "1910.00282",
+  "field": "other",
+  "cat": "stat.ME",
+  "year": 2019,
+  "title": "Point Pattern Processes and Models",
+  "tikz": 1,
+  "diagrams": 0,
+  "macros": 55
+ },
+ {
+  "id": "2310.00554",
+  "field": "other",
+  "cat": "stat.ME",
+  "year": 2023,
+  "title": "Higher criticism for rare and weak non-proportional hazard deviations in survival analysis",
+  "tikz": 8,
+  "diagrams": 0,
+  "macros": 72
+ },
+ {
+  "id": "2510.00432",
+  "field": "other",
+  "cat": "stat.ME",
+  "year": 2025,
+  "title": "Empirical partially Bayes two sample testing",
+  "tikz": 1,
+  "diagrams": 0,
+  "macros": 296
+ },
+ {
+  "id": "0810.0053",
+  "field": "other",
+  "cat": "q-bio.PE",
+  "year": 2008,
+  "title": "Life at the front of an expanding population",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 23
+ },
+ {
+  "id": "1410.0322",
+  "field": "other",
+  "cat": "q-bio.PE",
+  "year": 2014,
+  "title": "Range contraction enables harvesting to extinction",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 354
+ },
+ {
+  "id": "1910.00655",
+  "field": "other",
+  "cat": "q-bio.PE",
+  "year": 2019,
+  "title": "Descendant distributions for the impact of mutant contagion on networks",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 36
+ },
+ {
+  "id": "2310.05976",
+  "field": "other",
+  "cat": "q-bio.PE",
+  "year": 2023,
+  "title": "An evolutionary model of personality traits related to cooperative behavior using a large language model",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 54
+ },
+ {
+  "id": "2510.01078",
+  "field": "other",
+  "cat": "q-bio.PE",
+  "year": 2025,
+  "title": "Parameter Estimation in Recurrent Tumor Evolution with Finite Carrying Capacity",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 92
+ },
+ {
+  "id": "1410.0673",
+  "field": "other",
+  "cat": "q-fin.MF",
+  "year": 2014,
+  "title": "Fair bilateral prices in Bergman's model",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 141
+ },
+ {
+  "id": "1910.01044",
+  "field": "other",
+  "cat": "q-fin.MF",
+  "year": 2019,
+  "title": "Capturing the power options smile by an additive two-factor model for overlapping futures prices",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 23
+ },
+ {
+  "id": "2310.00553",
+  "field": "other",
+  "cat": "q-fin.MF",
+  "year": 2023,
+  "title": "Robust Asset-Liability Management",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 73
+ },
+ {
+  "id": "2510.01599",
+  "field": "other",
+  "cat": "q-fin.MF",
+  "year": 2025,
+  "title": "Convex Order and Arbitrage",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 117
+ },
+ {
+  "id": "1910.04123",
+  "field": "other",
+  "cat": "econ.TH",
+  "year": 2019,
+  "title": "The Disparate Equilibria of Algorithmic Decision Making when Individuals Invest Rationally",
+  "tikz": 1,
+  "diagrams": 0,
+  "macros": 147
+ },
+ {
+  "id": "2310.00531",
+  "field": "other",
+  "cat": "econ.TH",
+  "year": 2023,
+  "title": "On Continuity of Separately Convex Preferences and Correspondences",
+  "tikz": 3,
+  "diagrams": 0,
+  "macros": 109
+ },
+ {
+  "id": "2510.00879",
+  "field": "other",
+  "cat": "econ.TH",
+  "year": 2025,
+  "title": "Elicitability",
+  "tikz": 0,
+  "diagrams": 0,
+  "macros": 140
+ }
+]

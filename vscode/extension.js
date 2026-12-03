@@ -29,6 +29,7 @@ const TeXglassFeatures = require('./shared/features.js');
 const TeXglassDiff = require('./shared/diff.js');
 const TeXglassTexFallback = require('./shared/texfallback.js');
 const NotesSync = require('./shared/notes-sync.js');
+const SettingsMenu = require('./settings-menu.js');
 const Features = require('./shared/features.js');
 const TeXmark = require('./shared/texmark.js');
 
@@ -458,6 +459,7 @@ function previewLook() {
     handMath: config.get('notes.handwrittenMath', true) === false ? 'off' : 'on',
     ink: pick(config.get('notes.ink', 'ballpoint'), ['ballpoint', 'fountain', 'black'], 'ballpoint'),
     inkTexture: config.get('notes.realisticInk', true) === false ? 'off' : 'on',
+    contrast: pick(config.get('contrast', 'standard'), ['softest', 'softer', 'standard', 'higher', 'highest'], 'standard'),
   };
 }
 
@@ -909,7 +911,7 @@ class Preview {
     ].join('; ');
     const look = previewLook();
     return `<!doctype html>
-<html lang="en" data-look="${look.look}" data-paper="${look.paper}" data-hand="${look.hand}" data-hand-math="${look.handMath}" data-ink="${look.ink}" data-ink-texture="${look.inkTexture}">
+<html lang="en" data-look="${look.look}" data-paper="${look.paper}" data-hand="${look.hand}" data-hand-math="${look.handMath}" data-ink="${look.ink}" data-ink-texture="${look.inkTexture}" data-contrast="${look.contrast}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
@@ -921,7 +923,7 @@ class Preview {
 </head>
 <body>
 ${INK_FILTERS}
-<main class="panes"><nav class="toc-pane" id="toc-pane" aria-label="Table of contents" hidden><div class="toc-pane-head"><div class="toc-pane-title">Contents</div><button id="toc-side" class="toc-side" type="button" aria-label="Move the contents to the right" title="Move the contents to the right"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg></button></div><ol id="toc-list" class="toc-list"></ol></nav><section class="pane" id="preview-pane"><article id="preview" class="document"></article></section></main>
+<main class="panes"><nav class="toc-pane" id="toc-pane" aria-label="Table of contents" hidden><div class="toc-pane-head"><div class="toc-pane-title">Contents</div><button id="toc-side" class="toc-side" type="button" aria-label="Move the contents to the right" title="Move the contents to the right"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg></button><button id="toc-close" class="toc-close" type="button" aria-label="Close the side panel" title="Close the side panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><ol id="toc-list" class="toc-list"></ol></nav><section class="pane" id="preview-pane"><article id="preview" class="document"></article></section></main>
 <div id="ref-popover" class="ref-popover" hidden></div>
 <div id="status" class="texglass-status" hidden></div>
 <button id="pins-float" class="pins-float" type="button" hidden aria-label="Pinned"></button>
@@ -934,6 +936,7 @@ ${INK_FILTERS}
 <script nonce="${nonce}" src="${res('shared', 'popover.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'copytex.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'margin.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'askai.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'insight.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'pick.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'pins.js')}"></script>
@@ -944,8 +947,11 @@ ${INK_FILTERS}
 <script nonce="${nonce}" src="${res('shared', 'cited.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'cite.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'features.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'contrast.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'coach.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'textwidth.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'widemath.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'blockheights.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'diff.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'eps.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'pdf.js')}"></script>
@@ -968,13 +974,17 @@ ${INK_FILTERS}
       this.again = true;
       return;
     }
+    const seq = this.editSeq || 0; // the edits this render includes (see followEditor)
     const project = await this.assembleProject();
     if (this.disposed || !project) return;
     if (project.error) {
       this.post({ type: 'error', text: project.error });
       return;
     }
-    if (project.text === this.renderedText) return;
+    if (project.text === this.renderedText) {
+      this.followEditor(seq);
+      return;
+    }
     this.busy = true;
     const text = project.text;
     const virtual = isVirtual(this.uri);
@@ -1018,8 +1028,9 @@ ${INK_FILTERS}
         // with the reader's LaTeX on, the webview finds what failed and asks for it ('tex-fallback')
         const texPreamble = isFile && localTexCompiler(this.context) ? TeXglassTexFallback.preamble(text) : null;
         const texFallback = !!texPreamble;
-        this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
+        this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, labels: r.labels, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
         this.flushLine();
+        this.followEditor(seq);
         if (r.title) this.panel.title = `Preview ${r.title.length > 40 ? r.title.slice(0, 39) + '…' : r.title}`;
       }
     } finally {
@@ -1212,7 +1223,7 @@ ${INK_FILTERS}
         this.revealAt(m);
         break;
       case 'scroll':
-        this.syncFromPreview(m.line, m.file || 0);
+        this.syncFromPreview(m.line, m.file || 0, !!m.user);
         break;
       case 'folds':
         // Keep the most recent ones, like the web viewer.
@@ -1240,7 +1251,13 @@ ${INK_FILTERS}
         break;
       case 'copy-tex':
         // The extension host's clipboard works wherever the webview's may not.
-        if (typeof m.text === 'string') vscode.env.clipboard.writeText(m.text);
+        // With an id (askAI), the webview waits for the result.
+        if (typeof m.text === 'string') {
+          Promise.resolve(vscode.env.clipboard.writeText(m.text)).then(
+            () => { if (m.id != null) this.post({ type: 'copied', id: m.id, ok: true }); },
+            () => { if (m.id != null) this.post({ type: 'copied', id: m.id, ok: false }); }
+          );
+        }
         break;
       case 'annotations':
         this.saveNotes(m.list);
@@ -1312,6 +1329,10 @@ ${INK_FILTERS}
       case 'set-feature':
         // a switch in the preview's Settings panel
         if (typeof m.id === 'string') setFeatureSetting(m.id, !!m.on);
+        break;
+      case 'set-contrast':
+        // the Contrast slider in the preview's Settings panel
+        if (['softest', 'softer', 'standard', 'higher', 'highest'].includes(m.value)) setConfig('contrast', m.value);
         break;
       case 'open-settings':
         vscode.commands.executeCommand('workbench.action.openSettings', '@ext:klepo1.texglass');
@@ -1420,6 +1441,41 @@ ${INK_FILTERS}
     this.post({ type: 'show-line', line: p.line, file });
   }
 
+  /**
+   * The source at `uri` was edited: the preview follows the editor again once
+   * the new version is drawn (see followEditor), and does not scroll the editor
+   * meanwhile, as the preview's text moving under it while it redraws is not
+   * the reader scrolling it.
+   */
+  edited(uri) {
+    this.lastEdit = Date.now();
+    this.editSeq = (this.editSeq || 0) + 1;
+    this.editedUri = uri.toString();
+    this.update(true);
+  }
+
+  /**
+   * After a render that follows an edit, scroll the preview back to where the
+   * edited editor is: the blocks above may have grown or shrunk, so the
+   * preview's own position no longer shows the same source lines. `seq` is
+   * the last edit the render includes: a render that started before a newer
+   * edit leaves the follow to that edit's own render.
+   */
+  followEditor(seq) {
+    const uri = this.editedUri;
+    if (!uri || seq !== this.editSeq) return;
+    this.editedUri = null;
+    if (!this.syncEnabled() || Date.now() < (this.holdUntil || 0)) return;
+    // the reader is scrolling the preview: that leads, not the editor
+    if (Date.now() - (this.lastUserScroll || 0) < 1000) return;
+    const ed = [vscode.window.activeTextEditor].concat(vscode.window.visibleTextEditors)
+      .find((e) => e && e.document.uri.toString() === uri);
+    const file = ed ? this.fileIndex(ed.document.uri) : -1;
+    if (file < 0 || !ed.visibleRanges.length) return;
+    this.lastEditorScroll = Date.now();
+    this.post({ type: 'scroll-to', line: ed.visibleRanges[0].start.line, file });
+  }
+
   /** Keep the editor from scrolling the preview for a moment. */
   holdPreview(ms = 400) {
     this.holdUntil = Math.max(this.holdUntil || 0, Date.now() + ms);
@@ -1437,8 +1493,16 @@ ${INK_FILTERS}
     this.post({ type: 'scroll-to', line: ed.visibleRanges[0].start.line, file });
   }
 
-  async syncFromPreview(line, file) {
-    if (!this.syncEnabled() || Date.now() - this.lastEditorScroll < 300) return;
+  /**
+   * The preview was scrolled to line `line` of file number `file`; `user` when
+   * the reader did it (wheel, keys, touch, scroll bar) rather than a redraw.
+   */
+  async syncFromPreview(line, file, user) {
+    if (!this.syncEnabled()) return;
+    if (user) this.lastUserScroll = Date.now();
+    // Not scrolled by the reader: a scroll that follows the editor's own, or
+    // the preview's text moving as it redraws while you type (the editor leads then).
+    else if (Date.now() - this.lastEditorScroll < 300 || Date.now() - (this.lastEdit || 0) < 1000) return;
     this.lastPreviewScroll = Date.now();
     this.pendingScroll = { line, file };
     if (this.opening) return; // the file being opened takes the latest line once it shows
@@ -1912,7 +1976,16 @@ function activate(context) {
   }
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('texglass.openPreviewToSide', (uri) => open(uri instanceof vscode.Uri ? uri : null, vscode.ViewColumn.Beside)),
+    // From the keyboard (Ctrl+K V) or the Command Palette there is no file
+    // argument: open the preview beside a .tex editor and bring the cursor's
+    // spot into view, as Jump Preview to Cursor does. The title-bar button
+    // and the Explorer menu pass the file and just open it.
+    vscode.commands.registerCommand('texglass.openPreviewToSide', (uri) => {
+      if (uri instanceof vscode.Uri) return open(uri, vscode.ViewColumn.Beside);
+      const ed = vscode.window.activeTextEditor;
+      if (ed && isTex(ed.document)) return showCursor();
+      return open(null, vscode.ViewColumn.Beside);
+    }),
     vscode.commands.registerCommand('texglass.openPreview', (uri) => open(uri instanceof vscode.Uri ? uri : null, vscode.ViewColumn.Active)),
     vscode.commands.registerCommand('texglass.showCursor', showCursor),
     // The button in the preview's title bar turns scrolling in step on or off.
@@ -1991,6 +2064,10 @@ function activate(context) {
     vscode.commands.registerCommand('texglass.toggleHandwriting', () =>
       setConfig('previewStyle', previewLook().look === 'notes' ? 'standard' : 'handwritten')),
     vscode.commands.registerCommand('texglass.toggleStudyTools', () => setConfig('studyTools', !studyTools())),
+    // The … menu's settings submenus (settings-menu.js): one command per choice or switch.
+    ...SettingsMenu.register(vscode, setConfig, (key) => vscode.workspace.getConfiguration('texglass').get(key)),
+    vscode.commands.registerCommand('texglass.openAllSettings', () =>
+      vscode.commands.executeCommand('workbench.action.openSettings', '@ext:' + context.extension.id)),
     // Jump between the notes in the margin (N and Shift+N while the preview has focus).
     vscode.commands.registerCommand('texglass.nextMarginNote', () => preview && preview.post({ type: 'margin-jump', dir: 1 })),
     vscode.commands.registerCommand('texglass.previousMarginNote', () => preview && preview.post({ type: 'margin-jump', dir: -1 })),
@@ -2225,7 +2302,7 @@ function activate(context) {
       if (preview && e.affectsConfiguration('texglass.clickToCopyMath')) {
         preview.post({ type: 'click-to-copy', on: clickToCopy() });
       }
-      if (preview && (e.affectsConfiguration('texglass.previewStyle') || e.affectsConfiguration('texglass.notes'))) {
+      if (preview && (e.affectsConfiguration('texglass.previewStyle') || e.affectsConfiguration('texglass.notes') || e.affectsConfiguration('texglass.contrast'))) {
         preview.post({ type: 'look', ...previewLook() });
       }
       if (preview && e.affectsConfiguration('texglass.localTex')) {
@@ -2242,7 +2319,7 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!preview || !e.contentChanges.length) return;
       const d = e.document;
-      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.update(true);
+      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.edited(d.uri);
     }),
     // Files on disk that the preview pulls in: \input files, .bib and .bbl.
     (() => {
@@ -2289,4 +2366,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, lineIndex, findInBlock };
+module.exports = { activate, deactivate, lineIndex, findInBlock, Preview }; // Preview for the tests

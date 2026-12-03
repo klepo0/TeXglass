@@ -9,7 +9,10 @@
  *     only the main file is known, so gather() reads it and follows what it
  *     names, asking for each file next to it;
  *   - a single file: it is shown on its own, and missing() says what it names
- *     that is not there, so the viewer can offer to open its folder.
+ *     that is not there, so the viewer can offer to open its folder;
+ *   - an archive of the folder (.zip, .tar, .tar.gz/.tgz, or one gzipped
+ *     .tex file as arXiv serves it): readArchive() unpacks it into the same
+ *     { path: bytes } a folder gives.
  *
  * Works in Node too (for tests); reading the browser's file objects needs a browser.
  */
@@ -276,5 +279,127 @@
     return { raw, handles };
   }
 
-  return { wanted, isText, references, gather, missing, stripCommonFolder, fromFolder, readFileList, readDropped, readDirectoryHandle, LIMITS };
+
+  // --- archives: .zip, .tar, .tar.gz / .tgz, .gz ----------------------------------
+
+  const ARCHIVE = /\.(zip|tar|tgz|gz)$/i;
+  /** Whether a file name is an archive TeXglass can unpack. */
+  const isArchive = (name) => ARCHIVE.test(name || '');
+
+  const TOO_LARGE = 'This archive unpacks to more than TeXglass reads from a folder. Unpack it and open the folder instead.';
+
+  /**
+   * Decompress `bytes`, stopping (and cancelling the stream) as soon as the
+   * output passes `limit` bytes, so a small archive that expands to gigabytes
+   * cannot fill the tab's memory.
+   */
+  async function inflate(bytes, format, limit, tooLarge) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot unpack archives. Unpack it and open the folder instead.');
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format)).getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        throw new Error(tooLarge || TOO_LARGE);
+      }
+      chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) { out.set(c, at); at += c.length; }
+    return out;
+  }
+
+  const isGzip = (b) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
+  const isZip = (b) => b.length > 4 && b[0] === 0x50 && b[1] === 0x4b && (b[2] === 3 || b[2] === 5) && (b[3] === 4 || b[3] === 6);
+  const isTar = (b) => b.length > 262 && String.fromCharCode(...b.subarray(257, 262)) === 'ustar';
+
+  /** A zip archive's files: { path: bytes } (stored or deflated entries; zip64 and encrypted ones are not supported). */
+  async function unzip(bytes, keep, room) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let end = -1;
+    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    }
+    if (end < 0) throw new Error('This .zip file looks damaged (no table of contents).');
+    const count = view.getUint16(end + 10, true);
+    let off = view.getUint32(end + 16, true);
+    if (off === 0xffffffff) throw new Error('This .zip file is too large (zip64). Unpack it and open the folder instead.');
+    const utf8 = new TextDecoder();
+    const latin = new TextDecoder('latin1');
+    const out = {};
+    for (let n = 0; n < count && off + 46 <= bytes.length; n++) {
+      if (view.getUint32(off, true) !== 0x02014b50) break;
+      const flags = view.getUint16(off + 8, true);
+      const method = view.getUint16(off + 10, true);
+      const size = view.getUint32(off + 20, true);
+      const full = view.getUint32(off + 24, true);
+      const nameLen = view.getUint16(off + 28, true);
+      const extraLen = view.getUint16(off + 30, true);
+      const commentLen = view.getUint16(off + 32, true);
+      const local = view.getUint32(off + 42, true);
+      const nameBytes = bytes.subarray(off + 46, off + 46 + nameLen);
+      const path = ((flags & 0x800) ? utf8 : latin).decode(nameBytes).replace(/\\/g, '/');
+      off += 46 + nameLen + extraLen + commentLen;
+      // The budget is charged with the unpacked size the header gives, and an entry
+      // that unpacks to any other size is refused, so the budget stays true.
+      if (path.endsWith('/') || (flags & 1) || !keep(path, full)) continue;
+      if (view.getUint32(local, true) !== 0x04034b50) continue;
+      const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+      const data = bytes.subarray(start, start + size);
+      const damaged = `This .zip file looks damaged (${path} is not the size its header says).`;
+      let entry = null;
+      if (method === 0) entry = data.slice();
+      else if (method === 8) entry = await inflate(data, 'deflate-raw', full, damaged);
+      else continue;
+      if (entry.length !== full) throw new Error(damaged);
+      out[path] = entry;
+    }
+    return out;
+  }
+
+  /**
+   * Unpack an archive's bytes into { path: bytes }, keeping LaTeX files and
+   * figures only (as for a folder). `name` is the file name; a gzipped file
+   * that is not a tar archive is one file, named without the .gz.
+   */
+  async function unpack(bytes, name) {
+    const ok = budget();
+    let used = 0; // unpacked bytes kept so far
+    const room = () => Math.max(0, LIMITS.bytes - used);
+    const keep = (path, size) => {
+      if (!wanted(path) || skipped(path) || /(^|\/)__MACOSX\//.test(path)) return false;
+      if (size > room()) throw new Error(TOO_LARGE);
+      if (!ok(size)) return false;
+      used += size;
+      return true;
+    };
+    const filter = (raw) => {
+      const out = {};
+      for (const [p, b] of Object.entries(raw)) if (keep(p.replace(/^\.\//, ''), b.length)) out[p.replace(/^\.\//, '')] = b;
+      return out;
+    };
+    if (isZip(bytes)) return unzip(bytes, keep, room);
+    if (isGzip(bytes)) {
+      // A .tar.gz holds the whole folder, figures and all: it may unpack to at most the folder limit.
+      const inner = await inflate(bytes, 'gzip', LIMITS.bytes);
+      if (isTar(inner)) return filter(Arxiv.untar(inner));
+      const base = String(name || 'main.tex').split(/[\\/]/).pop().replace(/\.t?gz$/i, '');
+      return filter({ [/\.[a-z]+$/i.test(base) ? base : base + '.tex']: inner });
+    }
+    if (isTar(bytes)) return filter(Arxiv.untar(bytes));
+    throw new Error(`${name || 'This file'} is not a .zip, .tar or .tar.gz archive.`);
+  }
+
+  /** An archive File (from a picker, input or drop): { path: bytes }. */
+  async function readArchive(file) {
+    if (file.size > LIMITS.bytes) throw new Error('This archive is too large to open here.');
+    return unpack(await bytesOf(file), file.name);
+  }
+
+  return { wanted, isText, isArchive, unpack, readArchive, references, gather, missing, stripCommonFolder, fromFolder, readFileList, readDropped, readDirectoryHandle, LIMITS };
 });

@@ -7,14 +7,13 @@
  * figures that did not show, diagrams and TikZ that were not drawn, commands the
  * viewer does not know, papers that never finished, and how long each took.
  *
- *   node dashboard/run.js [--out dir] [--prev results.json] [--only id,id] [--limit n] [--timeout s] [--shots dir]
+ *   node dashboard/run.js [--set n] [--out dir] [--prev results.json] [--only id,id] [--limit n] [--timeout s] [--shots dir]
  *
  * Writes <out>/results.json (see report.js). Sources come from the cache in
  * sources.js; only papers not in it are downloaded, politely.
  */
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
 const { fetchSource } = require('./sources.js');
 const report = require('./report.js');
 const Arxiv = require('../src/arxiv.js');
@@ -23,15 +22,20 @@ const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 function args() {
-  const a = { out: path.join(__dirname, 'out'), prev: null, only: null, limit: 0, timeout: 120, shots: null };
+  const a = { set: 1, out: path.join(__dirname, 'out'), prev: null, only: null, limit: 0, timeout: 120, shots: null };
   const v = process.argv.slice(2);
   for (let i = 0; i < v.length; i++) {
     const k = v[i].replace(/^--/, '');
     if (k === 'only') a.only = v[++i].split(',');
-    else if (k === 'limit' || k === 'timeout') a[k] = Number(v[++i]);
+    else if (k === 'limit' || k === 'timeout' || k === 'set') a[k] = Number(v[++i]);
     else a[k] = v[++i];
   }
   return a;
+}
+
+/** The papers of a set: set 1 is papers.json, set n is papers-<n>.json. */
+function corpusFile(set) {
+  return path.join(__dirname, !set || set === 1 ? 'papers.json' : `papers-${set}.json`);
 }
 
 function withTimeout(promise, ms) {
@@ -133,7 +137,11 @@ async function renderOne(browser, paper, src, timeoutMs, shots) {
     Object.assign(raw, seen);
     // Text commands the converter skipped are not on the page; render the source again to list them.
     const unknown = await withTimeout(page.evaluate(() => {
-      try { return TeXglass.render(document.getElementById('source').value).unknownCommands || []; } catch (e) { return []; }
+      // the open paper's source, from the viewer's API (the old #source box went with Split mode)
+      try {
+        const src = window.TeXglassViewer ? window.TeXglassViewer.source() : document.getElementById('source').value;
+        return TeXglass.render(src).unknownCommands || [];
+      } catch (e) { return []; }
     }), 30000);
     if (Array.isArray(unknown)) raw.warnings = raw.warnings.concat(unknown.map((c) => `Unknown command ${c}.`));
     if (shots) await withTimeout(page.screenshot({ path: path.join(shots, paper.id.replace(/\//g, '_') + '.png'), fullPage: false }), 15000);
@@ -153,7 +161,7 @@ async function renderOne(browser, paper, src, timeoutMs, shots) {
 
 function stepSummary(r) {
   const s = r.summary;
-  const lines = [`## Render dashboard`, '',
+  const lines = [r.set > 1 ? `## Render dashboard, set ${r.set}` : `## Render dashboard`, '',
     `Clean-render rate **${Math.round((s.clean || 0) * 100)}%**. ${s.papers} papers: **${s.ok} OK**, **${s.issues} with issues**, **${s.broken} broken**, ${s.slow} slow, ${s.nosource} without source. Median load ${((s.medianMs || 0) / 1000).toFixed(1)} s.`, ''];
   const worse = r.changes.filter((c) => c.change === 'worse');
   if (worse.length) {
@@ -164,13 +172,13 @@ function stepSummary(r) {
   const better = r.changes.filter((c) => c.change === 'better');
   if (better.length) lines.push(`${better.length} papers better than the last run, ${better.filter((c) => c.to === 'ok').length} of them now OK.`, '');
   if (r.top.math.length) lines.push('### Most common maths errors', '', ...r.top.math.slice(0, 10).map((e) => `- \`${e.key}\`: ${e.papers.length} papers`), '');
-  lines.push('Full results: https://klepo0.github.io/TeXglass/dashboard/', '');
+  lines.push(`Full results: https://klepo0.github.io/TeXglass/dashboard/${r.set > 1 ? `?set=${r.set}` : ''}`, '');
   return lines.join('\n');
 }
 
 async function main() {
   const a = args();
-  let corpus = JSON.parse(fs.readFileSync(path.join(__dirname, 'papers.json'), 'utf8'));
+  let corpus = JSON.parse(fs.readFileSync(corpusFile(a.set), 'utf8'));
   if (a.only) corpus = corpus.filter((p) => a.only.includes(p.id)).concat(a.only.filter((id) => !corpus.some((p) => p.id === id)).map((id) => ({ id })));
   if (a.limit) corpus = corpus.slice(0, a.limit);
   if (a.shots) fs.mkdirSync(a.shots, { recursive: true });
@@ -178,6 +186,9 @@ async function main() {
   try { prev = a.prev ? JSON.parse(fs.readFileSync(a.prev, 'utf8')) : null; } catch (e) { prev = null; } // the first run has none
   const log = (m) => process.stdout.write(m + '\n');
 
+  // Loaded here, not at the top, so tests (and the Release workflow, which has
+  // no Playwright) can require this file for corpusFile and friends.
+  const { chromium } = require('playwright');
   let browser = await chromium.launch();
   const raws = [];
   let downloaded = 0;
@@ -198,7 +209,7 @@ async function main() {
   }
   await withTimeout(browser.close(), 10000);
 
-  const results = report.build(raws, corpus, prev, { commit: process.env.GITHUB_SHA || '' });
+  const results = report.build(raws, corpus, prev, { commit: process.env.GITHUB_SHA || '', set: a.set });
   fs.mkdirSync(a.out, { recursive: true });
   fs.writeFileSync(path.join(a.out, 'results.json'), JSON.stringify(results));
   const s = results.summary;
@@ -210,4 +221,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
 
-module.exports = { renderOne, packagesOf };
+module.exports = { renderOne, packagesOf, corpusFile };

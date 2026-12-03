@@ -46,7 +46,7 @@ The first time you open TeXglass (the web viewer, the browser extension's
 viewer, or a VS Code preview), a few cards point out where things are: **Open**,
 the side panel (Contents, Map, Pins, Notation), **Navigate**, what you can do in
 the text (previews, pins, What does this use?, Step through, notes), the **pin**
-with Show only these, **Share**, **Save offline** and **Back**, and **Settings**
+with Show only these, **Share**, **Bookmark**, **Save offline** and **Back**, and **Settings**
 and the **…** menu. On a phone the cards sit at the bottom of the screen (or the
 top) and point at the compact toolbar; the side panel opens as its drawer while
 its card shows.
@@ -70,7 +70,7 @@ letters are ignored while you type in a text field.
 | Keys | What they do |
 | --- | --- |
 | <kbd>Ctrl+F</kbd> | Find in the document (opens the **Navigate** bar on **Find**). |
-| <kbd>Ctrl+G</kbd> | Go to a theorem, equation, section, figure or table by number (**Navigate** on **Go to**). |
+| <kbd>Ctrl+G</kbd> | Go to a theorem, equation, section, figure or table by number, name or `\label` key (**Navigate** on **Go to**). |
 | <kbd>F3</kbd> / <kbd>Shift+F3</kbd> | Next / previous match while the bar is open. In the Find box, <kbd>Enter</kbd> and <kbd>Shift+Enter</kbd> do the same. |
 | <kbd>Alt+Left</kbd> / <kbd>Alt+Right</kbd> | [Back](#back-to-where-you-were) to where you were before a jump, and forward again (<kbd>Option</kbd> on a Mac). Not while you type in a text field. |
 | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> | In **Go to** and **Uses**: move through the list and pick. |
@@ -112,7 +112,7 @@ letters are ignored while you type in a text field.
 
 | Keys | Command |
 | --- | --- |
-| <kbd>Ctrl+K V</kbd> | **TeXglass: Open Preview to the Side** (in a `.tex` file). |
+| <kbd>Ctrl+K V</kbd> | **TeXglass: Open Preview to the Side** (in a `.tex` file), scrolled to the cursor; press it again to bring the preview back to where you are typing. |
 | <kbd>Ctrl+K J</kbd> | **TeXglass: Jump Preview to Cursor**. |
 | <kbd>Ctrl+F</kbd> | **TeXglass: Find in Preview** (preview focused). |
 | <kbd>Ctrl+G</kbd> | **TeXglass: Go to Theorem, Equation or Section…** |
@@ -136,14 +136,27 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   figure or reference. For arXiv papers, **Open original PDF** appears beside the
   warnings and in the Open dialog if an import fails. On a phone, use the **…**
   menu for both controls.
+- **Wide formulas** scroll sideways inside their own line. The scrollbar stays
+  hidden until you point at the formula; on a touch screen there is none, and
+  a swipe scrolls it. From the keyboard, <kbd>Tab</kbd> reaches a wide formula
+  and the arrow keys scroll it.
 - **Click a formula** to copy its LaTeX, as written (labels left out).
   "Copied LaTeX" shows by the pointer. VS Code: `texglass.clickToCopyMath`.
+- **Click a theorem's name** ("Theorem 2.1", "Lemma 3", any theorem-like
+  environment with a `\label`) to copy its label key, ready for `\ref` or
+  `\cref`; "Copied label thm:main" shows by the pointer. It works in hover
+  previews too (also the hypotheses view), but not for results from a cited
+  paper. Only in the VS Code preview and the Overleaf view; it follows the
+  click-to-copy setting.
 - **Fold** a section or a proof with the arrow beside it, or by clicking a
   section heading or a folded proof. **Hide proofs** (the toolbar button with
   two arrows meeting at a line) folds or unfolds every proof at once; its
   tooltip says which it will do. Folds are remembered.
-- **Diagrams** are drawn: `tikz-cd`, `xymatrix` and TikZ pictures (heavier
-  TikZ shows its source). Pictures wider than the column shrink to fit.
+- **Diagrams** are drawn, including `tikz-cd`, `xymatrix`, grids with labelled
+  arrows from `diagrams.sty`, TikZ pictures (with shadings and snake, zigzag or
+  coil decorations) and LaTeX's own `picture` environment. Pictures wider than
+  the column shrink to fit. `.eps` figures are drawn too, also ones with
+  compressed or masked images.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line (`\todo[inline]` stays in the line).
   - Drag the line between the text and the margin to resize it, or use
@@ -222,7 +235,10 @@ with three tabs:
   <kbd>F3</kbd> next, <kbd>Shift+Enter</kbd>, <kbd>Shift+F3</kbd> previous. A
   short selection is used as the search when you open it.
 - **Go to**: type `Lemma 4.1`, `(3.2)`, `§2`, `Fig. 3` or part of a name and
-  pick from the list.
+  pick from the list. You can also type a `\label` key, whole or in part:
+  `thm:main`, `main` or `eq:heat` finds the theorem, equation, section or
+  figure with that label, and the list shows the key beside it. A key typed
+  whole, or with a `:` in it, comes first.
 - **Uses**: what a result uses and what uses it, or a search by structure.
   - With nothing typed it lists every theorem, lemma and definition ("uses 3 ·
     used in 5"). Pick one, or type its number or part of its name (`Lemma 2`,
@@ -286,7 +302,9 @@ screen doesn't count.
 opens the side panel. Drag its edge, or use <kbd>←</kbd> <kbd>→</kbd> on it, to
 resize; the width and tab are remembered, and on a narrow panel the tabs stack.
 The button at its top moves it to the other side (VS Code: **TeXglass: Move
-Contents to the Other Side**, `texglass.contentsPosition`).
+Contents to the Other Side**, `texglass.contentsPosition`). The **×** at its top right
+closes it (on a phone too); **Contents** opens it again (on a phone, from the
+**…** menu or a swipe in from the edge).
 
 - **Contents**: the sections, highlighting the one you are reading, plus the
   reading progress summary. A small count by a section says how many things
@@ -725,6 +743,22 @@ Overleaf panel).
   drag the **note pad** (bottom right) onto any line. Drag the pad's dotted
   handle to move the pad itself (arrow keys on the handle work too). Drag a
   note in the margin to move it to another line.
+- **askAI**: the **askAI** button at the end of that bar (also on a
+  highlight you click) asks a chatbot about the passage, with no API key and
+  no TeXglass server. It copies a prompt holding the selected text (its
+  formulas as LaTeX), where it is (section, result or proof), the paragraph
+  around it, the statement it belongs to (in a proof: the result being proved,
+  and the proof up to the passage), the definitions and notation it uses in the
+  paper's own words, and the results and equations it refers to. A small panel
+  lets you pick the question (**Explain**, **Why is it true?**, **In simpler
+  terms**) or type your own, then **Open Claude** or **Open ChatGPT** opens the
+  chat in a new tab with the prompt filled in (a long prompt is left on the
+  clipboard to paste), or **Copy prompt** copies it again. Opening a chat
+  sends the prompt, so the passage and its context, to that site in the link,
+  also for a local, unpublished file; use **Copy prompt** to read it first and
+  paste it yourself. If the clipboard refuses, the whole prompt shows in the
+  panel to copy by hand. <kbd>Esc</kbd> closes the panel; on a phone it is a
+  sheet along the bottom.
 - In a note, `$…$` is maths with the paper's own macros. <kbd>Ctrl+Enter</kbd>
   saves, <kbd>Esc</kbd> cancels. Hover a note for edit and delete.
 - Each paper's notes are one small file, `paper.texglass.json`, keyed by the
@@ -754,7 +788,10 @@ Overleaf panel).
     GitHub** ends it.
   - Web viewer and browser extension: **Sync notes with GitHub…** in the
     **…** menu, then paste a token with only the `gist` scope (the dialog links
-    to the page that makes one). Once signed in, the menu item reads
+    to the page that makes one). Give the token an expiry date, such as 90
+    days, rather than *No expiration*: when it runs out, the dialog asks you
+    to sign in again. The token is kept only in that browser's storage and
+    can read and change all your gists, so sign out on a shared computer. Once signed in, the menu item reads
     **Syncing with GitHub… automatic**, and the dialog shows *Syncing automatically ·
     last synced …*, a **Sync now** link (only to pull in another device's
     change at once) and **Sign out**.
@@ -772,8 +809,8 @@ Overleaf panel).
   ticks). Clearing reaches your other devices through every kind of sync, the
   same way a deleted note does, and cannot be undone, so export first to keep a
   copy. **Clear all** also clears papers kept only in your GitHub gist; when you
-  are signed in to GitHub and it cannot be reached, it clears nothing. Your list
-  of saved papers and your settings stay. VS Code: the same in the preview's
+  are signed in to GitHub and it cannot be reached, it clears nothing. Your
+  bookmarks, offline papers and your settings stay. VS Code: the same in the preview's
   Settings panel, or **TeXglass: Clear Notes in This Paper…** and **Clear All
   TeXglass Notes…** (which clear everything); a `paper.texglass.json` next to a
   .tex file that is not open is emptied when you next open it.
@@ -782,12 +819,29 @@ Overleaf panel).
 
 - **Light and dark**: the moon button. It follows your system until you choose.
   VS Code: **TeXglass: Toggle Light/Dark Preview**, `texglass.previewTheme`
-  (`auto` follows VS Code).
+  (`auto` follows VS Code). The dark theme is made for long reading: warm
+  off-white text on an off-black page, a little below full contrast, with
+  muted links and highlights. Colours the paper sets (`\color{red}` in a
+  formula, a red or blue TikZ line) turn into softer tints that stay readable
+  on the dark page, and figures are dimmed slightly so a white background does
+  not glare (hover one to see it at full brightness). Printing and exports
+  keep the paper's own colours.
 - **Handwritten notes look**: the pen button beside it shows the paper as notes
-  in ink on squared paper, or chalk on a board in the dark theme. Worked out
+  in clean, flat ink on squared paper, or chalk on a board in the dark theme. Worked out
   only when you ask for it, so rendering is not slowed down. VS Code: **TeXglass:
   Toggle Handwritten Notes Look**, plus settings for the paper, hand, pen and
-  ink (see [VS Code settings](#settings)). Print and HTML export keep the look.
+  realistic ink, which only VS Code has (see [VS Code settings](#settings)). Print and HTML export keep the look.
+- **Contrast**: the *Contrast* slider in [Settings](#settings-switching-features-on-or-off)
+  has five steps, **Softest**, **Softer**, **Standard**, **Higher** and **Highest**,
+  and works in every look: light, dark and the handwritten notes (paper or board).
+  Softer moves the text and colours towards the page and the page slightly
+  towards the text, for long reading; it never takes text below 4.5:1. Higher
+  darkens the text and whitens the page (in the dark theme: lighter text on a
+  blacker page), makes rules clearer and stops dimming figures. Links and
+  colours keep their hue, and theorem boxes keep their tint. Printing and
+  exports are not changed. Kept per browser (the extension's viewer and its
+  Overleaf view share it); in VS Code it is the `texglass.contrast` setting,
+  also under **Look** in the preview's `…` menu.
 - **Zoom**: the **− 100% +** buttons, <kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd>
   <kbd>Ctrl+0</kbd>, or Ctrl + scroll / pinch. Remembered.
 - **Text width**: hover either edge of the text until the pointer becomes
@@ -827,6 +881,11 @@ notes* has **Clear notes in this paper…** and **Clear all TeXglass notes…** 
 | Page | Click a formula to copy its LaTeX | |
 | | Handwritten notes look | Same as the pen button. |
 
+Under the switches, **Contrast** is a slider from **Softer** to **Higher** (five
+steps, **Standard** in the middle) for the text against the page, in every theme
+and look; it applies at once, and **Back to standard** resets it (see
+[Looks](#looks-themes-handwritten-notes-zoom)). It is also in the Overleaf view.
+
 A switch that needs another one is dimmed while that one is off. Where each
 one is kept:
 
@@ -852,9 +911,9 @@ install; after the first visit it opens and renders offline.
     OpenAlex and Semantic Scholar as fallbacks, since arXiv's own search can't
     be called from a web page), or paste an arXiv id or link; the source, the authors' own `.sty` files, the bibliography and
     figures (including `.eps` and `.pdf`) come along;
-  - type `github` and words to **search GitHub** for repositories with LaTeX,
-    or paste a link to a public file, folder or repository (`github
-    owner/repo` works too). For a folder or repository TeXglass finds the
+  - type `gh` (or `github`) and words to **search GitHub** for repositories
+    with LaTeX, or paste a link to a public file, folder or repository;
+    `gh owner/repo` or `gh:owner/repo` opens that repository directly. For a folder or repository TeXglass finds the
     main file; when GitHub's hourly limit for listing repositories without
     signing in has run out, or a very large repository (such as openai/math)
     is listed only in part, it looks at the files the README links to and the
@@ -867,13 +926,17 @@ install; after the first visit it opens and renders offline.
     disconnect and connect with a token for the other owner. TeXglass fetches
     the project directly from GitHub and keeps the token and private source
     in the current tab. Private papers use the web viewer’s reading tools
-    with automatic restore, offline saving and notes sync disabled.
-  - or pick a file or folder from this computer.
+    with automatic restore, offline saving and notes sync disabled;
+  - or pick from this computer: **a .tex file**, **its folder**, or **a .zip
+    or .tar.gz** of it (also `.tar`, `.tgz`, or a single gzipped `.tex`, such
+    as arXiv's source download or Overleaf's *Download as source*). An archive
+    is unpacked in the page, nothing is uploaded.
 - <kbd>Ctrl+O</kbd> opens a `.tex` file (or a [TeXmark](#texmark-latex-without-the-preamble)
   `.tmd` file); <kbd>Ctrl+Shift+O</kbd> (or Shift+click
   **Open**) a folder, so its `\input` files, local packages, bibliography and
   figures come too. Several files at once work as well, and so does dropping
-  a file or folder on the page. TeXglass finds the main file. In Chrome and
+  a file, folder or `.zip` / `.tar.gz` on the page; <kbd>Ctrl+O</kbd> can pick an
+  archive too. TeXglass finds the main file. In Chrome and
   Edge a folder chosen this way re-renders when you save any of its files.
 - **OAI preprints…** (at the top of the **…** menu) lists the manuscripts in
   [openai/math](https://github.com/openai/math), searchable and filtered by
@@ -913,24 +976,44 @@ install; after the first visit it opens and renders offline.
   passes it on unchanged. If the paper has changed so much that nothing in the
   view is found, the whole paper opens.
 
-**Saving papers for offline reading**
+**Bookmarks and saving papers for offline reading**
 
-- **Save offline** (the bookmark in the toolbar; on a phone, at the top of the
-  **…** menu) keeps the open paper on this device: its source, figures and
-  where it came from. Once saved the bookmark fills in and reads **Saved
-  offline**; press it again to remove the paper.
-- The **Open** dialog lists your five most recently saved or opened saved
-  papers, with **All saved papers** for the rest.
-- **Saved papers…** in the **…** menu lists them all with their size. Tap one to open it, with or without a connection;
-  **Remove** deletes it. A search box appears once there are several.
-- An arXiv paper you saved opens from its saved copy when you are offline or
-  arXiv can't be reached, from Open, a `?arxiv=` link or a reload.
-- Signed in under **Sync notes with GitHub…**, the list (titles and links, not
-  the papers) travels with your notes, automatically. A paper saved on another device shows
-  as *saved on another device*; **Download** fetches it from arXiv or GitHub
-  and keeps it here too. Removing a paper takes it off the list everywhere.
+Bookmarking a paper and saving it offline are two separate buttons; a paper
+can be bookmarked, saved offline, both or neither.
+
+- **Bookmark** (the ribbon in the toolbar; on a phone, at the top of the **…**
+  menu) puts the open paper on your list. A small card opens under it where you
+  can **add tags** (type one and press <kbd>Enter</kbd> or a comma; tags you used
+  before are suggested; × or <kbd>Backspace</kbd> in an empty box takes one off).
+  Press the filled ribbon again to edit the tags or **Remove bookmark**; the card
+  also has **Also save offline**.
+- **Save offline** (the arrow into a tray, next to it) keeps the open paper on
+  this device: its source, figures and where it came from. Once saved it shows a
+  tick and reads **Saved offline**; press it again to delete the offline copy.
+  Saving offline does not bookmark the paper, and removing a bookmark keeps the
+  offline copy.
+- **Your papers…** in the **…** menu lists both: your bookmarks and the papers
+  saved offline on this device. **All**, **Bookmarked** and **Offline here**
+  switch between them, and the **Tags** row shows only the papers with the tag
+  you press (press it again for all). Each paper shows its tags; **Add tags** or
+  **Edit tags** changes them right there, and pressing a tag filters by it. The
+  ribbon on each row bookmarks it or removes the bookmark; **Remove copy** deletes
+  an offline copy; **Save offline** downloads a bookmarked paper from arXiv or
+  GitHub and keeps it here. Tap a paper to open it: from its offline copy (with
+  or without a connection), else from arXiv or GitHub. A search box (titles and
+  tags) appears once there are several.
+- The **Open** dialog lists your five most recently added or opened papers, with
+  **All your papers** for the rest.
+- An arXiv paper you saved offline opens from its saved copy when you are
+  offline or arXiv can't be reached, from Open, a `?arxiv=` link or a reload.
+- Signed in under **Sync notes with GitHub…**, your bookmarks and their tags
+  (titles and links, not the papers) travel with your notes, automatically.
+  Removing a bookmark removes it everywhere. Offline copies stay on the device
+  where you saved them.
+- Papers you had saved offline before bookmarks existed are bookmarked for you
+  the first time you open the new version, and keep their offline copies.
 - Works for any open document (arXiv, GitHub, OAI preprints, your own files).
-  The browser is asked to keep saved papers even when space runs low.
+  The browser is asked to keep offline copies even when space runs low.
 
 **Editing**
 
@@ -945,7 +1028,7 @@ install; after the first visit it opens and renders offline.
 
 **The … menu**, in groups:
 
-- **Papers**: **OAI preprints…**, **Saved papers…** (see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
+- **Papers**: **OAI preprints…**, **Your papers…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
 - **Save and export**: **Save** (<kbd>Ctrl+S</kbd>, back to the file, with live
   reload when it changes on disk in Chrome and Edge), **Print or save as PDF**
   (<kbd>Ctrl+P</kbd>; prints what the page shows, so pinned results or **Hide the
@@ -1012,7 +1095,8 @@ editor.
 - Click in the preview to move the editor's cursor there (a formula: Ctrl+click
   or double-click); the preview stays put while the editor scrolls to it. Text
   from an `\input` file opens that file first.
-- Click a formula to copy it, hover previews, folding and **Hide proofs**,
+- Click a formula to copy it, or a theorem's name to copy its `\label` (in the
+  preview and in hover previews), hover previews, folding and **Hide proofs**,
   **Contents** (left or right), the **pin** with everything pinned (see
   [Everything pinned in one place](#everything-pinned-in-one-place)), **Navigate** (<kbd>Ctrl+F</kbd>,
   <kbd>Ctrl+G</kbd>), [Back](#back-to-where-you-were) after a jump
@@ -1030,7 +1114,7 @@ editor.
 Install **TeXglass** from the
 [Marketplace](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)
 or Open VSX (`ext install klepo1.texglass`), open a `.tex` file and press
-<kbd>Ctrl+K V</kbd>. It also works in github.dev and vscode.dev: press `.` on
+<kbd>Ctrl+K V</kbd>; the preview opens at the cursor's spot. It also works in github.dev and vscode.dev: press `.` on
 any GitHub repository, preview, edit, commit. Prefer a file? Every
 [release](https://github.com/klepo0/TeXglass/releases) has a `.vsix`
 (**Extensions: Install from VSIX…**).
@@ -1038,8 +1122,14 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
 - **Live preview** beside the editor or in place, updated as you type without
   saving; also in the Explorer's right-click menu.
 - **Scroll sync** both ways (title-bar link button, `texglass.scrollSync`).
+  While you type, the editor leads: the preview keeps showing the lines you
+  are editing as it redraws, and its redrawing never moves the editor.
+- **Copy a label**: click a theorem's name, in the preview or in a hover
+  preview, to copy its `\label` key (`texglass.clickToCopyMath` switches this
+  off with formula copying).
 - **Jump to source**: Ctrl+click or double-click in the preview;
-  <kbd>Ctrl+K J</kbd> brings the cursor's spot to the preview, highlighted.
+  <kbd>Ctrl+K V</kbd> or <kbd>Ctrl+K J</kbd> brings the cursor's spot to the preview,
+  highlighted (<kbd>Ctrl+K V</kbd> opens the preview first if it is closed).
 - **Multi-file documents**: `\input`, `\include`, `\subfile`, `\import`,
   `\includeonly`, live across files; previewing a chapter shows the whole
   document (`% !TEX root`, subfiles, or the file that includes it).
@@ -1071,13 +1161,32 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
   something is pinned, a **pin** at the top right of the preview lists it all
   (see [Everything pinned in one place](#everything-pinned-in-one-place)).
 
+### Settings in the … menu
+
+The preview's title-bar `…` menu opens with the settings, grouped in submenus.
+A choice shows a tick by the current value, a switch a tick while it is on.
+Each item changes the `texglass.*` setting itself, so the menu, the Settings
+panel (gear) and VS Code's Settings editor always agree.
+
+| Submenu | What is in it | Settings |
+| --- | --- | --- |
+| **Look** | Theme: Follow VS Code, Theme: Light, Theme: Dark; Contrast: Softest, Contrast: Softer, Contrast: Standard, Contrast: Higher, Contrast: Highest; Contents on the Left, Contents on the Right | `previewTheme`, `contrast`, `contentsPosition` |
+| **Handwritten Notes Look** | Typeset Look, Handwritten Notes Look; Paper: Squared, Paper: Lined, Paper: Plain; Hand: Kalam, Hand: Caveat, Hand: Patrick Hand, Hand: Architects Daughter; Pen: Blue Ballpoint, Pen: Fountain Pen, Pen: Black Ink; Handwritten Formulas, Realistic Ink | `previewStyle`, `notes.*` |
+| **Previews on Hover** | References, Footnotes, Citations; Look Up Cited Papers Online, Cited Theorems, Hypothesis Checker | `previews.*`, `citationLookup`, `citedTheoremPreviews`, `hypothesisChecker` |
+| **Notation and Structure** | Notation on Hover, Symbols Introduced in Words, Notation Index; Dependency Map, “What Does This Use?” Buttons | `notationHover`, `notationFromText`, `notationIndex`, `dependencyMap`, `whatDoesThisUse` |
+| **Study** | Highlights and Notes, Reading Progress, Step Through Proofs; Click a Formula to Copy Its LaTeX | `studyTools`, `readingProgress`, `stepThroughProofs`, `clickToCopyMath` |
+| **Editor and Export** | Scroll with the Editor; Draw What TeXglass Cannot with Local LaTeX, LaTeX Engine: Automatic, LaTeX Engine: pdfLaTeX, LaTeX Engine: XeLaTeX, LaTeX Engine: LuaLaTeX; Put Fonts Inside Exported HTML; **All TeXglass Settings…** (VS Code's Settings editor, for the rest, such as the TeX folder) | `scrollSync`, `localTex.*`, `exportEmbedFonts` |
+
+These items are not in the Command Palette, which keeps the toggle commands
+below.
+
 ### Commands
 
 All in the Command Palette under **TeXglass:**.
 
 | Command | What it does |
 | --- | --- |
-| Open Preview to the Side | Preview beside the editor (<kbd>Ctrl+K V</kbd>). |
+| Open Preview to the Side | Preview beside the editor, at the cursor's spot (<kbd>Ctrl+K V</kbd>). |
 | Open Preview | Preview in the current editor group. |
 | Jump Preview to Cursor | Show the cursor's spot in the preview (<kbd>Ctrl+K J</kbd>). |
 | Stop Scrolling with the Editor | Turn scroll sync off. |
@@ -1120,6 +1229,7 @@ All in the Command Palette under **TeXglass:**.
 | Zoom Out | <kbd>Ctrl+-</kbd>. |
 | Reset Zoom | <kbd>Ctrl+0</kbd>. |
 | Support TeXglass ☕ | Opens its [Buy Me a Coffee](https://buymeacoffee.com/texglass) page (also at the end of the preview's `…` menu). |
+| All TeXglass Settings… | VS Code's Settings editor, showing only TeXglass (also at the end of **Editor and Export** in the `…` menu). |
 | Show Me Around | The [first-run tour](#first-run-tour-show-me-around) again (also in the preview's `…` menu). |
 
 ### Settings
@@ -1141,14 +1251,15 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.citationLookup` | `true` | Look up cited papers on DataCite, Crossref and arXiv. |
 | `texglass.citedTheoremPreviews` | `true` | "[12, Theorem 4.1]" previews from arXiv. |
 | `texglass.hypothesisChecker` | `true` | Hypotheses to tick in previews of cited results. |
-| `texglass.clickToCopyMath` | `true` | Click a formula to copy its LaTeX. |
+| `texglass.clickToCopyMath` | `true` | Click a formula to copy its LaTeX, or a theorem's name to copy its `\label`. |
 | `texglass.previewTheme` | `auto` | `auto`, `light` or `dark`. |
 | `texglass.previewStyle` | `standard` | `standard` or `handwritten`. |
+| `texglass.contrast` | `standard` | Contrast of text and page in every theme and look: `softest`, `softer`, `standard`, `higher` or `highest` (also the slider in the preview's Settings, and **Look** in the `…` menu). |
 | `texglass.notes.paper` | `grid` | Handwritten look: `grid`, `lined` or `plain` paper. |
 | `texglass.notes.handwriting` | `kalam` | The hand: `kalam`, `caveat`, `patrick-hand`, `architects-daughter`. |
 | `texglass.notes.handwrittenMath` | `true` | Handwrite letters and digits in formulas too. |
 | `texglass.notes.ink` | `ballpoint` | `ballpoint`, `fountain` or `black` (chalk in dark mode). |
-| `texglass.notes.realisticInk` | `true` | Ragged, pooling ink; off for flat strokes. |
+| `texglass.notes.realisticInk` | `true` | Ragged, pooling ink (VS Code only); off for flat strokes. |
 | `texglass.contentsPosition` | `left` | Side of the contents: `left` or `right`. |
 | `texglass.exportEmbedFonts` | `true` | Put KaTeX fonts inside exported HTML (off: load from a CDN). |
 | `texglass.localTex.enabled` | `true` | Draw formulas and pictures TeXglass can't with your installed LaTeX. |
@@ -1182,7 +1293,7 @@ works offline:
 - click a formula to copy its LaTeX; light and dark.
 
 Cited papers' titles and abstracts show when the page is online. Your own
-highlights and notes, saved papers, cited-theorem previews and the hypothesis
+highlights and notes, bookmarks, cited-theorem previews and the hypothesis
 checker stay in the viewer. The page remembers only the side panel's choices,
 in the browser that opens it.
 
@@ -1230,9 +1341,19 @@ that opens the paper in TeXglass, at the section you are reading, or with the
 view you have on (**Show only these**, **What does this use?**).
 
 **Papers to read offline.** Before a trip, open each paper and tap **Save
-offline** (the bookmark) at the top of the **…** menu. The **Open** dialog (also in the **…** menu) lists the recent ones and
-**Saved papers…** in the **…** menu lists them all; they open with no connection, figures included (see [Saving papers for
-offline reading](#web-viewer)).
+offline** at the top of the **…** menu (**Bookmark**, just above it, puts a
+paper on your synced list instead, with tags). The **Open** dialog (also in the
+**…** menu) lists the recent ones and **Your papers…** in the **…** menu lists
+them all; **Offline here** shows only the ones that open with no connection,
+figures included (see [Bookmarks and saving papers for offline
+reading](#web-viewer)).
+
+**Your own .tex files.** **Open** (in the **…** menu), then **a .tex file**,
+opens the Files app straight away (no Photo Library or camera first). On an iPhone or iPad every file there can be picked, since
+iOS has no file type for `.tex` and would otherwise grey them out; a picture or
+PDF picked by mistake is turned away with a short message. A `.zip` or
+`.tar.gz` of the paper's folder opens the same way, with its `\input` files and
+figures.
 
 **Long papers.** A paper with thousands of formulas (a few hundred pages)
 draws its formulas only near the part on screen, so the phone's browser does
@@ -1249,7 +1370,7 @@ large buttons: **Settings** (the gear, where **Open** is on a wider screen), **N
 the side panel on the Pins tab), **Share**, the theme toggle and **…**. The mode switch (Preview,
 Edit), zoom, **Contents** (the side panel; a swipe in from the edge opens
 it too), **Hide proofs**,
-**Save offline** (the bookmark), **Edit on GitHub**, **Open** (<kbd>Ctrl+K</kbd> still opens it) and **Handwritten notes** move to the top of the
+**Bookmark**, **Save offline**, **Edit on GitHub**, **Open** (<kbd>Ctrl+K</kbd> still opens it) and **Handwritten notes** move to the top of the
 **…** menu. They move back when the window is
 wider.
 
@@ -1258,7 +1379,7 @@ are drawers over the text, so the text keeps the whole width (a text width set
 on a computer does not apply on a phone):
 
 - Swipe in from the left edge to open the side panel (from the right edge if you
-  moved it to the right). **Contents** in the **…** menu opens it too.
+  moved it to the right). **Contents** in the **…** menu opens it too, and the **×** at its top, a tap outside it, or a swipe back closes it.
 - Swipe in from the right edge to open the margin. Its small arrow button, or a
   tap on a note's dot at the right edge of the text, opens it too.
 - Swipe a drawer back toward its edge, tap outside it, or press <kbd>Esc</kbd>
@@ -1307,7 +1428,7 @@ text still works as usual.
 - The VS Code extension and the command line work fully offline. The web
   viewer works offline after the first visit (arXiv, GitHub, citation lookups
   and OAI preprints need a connection). Cited theorems and citation details
-  already seen are kept, and so are papers you **Save for offline** (in the
+  already seen are kept, and so are papers you **Save offline** (in the
   browser's own storage on this device).
 - Your files and the papers you open never leave your browser or editor.
   Citation previews ask DataCite and Crossref about a citation only when you
@@ -1321,6 +1442,12 @@ text still works as usual.
   It stores nothing on your device and is skipped when your browser sends Do
   Not Track or Global Privacy Control. Local copies, the browser extension, the
   VS Code extension and the command line count nothing.
+- The public website runs only its own scripts, and its Content-Security-Policy
+  lets it fetch data only from the services listed above (arXiv, GitHub,
+  DataCite, Crossref, OpenAlex, Semantic Scholar and GoatCounter). Images are
+  the exception: a paper's figures and previews may load from any `https`
+  address. In VS Code, notes sync uses VS Code's own GitHub sign-in, so
+  TeXglass keeps no token there.
 
 ## TeXmark: LaTeX without the preamble
 
@@ -1387,22 +1514,34 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `multline`, `alignat`, `eqnarray`, mhequ's `equ` and `equs`, with `\tag`,
   `\nonumber`, `\notag`. The physics package's macros (`\abs`, `\norm`,
   `\qty`, `\dv`, …) work out of the box, and so does amsmath's `\sideset`
-  (`\sideset{}{'}\sum`).
+  (`\sideset{}{'}\sum`). Common symbols from other packages that KaTeX lacks
+  (`\centernot`, `\bigtimes`, `\longhookrightarrow`, `\lightning`, `\agt`, …)
+  are drawn too.
 - **Macros**: `\newcommand`, `\renewcommand`, `\def` (delimited parameters
   too), `\let`, `\DeclareMathOperator`, in math and text, and those in a
   paper's own `.sty` files when imported from arXiv. Shortcuts for half an
   environment (`\def\be{\begin{equation}}` … `\ee`) work, and TeX
   conditionals in macros (`\ifx`, `\ifmmode`, `\ifnum`, flags made with
   `\newif`, `\iffalse … \fi` around text) show only the branch TeX would
-  take. A paper that redefines a standard symbol with low-level TeX keeps the
+  take. A paper's own environments (`\newenvironment`) work inside formulas
+  too. A paper that redefines a standard symbol with low-level TeX keeps the
   usual symbol. Plain TeX fonts made with `\font` work for sans serif
   (`cmss`) and the Washington Cyrillic fonts (`wncyr`, as in
   `\font\cyr=wncyr10` and `\text{\cyr SH}` for Ш).
 - **Text in formulas**: `\mbox`, `\text`, `\parbox`, `\textsc` and
-  `\footnote` inside maths, with `$…$` of their own.
+  `\footnote` inside maths, with `$…$` of their own. A `tabular` written
+  inside a formula becomes a table of text with maths in its cells, and
+  `\includegraphics` inside a formula (such as
+  `\vcenter{\hbox{\includegraphics[height=2cm]{fig}}}` or
+  `\raisebox{-0.5\height}{…}`, also from a macro) shows the figure in place.
+  `\ref` and `\eqref` give their numbers even when a macro brings them into
+  a formula.
 - **Plain TeX**: `\eqno` and `\leqno`, `\buildrel … \over`, `\eqalign`,
   `\displaylines`, `\centerline`, `\romannumeral`, names made with
-  `\csname … \endcsname`; page sizes and spacing (`\textwidth 16cm`,
+  `\csname … \endcsname`, rules drawn with `\vrule height … depth … width …`
+  (as in hand-made restriction signs), boxes kept with `\setbox` and
+  stacked with `\vtop`, and blackboard letters drawn by hand from a letter
+  and a rule (shown as `\mathbb`); page sizes and spacing (`\textwidth 16cm`,
   `\vskip 2pt plus 1pt`) are skipped without leaving their sizes in the text.
 - **Theorems**: `\newtheorem` in all its forms, `\theoremstyle`, `proof` ∎.
 - **Numbering and references**: sections, `\appendix`, `\numberwithin`,
@@ -1419,11 +1558,17 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   interpreter. PDF figures and single-raster EPS from Ghostscript or Cairo
   are drawn with pdf.js, which loads only when needed.
 - **Diagrams**: `tikzcd` and `\xymatrix` (bends, shifts, 2-cells, arrow
-  styles) and `tikzpicture`s, including `\clip`, hatching patterns, braces,
+  styles), labelled-arrow grids from Paul Taylor's `diagrams.sty` and
+  `tikzpicture`s, including `\clip`, hatching patterns, braces,
   pictures inside nodes, macros that hold paths, and `\resizebox` to the
   column width (pictures wider than the column shrink to fit). Tree symbols
   declared with `\DeclareSymbol` (as in regularity structures papers) are
-  drawn inside formulas. Heavier TikZ shows its source.
+  drawn inside formulas. Common horizontal arrow styles declared with
+  `\newarrow` (heads such as `>`, `{->}` or `>>`) also work in formulas, and a
+  grid cell that holds an object next to an arrow (`A \rTo^f`) is drawn as a
+  formula. Old-style `\tikzstyle{name}=[…]` and `\foreach` loops that set
+  values with `\pgfmathsetmacro` work; a `\shade` is filled with its colour.
+  Heavier TikZ shows its source.
 
 Anything unknown is skipped gracefully. There is no TeX install and no compile
 step, and long papers stay fast. In VS Code (and FlexTeX), if you do have TeX

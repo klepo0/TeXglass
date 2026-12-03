@@ -31,7 +31,7 @@ w &= 2 \nonumber
 \end{align}
 \begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}
 
-\begin{tikzpicture}\shade (0,0) circle (1);\draw (0,0) -- (1,0);\end{tikzpicture}
+\begin{tikzpicture}\pic {seagull};\draw (0,0) -- (1,0);\end{tikzpicture}
 \end{document}`;
 
 test('the preamble, without comments; none without \\documentclass', () => {
@@ -66,7 +66,7 @@ test('pictures drawn in part or not at all keep their source; pictures drawn in 
   const html = TeXglass.render(DOC, { renderMath }).html;
   const sources = [...html.matchAll(/data-tg-source="([^"]*)"/g)].map((m) => m[1]);
   assert.equal(sources.length, 1);
-  assert.match(sources[0], /^\\begin\{tikzpicture\}\\shade/);
+  assert.match(sources[0], /^\\begin\{tikzpicture\}\\pic/);
   assert.match(sources[0], /\\end\{tikzpicture\}$/);
 });
 
