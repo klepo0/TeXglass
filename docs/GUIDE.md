@@ -918,6 +918,25 @@ install; after the first visit it opens and renders offline.
     signing in has run out, or a very large repository (such as openai/math)
     is listed only in part, it looks at the files the README links to and the
     usual names (`main.tex`, `paper/main.tex`, …) instead;
+  - choose **Browse my GitHub repositories** to open a TeX file from a private
+    repository. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
+    for the repositories you want to read, with **Contents: read**. Connect
+    with the token, then pick a repository, branch, folder and TeX file.
+    While you are connected, `gh owner/repo` and GitHub links typed or pasted
+    in **Open** go through the token too, so private repositories open there
+    the same way as public ones (one the token cannot see is opened without
+    it). GitHub
+    scopes each token to one account or organization. To switch owners,
+    disconnect and connect with a token for the other owner. Disconnecting
+    closes a private paper and goes back to the document you had open
+    before it. If GitHub stops accepting the token (it expired, say), public
+    links still open without it. TeXglass fetches
+    the project directly from GitHub and keeps the token and private source
+    in the current tab. Private papers keep the reading tools (contents,
+    notation, map, pins for the tab), but nothing about them is stored or
+    passed on: no automatic restore, no Share link, no Bookmark or Save
+    offline, and no highlights, notes or askAI, which belong to the notes
+    that sync;
   - or pick from this computer: **a .tex file**, **its folder**, or **a .zip
     or .tar.gz** of it (also `.tar`, `.tgz`, or a single gzipped `.tex`, such
     as arXiv's source download or Overleaf's *Download as source*). An archive
