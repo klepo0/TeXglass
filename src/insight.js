@@ -1699,7 +1699,7 @@
       locate = null;
       eqCache = null;
       clearTimeout(marking);
-      if (Object.keys(edits.pin).length) marking = setTimeout(markPins, 400); // once the page has settled
+      if (Object.keys(edits.pin).length || touchOnly()) marking = setTimeout(markPins, 400); // once the page has settled
       hidePop();
       refreshViews();
       refocus();
@@ -2864,6 +2864,7 @@
 
     function editsChanged(part, o) {
       o = o || {};
+      const before = committed;
       if (!o.history) {
         const label = o.label || describe(committed, edits);
         if (label) {
@@ -2883,7 +2884,16 @@
       if ((all || part === 'link') && focusState) refocus();
       if ((all || part === 'pin' || part === 'link' || part === 'view' || part === 'note') && opts.onPinsChange) opts.onPinsChange();
       if (all || part === 'pin' || part === 'view' || part === 'note') pinsChanged();
+      // one thing pinned by the reader (not a set opened, an undo or a sync): src/pins.js offers a note and a set
+      if (part === 'pin' && !o.history && pinnedListeners.size) {
+        const ch = diff(before, edits).filter(([p]) => p === 'pin');
+        const k = ch.length === 1 ? ch[0][1] : null;
+        if (k && meaning('pin', edits.pin[k]) && !meaning('pin', (before.pin || {})[k])) {
+          for (const fn of pinnedListeners) { try { fn(k); } catch (e) { /* the pin stays */ } }
+        }
+      }
     }
+    const pinnedListeners = new Set();
 
     // Whoever shows the pins (src/pins.js: the toolbar's pin and its list) hears of every change.
     const pinListeners = new Set();
@@ -3366,6 +3376,54 @@
       if (!allPins().size && !textPinIds().length) loadView(STARTER);
       return STARTER;
     }
+    /** The items of a saved set, as pinnedList gives them (passages as { key, kind: 'text', id }), in its reading order. */
+    function setItems(name) {
+      const v = savedSet(name);
+      if (!v || !v.p) return [];
+      const entries = Object.entries(v.p);
+      const items = itemsOf(entries.filter(([k]) => !isNotationKey(k)), new Set(entries.map(([k]) => k).filter(isNotationKey)));
+      for (const id of v.x || []) items.push({ key: 'text:' + id, kind: 'text', id, name: '', el: null });
+      const byKey = new Map(items.map((x) => [x.key, x]));
+      return orderedKeys(v).map((k) => byKey.get(k)).filter(Boolean);
+    }
+    /** Write a saved set again (its own pins are not touched): a draft of it is dropped. */
+    function writeSet(name, next, label) {
+      drafts.delete(name);
+      setEdit('view', name, next, true);
+      editsChanged('view', { label });
+    }
+    /** Take keys out of a saved set; the pins themselves stay as they are. */
+    function removeFromSet(name, keys) {
+      const v = savedSet(name);
+      if (!v || !v.p) return 0;
+      const out = new Set(keys || []);
+      const next = { p: {}, o: orderedKeys(v).filter((k) => !out.has(k)) };
+      for (const [k, d] of Object.entries(v.p)) if (!out.has(k)) next.p[k] = d;
+      if (Array.isArray(v.x)) next.x = v.x.filter((id) => !out.has('text:' + id));
+      const n = setSize(v) - setSize(next);
+      if (n) writeSet(name, next, n === 1 ? `Took ${nameOfKey(Array.from(out)[0])} out of “${name}”` : `Took ${n} out of “${name}”`);
+      return n;
+    }
+    /** Put a saved set's items in this reading order (keys). */
+    function orderSet(name, keys) {
+      const v = savedSet(name);
+      if (!v || !v.p) return;
+      const have = setKeys(v);
+      const o = (keys || []).filter((k) => have.includes(k));
+      for (const k of orderedKeys(v)) if (!o.includes(k)) o.push(k);
+      writeSet(name, Object.assign({}, v, { o }), `Reordered “${name}”`);
+    }
+    /** A new, empty pin set (pins are added to it from their … menu): false if the name is taken or empty. */
+    function newSet(name) {
+      name = String(name || '').trim().slice(0, 80);
+      if (!name || savedSet(name)?.p) return false;
+      useSet(name);
+      setEdit('view', name, { p: {}, x: [], o: [] }, true);
+      editsChanged('view', { label: `Made the pin set “${name}”` });
+      return true;
+    }
+    /** The saved sets holding a key. */
+    const setsWith = (key) => savedViews().filter(([, v]) => hasSetPin(v, key)).map(([name]) => name);
     function deleteView(name) {
       if (activeView === name) activeView = null;
       drafts.delete(name);
@@ -3479,7 +3537,7 @@
       const what = el.classList.contains('math-display') ? 'equation' : el.classList.contains('proof') ? 'proof' : el.matches('figure.float') ? (figKeyOf(el) || 'fig:figure').slice(4).replace(/\s.*$/, '').toLowerCase() : 'result';
       b.setAttribute('aria-pressed', String(on));
       b.setAttribute('aria-label', on ? `Unpin this ${what}` : `Pin this ${what}`);
-      b.title = on ? `Pinned: click to unpin (Show only these shows only what is pinned)` : `Pin this ${what}: Show only these then shows only what you pinned, and it is marked on the map`;
+      b.title = on ? `Pinned: click to unpin (Read pinned items shows only what is pinned)` : `Pin this ${what}: Read pinned items then shows only what you pinned, and it is marked on the map`;
     }
     doc.addEventListener('mouseover', (e) => {
       if (!e.target.closest) return;
@@ -3493,8 +3551,20 @@
 
     /** Mark the pinned results and equations in the text (tg-pinned), each with its pin showing. */
     let marking = null;
+    /** A touch screen without a pointer to hover with: pins can't wait for a hover there. */
+    function touchOnly() { const w = document_.defaultView; return !!(w && w.matchMedia && w.matchMedia('(hover: none)').matches); }
+    /** On a touch screen every result and proof shows its pin, so a tap finds it. */
+    function addTouchPins() {
+      if (!touchOnly()) return;
+      for (const el of doc.querySelectorAll('.theorem[id], .proof')) {
+        // its "What does this use?" first: added by the tap's hover, it would push the pin away under the finger
+        if (el.classList.contains('theorem')) addUsesButton(el);
+        addPinButton(el);
+      }
+    }
     function markPins() {
       clearTimeout(marking);
+      addTouchPins();
       const was = Array.from(doc.querySelectorAll('.tg-pinned'));
       const pins = pinMap();
       if (!pins.size && !was.length) return;
@@ -3616,7 +3686,7 @@
       const pins = pinMap();
       const saved = savedViews();
       const parts = [];
-      const showOnly = '<button type="button" data-show-pinned title="Hide the rest of the document: only the pinned results and equations (their proofs folded) and the paragraphs holding pinned text">Show only these</button>';
+      const showOnly = '<button type="button" data-show-pinned title="Hide the rest of the document: only the pinned results and equations (their proofs folded) and the paragraphs holding pinned text">Read pinned items</button>';
       // In the side panel the pin sets and their controls are in the Pins tab.
       if (view.onPins) {
         if (pins.size) {
@@ -4432,12 +4502,12 @@
     }
 
 
-    // --- "What does this use?": a temporary pin set in Show only these ----------------
+    // --- "What does this use?": a temporary pin set in Read pinned items ----------------
 
     // Each result gets a small button by its heading (added when the pointer
     // first comes near it, never while rendering). Pressing it shows only the
     // result, its proof, the results it rests on (directly or not) and the
-    // equations it refers to, in Show only these (src/pick.js, the host's
+    // equations it refers to, in Read pinned items (src/pick.js, the host's
     // picker), as a temporary pin set: the reader's own pins stay as they are,
     // and Done throws the set away unless they keep it (Keep: save it as a pin
     // set, or add it to their pins). The bar steps through the results and
@@ -4584,7 +4654,7 @@
 
     /**
      * Show only what el uses (dir 'uses'), what uses it ('usedBy'), or both
-     * ('both'), as a temporary pin set in Show only these. at: one of those
+     * ('both'), as a temporary pin set in Read pinned items. at: one of those
      * results to start at instead of el. (scroll and collapse are kept for the
      * callers of the old mode: the view always goes to it, and hides the rest.)
      */
@@ -4752,7 +4822,7 @@
       return { keep, stops: res.nodes.map((n) => n.el), res };
     }
 
-    /** Show what a search by use finds, as a temporary pin set in Show only these. at: the result to go to. */
+    /** Show what a search by use finds, as a temporary pin set in Read pinned items. at: the result to go to. */
     function showUses(q, at) {
       const first = searchView(q);
       if (!first || !picker()) return null;
@@ -4869,7 +4939,7 @@
         return { uses: up.size, usedBy: down.size, usesEls: els(up), usedByEls: els(down) };
       },
       /**
-       * What a result (or a numbered equation) rests on, for Show only these and
+       * What a result (or a numbered equation) rests on, for Read pinned items and
        * its handout (src/pick.js): { defs: [{ el, name }], symbols: [{ tex, key,
        * el, where, shown() }] }, or null if there is nothing.
        * defs: the definitions it refers to (in its statement or its proof), and
@@ -5010,6 +5080,18 @@
       /** Pin a result (element or key) with what it uses, as a pin set of its own: the set's name. */
       pinAsSet: (x, d) => pinAsSet(typeof x === 'string' ? x : keyOfEl(x), d),
       deleteView,
+      /** A saved set's items, in its reading order (pinnedList's shape; passages { key, kind: 'text', id }). */
+      setItems,
+      /** Take keys out of a saved set (the pins stay): how many came out. */
+      removeFromSet,
+      /** Put a saved set's items in this order (keys). */
+      orderSet,
+      /** Make a new, empty pin set: false if the name is empty or taken. */
+      newSet,
+      /** The names of the saved sets holding a key. */
+      setsWith,
+      /** Hear of one thing pinned by the reader (its key): to offer a note and a set at once. */
+      onPinned: (fn) => { pinnedListeners.add(fn); return () => pinnedListeners.delete(fn); },
       savedViews: () => savedViews().map(([name]) => name),
       // --- pin sets, reading order and notes (src/pins.js shows them)
       /** The pin sets: [{ name, size, on (pinned now exactly), active (opened or saved last) }]. */

@@ -1060,7 +1060,7 @@
     bar.setAttribute('aria-label', 'Highlight');
     bar.innerHTML = COLORS.map((c) => `<button type="button" class="tg-swatch" data-color="${c}" style="--sw: var(--tg-hl-${c})" aria-label="Highlight ${c}" title="Highlight ${c}"></button>`).join('') +
       `<button type="button" class="tg-hlbar-note" aria-label="Add a note" title="Add a note">${ICONS.note}</button>` +
-      `<button type="button" class="tg-hlbar-pin" aria-pressed="false" aria-label="Pin this text" title="Pin this text: it joins the Pinned list in the toolbar, to come back to">${ICONS.pin}</button>` +
+      `<button type="button" class="tg-hlbar-pin" aria-pressed="false" aria-label="Pin this text" title="Pin this text: it joins My pins in the Pins tab, to come back to">${ICONS.pin}<span class="tg-hlbar-pin-t">Pin</span></button>` +
       `<button type="button" class="tg-hlbar-del" aria-label="Remove highlight" title="Remove highlight">${ICONS.trash}</button>` +
       (opts.onAsk ? '<button type="button" class="tg-hlbar-ask" title="askAI: copy a prompt about this passage (with the statement, definitions and notation it needs) for Claude or ChatGPT">askAI</button>' : '');
     pane.appendChild(bar);
@@ -1202,6 +1202,8 @@
         win.getSelection().removeAllRanges();
         hideBar();
         changed();
+        // the pin list offers a note and a set for it at once (src/pins.js)
+        if (a.pin && typeof win.CustomEvent === 'function') page.dispatchEvent(new win.CustomEvent('texglass:pinned', { detail: { key: 'text:' + a.id } }));
       } else if (b.classList.contains('tg-hlbar-del') && a) {
         hideBar();
         remove(a.id);
@@ -1718,7 +1720,7 @@
     }
     /**
      * The paragraphs (or list items, displays…) holding pinned passages, for
-     * "Show only these" (src/pick.js) to keep in view.
+     * "Read pinned items" (src/pick.js) to keep in view.
      */
     function blockAt(at) {
       const r = at && rangeOf(at.start, at.end);

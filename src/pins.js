@@ -1,12 +1,14 @@
 /*
  * The pin button: one place for everything pinned. A pin icon (in the toolbar of
  * the web viewer and the Overleaf panel; floating at the top of the VS Code
- * preview) shows how many things are pinned; a click lists them, results and
- * numbered equations pinned on the map (or from their previews), rows pinned in
- * the Notation tab (or from a notation preview), and text pinned from the bar
- * that appears on a selection.
- * A click on an item jumps to it; × unpins it. "Show only these" shows only the
- * pinned results and equations (src/pick.js).
+ * preview) shows how many things are pinned; a click opens the Pins tab (or a
+ * list under the pin): My pins and Pin sets at the top. A row shows what was
+ * pinned and where (Lemma 2.3 · §2) with the reader's note under it; a tap goes
+ * there, and its … menu holds the rest (note, Add to set…, Move up / down, Unpin).
+ * A pin set is a theme (Proof techniques, Exam revision): one pin can be in
+ * several, and opening one lists it without changing the reader's pins.
+ * "Read pinned items" shows only the pins (or a set), until Done (src/pick.js).
+ * Pinning anything shows Pinned · Add note · Add to set… · Undo at the bottom.
  *
  *   const pins = TeXglassPins.attach({
  *     button,             // the pin button (a badge with the count is added to it)
@@ -14,13 +16,15 @@
  *     margin,             // optional: TeXglassMargin.attach(...), for text pinned from the
  *                         //   selection bar (call pins.refresh() from its onPins)
  *     jump(el),           // scroll to a block
- *     showPinned(),       // optional: show only the pinned results ("Show only these")
+ *     showPinned(),       // optional: show only the pinned items ("Read pinned items")
+ *     readSet(name),      // optional: show only a pin set's items (TeXglassPins.readSet)
  *     pinMore(),          // optional: start pinning results (with nothing pinned yet)
  *     hideWhenEmpty,      // optional: hide the button while nothing is pinned (VS Code)
  *     onOpen(),           // optional: before the list opens (close other menus)
  *     root,               // optional: the document, for P (pin what is under the pointer)
  *     toc,                // optional: the contents list, to show how many pins each section holds
  *     keys,               // false: no P / J / K
+ *     toast,              // false: no "Pinned · Add note · Add to set… · Undo" after a pin
  *     view(),             // optional: the view on screen when it is not the pins (What does
  *                         //   this use?, a shared view): { kind, title, note, items: [{ name, el }],
  *                         //   keep }, or null; the list then shows it (refresh() when it changes)
@@ -28,8 +32,7 @@
  *   });
  *   pins.open(); pins.close(); pins.toggle(); pins.refresh();
  *
- * The side panel's Pins tab lists the pin sets (fixed at the top) and under them
- * the same pin list, with its tools: TeXglassPins.panel().
+ * The side panel's Pins tab shows the same list: TeXglassPins.panel().
  *
  * Works in the browser (window.TeXglassPins) and in Node (require), for tests.
  */
@@ -45,25 +48,8 @@
   const ICON = '<svg class="tb-icon tg-pin-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-.9 6.3L18 13.2V15H6v-1.8l3.9-3.9z M12 15v6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 
   const ALONG = { uses: 'with what it uses', usedBy: 'with what uses it', both: 'with what it uses and what uses it' };
-  const GROUPS = [['result', 'Results'], ['proof', 'Proofs'], ['equation', 'Equations'], ['figure', 'Figures'], ['notation', 'Notation'], ['text', 'Text']];
 
-  /** The row of pin sets: switch, update, delete. sets: insight.pinSets(). */
-  function setsHtml(sets, o) {
-    o = o || {};
-    if (!sets.length && !o.working && !o.update) return '';
-    let html = '<div class="tg-pins-sets" role="group" aria-label="Pin sets">';
-    if (sets.length || o.working) {
-      if (o.working) html += `<button type="button" data-pins-working aria-pressed="${!!o.myPins}">My pins</button>`;
-      html += '<span class="tg-pins-sets-k">Sets</span>' + sets.map((x) =>
-        `<span class="tg-pins-set${x.active || x.on ? ' tg-pins-set-on' : ''}"><button type="button" data-pins-set="${esc(x.name)}" aria-pressed="${x.on}"${x.active ? ' aria-current="true"' : ''}>${esc(x.name)}${x.draft ? ' · Draft' : ''}</button>` +
-        `<button type="button" class="tg-pins-set-del" data-pins-setdel="${esc(x.name)}" title="Delete this pin set (the pins stay)" aria-label="${esc('Delete the pin set ' + x.name)}">&times;</button></span>`).join('');
-    }
-    if (o.update) html += `<button type="button" class="tg-pins-set-update" data-pins-act="update" title="${esc(`Save the draft of “${o.update}”`)}">Update “${esc(o.update)}”</button>` +
-      '<button type="button" data-pins-act="revert">Revert draft</button>';
-    return html + '</div>';
-  }
-
-  /** One row's label. */
+  /** One row's label: what was pinned. */
   function labelHtml(x) {
     const kind = x.kind;
     if (kind === 'text') return `<span class="tg-pins-quote">“${esc(x.name.length > 90 ? x.name.slice(0, 88) + '…' : x.name)}”</span>`;
@@ -75,73 +61,118 @@
       (ALONG[x.d] ? ` <span class="tg-pins-along">${ALONG[x.d]}</span>` : '');
   }
 
-  const DRAG = '<svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="3" r="1.3"/><circle cx="7" cy="3" r="1.3"/><circle cx="3" cy="8" r="1.3"/><circle cx="7" cy="8" r="1.3"/><circle cx="3" cy="13" r="1.3"/><circle cx="7" cy="13" r="1.3"/></g></svg>';
-  const PEN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.6L10.8 3.2a1.2 1.2 0 0 1 1.7 0l.3.3a1.2 1.2 0 0 1 0 1.7L5.6 12.4z M9.8 4.2l2 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+  const MORE = '<svg viewBox="0 0 16 16" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></g></svg>';
 
-  /** One row: (drag handle), the item (a click jumps to it), its note, ✎ and ×. */
-  function rowHtml(x, o) {
-    const what = x.kind === 'notation' ? (x.code || x.tex || x.name) : x.kind === 'text' ? 'the passage' : x.name;
-    const memo = x.memo || '';
-    const editing = o.editing === x.key;
-    return `<div class="tg-pins-row${o.order ? ' tg-pins-ordered' : ''}" data-key="${esc(x.key)}">` +
-      (o.tools ? `<input type="checkbox" class="tg-pins-check" data-pins-check aria-label="${esc('Select ' + what)}">` : '') +
-      (o.order ? `<button type="button" class="tg-pins-drag" data-pins-drag="${esc(x.key)}" title="Drag to change the reading order (or ↑ ↓ on the keyboard)" aria-label="${esc(`Move ${what} in the reading order: arrow keys up or down`)}">${DRAG}</button>` : '') +
-      '<div class="tg-pins-main">' +
-      `<button type="button" class="tg-pins-go" data-pins-go="${esc(x.key)}"${x.el || x.placed ? '' : ' disabled'} title="${x.el || x.placed ? 'Go to it' : 'Not in this version of the document'}">${labelHtml(x)}</button>` +
-      (editing
-        ? `<input type="text" class="tg-pins-memo-in" data-pins-memo-in="${esc(x.key)}" maxlength="200" placeholder="A one-line note" aria-label="${esc('Note on ' + what)}" value="${esc(memo)}">`
-        : memo ? `<button type="button" class="tg-pins-memo" data-pins-memo="${esc(x.key)}" title="Your note: click to change it">${esc(memo)}</button>` : '') +
-      '</div>' +
-      (o.destination ? '<span data-pins-destination></span>' : '') +
-      `<button type="button" class="tg-pins-pen" data-pins-memo="${esc(x.key)}" title="${memo ? 'Change the note' : 'Add a one-line note'}" aria-label="${esc((memo ? 'Change the note on ' : 'Add a note on ') + what)}">${PEN}</button>` +
-      `<button type="button" class="tg-pins-x" data-pins-unpin="${esc(x.key)}" title="Unpin" aria-label="Unpin ${esc(what)}">&times;</button></div>`;
-  }
+  /** What a row is called in a screen reader's words. */
+  const whatOf = (x) => (x.kind === 'notation' ? (x.code || x.tex || x.name) : x.kind === 'text' ? 'the passage' : x.name);
 
   /**
-   * The list's HTML for items from insight.pinnedList() (each with memo, its note).
-   * o: { showPinned, pinMore, order (one list in the reading order, else grouped by kind),
-   *      sets (insight.pinSets()), noSets (leave the sets out: the Pins tab lists them above),
-   *      update, editing (the key whose note is being written),
-   *      clearing (asking whether to unpin everything) }
+   * One row: the item and where it is (Lemma 2.3 · §2), the reader's note under
+   * it; a tap goes to it. Everything else is in its … menu.
+   * o: { set (the set shown, or null: My pins), menuFor, editing, flash, first, last }
+   */
+  function rowHtml(x, o) {
+    const what = whatOf(x);
+    const memo = x.memo || '';
+    const can = !!(x.el || x.placed);
+    const open = o.menuFor === x.key;
+    let html = `<div class="tg-pins-row${open ? ' tg-pins-row-open' : ''}" role="listitem" data-key="${esc(x.key)}">` +
+      `<button type="button" class="tg-pins-go" data-pins-go="${esc(x.key)}"${can ? '' : ' disabled'} title="${can ? 'Go to it' : 'Not in this version of the document'}">` +
+      `<span class="tg-pins-line">${labelHtml(x)}${x.where ? `<span class="tg-pins-where"> · ${esc(x.where)}</span>` : ''}</span>` +
+      (memo && o.editing !== x.key ? `<span class="tg-pins-memo">${esc(memo)}</span>` : '') +
+      '</button>' +
+      `<button type="button" class="tg-pins-more" data-pins-more="${esc(x.key)}" aria-haspopup="menu" aria-expanded="${open}" title="Note, sets, order, unpin" aria-label="${esc('More for ' + what)}">${MORE}</button></div>`;
+    if (o.editing === x.key) {
+      html += `<div class="tg-pins-noteedit"><input type="text" class="tg-pins-memo-in" data-pins-memo-in="${esc(x.key)}" maxlength="200" placeholder="Why did you pin it?" aria-label="${esc('Note on ' + what)}" value="${esc(memo)}">` +
+        `<button type="button" data-pins-act="note-save" data-key="${esc(x.key)}">Save</button></div>`;
+    }
+    if (open) {
+      const sets = (x.sets || []).filter((n) => n !== o.set);
+      html += `<div class="tg-pins-rowmenu" role="menu" aria-label="${esc('More for ' + what)}">` +
+        `<button type="button" role="menuitem" data-pins-memo="${esc(x.key)}">${memo ? 'Edit note' : 'Add note'}</button>` +
+        `<span class="tg-pins-menu-dest" data-pins-destination="${esc(x.key)}"></span>` +
+        (o.first ? '' : `<button type="button" role="menuitem" data-pins-move="-1" data-key="${esc(x.key)}">Move up</button>`) +
+        (o.last ? '' : `<button type="button" role="menuitem" data-pins-move="1" data-key="${esc(x.key)}">Move down</button>`) +
+        (o.set
+          ? `<button type="button" role="menuitem" class="tg-pins-danger" data-pins-remove="${esc(x.key)}">Remove from this set</button>`
+          : `<button type="button" role="menuitem" class="tg-pins-danger" data-pins-unpin="${esc(x.key)}">Unpin</button>`) +
+        (sets.length ? `<p class="tg-pins-in">${o.set ? 'Also in' : 'In'} ${sets.map((n) => `<b>${esc(n)}</b>`).join(', ')}</p>` : '') +
+        (o.flash ? `<p class="tg-pins-flash" role="status">${esc(o.flash)}</p>` : '') +
+        '</div>';
+    }
+    return html;
+  }
+
+  /** My pins and Pin sets, always at the top: which one shows, and how many each has. */
+  function topHtml(page, n, sets) {
+    return '<div class="tg-pins-top" role="group" aria-label="Pins">' +
+      `<button type="button" data-pins-page="mine" aria-pressed="${page === 'mine'}">My pins <span class="tg-pins-count">${n}</span></button>` +
+      `<button type="button" data-pins-page="sets" aria-pressed="${page !== 'mine'}">Pin sets <span class="tg-pins-count">${sets}</span></button></div>`;
+  }
+
+  const READ_TITLE = 'Read only these: the rest of the document hides until Done; what is saved does not change';
+
+  /**
+   * The list's HTML: My pins (everything pinned), the pin sets, or one set.
+   * o: { page ('mine' | 'sets' | 'set'), set (its name), sets (insight.pinSets()),
+   *      showPinned, readSet, pinMore, menuFor, editing, flash, clearing, deleting,
+   *      naming, search (show the search box), starter (a set that can be suggested) }
    */
   function listHtml(items, o) {
     o = o || {};
     const sets = o.sets || [];
-    const setOptions = { update: o.update, working: !o.noSets && o.working, myPins: o.myPins };
+    const page = o.page || 'mine';
+    let html = topHtml(page, o.count != null ? o.count : items.length, sets.length);
+    const rows = (list, set) => '<div class="tg-pins-list" role="list"' + (set ? ` aria-label="${esc(set)}"` : ' aria-label="My pins"') + '>' +
+      list.map((x, i) => rowHtml(x, { set, menuFor: o.menuFor, editing: o.editing, flash: o.flash, first: i === 0, last: i === list.length - 1 })).join('') + '</div>';
+    const search = o.search ? '<div class="tg-pins-tools"><input type="search" data-pins-search aria-label="Search pins" placeholder="Search pins"></div>' +
+      '<p class="tg-pins-empty" data-pins-no-matches role="status" hidden>No pins match this search.</p>' : '';
+
+    if (page === 'sets') {
+      html += '<div class="tg-sets-page">';
+      if (sets.length) {
+        html += '<div class="tg-sets-list" role="list" aria-label="Pin sets">' + sets.map((x) =>
+          `<button type="button" role="listitem" class="tg-sets-set" data-pins-open="${esc(x.name)}"><span class="tg-sets-name">${esc(x.name)}</span>` +
+          `<span class="tg-sets-size" aria-label="${x.size} ${x.size === 1 ? 'item' : 'items'}">${x.size}</span><span class="tg-sets-go" aria-hidden="true">›</span></button>`).join('') + '</div>';
+      } else {
+        html += '<p class="tg-pins-empty">A pin set gathers pins on one theme, such as <i>Proof techniques</i> or <i>Exam revision</i>. One pin can be in several sets. ' +
+          'Make a set here, or add a pin to one from its <b>…</b> menu.</p>';
+      }
+      html += o.naming
+        ? '<form class="tg-sets-new" data-pins-newform><input type="text" maxlength="80" data-pins-newname placeholder="Name, e.g. Proof techniques" aria-label="New set name">' +
+          '<button type="submit">Make set</button><button type="button" data-pins-act="new-cancel">Cancel</button></form>'
+        : '<button type="button" class="tg-sets-starter" data-pins-act="new">+ New set</button>';
+      if (o.starter && !sets.some((x) => x.name === o.starter)) {
+        html += '<button type="button" class="tg-sets-starter" data-pins-starter title="A pin set of the paper’s main theorems with the definitions they rest on, in the paper’s order: change it as you like">+ Suggest a set: main results</button>';
+      }
+      return html + '</div>';
+    }
+
+    if (page === 'set') {
+      html += '<div class="tg-pins-sethead">' +
+        '<button type="button" class="tg-pins-back" data-pins-page="sets" aria-label="Back to all pin sets" title="All pin sets">‹</button>' +
+        `<span class="tg-pins-setlabel">Set</span><strong class="tg-pins-settitle">${esc(o.set)}</strong><span class="tg-pins-count">${items.length}</span></div>`;
+      if (!items.length) {
+        html += '<p class="tg-pins-empty">Nothing in this set yet. In <b>My pins</b>, open a pin’s <b>…</b> menu and choose <b>Add to set…</b>.</p>';
+      } else html += search + rows(items, o.set);
+      html += '<div class="tg-pins-actions">' +
+        (items.some((x) => x.el || x.placed) && o.readSet ? `<button type="button" class="tg-pins-read" data-pins-act="read-set" title="${READ_TITLE}">Read pinned items</button>` : '') +
+        (o.deleting
+          ? '<span class="tg-pins-clear-ask">Delete this set? Its pins stay pinned.</span><button type="button" class="tg-pins-clear-yes" data-pins-act="delete-ok">Delete set</button><button type="button" data-pins-act="delete-cancel">Keep</button>'
+          : '<button type="button" class="tg-pins-clear" data-pins-act="delete">Delete set</button>') +
+        '<button type="button" data-pins-page="mine">Back to My pins</button></div>';
+      return html;
+    }
+
     if (!items.length) {
-      return '<div class="tg-pins-head"><strong>Nothing pinned yet</strong></div>' +
-        setsHtml(o.noSets ? [] : sets, setOptions) +
-        '<p class="tg-pins-empty">Pin a result or a numbered equation with the pin by its corner on the <b>Map</b> (or the pin at an equation’s left, or a figure’s top right), ' +
-        'a symbol with the pin on its row in the <b>Notation</b> tab, or anything with the pin on its preview. ' +
-        'Select some text to pin it too. Pinned things gather here.</p>' +
+      return html + '<p class="tg-pins-empty"><b>Nothing pinned yet.</b> Tap the pin by a theorem, a proof or a numbered equation, or the pin on any preview. ' +
+        'To pin a step of a proof, or any passage, select its text and tap <b>Pin</b>. On a keyboard, <kbd>P</kbd> pins what is under the pointer.</p>' +
         (o.pinMore ? '<div class="tg-pins-actions"><button type="button" data-pins-act="more">Pin results…</button></div>' : '');
     }
-    const maps = items.filter((x) => x.kind !== 'notation').length;
-    let html = `<div class="tg-pins-head"><strong>Pinned</strong> <span class="tg-pins-count">${items.length}</span>` +
-      (o.setName ? `<span class="tg-pins-setname" title="${esc(o.setName.title)}">${esc(o.setName.text)}</span>` : '') +
-      '<span class="tg-pins-views" role="group" aria-label="List the pins">' +
-      `<button type="button" data-pins-view="kind" aria-pressed="${!o.order}" title="Grouped: results, equations, symbols…">By kind</button>` +
-      `<button type="button" data-pins-view="order" aria-pressed="${!!o.order}" title="One list in your reading order: drag to reorder">In order</button></span></div>`;
-    // In the Pins tab the sets are listed above the draft controls.
-    html += setsHtml(o.noSets ? [] : sets, setOptions);
-    if (o.tools) html += '<div class="tg-pins-tools"><input type="search" data-pins-search aria-label="Search pins" placeholder="Search pins"><div class="tg-pins-selection" data-pins-selection></div></div>' +
-      '<p class="tg-pins-empty" data-pins-no-matches role="status" hidden>No pins match this search.</p>';
-    html += `<div class="tg-pins-list"${o.order ? ' role="list" aria-label="Reading order"' : ''}>`;
-    if (o.order) {
-      for (const x of items) html += rowHtml(x, o);
-    } else {
-      for (const [kind, title] of GROUPS) {
-        const rows = items.filter((x) => x.kind === kind);
-        if (!rows.length) continue;
-        html += `<div class="tg-pins-group" role="group" aria-label="${title}"><div class="tg-pins-title">${title}</div>`;
-        for (const x of rows) html += rowHtml(x, o);
-        html += '</div>';
-      }
-    }
-    html += '</div>';
-    const show = maps && o.showPinned;
+    html += search + rows(items, null);
     html += '<div class="tg-pins-actions">' +
-      (show ? '<button type="button" data-pins-act="show" title="Hide the rest of the document: only the pinned results and equations (their proofs folded) and the paragraphs holding pinned text, in a study sheet with your order and notes; print them too">Show only these</button>' : '') +
+      (o.showPinned && items.some((x) => x.kind !== 'notation') ? `<button type="button" class="tg-pins-read" data-pins-act="show" title="${READ_TITLE}">Read pinned items</button>` : '') +
+      (o.destination ? '<span data-pins-destination-bulk></span>' : '') +
       (o.clearing
         ? `<span class="tg-pins-clear-ask">Unpin all ${items.length}?</span><button type="button" class="tg-pins-clear-yes" data-pins-act="clear-ok">Unpin all</button><button type="button" data-pins-act="clear-cancel">Keep</button>`
         : '<button type="button" class="tg-pins-clear" data-pins-act="clear" title="Unpin everything (your pin sets and notes stay)">Clear all</button>') +
@@ -173,11 +204,31 @@
     return html;
   }
 
+  /** "§2.1": the numbered section an element is in (or its heading's words), from headings found once per fill. */
+  function locator(doc) {
+    const heads = Array.from(doc.querySelectorAll('h2, h3, h4, h5')).filter((h) => !h.closest('.title-block, .theorem, .proof, .toc-pane, .tg-pins-menu, .ref-popover, .insight-popover, .insight-dialog, .pick-handout'));
+    return (el) => {
+      if (!el || !heads.length) return '';
+      let found = null;
+      for (const h of heads) {
+        if (h === el || h.contains(el)) { found = h; break; }
+        if (h.compareDocumentPosition(el) & 4) found = h; else break;
+      }
+      if (!found) return '';
+      const num = found.querySelector('.secnum');
+      const n = num ? num.textContent.trim() : '';
+      if (n) return '§' + n;
+      const t = found.textContent.replace(/\s+/g, ' ').trim();
+      return t.length > 24 ? t.slice(0, 22) + '…' : t;
+    };
+  }
+
   /**
    * The pin list's workings, in any element: the toolbar's list (attach) or the
    * side panel's Pins tab (panel). o: { insight, margin, jump(el), showPinned,
-   * pinMore, noSets, done() (before a jump or an action: close the list),
-   * placed() (after it is filled again: place the list) }.
+   * readSet(name), pinMore, done() (before a jump or an action: close the list),
+   * placed() (after it is filled again: place the list), onPage(page) (My pins,
+   * the pin sets or one set now shows) }.
    */
   function controller(el, o) {
     const insight = o.insight;
@@ -189,94 +240,111 @@
     function texts() {
       try { return margin && margin.pinnedTexts ? margin.pinnedTexts() : []; } catch (e) { return []; }
     }
-    /** Everything pinned, in the reading order (by kind where there is none), each with its note. */
+    const textName = (q) => String(q || '').replace(/\s+/g, ' ').trim();
+    /** Everything pinned, in the reading order (the paper's where there is none), each with its note. */
     function allItems() {
       let out = [];
       try { out = insight.pinnedList(); } catch (e) { out = []; }
-      for (const t of texts()) out.push({ key: 'text:' + t.id, kind: 'text', id: t.id, name: t.quote.replace(/\s+/g, ' ').trim(), placed: t.placed, el: null });
-      const rank = (k) => GROUPS.findIndex((g) => g[0] === k);
-      out = out.map((x, i) => [x, i]).sort((a, b) => rank(a[0].kind) - rank(b[0].kind) || a[1] - b[1]).map((p) => p[0]);
+      for (const t of texts()) out.push({ key: 'text:' + t.id, kind: 'text', id: t.id, name: textName(t.quote), placed: t.placed, el: null });
       if (has('inReadingOrder')) {
         const byKey = new Map(out.map((x) => [x.key, x]));
         out = insight.inReadingOrder(out.map((x) => x.key)).map((k) => byKey.get(k));
       }
-      for (const x of out) x.memo = has('pinNote') ? insight.pinNote(x.key) : '';
       return out;
     }
+    /** A set's items; its passages named from the pinned ones (or the margin's notes). */
+    function setItems(name) {
+      let out = [];
+      try { out = has('setItems') ? insight.setItems(name) : []; } catch (e) { out = []; }
+      const byId = new Map(texts().map((t) => [t.id, t]));
+      for (const x of out) {
+        if (x.kind !== 'text') continue;
+        const t = byId.get(x.id);
+        x.name = t ? textName(t.quote) : 'A passage no longer pinned';
+        x.placed = t ? t.placed : false;
+      }
+      return out;
+    }
+    /** Fill in what each row shows: the note, where it is, the sets it is in. */
+    function dress(list) {
+      const where = locator(doc);
+      for (const x of list) {
+        x.memo = has('pinNote') ? insight.pinNote(x.key) : '';
+        const at = x.kind === 'text' ? (margin && margin.textElOf ? margin.textElOf(x.id) : null) : x.el;
+        x.where = at && doc.contains(at) ? where(at) : '';
+        x.sets = has('setsWith') ? insight.setsWith(x.key) : [];
+      }
+      return list;
+    }
 
-    // how the list shows: grouped by kind, or one list in the reading order (once there is one)
-    let listView = null; // null: by the order's presence
-    const inOrder = () => (listView ? listView === 'order' : !!(has('hasPinOrder') && insight.hasPinOrder()));
+    let page = 'mine'; // 'mine' | 'sets' | 'set'
+    let openSet = null; // the set shown on the 'set' page
+    let menuFor = null; // the row whose … menu is open
     let editing = null; // the key whose note is being written
+    let flash = ''; // what the row's menu last did ("Added to …")
     let clearing = false; // asking whether to unpin everything
+    let deleting = false; // asking whether to delete the set shown
+    let naming = false; // the new set's name box is open
     let query = '';
-    let shownSet;
-    const selected = new Set();
-    const selectedItems = () => items.filter((x) => selected.has(x.key));
     const normalize = (str) => str.normalize('NFKC').toLowerCase();
-    function fillBulkDestination(place, rows, scope) {
+    function setPage(p, set) {
+      const was = page + ':' + openSet;
+      page = p;
+      openSet = p === 'set' ? set : null;
+      menuFor = null; editing = null; clearing = false; deleting = false; naming = false; flash = '';
+      if (was !== page + ':' + openSet) query = '';
+      if (o.onPage) o.onPage(page);
+    }
+
+    function fillBulkDestination(place) {
       if (!place || !has('setDestination')) return;
+      const filtering = !!query.trim();
+      const rows = filtering ? items.filter((x) => matches(x)) : items;
+      if (!rows.length) { place.remove(); return; }
       const collection = o.collectionDestination && o.collectionDestination(rows);
-      const base = scope === 'selected' ? 'Add to' : 'Add all to';
-      place.appendChild(insight.setDestination(rows.map((row) => row.key).filter(Boolean), {
-        label: collection ? `${base}…` : `${base} set…`,
-        selfOnly: scope === 'view',
-        allWorkingPins: scope === 'working',
+      const label = filtering ? 'Add these to…' : collection ? 'Add all to…' : 'Add all to set…';
+      place.replaceWith(insight.setDestination(rows.map((row) => row.key).filter(Boolean), {
+        label,
+        allWorkingPins: !filtering,
         collection,
         onResult(message) {
-          // A save can redraw the Pins tab. Announce the result in its new picker.
-          const current = el.querySelector('[data-pins-destination-bulk]');
+          // a save can redraw the list: say it in the new picker
+          const current = el.querySelector('.tg-pins-actions .tg-set-feedback');
           if (!current) return;
-          current.querySelector('.tg-set-feedback').textContent = message;
-          current.querySelector('select').focus({ preventScroll: true });
+          current.textContent = message;
+          current.closest('.tg-set-choice').querySelector('select').focus({ preventScroll: true });
         },
       }));
     }
-    function fillSelection() {
-      const tools = el.querySelector('[data-pins-selection]');
-      if (!tools) return;
-      const visible = el.querySelectorAll('.tg-pins-row:not([hidden])');
-      const allSelected = visible.length && Array.from(visible).every((row) => selected.has(row.dataset.key));
-      const picked = selectedItems();
-      const filtering = !!query.trim();
-      const rows = picked.length ? picked : filtering ? [] : items;
-      tools.innerHTML = (visible.length ? `<button type="button" data-pins-act="select-matching">${allSelected ? 'Deselect' : 'Select'} ${filtering ? 'matches' : 'all'}</button>` : '') +
-        (picked.length ? `<span role="status">${picked.length} selected</span><button type="button" data-pins-act="unpin-selected">Unpin selected</button>` : '') +
-        (rows.length ? '<span data-pins-destination-bulk></span>' : '');
-      fillBulkDestination(tools.querySelector('[data-pins-destination-bulk]'), rows, picked.length ? 'selected' : 'working');
+    function matches(x) {
+      const terms = normalize(query.trim()).split(/\s+/);
+      const fields = normalize([x.name, x.key, x.tex, x.code, x.note, x.memo, x.where].filter(Boolean).join(' '));
+      return terms.every((term) => fields.includes(term));
     }
     function filterRows() {
-      const rows = el.querySelectorAll('.tg-pins-row');
-      const terms = normalize(query.trim()).split(/\s+/);
-      const matching = new Set(items.filter((x) => {
-        const fields = normalize([x.name, x.key, x.tex, x.code, x.note, x.memo].filter(Boolean).join(' '));
-        return terms.every((term) => fields.includes(term));
-      }).map((x) => x.key));
-      rows.forEach((row) => {
-        row.hidden = !matching.has(row.dataset.key);
-        const check = row.querySelector('[data-pins-check]');
-        if (check) check.checked = selected.has(row.dataset.key);
-      });
-      for (const group of el.querySelectorAll('.tg-pins-group')) group.hidden = !group.querySelector('.tg-pins-row:not([hidden])');
+      const keep = new Set(items.filter(matches).map((x) => x.key));
+      for (const row of el.querySelectorAll('.tg-pins-row')) {
+        row.hidden = !keep.has(row.dataset.key);
+        // its note box and menu go with it
+        for (let n = row.nextElementSibling; n && !n.classList.contains('tg-pins-row'); n = n.nextElementSibling) n.hidden = row.hidden;
+      }
       const empty = el.querySelector('[data-pins-no-matches]');
       if (empty) empty.hidden = !!el.querySelector('.tg-pins-row:not([hidden])');
       el.classList.toggle('tg-pins-filtering', !!query.trim());
-      fillSelection();
+      const bulk = el.querySelector('.tg-pins-actions .tg-set-choice');
+      if (bulk && page === 'mine') {
+        const spot = doc.createElement('span');
+        bulk.replaceWith(spot);
+        fillBulkDestination(spot);
+      }
     }
 
-    /** The view on screen when it is not the reader's pins (o.view(): the host's picker), or null. */
+    /** The view on screen when it is not the reader's pins (o.view(): the host's picker), or null. A set being read stays on its page. */
     let view = null;
     function viewNow() {
       let v = null;
       try { v = o.view ? o.view() : null; } catch (e) { v = null; }
-      return v && v.items ? v : null;
-    }
-    /** The name of the pin set the pins are now: { text, title }, or null. */
-    function setNameOf(sets) {
-      const on = sets.find((x) => x.on && x.active) || sets.find((x) => x.on);
-      const act = has('activeSet') ? insight.activeSet() : null;
-      if (act && !insight.setIsOn(act)) return { text: `${act} (draft)`, title: `Update “${act}” saves this draft` };
-      return on ? { text: on.name, title: `Your pins now are the pin set “${on.name}”` } : null;
+      return v && v.items && v.kind !== 'set' ? v : null;
     }
 
     function fill() {
@@ -287,99 +355,96 @@
           ? view.items.map((x) => ({ ...x, key: insight.keyOfEl(x.el) }))
           : view.items;
         el.innerHTML = viewHtml({ ...view, pins: count(), items: rows });
-        fillDestinations();
-        fillBulkDestination(el.querySelector('[data-pins-destination-bulk]'), rows, 'view');
+        for (const dest of el.querySelectorAll('[data-pins-destination]')) {
+          dest.replaceWith(insight.setDestination([dest.dataset.pinsDestination], { compact: true }));
+        }
+        const bulk = el.querySelector('[data-pins-destination-bulk]');
+        if (bulk && has('setDestination')) {
+          const collection = o.collectionDestination && o.collectionDestination(rows.map((x) => ({ ...x, kind: 'result' })));
+          bulk.replaceWith(insight.setDestination(rows.map((x) => x.key).filter(Boolean), {
+            label: collection ? 'Add all to…' : 'Add all to set…', selfOnly: true, collection,
+            onResult(message) {
+              const current = el.querySelector('.tg-pins-actions .tg-set-feedback');
+              if (!current) return;
+              current.textContent = message;
+              current.closest('.tg-set-choice').querySelector('select').focus({ preventScroll: true });
+            },
+          }));
+        }
         return;
       }
-      items = allItems();
+      let sets = [];
+      try { sets = has('pinSets') ? insight.pinSets() : []; } catch (e) { sets = []; }
+      if (page === 'set' && !sets.some((x) => x.name === openSet)) setPage('sets');
+      const mine = allItems();
+      items = page === 'set' ? dress(setItems(openSet)) : page === 'mine' ? dress(mine) : [];
+      if (menuFor && !items.some((x) => x.key === menuFor)) menuFor = null;
       if (editing && !items.some((x) => x.key === editing)) editing = null;
       if (!items.length) clearing = false;
-      const sets = has('pinSets') ? insight.pinSets() : [];
-      const act = has('activeSet') ? insight.activeSet() : null;
-      if (shownSet !== act) { shownSet = act; query = ''; selected.clear(); }
-      const keys = new Set(items.map((x) => x.key));
-      for (const k of selected) if (!keys.has(k)) selected.delete(k);
+      let starter = null;
+      try { starter = page === 'sets' && insight.starterSet ? insight.starterSet() : null; } catch (e) { starter = null; }
       el.innerHTML = listHtml(items, {
-        showPinned: !!o.showPinned, pinMore: !!o.pinMore, order: inOrder(), sets, noSets: !!o.noSets,
-        update: act && !insight.setIsOn(act) ? act : null, editing, clearing, setName: setNameOf(sets),
-        working: has('hasWorkingPins') && insight.hasWorkingPins(), myPins: !act,
-        tools: true, destination: has('setDestination'),
+        page, set: openSet, sets, count: mine.length,
+        showPinned: !!o.showPinned, readSet: !!o.readSet, pinMore: !!o.pinMore,
+        menuFor, editing, flash, clearing, deleting, naming, starter,
+        search: items.length > 6, destination: has('setDestination'),
       });
-      fillDestinations();
-      const search = el.querySelector('[data-pins-search]');
-      if (search) { search.value = query; filterRows(); }
-      if (insight.renderSymbols) insight.renderSymbols(el);
-    }
-    function fillDestinations() {
       for (const dest of el.querySelectorAll('[data-pins-destination]')) {
-        const k = dest.dataset.pinsDestination || dest.parentElement.dataset.key;
-        dest.replaceWith(insight.setDestination([k], { compact: true }));
+        const key = dest.dataset.pinsDestination;
+        dest.replaceWith(insight.setDestination([key], {
+          compact: true,
+          label: openSet ? 'Add to another set…' : 'Add to set…',
+          onResult(message) {
+            // the list was filled again by the change: say it in the menu now showing
+            flash = message;
+            const m = el.querySelector('.tg-pins-rowmenu');
+            if (!m) return;
+            let p = m.querySelector('.tg-pins-flash');
+            if (!p) { p = doc.createElement('p'); p.className = 'tg-pins-flash'; p.setAttribute('role', 'status'); m.appendChild(p); }
+            p.textContent = message;
+          },
+        }));
       }
+      fillBulkDestination(el.querySelector('[data-pins-destination-bulk]'));
+      const search = el.querySelector('[data-pins-search]');
+      if (search) { search.value = query; if (query) filterRows(); }
+      if (insight.renderSymbols) insight.renderSymbols(el);
     }
     /** Fill again, keeping the focus where it was (by what it does). */
     function refill(focusSel) {
       fill();
       if (o.placed) o.placed();
       const f = focusSel && el.querySelector(focusSel);
-      if (f) { f.focus({ preventScroll: true }); if (f.select && f.tagName === 'INPUT') f.select(); }
+      if (f) { f.focus({ preventScroll: true }); if (f.select && f.tagName === 'INPUT' && f.type === 'text') f.select(); }
     }
     const sel = (attr, v) => `[${attr}="${String(v).replace(/["\\]/g, '\\$&')}"]`;
 
     // --- notes ---
-    let quiet = false; // a note is being kept: the list is filled again after
+    let quiet = false; // a change is being made here: the list is filled again after
     function saveMemo(input, refillAfter) {
       const key = input.dataset.pinsMemoIn;
       editing = null;
+      menuFor = null;
       quiet = true;
       try { if (has('setPinNote')) insight.setPinNote(key, input.value); } finally { quiet = false; }
-      if (refillAfter !== false && el.isConnected) refill(sel('data-pins-memo', key) + '.tg-pins-pen');
+      if (refillAfter !== false && el.isConnected) refill(sel('data-pins-more', key));
     }
 
-    // --- the reading order ---
-    const orderKeys = () => Array.from(el.querySelectorAll('.tg-pins-row')).map((r) => r.dataset.key);
+    // --- the reading order: Move up / Move down in a row's menu ---
     function moveBy(key, by) {
-      const keys = orderKeys();
+      const keys = items.map((x) => x.key);
       const i = keys.indexOf(key);
       const j = i + by;
       if (i < 0 || j < 0 || j >= keys.length) return;
       keys.splice(i, 1);
       keys.splice(j, 0, key);
-      insight.setPinOrder(keys);
-      refill(sel('data-pins-drag', key));
+      quiet = true;
+      try {
+        if (page === 'set') insight.orderSet(openSet, keys);
+        else insight.setPinOrder(keys);
+      } finally { quiet = false; }
+      refill(sel('data-pins-move', by) + sel('data-key', key) + ', ' + sel('data-pins-more', key));
     }
-    let drag = null; // { key, row, pointerId }
-    el.addEventListener('pointerdown', (e) => {
-      const h = e.target.closest('[data-pins-drag]');
-      if (!h || e.button !== 0) return;
-      e.preventDefault();
-      const row = h.closest('.tg-pins-row');
-      drag = { key: h.dataset.pinsDrag, row, id: e.pointerId, moved: false };
-      row.classList.add('tg-pins-dragging');
-      try { h.setPointerCapture(e.pointerId); } catch (err) { /* moves still come to the list */ }
-    });
-    el.addEventListener('pointermove', (e) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const list = drag.row.parentElement;
-      for (const r of list.querySelectorAll('.tg-pins-row')) {
-        if (r === drag.row) continue;
-        const b = r.getBoundingClientRect();
-        if (e.clientY > b.top && e.clientY < b.bottom) {
-          const after = e.clientY > b.top + b.height / 2;
-          if (after && r.nextSibling !== drag.row) { list.insertBefore(drag.row, r.nextSibling); drag.moved = true; }
-          else if (!after && r.previousSibling !== drag.row) { list.insertBefore(drag.row, r); drag.moved = true; }
-          break;
-        }
-      }
-    });
-    const endDrag = (e) => {
-      if (!drag || (e && e.pointerId !== drag.id)) return;
-      const d = drag;
-      drag = null;
-      d.row.classList.remove('tg-pins-dragging');
-      if (d.moved) { insight.setPinOrder(orderKeys()); refill(sel('data-pins-drag', d.key)); }
-    };
-    el.addEventListener('pointerup', endDrag);
-    el.addEventListener('pointercancel', endDrag);
 
     /** Unpin everything: results, equations, symbols and passages (the sets and notes stay). */
     function clearAll() {
@@ -391,36 +456,37 @@
       } finally { quiet = false; }
       refill('button');
     }
-    function unpin(keys) {
-      quiet = true;
-      try {
-        const text = keys.filter((k) => k.startsWith('text:')).map((k) => k.slice(5));
-        if (text.length && margin) {
-          const removed = new Set(text);
-          if (margin.setPinnedTexts) margin.setPinnedTexts(texts().map((x) => x.id).filter((id) => !removed.has(id)));
-          else for (const id of text) margin.unpinText(id);
-        }
-        const other = keys.filter((k) => !k.startsWith('text:'));
-        if (has('unpinKeys')) insight.unpinKeys(other);
-        else for (const k of other) insight.unpinKey(k);
-      } finally { quiet = false; }
-      refill('[data-pins-search], .tg-pins-x, button');
+    function unpinOne(key) {
+      menuFor = null;
+      if (key.startsWith('text:')) margin.unpinText(key.slice(5)); // refreshes the list through the margin's onPins
+      else insight.unpinKey(key); // refreshes the list through onPins
+      const next = el.querySelector('.tg-pins-more') || el.querySelector('button');
+      if (next) next.focus({ preventScroll: true });
     }
+
     el.addEventListener('input', (e) => {
       if (!e.target.matches('[data-pins-search]')) return;
       query = e.target.value;
       filterRows();
     });
-    el.addEventListener('change', (e) => {
-      if (!e.target.matches('[data-pins-check]')) return;
-      const key = e.target.closest('.tg-pins-row').dataset.key;
-      if (e.target.checked) selected.add(key);
-      else selected.delete(key);
-      fillSelection();
+    el.addEventListener('submit', (e) => {
+      const form = e.target.closest('[data-pins-newform]');
+      if (!form) return;
+      e.preventDefault();
+      const input = form.querySelector('[data-pins-newname]');
+      const name = input.value.trim();
+      if (!name) { input.focus(); return; }
+      quiet = true;
+      let ok = false;
+      try { ok = has('newSet') && insight.newSet(name); } finally { quiet = false; }
+      if (!ok) { input.setCustomValidity('There is a set with this name already'); input.reportValidity(); input.setCustomValidity(''); return; }
+      setPage('set', name.slice(0, 80));
+      refill('.tg-pins-back');
     });
 
     el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-pins-drag]')) return;
+      // a click elsewhere in the list closes a row's menu
+      if (menuFor && !e.target.closest('.tg-pins-rowmenu, [data-pins-more]')) { menuFor = null; flash = ''; }
       // the view on screen (not the reader's pins)
       const vgo = e.target.closest('[data-pins-vgo]');
       if (vgo) { const x = view && view.items[+vgo.dataset.pinsVgo]; if (x && x.el) { done(); o.jump(x.el); } return; }
@@ -434,62 +500,89 @@
       }
       const va = e.target.closest('[data-pins-act^="view-"]');
       if (va) { if (o.viewAct) o.viewAct(va.dataset.pinsAct.slice(5)); return; }
+
+      const pg = e.target.closest('[data-pins-page]');
+      if (pg) {
+        const p = pg.dataset.pinsPage;
+        setPage(p);
+        refill(sel('data-pins-page', p) + ':not(.tg-pins-back)');
+        return;
+      }
+      const openBtn = e.target.closest('[data-pins-open]');
+      if (openBtn) { setPage('set', openBtn.dataset.pinsOpen); refill('.tg-pins-back'); return; }
+      if (e.target.closest('[data-pins-starter]')) {
+        const name = insight.suggestStarter && insight.suggestStarter();
+        if (name) setPage('set', name);
+        refill('.tg-pins-back');
+        return;
+      }
       const go = e.target.closest('[data-pins-go]');
       if (go) {
         const x = items.find((it) => it.key === go.dataset.pinsGo);
-        if (x && has('visitPin')) insight.visitPin(x.key);
-        if (x && x.kind === 'text') { done(); margin.goTo(x.id); } else if (x && x.el) { done(); o.jump(x.el); }
+        if (!x) return;
+        if (has('visitPin')) insight.visitPin(x.key);
+        if (x.kind === 'text') { if (margin && margin.goTo) { done(); margin.goTo(x.id); } } else if (x.el) { done(); o.jump(x.el); }
+        return;
+      }
+      const more = e.target.closest('[data-pins-more]');
+      if (more) {
+        const key = more.dataset.pinsMore;
+        menuFor = menuFor === key ? null : key;
+        flash = '';
+        refill(menuFor ? '.tg-pins-rowmenu [role="menuitem"]' : sel('data-pins-more', key));
         return;
       }
       const memo = e.target.closest('[data-pins-memo]');
-      if (memo) { editing = memo.dataset.pinsMemo; refill(sel('data-pins-memo-in', editing)); return; }
+      if (memo) { editing = memo.dataset.pinsMemo; menuFor = null; refill(sel('data-pins-memo-in', editing)); return; }
+      const mv = e.target.closest('[data-pins-move]');
+      if (mv) { moveBy(mv.dataset.key, +mv.dataset.pinsMove); return; }
       const un = e.target.closest('[data-pins-unpin]');
-      if (un) {
-        const key = un.dataset.pinsUnpin;
-        if (key.startsWith('text:')) margin.unpinText(key.slice(5)); // refreshes the list through the margin's onPins
-        else insight.unpinKey(key); // refreshes the list through onPins
-        const next = el.querySelector('.tg-pins-x') || el.querySelector('button');
-        if (next) next.focus({ preventScroll: true });
+      if (un) { unpinOne(un.dataset.pinsUnpin); return; }
+      const rm = e.target.closest('[data-pins-remove]');
+      if (rm) {
+        menuFor = null;
+        quiet = true;
+        try { insight.removeFromSet(openSet, [rm.dataset.pinsRemove]); } finally { quiet = false; }
+        refill('.tg-pins-more, .tg-pins-back');
         return;
       }
-      const v = e.target.closest('[data-pins-view]');
-      if (v) { listView = v.dataset.pinsView; refill(sel('data-pins-view', listView)); return; }
-      const set = e.target.closest('[data-pins-set]');
-      if (set) { insight.loadView(set.dataset.pinsSet); refill(sel('data-pins-set', set.dataset.pinsSet)); return; }
-      if (e.target.closest('[data-pins-working]')) { insight.loadView(null); refill('[data-pins-working]'); return; }
-      const del = e.target.closest('[data-pins-setdel]');
-      if (del) { insight.deleteView(del.dataset.pinsSetdel); refill('[data-pins-set], [data-pins-view="kind"]'); return; }
       const act = e.target.closest('[data-pins-act]');
       if (act) {
         const a = act.dataset.pinsAct;
-        if (a === 'select-matching') {
-          const keys = Array.from(el.querySelectorAll('.tg-pins-row:not([hidden])')).map((row) => row.dataset.key);
-          const allSelected = keys.every((k) => selected.has(k));
-          for (const k of keys) { if (allSelected) selected.delete(k); else selected.add(k); }
-          filterRows();
-          el.querySelector('[data-pins-act="select-matching"]').focus({ preventScroll: true });
-          return;
-        }
-        if (a === 'unpin-selected') { unpin(Array.from(selected)); return; }
-        if (a === 'update') { const name = insight.activeSet(); if (name) insight.saveView(name); refill(sel('data-pins-set', name)); return; }
-        if (a === 'revert') { insight.revertView(); refill('[data-pins-view="kind"], [data-pins-set]'); return; }
+        if (a === 'note-save') { const input = el.querySelector(sel('data-pins-memo-in', act.dataset.key)); if (input) saveMemo(input); return; }
         if (a === 'clear') { clearing = true; refill('[data-pins-act="clear-cancel"]'); return; }
         if (a === 'clear-cancel') { clearing = false; refill('[data-pins-act="clear"]'); return; }
         if (a === 'clear-ok') { clearAll(); return; }
+        if (a === 'delete') { deleting = true; refill('[data-pins-act="delete-cancel"]'); return; }
+        if (a === 'delete-cancel') { deleting = false; refill('[data-pins-act="delete"]'); return; }
+        if (a === 'delete-ok') {
+          const name = openSet;
+          setPage('sets');
+          quiet = true;
+          try { insight.deleteView(name); } finally { quiet = false; }
+          refill('[data-pins-open], [data-pins-act="new"]');
+          return;
+        }
+        if (a === 'new') { naming = true; refill('[data-pins-newname]'); return; }
+        if (a === 'new-cancel') { naming = false; refill('[data-pins-act="new"]'); return; }
         done();
         if (a === 'show' && o.showPinned) o.showPinned();
+        if (a === 'read-set' && o.readSet) o.readSet(openSet);
         if (a === 'more' && o.pinMore) o.pinMore();
       }
     });
     el.addEventListener('keydown', (e) => {
       const t = e.target;
       if (t.matches('.tg-pins-memo-in')) {
-        if (e.key === 'Enter') { e.preventDefault(); saveMemo(t); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const k = editing; editing = null; refill(sel('data-pins-memo', k) + '.tg-pins-pen'); }
+        if (e.key === 'Enter') { e.preventDefault(); saveMemo(t); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const k = editing; editing = null; refill(sel('data-pins-more', k)); }
         return;
       }
-      if (t.matches('[data-pins-drag]') && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      if (e.key === 'Escape' && (menuFor || naming || deleting || clearing)) {
         e.preventDefault();
-        moveBy(t.dataset.pinsDrag, e.key === 'ArrowUp' ? -1 : 1);
+        e.stopPropagation();
+        const k = menuFor;
+        menuFor = null; naming = false; deleting = false; clearing = false;
+        refill(k ? sel('data-pins-more', k) : 'button');
       }
     });
     el.addEventListener('focusout', (e) => {
@@ -499,6 +592,16 @@
       // onto another button of the list: its click fills the list again (filling now would lose the click)
       const inside = e.relatedTarget && el.contains(e.relatedTarget);
       saveMemo(t, !inside);
+    });
+    // a row's menu closes on a tap elsewhere
+    doc.addEventListener('pointerdown', (e) => {
+      if (!menuFor || !el.isConnected) return;
+      if (e.target.closest && el.contains(e.target)) return; // the list's own click handles it
+      menuFor = null;
+      flash = '';
+      const menu = el.querySelector('.tg-pins-rowmenu');
+      if (menu) { menu.previousElementSibling?.querySelector('.tg-pins-more')?.setAttribute('aria-expanded', 'false'); menu.remove(); }
+      el.querySelector('.tg-pins-row-open')?.classList.remove('tg-pins-row-open');
     });
 
     /** How many things the reader has pinned. */
@@ -514,6 +617,7 @@
       const inp = el.querySelector('.tg-pins-memo-in');
       const keep = inp && doc.activeElement === inp ? { key: inp.dataset.pinsMemoIn, value: inp.value } : null;
       const search = doc.activeElement && doc.activeElement.matches('[data-pins-search]') ? doc.activeElement : null;
+      const menuSelect = doc.activeElement && doc.activeElement.closest && doc.activeElement.closest('.tg-pins-rowmenu') ? menuFor : null;
       fill();
       if (o.placed) o.placed();
       if (keep) {
@@ -527,15 +631,20 @@
           again.setSelectionRange(search.selectionStart, search.selectionEnd);
         }
       }
+      if (menuSelect) el.querySelector('.tg-pins-rowmenu select')?.focus({ preventScroll: true });
     }
     return {
       fill,
       refresh,
       /** Start afresh: no note being written, no question open. */
-      reset() { editing = null; clearing = false; },
+      reset() { editing = null; clearing = false; deleting = false; naming = false; menuFor = null; flash = ''; },
       /** Everything pinned, in the reading order. */
       items: () => allItems(),
       count,
+      /** Show My pins ('mine'), the pin sets ('sets') or a set ('set', name). */
+      show(p, set) { setPage(p, set); fill(); if (o.placed) o.placed(); },
+      page: () => page,
+      openSet: () => openSet,
     };
   }
 
@@ -568,7 +677,7 @@
       insight.setTextPins({ get: () => margin.pinnedTextIds(), set: (ids) => margin.setPinnedTexts(ids), el: (id) => (margin.textElOf ? margin.textElOf(id) : null), go: (id) => margin.goTo(id) });
     }
     const list = controller(menu, {
-      insight, margin, jump: opts.jump, showPinned: opts.showPinned, pinMore: opts.pinMore,
+      insight, margin, jump: opts.jump, showPinned: opts.showPinned, readSet: opts.readSet, pinMore: opts.pinMore,
       view: opts.view, viewAct: opts.viewAct,
       done: () => close(), placed: () => place(),
     });
@@ -630,6 +739,107 @@
       if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) close();
     });
     win.addEventListener('resize', () => { if (!menu.hidden) place(); });
+
+    // --- Pinned · Add note · Add to set… · Undo: shown as soon as one thing is pinned ---
+    const toast = doc.createElement('div');
+    toast.className = 'tg-pin-toast';
+    toast.setAttribute('role', 'status');
+    toast.hidden = true;
+    doc.body.appendChild(toast);
+    let toastKey = null;
+    let toastSetsBefore = []; // the sets the pin was in already: Undo leaves it there
+    let toastTimer = null;
+    let toastHeld = false; // the pointer or the focus is in it: it stays
+    const TOAST_MS = 8000;
+    function hideToast() {
+      clearTimeout(toastTimer);
+      const had = toast.contains(doc.activeElement);
+      toast.hidden = true;
+      toastKey = null;
+      toastHeld = false;
+      if (had && doc.activeElement && doc.activeElement !== doc.body) doc.activeElement.blur();
+    }
+    function armToast(ms) {
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { if (!toastHeld) hideToast(); else armToast(2000); }, ms || TOAST_MS);
+    }
+    function nameOfPin(key) {
+      const x = list.items().find((it) => it.key === key);
+      if (!x) return '';
+      if (x.kind === 'text') { const t = x.name; return '“' + (t.length > 40 ? t.slice(0, 38) + '…' : t) + '”'; }
+      return x.kind === 'notation' ? (x.code || x.tex || x.name) : x.name;
+    }
+    function showToast(key, status) {
+      if (opts.toast === false) return;
+      if (!status) toastSetsBefore = has('setsWith') ? insight.setsWith(key) : [];
+      toastKey = key;
+      const name = nameOfPin(key);
+      toast.innerHTML = `<span class="tg-pin-toast-msg">${ICON}<span>Pinned${name ? ` <b>${esc(name)}</b>` : ''}${status ? ` · <span class="tg-pin-toast-status">${esc(status)}</span>` : ''}</span></span>` +
+        '<span class="tg-pin-toast-acts">' +
+        '<button type="button" data-toast="note">Add note</button>' +
+        '<span data-toast-dest></span>' +
+        '<button type="button" data-toast="undo">Undo</button>' +
+        '<button type="button" class="tg-pin-toast-x" data-toast="close" aria-label="Close" title="Close">&times;</button></span>';
+      const dest = toast.querySelector('[data-toast-dest]');
+      if (has('setDestination')) {
+        dest.replaceWith(insight.setDestination([key], {
+          compact: true,
+          onResult(message) { showToast(key, message); toast.querySelector('select')?.focus({ preventScroll: true }); },
+        }));
+      } else dest.remove();
+      toast.hidden = false;
+      toastShownAt = Date.now();
+      armToast();
+    }
+    function toastNote() {
+      const key = toastKey;
+      const had = has('pinNote') ? insight.pinNote(key) : '';
+      toast.innerHTML = `<form class="tg-pin-toast-note" data-toast-form><input type="text" maxlength="200" placeholder="Why did you pin it?" aria-label="${esc('Note on ' + (nameOfPin(key) || 'the pin'))}" value="${esc(had)}">` +
+        '<button type="submit">Save</button><button type="button" class="tg-pin-toast-x" data-toast="close" aria-label="Close" title="Close">&times;</button></form>';
+      const input = toast.querySelector('input');
+      input.focus();
+      clearTimeout(toastTimer);
+    }
+    // a tap elsewhere (the Pins tab, the next pin, the page) puts it away
+    let toastShownAt = 0;
+    doc.addEventListener('pointerdown', (e) => {
+      if (toast.hidden || toast.contains(e.target) || Date.now() - toastShownAt < 600) return;
+      hideToast();
+    }, true);
+    toast.addEventListener('pointerenter', () => { toastHeld = true; });
+    toast.addEventListener('pointerleave', () => { toastHeld = false; });
+    toast.addEventListener('focusin', () => { toastHeld = true; });
+    toast.addEventListener('focusout', (e) => { if (!toast.contains(e.relatedTarget)) toastHeld = false; });
+    toast.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = toast.querySelector('input');
+      if (!input || !toastKey) return;
+      if (has('setPinNote')) insight.setPinNote(toastKey, input.value);
+      const key = toastKey;
+      showToast(key, input.value.trim() ? 'Note saved' : 'No note');
+      toast.querySelector('[data-toast="undo"]')?.focus({ preventScroll: true });
+    });
+    toast.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideToast(); }
+    });
+    toast.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-toast]');
+      if (!b) return;
+      const a = b.dataset.toast;
+      if (a === 'close') { hideToast(); return; }
+      if (a === 'note') { toastNote(); return; }
+      if (a === 'undo' && toastKey) {
+        const key = toastKey;
+        hideToast();
+        if (key.startsWith('text:')) { if (margin && margin.unpinText) margin.unpinText(key.slice(5)); } else insight.unpinKey(key);
+        // and out of the sets it was just added to
+        if (has('setsWith') && has('removeFromSet')) for (const name of insight.setsWith(key)) if (!toastSetsBefore.includes(name)) insight.removeFromSet(name, [key]);
+      }
+    });
+    // one thing pinned: on the map, by a heading, from a preview, the Notation tab, P …
+    if (has('onPinned')) insight.onPinned((key) => setTimeout(() => showToast(key), 0));
+    // … or a passage, from the selection's bar (src/margin.js)
+    doc.addEventListener('texglass:pinned', (e) => { if (e.detail && e.detail.key) setTimeout(() => showToast(e.detail.key), 0); });
 
     // --- the keyboard: P pins what is under the pointer (or selected), J / K step through the pins ---
     const root = opts.root || null;
@@ -721,27 +931,6 @@
     return { open, close, toggle, refresh, isOpen: () => !menu.hidden, menu };
   }
 
-  // --- the Pins tab of the side panel: the pin sets on top, the pin list under them ----
-
-  /** The sets at the top of the Pins tab: click one to pin it, × to delete it. sets: insight.pinSets(). */
-  function panelSetsHtml(sets, starter, working, myPins) {
-    let html = '<div class="tg-sets-title">Saved sets</div>';
-    // a starter set to suggest: the main results with the definitions they rest on
-    const suggest = starter && !sets.some((x) => x.name === starter)
-      ? '<button type="button" class="tg-sets-starter" data-pins-starter title="A pin set of the paper’s main theorems with the definitions they rest on, in the paper’s order: change it as you like">+ Suggest a set: main results</button>' : '';
-    if (!sets.length) {
-      return html + '<p class="tg-sets-empty">No pin sets yet. After pinning items, choose <b>New set…</b> from the <b>Add all</b> menu.</p>' + suggest;
-    }
-    return html + '<div class="tg-sets-list" role="group" aria-label="Saved pin sets">' +
-      (working ? `<button type="button" class="tg-sets-set" data-pins-working aria-pressed="${myPins}">My pins</button>` : '') +
-      sets.map((x) => `<span class="tg-sets-item"><button type="button" class="tg-sets-set" data-pins-set="${esc(x.name)}" aria-pressed="${x.on}"${x.active ? ' aria-current="true"' : ''}>` +
-        `<span class="tg-sets-name">${esc(x.name)}</span>` +
-        (x.draft ? '<span class="tg-sets-now">Draft</span>' : x.on ? '<span class="tg-sets-now">pinned</span>' : '') +
-        `<span class="tg-sets-size" aria-label="${x.size} ${x.size === 1 ? 'thing' : 'things'}">${x.size}</span></button>` +
-        `<button type="button" class="tg-sets-del" data-pins-setdel="${esc(x.name)}" title="Delete this pin set (the pins stay)" aria-label="${esc('Delete the pin set ' + x.name)}">&times;</button></span>`).join('') +
-      '</div>' + suggest;
-  }
-
   // --- collections: pins from several papers in one list (src/collections.js) ---
 
   /**
@@ -785,10 +974,10 @@
   }
 
   /**
-   * Fill the side panel's Pins tab (TeXglassInsight.sidePanel's pinsTab): the
-   * saved sets fixed at the top, and under them the pin list as the toolbar's pin
-   * shows it (By kind / In order, notes, unpin, Show only these, Clear all).
-   *   TeXglassPins.panel({ body, insight, margin, jump(el), showPinned(), pinMore(), onJump(), collections }) → { show(), hide(), refresh() }
+   * Fill the side panel's Pins tab (TeXglassInsight.sidePanel's pinsTab): My pins
+   * and Pin sets at the top, the list under them as the toolbar's pin shows it,
+   * and on the Pin sets page the collections across papers.
+   *   TeXglassPins.panel({ body, insight, margin, jump(el), showPinned(), readSet(name), pinMore(), onJump(), collections }) → { show(), hide(), refresh() }
    * collections (optional, the web viewer): pins gathered from several papers, see fillColl.
    */
   function panel(opts) {
@@ -796,55 +985,18 @@
     const insight = opts.insight;
     if (!body || !insight || !insight.pinSets || !insight.pinnedList) return null;
     const doc = body.ownerDocument;
-    body.innerHTML = '<div class="tg-sets-stuck"></div><div class="tg-pins-panel"></div><div class="tg-coll-part" hidden></div>';
-    const top = body.children[0];
-    const listEl = body.children[1];
-    const collEl = body.children[2];
+    body.innerHTML = '<div class="tg-pins-panel"></div><div class="tg-coll-part" hidden></div>';
+    const listEl = body.children[0];
+    const collEl = body.children[1];
     let shown = false;
     const list = controller(listEl, {
-      insight, margin: opts.margin, jump: opts.jump, showPinned: opts.showPinned, pinMore: opts.pinMore, noSets: true,
+      insight, margin: opts.margin, jump: opts.jump, showPinned: opts.showPinned, readSet: opts.readSet, pinMore: opts.pinMore,
       view: opts.view, viewAct: opts.viewAct,
       done: () => { if (opts.onJump) opts.onJump(); },
+      onPage: () => fillColl(),
       collectionDestination,
     });
 
-    function fillSets() {
-      let sets = [];
-      try { sets = insight.pinSets(); } catch (e) { sets = []; }
-      let starter = null;
-      try { starter = insight.starterSet ? insight.starterSet() : null; } catch (e) { starter = null; }
-      top.innerHTML = panelSetsHtml(sets, starter, insight.hasWorkingPins && insight.hasWorkingPins(), !insight.activeSet());
-    }
-    const sel = (attr, v) => `[${attr}="${String(v).replace(/["\\]/g, '\\$&')}"]`;
-    top.addEventListener('click', (e) => {
-      if (e.target.closest('[data-pins-working]')) {
-        insight.loadView(null);
-        top.querySelector('[data-pins-working]')?.focus({ preventScroll: true });
-        return;
-      }
-      const set = e.target.closest('[data-pins-set]');
-      if (set) {
-        const name = set.dataset.pinsSet;
-        insight.loadView(name); // fills both again through onPins
-        const again = top.querySelector(sel('data-pins-set', name));
-        if (again) again.focus({ preventScroll: true });
-        return;
-      }
-      if (e.target.closest('[data-pins-starter]')) {
-        const name = insight.suggestStarter && insight.suggestStarter();
-        fill();
-        const again = name && top.querySelector(sel('data-pins-set', name));
-        if (again) again.focus({ preventScroll: true });
-        return;
-      }
-      const del = e.target.closest('[data-pins-setdel]');
-      if (del) {
-        insight.deleteView(del.dataset.pinsSetdel);
-        fill();
-        const next = top.querySelector('[data-pins-set]');
-        if (next) next.focus({ preventScroll: true });
-      }
-    });
     // collections (opts.collections: { read(), write(list), here() (the open paper:
     // { paper, title, arxiv, gh } or null), saved(paperKey), open(item) }), with
     // TeXglassCollections for the list's workings
@@ -879,9 +1031,11 @@
     }
     function fillColl() {
       if (!C || !Coll) return;
+      // the collections belong with the pin sets: on that page only
+      collEl.hidden = !shown || list.page() !== 'sets' || !!listEl.querySelector('.tg-pins-head-view');
+      if (collEl.hidden) return;
       const here = C.here();
       const cur = C.read();
-      collEl.hidden = false;
       const count = here ? collectable().length : 0;
       if (!count && adding) adding = false;
       collEl.innerHTML = collectionsHtml({
@@ -939,7 +1093,6 @@
       if (!shown) return;
       const scroller = body.closest('.toc-pane') || body;
       const keep = scroller.scrollTop;
-      fillSets();
       list.refresh();
       fillColl();
       scroller.scrollTop = keep;
@@ -950,6 +1103,8 @@
       show() { shown = true; list.reset(); fill(); },
       hide() { shown = false; },
       refresh: fill,
+      /** Show My pins ('mine'), the pin sets ('sets') or one set ('set', name). */
+      page(p, set) { list.show(p, set); fillColl(); },
     };
   }
 
@@ -984,9 +1139,9 @@
     };
   }
 
-  // --- the study sheet (Show only these) and Share links ---------------------------
+  // --- the study sheet (Read pinned items) and Share links ---------------------------
 
-  /** The pins as Show only these lists them: [{ el, name, note }] in the reading order (not Notation rows). */
+  /** The pins as Read pinned items lists them: [{ el, name, note }] in the reading order (not Notation rows). */
   function sheet(insight, margin) {
     if (!insight || !insight.pinnedList) return [];
     let items = [];
@@ -1004,7 +1159,7 @@
   const clip = (q) => { const t = String(q).replace(/\s+/g, ' ').trim(); return t.length > 70 ? t.slice(0, 68) + '…' : t; };
 
   /**
-   * What a Share link adds to Show only these (src/share.js): r the reading order,
+   * What a Share link adds to Read pinned items (src/share.js): r the reading order,
    * n the notes, s the pin set showing. texts: margin.sharedTexts() as they go in
    * the link (their place there names them: 't<i>').
    */
@@ -1038,6 +1193,37 @@
   }
 
   /**
+   * Read a pin set (Read pinned items on its page in the Pins tab) without
+   * touching the reader's pins: only its items show, in its order with their
+   * notes, until Done. False when nothing in it is in this document.
+   */
+  function readSet(picker, insight, margin, name) {
+    if (!picker || !picker.showShared || !insight || !insight.setItems) return false;
+    const rows = () => {
+      const quotes = new Map((margin && margin.pinnedTexts ? margin.pinnedTexts() : []).map((t) => [t.id, t.quote]));
+      const out = [];
+      for (const x of insight.setItems(name)) {
+        if (x.kind === 'notation') continue;
+        let els = [x.el];
+        if (x.kind === 'text') els = margin && margin.textElsOf ? margin.textElsOf(x.id) : [margin && margin.textElOf ? margin.textElOf(x.id) : null];
+        if (!els || !els[0]) continue;
+        out.push({
+          el: els[0], more: els.slice(1).filter(Boolean), key: x.key,
+          name: x.kind === 'text' ? '“' + clip(quotes.get(x.id) || '') + '”' : x.name,
+          note: insight.pinNote ? insight.pinNote(x.key) : '',
+        });
+      }
+      return out;
+    };
+    return picker.showShared({
+      kind: 'set', title: name,
+      items: () => rows().flatMap((r) => [r.el].concat(r.more)),
+      sheet: rows,
+      hasOrder: () => true,
+    });
+  }
+
+  /**
    * What a picker (src/pick.js) shows when it is not the reader's pins, as the
    * pin list's view() takes it: the results, equations and figures in it, by name.
    */
@@ -1060,5 +1246,5 @@
     else if (a === 'away') picker.takeAway(el);
   }
 
-  return { attach, panel, tabOpener, listHtml, setsHtml, sheet, shareFields, sharedSheet, viewOf, viewAct, ICON };
+  return { attach, panel, tabOpener, listHtml, readSet, sheet, shareFields, sharedSheet, viewOf, viewAct, ICON };
 });

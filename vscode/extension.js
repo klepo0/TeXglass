@@ -1161,7 +1161,7 @@ ${INK_FILTERS}
       case 'print-request': // Print on the bar of a selection or of "What does this use?"
         vscode.commands.executeCommand('texglass.print');
         break;
-      case 'handout': // Print or EPUB on the bar of Show only these: the view as a handout
+      case 'handout': // Print or EPUB on the bar of Read pinned items: the view as a handout
         if (typeof m.html !== 'string') break;
         if (m.as === 'epub') exportHandoutEpub(this.context, this.uri, m.html, m.title);
         else if (WEB) this.post({ type: 'print-handout' });
@@ -1714,7 +1714,7 @@ async function exportHtml(context, converter, uri, out, print, view) {
 }
 
 /**
- * Print the handout of Show only these (src/pick.js handout, made in the
+ * Print the handout of Read pinned items (src/pick.js handout, made in the
  * preview with its figures inside and its diagrams drawn): a page in the
  * browser that prints itself, as Print does for the whole document.
  */
@@ -1749,7 +1749,7 @@ async function printHandout(context, uri, body, title) {
 }
 
 /**
- * Save the handout of Show only these as an EPUB e-book: what the view shows,
+ * Save the handout of Read pinned items as an EPUB e-book: what the view shows,
  * in the reading order with the notes, and the definitions and notation used.
  */
 async function exportHandoutEpub(context, uri, body, title) {

@@ -1709,7 +1709,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   }
 
   /* Everything but the document. */
-  .toolbar, .toc-pane, .ref-popover, .bib-open, .add-block-row, .zoom-float, .pins-float, .tg-pins-menu, .tg-ref-pin, .text-resizer,
+  .toolbar, .toc-pane, .ref-popover, .bib-open, .add-block-row, .zoom-float, .pins-float, .tg-pins-menu, .tg-pin-toast, .tg-ref-pin, .text-resizer,
   .fold-toggle, .tg-sliders, .find-bar, .diff-bar, .diff-tag, .drop-overlay, .completion, dialog, .status,
   .texglass-status, .copy-toast, .theme-toggle, .inline-hint, .fn-back, .no-print { display: none !important; }
 
@@ -2408,7 +2408,7 @@ figure.float:hover > .tg-pin-btn { opacity: 1; }
 .proof:hover > .tg-pin-btn, .proof:hover > * > .tg-pin-btn.tg-pin-proof { opacity: 1; }
 /* a preview is a copy of the text: the copied in-text pin would do nothing there (the preview has its own) */
 .ref-popover .tg-pin-btn, .insight-popover .tg-pin-btn, .insight-dialog .dep-preview .tg-pin-btn { display: none !important; }
-@media (hover: none) { .tg-pin-btn { opacity: 0.6; } }
+@media (hover: none) { .tg-pin-btn { opacity: 0.7; width: 1.7em; height: 1.7em; margin: 0 0.05em; } .tg-pin-btn svg { width: 1.05em; height: 1.05em; } }
 
 /* Show only these (src/pick.js): the proofs of the results shown stay, folded
    to their first line until clicked */
@@ -2580,24 +2580,19 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 .tg-pins-menu .tg-pins-clear-ask, .tg-pins-panel .tg-pins-clear-ask { margin-right: auto; align-self: center; color: var(--ink); font-size: 13px; }
 :is(.tg-pins-menu, .tg-pins-panel) .tg-pins-actions .tg-pins-clear { color: var(--muted); margin-right: auto; order: -1; }
 :is(.tg-pins-menu, .tg-pins-panel) .tg-pins-actions .tg-pins-clear-yes { border-color: #c0392b; color: #c0392b; }
-/* The side panel's Pins tab (src/pins.js panel): the pin sets fixed at the top,
-   the pin list (as the toolbar's pin shows it) under them. */
+/* The side panel's Pins tab (src/pins.js panel): My pins and Pin sets at the top,
+   the list under them (as the toolbar's pin shows it). */
 .side-pins { font-size: 13px; }
-.tg-sets-stuck { position: sticky; top: calc(var(--side-head-h, 40px) - 34px); z-index: 1; background: var(--bg); padding: 0 2px 6px 8px; border-bottom: 1px solid var(--rule); max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
 .tg-sets-title { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin: 2px 0 4px; }
 .tg-sets-list { display: flex; flex-direction: column; gap: 1px; }
-.tg-sets-item { display: flex; align-items: center; border-radius: 5px; }
-.tg-sets-item:hover { background: var(--accent-soft); }
 .tg-sets-set {
   display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; text-align: left; font: inherit; color: var(--ink);
   padding: 4px 8px; border: 0; border-left: 2px solid transparent; border-radius: 5px; background: none; cursor: pointer;
 }
-.tg-sets-set[aria-pressed="true"] { color: var(--accent); border-left-color: var(--accent); background: var(--accent-soft); font-weight: 500; }
 .tg-sets-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tg-sets-size { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
 .tg-sets-now { font-size: 11px; color: var(--accent); border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; font-weight: 500; }
 .tg-sets-del { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; opacity: 0; }
-.tg-sets-item:hover .tg-sets-del, .tg-sets-del:focus-visible { opacity: 1; }
 @media (hover: none) { .tg-sets-del { opacity: 0.7; } }
 .tg-sets-del:hover { color: var(--ink); }
 .tg-sets-empty { color: var(--muted); margin: 0 6px 2px 0; line-height: 1.45; }
@@ -2638,7 +2633,6 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 .tg-pins-viewnote { margin: 0 8px 6px; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .tg-pins-head-view { border-left: 3px solid var(--accent); padding-left: 8px; }
 .tg-pins-empty { margin: 0 8px 8px; color: var(--muted); line-height: 1.45; }
-.tg-pins-title { padding: 6px 8px 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .tg-pins-row { display: flex; align-items: stretch; border-radius: 6px; }
 .tg-pins-row[hidden], .tg-pins-group[hidden] { display: none; }
 .tg-pins-row:hover { background: var(--accent-soft); }
@@ -2647,11 +2641,6 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
   min-width: 0; padding: 4px 7px; border: 1px solid var(--rule); border-radius: 5px;
   background: var(--paper); color: var(--ink); font: inherit;
 }
-.tg-pins-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; }
-.tg-pins-panel .tg-pins-selection button { padding: 3px 6px; border: 1px solid var(--rule); }
-.tg-pins-selection [role="status"] { color: var(--muted); }
-.tg-pins-check { flex: none; align-self: center; margin: 0 0 0 7px; accent-color: var(--accent); }
-.tg-pins-filtering .tg-pins-drag { visibility: hidden; }
 .tg-set-choice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; font: 12.5px system-ui, sans-serif; }
 .tg-set-select { position: relative; display: inline-flex; align-items: center; max-width: 100%; }
 .tg-set-select select {
@@ -2668,11 +2657,8 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 .tg-set-create button { font: inherit; color: var(--ink); cursor: pointer; }
 .tg-set-feedback { color: var(--muted); }
 .tg-set-feedback:empty { display: none; }
-.tg-pins-row:has(.tg-set-create:not([hidden])) { flex-wrap: wrap; }
-.tg-pins-row .tg-set-choice:has(.tg-set-create:not([hidden])) { order: 1; width: 100%; padding: 0 7px 4px; }
 .ref-popover-body > .tg-set-choice { margin: 0 8px 6px 0; vertical-align: middle; }
 .insight-note .tg-set-choice { margin-top: 5px; }
-.tg-sets-set[aria-current="true"] { border-color: var(--accent); }
 :is(.tg-pins-menu, .tg-pins-panel) button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; border-radius: 6px; }
 .tg-pins-go { flex: 1; min-width: 0; text-align: left; padding: 6px 8px; overflow: hidden; text-overflow: ellipsis; }
 .tg-pins-go:disabled { opacity: 0.5; cursor: default; }
@@ -2682,48 +2668,101 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 .tg-pins-note, .tg-pins-along, .tg-pins-code { color: var(--muted); }
 .tg-pins-along { font-size: 12.5px; }
 .tg-pins-sym .katex { font-size: 1.05em; }
-.tg-pins-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 4px 2px; margin-top: 4px; border-top: 1px solid var(--rule); }
+.tg-pins-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 8px 4px 2px; margin-top: 4px; border-top: 1px solid var(--rule); }
 .tg-pins-actions:has([data-pins-destination-bulk]) { flex-wrap: wrap; align-items: center; }
 :is(.tg-pins-menu, .tg-pins-panel) .tg-pins-actions button { border: 1px solid var(--rule); padding: 5px 12px; }
 :is(.tg-pins-menu, .tg-pins-panel) .tg-pins-actions button:hover { border-color: var(--accent); }
 /* list by kind or in the reading order */
-.tg-pins-views { margin-left: auto; display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-views button { border-radius: 0; padding: 2px 8px; font-size: 12.5px; color: var(--muted); }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-views button[aria-pressed="true"] { background: var(--accent); color: var(--paper); }
 /* pin sets */
-.tg-pins-sets { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 0 8px 6px; font-size: 13px; }
-.tg-pins-sets-k { color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-.tg-pins-set { display: inline-flex; }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-sets button { border: 1px solid var(--rule); padding: 2px 8px; }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-set button:first-child { border-radius: 5px 0 0 5px; }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-set .tg-pins-set-del { border-left: 0; border-radius: 0 5px 5px 0; padding: 2px 6px; color: var(--muted); }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-set-on button { border-color: var(--accent); }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-set-on button:first-child { background: var(--accent); color: var(--paper); }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-sets .tg-pins-set-update { border-color: var(--accent); color: var(--accent); }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-sets button:hover { border-color: var(--accent); }
 .tg-pins-memo-in { font: inherit; font-size: 13px; padding: 2px 6px; border: 1px solid var(--accent); border-radius: 5px; background: var(--paper); color: var(--ink); }
-/* a row: drag handle, the item and its note, pen, × */
-.tg-pins-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.tg-pins-main .tg-pins-go { flex: none; }
-:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-memo { text-align: left; padding: 0 8px 6px; margin-top: -3px; font-size: 12.5px; color: var(--accent); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tg-pins-memo-in { margin: 0 8px 6px; }
-.tg-pins-drag { flex: none; width: 22px; color: var(--muted); cursor: grab !important; touch-action: none; display: flex; align-items: center; justify-content: center; }
-.tg-pins-drag svg { width: 9px; height: 14px; }
-.tg-pins-dragging { background: var(--accent-soft); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
-.tg-pins-dragging .tg-pins-drag { cursor: grabbing !important; }
-.tg-pins-pen { flex: none; width: 28px; color: var(--muted); opacity: 0; display: flex; align-items: center; justify-content: center; }
-.tg-pins-pen svg { width: 14px; height: 14px; }
-.tg-pins-row:hover .tg-pins-pen, .tg-pins-pen:focus-visible { opacity: 1; }
-.tg-pins-pen:hover { color: var(--ink); }
-.tg-pins-drag:focus-visible, .tg-pins-pen:focus-visible, .tg-pins-memo:focus-visible, .tg-pins-views button:focus-visible, .tg-pins-sets button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-@media (hover: none) { .tg-pins-pen { opacity: 1; } }
 @media (max-width: 760px) {
   .tg-pins-go, .tg-pins-x { min-height: 44px; }
-  .tg-pins-x, .tg-pins-pen { width: 44px; }
-  .tg-pins-drag { width: 36px; }
+  .tg-pins-x { width: 44px; }
   .tg-set-choice-compact .tg-set-select { width: 36px; min-height: 44px; }
 }
-/* Show only these: the study sheet at the top, each pin's number and note above it */
+/* Pins tab and pin list (src/pins.js): My pins | Pin sets on top; a row is the item · where it is, the note
+   under it, and a … menu; a set's page names the set with a way back. */
+.tg-pins-top { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; padding: 2px 6px 8px; background: var(--bg); }
+.tg-pins-menu .tg-pins-top { background: var(--paper); }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-top button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--rule); font-weight: 500; }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-top button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tg-pins-top .tg-pins-count { font-weight: 400; font-size: 12px; }
+.tg-pins-sethead { display: flex; align-items: center; gap: 6px; margin: 0 6px 6px; padding: 4px 6px 4px 2px; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; background: var(--accent-soft); }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-back { flex: none; width: 30px; height: 30px; font-size: 20px; line-height: 1; color: var(--accent); }
+.tg-pins-setlabel { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.tg-pins-settitle { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tg-pins-list { display: flex; flex-direction: column; gap: 1px; }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-go { display: flex; flex-direction: column; align-items: stretch; gap: 1px; white-space: normal; }
+.tg-pins-line { overflow-wrap: anywhere; }
+.tg-pins-where { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tg-pins-memo { font-size: 12.5px; color: var(--accent); font-style: italic; overflow-wrap: anywhere; }
+.tg-pins-memo::before { content: "“"; } .tg-pins-memo::after { content: "”"; }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-more { flex: none; width: 32px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.tg-pins-more svg { width: 15px; height: 15px; }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-more:hover, :is(.tg-pins-menu, .tg-pins-panel) .tg-pins-more[aria-expanded="true"] { color: var(--ink); background: var(--accent-soft); }
+.tg-pins-row-open { background: var(--accent-soft); }
+.tg-pins-rowmenu { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 6px 6px 12px; padding: 6px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); }
+.tg-pins-rowmenu[hidden], .tg-pins-noteedit[hidden] { display: none; }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-rowmenu > button { padding: 4px 10px; border: 1px solid var(--rule); font-size: 12.5px; }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-rowmenu > button:hover { border-color: var(--accent); }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-rowmenu .tg-pins-danger { color: #c0392b; }
+.tg-pins-rowmenu .tg-set-choice-compact .tg-set-select { width: auto; height: auto; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 6px; }
+.tg-pins-rowmenu .tg-set-choice-compact .tg-set-select > span { display: none; }
+.tg-pins-rowmenu .tg-set-choice-compact .tg-set-select::after { content: "Add to set…"; color: var(--accent); font-size: 12.5px; }
+.tg-pins-in, .tg-pins-flash { flex-basis: 100%; margin: 2px 2px 0; font-size: 12px; color: var(--muted); }
+.tg-pins-flash { color: var(--accent); }
+.tg-pins-noteedit { display: flex; gap: 4px; margin: 0 6px 6px 8px; }
+.tg-pins-noteedit .tg-pins-memo-in { flex: 1; min-width: 0; margin: 0; padding: 4px 8px; }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-noteedit button { padding: 4px 10px; border: 1px solid var(--accent); color: var(--accent); }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-actions > button { white-space: nowrap; }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-pins-read { border-color: var(--accent) !important; background: var(--accent) !important; color: var(--paper) !important; }
+.tg-sets-page { padding: 0 6px 6px; }
+.tg-sets-page .tg-sets-list { margin-bottom: 6px; }
+.tg-sets-go { color: var(--muted); font-size: 16px; }
+.tg-sets-page .tg-sets-set { padding: 8px; border: 1px solid var(--rule); border-left-width: 1px; border-radius: 6px; margin-bottom: 4px; }
+.tg-sets-page .tg-sets-set:hover { border-color: var(--accent); background: var(--accent-soft); }
+.tg-sets-new { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tg-sets-new input { flex: 1 1 140px; min-width: 0; font: inherit; padding: 4px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--paper); color: var(--ink); }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-sets-new button { padding: 4px 10px; border: 1px solid var(--rule); }
+:is(.tg-pins-menu, .tg-pins-panel) .tg-sets-new button[type="submit"] { border-color: var(--accent); color: var(--accent); }
+.tg-sets-page .tg-sets-starter { margin-right: 6px; }
+.tg-pins-empty kbd { font: 11px ui-monospace, monospace; padding: 0 4px; border: 1px solid var(--rule); border-radius: 3px; }
+/* Pinned · Add note · Add to set… · Undo, at the bottom of the window as soon as something is pinned */
+.tg-pin-toast {
+  position: fixed; z-index: 80; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: min(560px, calc(100vw - 16px)); box-sizing: border-box;
+  padding: 8px 8px 8px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); color: var(--ink);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); font: 13.5px system-ui, sans-serif;
+}
+.tg-pin-toast[hidden] { display: none; }
+.tg-pin-toast-msg { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.tg-pin-toast-msg b { font-weight: 600; overflow-wrap: anywhere; }
+.tg-pin-toast-msg .tg-pin-icon { flex: none; width: 16px; height: 16px; color: var(--accent); }
+.tg-pin-toast-msg .tg-pin-icon path { fill: var(--accent-soft); }
+.tg-pin-toast-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
+.tg-pin-toast button { font: inherit; font-size: 13px; padding: 5px 10px; border: 1px solid var(--rule); border-radius: 6px; background: none; color: var(--accent); cursor: pointer; }
+.tg-pin-toast button:hover { border-color: var(--accent); }
+.tg-pin-toast .tg-pin-toast-x { border: 0; color: var(--muted); padding: 5px 8px; font-size: 16px; line-height: 1; }
+.tg-pin-toast .tg-set-choice-compact .tg-set-select { width: auto; height: auto; padding: 5px 10px; border: 1px solid var(--rule); border-radius: 6px; }
+.tg-pin-toast .tg-set-choice-compact .tg-set-select > span { display: none; }
+.tg-pin-toast .tg-set-choice-compact .tg-set-select::after { content: "Add to set…"; color: var(--accent); font-size: 13px; }
+.tg-pin-toast .tg-set-create input { width: 9em; }
+.tg-pin-toast-note { display: flex; gap: 6px; width: 100%; }
+.tg-pin-toast-note input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--paper); color: var(--ink); }
+@media (max-width: 760px) {
+  .tg-pin-toast { left: 8px; right: 8px; transform: none; max-width: none; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .tg-pin-toast button, .tg-pin-toast .tg-set-choice-compact .tg-set-select { min-height: 40px; }
+  :is(.tg-pins-menu, .tg-pins-panel) .tg-pins-more { width: 44px; }
+  :is(.tg-pins-menu, .tg-pins-panel) .tg-pins-rowmenu > button, .tg-pins-rowmenu .tg-set-choice-compact .tg-set-select { min-height: 40px; }
+  :is(.tg-pins-menu, .tg-pins-panel) .tg-pins-top button { min-height: 40px; }
+}
+/* the selection bar's pin says Pin on a touch screen, where there is no tooltip */
+.tg-hlbar-pin-t { display: none; }
+@media (hover: none) {
+  .tg-hlbar .tg-hlbar-pin { width: auto; padding: 0 8px 0 6px; gap: 3px; display: inline-flex; align-items: center; font: 13px system-ui, sans-serif; color: var(--accent); }
+  .tg-hlbar-pin-t { display: inline; }
+}
+/* Read pinned items: the study sheet at the top, each pin's number and note above it */
 .pick-sheet { margin: 0 0 1.4em; padding: 10px 14px; border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--paper); font-size: 0.92em; }
 .pick-sheet-head { margin-bottom: 4px; }
 .pick-sheet ol { margin: 0; padding-left: 1.6em; }

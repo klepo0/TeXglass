@@ -95,7 +95,7 @@
       files: () => sourceFiles,
       save: (list) => vscode.postMessage({ type: 'annotations', list }),
       // text pinned from the selection bar shows in the Pinned list (the pin at the top right)
-      // the pins changed: the pin list and the Pins tab follow (through insight), and Show only these
+      // the pins changed: the pin list and the Pins tab follow (through insight), and Read pinned items
       onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); } catch (e) { /* not set up yet */ } },
       renderNote: (text) => new Promise((resolve) => {
         const id = ++noteSeq;
@@ -1150,7 +1150,7 @@
         if (picker) picker.printHandout(() => window.print());
         break;
       case 'print-view': {
-        // Show only these prints its handout (the pins in order, with notes and what they rest on)
+        // Read pinned items prints its handout (the pins in order, with notes and what they rest on)
         if (picker && picker.mode() === 'view') { handout('print'); break; }
         // Printing in the browser: which blocks show now (a selection, or Hide the rest)
         let view = null;
@@ -1297,7 +1297,7 @@
       },
       onUsedPinned: (on) => vscode.postMessage({ type: 'side-pref', key: 'texglass:notation-used-pinned', value: on }),
       statusOf: (el) => (progress ? progress.statusOf(el) : null),
-      // "What does this use?" and a search by use show in Show only these, as a temporary pin set
+      // "What does this use?" and a search by use show in Read pinned items, as a temporary pin set
       picker: () => { try { return picker; } catch (e) { return null; } },
       onEditSearch: () => { if (finder) finder.open('uses'); }, // "Change search" on a search by use
       // pins, hidden results, own links, layout and saved maps: kept by the
@@ -1344,7 +1344,7 @@
     })
     : null;
   let pinsTabPanel = null; // the side panel's Pins tab
-  /** Send the handout of Show only these to the extension: figures inside, diagrams drawn. */
+  /** Send the handout of Read pinned items to the extension: figures inside, diagrams drawn. */
   async function handout(as) {
     if (!picker) return;
     try {
@@ -1367,6 +1367,7 @@
       toc: tocList,
       jump: (el) => jumpTo(el),
       showPinned: picker ? () => picker.show() : undefined,
+      readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
       view: () => TeXglassPins.viewOf(picker),
       viewAct: (a, el) => TeXglassPins.viewAct(picker, a, el),
       hideWhenEmpty: true,
@@ -1421,6 +1422,8 @@
         view: () => TeXglassPins.viewOf(picker),
         viewAct: (a, el) => TeXglassPins.viewAct(picker, a, el),
         showPinned: picker ? () => picker.show() : undefined,
+        readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
+      readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
         pinMore: picker ? () => picker.start() : undefined,
         onJump: () => { if (narrow.matches) { tocWanted = false; showToc(); } },
       })) : undefined,
@@ -1540,7 +1543,7 @@
           body: '<p>Rest on a reference to preview it, or on a formula to see where its symbols are defined. By each result: a pin and <b>What does this use?</b>; by each proof, <b>Step through</b>.</p>' +
             '<p>Select text to highlight it or write a note in the margin.</p>' },
         { title: 'Pinned', optional: true, target: () => document.getElementById('pins-float'),
-          body: '<p>What you pin gathers here. <b>Show only these</b> hides the rest of the paper.</p>' },
+          body: '<p>What you pin gathers here. <b>Read pinned items</b> hides the rest of the paper.</p>' },
         { title: 'Keys and commands', target: () => null,
           body: '<p><kbd>Ctrl+F</kbd> finds, <kbd>Ctrl+G</kbd> goes to a theorem, equation or section, <kbd>Alt+←</kbd> goes back after a jump.</p>' +
             '<p>Everything else is in the Command Palette under <b>TeXglass</b>, and in the preview’s … menu: export, print, notes, Settings, and this tour (<b>Show Me Around</b>).</p>' },

@@ -196,7 +196,7 @@
       root: preview,
       jump: (el) => jumpTo(el),
       onEditSearch: () => { if (finder) finder.open('uses'); },
-      // "What does this use?" and a search by use show in Show only these (src/pick.js)
+      // "What does this use?" and a search by use show in Read pinned items (src/pick.js)
       picker: () => picker,
       renderTex: (texs, defs) => (window.TeXglass && TeXglass.renderSnippets ? TeXglass.renderSnippets(defs, texs) : null),
       hover: store.get('texglass:notationHover') !== 'off',
@@ -206,7 +206,7 @@
     })
     : null;
   if (insight && data.defs) insight.setDefinitions(data.defs);
-  // Show only these: what "What does this use?" shows, the rest hidden, with a
+  // Read pinned items: what "What does this use?" shows, the rest hidden, with a
   // handout to print (the page has no pins of its own to show)
   const picker = window.TeXglassPick && insight
     ? TeXglassPick.attach({

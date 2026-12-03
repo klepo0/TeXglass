@@ -78,7 +78,7 @@ lists every feature, command, setting and shortcut.
   Press **M** for a larger map you can zoom and drag.
 - **What does this use?**: the button by a theorem's heading shows only the
   results it rests on (or, with **Used in**, the ones that rest on it), as a
-  temporary pin set in **Show only these**: save it as a pin set, or let it go.
+  temporary pin set in **Read pinned items**: save it as a pin set, or let it go.
 - **Navigate**: find in the text (**Ctrl+F**), go to `Lemma 4.1` or `(3.2)`
   (**Ctrl+G**), or open **Uses**: pick a result to see what it uses and what
   uses it, or search by structure for every result that uses `Lemma 2` but not

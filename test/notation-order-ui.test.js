@@ -168,7 +168,6 @@ test('the Notation tab: search, Section / Kind / A–Z, and Used in …', { skip
     await page.waitForFunction(() => document.querySelector('.side-insight .insight-pin-item').dataset.pinItem === 'm:Var');
     // pins of the Notation tab are pins like the others now: the order is the reading order of the Pinned list
     await openPins(page);
-    assert.deepEqual(await page.$$eval('.side-pins [data-pins-view="order"]', (b) => b.map((x) => x.getAttribute('aria-pressed'))), ['true'], 'an order shows the list in order');
     assert.deepEqual(await page.$$eval('.side-pins .tg-pins-row', (rows) => rows.map((r) => r.dataset.key)), ['m:Var', 's:\\Gamma']);
     await page.click('[data-side-tab="notation"]'); // back from the Pins tab
     await page.locator('.side-insight .insight-pin-item').first().locator('.insight-drag').focus();

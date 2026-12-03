@@ -51,6 +51,7 @@ test('a collection gathers pins from two papers and opens either', { skip: !chro
     await page.click('#save-offline');
     await page.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'true');
     await page.click('[data-side-tab="pins"]');
+    await page.click(P + '.tg-pins-top [data-pins-page="sets"]'); // collections sit with the pin sets
     assert.match(await page.textContent(P + '.tg-coll-part'), /A collection gathers pins/);
     await pinMain();
     await page.click(P + '[data-coll-act="add"]');
@@ -61,6 +62,7 @@ test('a collection gathers pins from two papers and opens either', { skip: !chro
     // the second paper: the same, into the same collection
     await open('Bravo', 'Bravo estimate');
     await page.click('[data-side-tab="pins"]');
+    await page.click(P + '.tg-pins-top [data-pins-page="sets"]'); // collections sit with the pin sets
     await pinMain();
     await page.click(P + '[data-coll-act="add"]');
     assert.equal(await page.inputValue(P + '.tg-coll-name'), 'Talk', 'the collection there is offered');
@@ -77,6 +79,7 @@ test('a collection gathers pins from two papers and opens either', { skip: !chro
 
     // × takes one out; the collection's × deletes it
     await page.click('[data-side-tab="pins"]');
+    await page.click(P + '.tg-pins-top [data-pins-page="sets"]'); // collections sit with the pin sets
     if (!(await page.$eval(P + 'details[data-coll="Talk"]', (d) => d.open))) await page.click(P + 'details[data-coll="Talk"] summary .tg-sets-name');
     await page.click(P + '.tg-coll-row:has-text("Bravo estimate") [data-coll-x]');
     assert.match(await page.textContent(P + 'details[data-coll="Talk"] summary'), /1 from 1 paper/);

@@ -49,10 +49,14 @@ test('P, J / K, pins in Contents, pin as a set, and the suggested starter set', 
 
     // the starter set, offered in the Pins tab: Theorem 1.1 with the definition it rests on (not the lemma)
     await page.click('[data-side-tab="pins"]');
+    await page.click('.side-pins .tg-pins-top [data-pins-page="sets"]');
     await page.click('.side-pins [data-pins-starter]');
-    assert.equal(await page.getAttribute('.side-pins [data-pins-set="Main results (suggested)"]', 'aria-pressed'), 'true', 'nothing was pinned: the set is pinned');
+    assert.equal(await page.textContent('.side-pins .tg-pins-settitle'), 'Main results (suggested)', 'the set opens');
     assert.deepEqual(await page.$$eval('.side-pins .tg-pins-row', (r) => r.map((x) => x.dataset.key)), ['label:def:a', 'label:thm:main']);
+    assert.equal(await badge(), '2', 'nothing was pinned: the set is pinned');
+    await page.click('.side-pins .tg-pins-back');
     assert.equal(await page.locator('.side-pins [data-pins-starter]').count(), 0, 'offered once');
+    await page.click('.side-pins .tg-pins-top [data-pins-page="mine"]');
     await page.click('.side-pins [data-pins-act="clear"]');
     await page.click('.side-pins [data-pins-act="clear-ok"]');
     assert.equal(await badge(), '');
@@ -98,7 +102,8 @@ test('P, J / K, pins in Contents, pin as a set, and the suggested starter set', 
     await page.click('.insight-dialog [data-mset="uses"]');
     await page.keyboard.press('Escape');
     await page.click('[data-side-tab="pins"]');
-    assert.ok(await page.locator('.side-pins [data-pins-set="Lemma 1.2 with what it uses"]').count(), 'kept as a set');
+    await page.click('.side-pins .tg-pins-top [data-pins-page="sets"]');
+    assert.ok(await page.locator('.side-pins [data-pins-open="Lemma 1.2 with what it uses"]').count(), 'kept as a set');
     assert.equal(await badge(), '2', 'the other pin stays (and the lemma was pinned already)');
 
     // the Uses tab: Pin as a set
@@ -109,7 +114,8 @@ test('P, J / K, pins in Contents, pin as a set, and the suggested starter set', 
     await page.click('.uses-pinset');
     assert.match(await page.textContent('.uses-pinset'), /Pinned/);
     await page.keyboard.press('Escape');
-    assert.ok(await page.locator('.side-pins [data-pins-set="Theorem 2.1 with what it uses"]').count());
+    assert.ok(await page.locator('.side-pins [data-pins-open="Theorem 2.1 with what it uses"]').count());
+    await page.click('.side-pins .tg-pins-top [data-pins-page="mine"]');
     assert.match(await page.textContent('.side-pins .tg-pins-row[data-key="label:thm:main"]'), /with what it uses/);
     assert.deepEqual(errors, []);
   } finally {
