@@ -306,8 +306,8 @@ opens the side panel. Drag its edge, or use <kbd>←</kbd> <kbd>→</kbd> on it,
 resize; the width and tab are remembered, and on a narrow panel the tabs stack.
 The button at its top moves it to the other side (VS Code: **TeXglass: Move
 Contents to the Other Side**, `texglass.contentsPosition`). The **×** at its top right
-closes it (on a phone too); **Contents** opens it again (on a phone, from the
-**…** menu or a swipe in from the edge).
+closes it (on a phone too); **Contents** opens it again (on a phone, **Contents** in the
+toolbar or a swipe in from the edge).
 
 - **Contents**: the sections, highlighting the one you are reading, plus the
   reading progress summary. A small count by a section says how many things
@@ -1407,13 +1407,13 @@ view you have on (**Read pinned items**, **What does this use?**).
 
 **Papers to read offline.** Before a trip, open each paper and tap **Save
 offline** at the top of the **…** menu (**Bookmark**, just above it, puts a
-paper on your synced list instead, with tags). The **Open** dialog (also in the
-**…** menu) lists the recent ones and **Your papers…** in the **…** menu lists
+paper on your synced list instead, with tags). The **Open** dialog (**Open** in the
+toolbar) lists the recent ones and **Your papers…** in the **…** menu lists
 them all; **Offline here** shows only the ones that open with no connection,
 figures included (see [Bookmarks and saving papers for offline
 reading](#web-viewer)).
 
-**Your own .tex files.** **Open** (in the **…** menu), then **a .tex file**,
+**Your own .tex files.** **Open** in the toolbar, then **a .tex file**,
 opens the Files app straight away (no Photo Library or camera first). On an iPhone or iPad every file there can be picked, since
 iOS has no file type for `.tex` and would otherwise grey them out; a picture or
 PDF picked by mistake is turned away with a short message. A `.zip` or
