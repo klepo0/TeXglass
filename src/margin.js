@@ -34,6 +34,7 @@
  *     padAt: { right, bottom },        // optional: where the note pad was moved to (px from the corner)
  *     onPadMove(at) {},                // the note pad was moved by its handle (null: back to the corner)
  *     onAsk(range, rect) {},           // optional: the bar gets an askAI button (src/askai.js)
+ *     canOutlineNote() {}, onOutlineNote(id, from, restoreFocus) {}, // optional: link a reading note to a slide
  *     reveal(el) {},                   // optional: unfold the proof or section hiding el, before a jump to it
  *   });
  *   margin.refresh();                  // after the document was rendered again
@@ -518,6 +519,7 @@
 
     function fillNotebook() {
       const seen = new Set();
+      const canOutline = opts.canOutlineNote?.() === true;
       notebookRows = list.filter(hasReadingNote).map((a) => {
         const at = placed.get(a.id);
         const found = linkedPassage(a, at);
@@ -525,9 +527,10 @@
         if (!ctx) contexts.set(a.id, ctx = noteContext(a));
         const { where, quote } = ctx;
         const html = noteBody(a);
-        const sig = [found, where, quote, a.note || '', html].join('\u0000');
+        const addToOutline = canOutline && typeof a.note === 'string' && !!a.note.trim();
+        const sig = [found, where, quote, a.note || '', html, addToOutline].join('\u0000');
         let row = rowEls.get(a.id);
-        if (!row || row.sig !== sig) rowEls.set(a.id, row = { sig, el: noteRow({ a, found, where, quote }, html) });
+        if (!row || row.sig !== sig) rowEls.set(a.id, row = { sig, el: noteRow({ a, found, where, quote, addToOutline }, html) });
         seen.add(a.id);
         return { a, found, pos: found ? at.start : Infinity, el: row.el,
           // search the whole saved passage; the row shows it shortened
@@ -580,6 +583,15 @@
         go.setAttribute('aria-label', 'Go to passage: ' + r.where + ' — ' + summary);
         row.append(go);
       }
+      if (r.addToOutline) {
+        const add = page.createElement('button');
+        add.type = 'button';
+        add.className = 'tg-note-list-outline';
+        add.dataset.noteOutline = r.a.id;
+        add.textContent = 'Add to slide…';
+        add.setAttribute('aria-label', 'Add to slide: ' + r.a.note.replace(/\s+/g, ' ').trim().slice(0, 64));
+        row.append(add);
+      }
       return row;
     }
 
@@ -608,7 +620,21 @@
       if (button) showNoteMode(button.dataset.noteMode);
     });
     noteSearch.addEventListener('input', paintNotebook);
+    function focusNotebookControl(key, id) {
+      if (notebook.hidden) return false;
+      const row = rowEls.get(id)?.el;
+      const control = row && !row.hidden ? row.querySelector(key) : null;
+      (control || noteSearch).focus({ preventScroll: true });
+      if (control) control.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
     noteList.addEventListener('click', (e) => {
+      const add = e.target.closest('[data-note-outline]');
+      if (add) {
+        const id = add.dataset.noteOutline;
+        opts.onOutlineNote?.(id, add, () => focusNotebookControl('[data-note-outline]', id));
+        return;
+      }
       const button = e.target.closest('[data-note-jump]');
       if (!button) return;
       const id = button.dataset.noteJump;
@@ -817,6 +843,7 @@
       const searchFocus = active === noteSearch;
       const modeFocus = noteModes.contains(active) ? active : null;
       const jumpFocus = noteList.contains(active) ? active.dataset.noteJump : null;
+      const outlineFocus = noteList.contains(active) ? active.dataset.noteOutline : null;
       const listScroll = noteList.scrollTop;
       // Swap the cards only: the rail (with the list of notes, which can be long)
       // stays where it is, as taking it out and back costs a whole layout.
@@ -842,9 +869,8 @@
       noteList.scrollTop = listScroll;
       if (searchFocus && !notebook.hidden) noteSearch.focus({ preventScroll: true });
       if (modeFocus && !noteModes.hidden) modeFocus.focus({ preventScroll: true });
-      if (jumpFocus && !notebook.hidden) {
-        Array.from(noteList.querySelectorAll('[data-note-jump]')).find((b) => b.dataset.noteJump === jumpFocus)?.focus({ preventScroll: true });
-      }
+      if (jumpFocus) focusNotebookControl('[data-note-jump]', jumpFocus);
+      if (outlineFocus) focusNotebookControl('[data-note-outline]', outlineFocus);
       if (editFocus) cards.find((c) => c.id === editFocus)?.el.querySelector('.tg-mcard-edit')?.focus({ preventScroll: true });
     }
 
@@ -1529,9 +1555,31 @@
         '<div class="tg-mnote-where">' + escapeHtml(where) + '</div>' +
         (quote ? '<blockquote class="tg-mnote-quote">' + escapeHtml(quote) + '</blockquote>' : '') + ink +
         '<label class="tg-mnote-label">Note text<textarea aria-label="Note text" class="tg-mcard-input" rows="3" placeholder="$…$ for maths"></textarea></label>' +
+        (opts.renderNote ? '<div class="tg-mnote-preview" role="region" aria-label="Note math preview" hidden></div>' : '') +
         '<div class="tg-mnote-actions"><button type="button" class="tg-mnote-cancel">Cancel</button><button type="button" class="tg-mnote-save">Save</button></div>';
       const ta = editor.querySelector('textarea');
       ta.value = a.note || '';
+      const mathPreview = editor.querySelector('.tg-mnote-preview');
+      let mathTimer;
+      function previewMath() {
+        if (!mathPreview) return;
+        win.clearTimeout(mathTimer);
+        const text = ta.value;
+        if (!/\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([^\n]+?\\\)|\\\[[\s\S]+?\\\]/.test(text)) {
+          mathPreview.hidden = true;
+          return;
+        }
+        mathTimer = win.setTimeout(async () => {
+          try {
+            const html = await opts.renderNote(text);
+            if (!editor.isConnected || ta.value !== text || typeof html !== 'string') return;
+            mathPreview.innerHTML = html;
+            mathPreview.hidden = !mathPreview.querySelector('.katex');
+            if (!mobile) layoutSoon();
+          } catch (e) { /* keep the plain-text editor available */ }
+        }, 120);
+      }
+      ta.addEventListener('input', previewMath);
       const vv = win.visualViewport;
       const sizeSheet = () => {
         if (!mobile || !vv) return;
@@ -1539,6 +1587,7 @@
         editor.style.setProperty('--tg-visual-height', vv.height + 'px');
       };
       function closeEditor() {
+        win.clearTimeout(mathTimer);
         if (mobile) {
           vv?.removeEventListener('resize', sizeSheet);
           vv?.removeEventListener('scroll', sizeSheet);
@@ -1617,6 +1666,7 @@
       }
       pane.scrollTop = scrollTop;
       ta.focus({ preventScroll: true });
+      previewMath();
     }
 
     layer.addEventListener('click', (e) => {
@@ -1830,11 +1880,12 @@
     // a tap outside the open drawer closes it (a note's dot opens it: see above)
     page.addEventListener('pointerdown', (e) => {
       if (!overlay || collapsed || editing || layer.contains(e.target) || bar.contains(e.target) || dock.contains(e.target)) return;
-      if (e.target.closest && e.target.closest('.mnote')) return;
+      // A modal opened from a note is a detour, not a tap away from the notebook.
+      if (e.target.closest?.('.mnote, dialog[open]')) return;
       setCollapsed(true);
     }, true);
     page.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || collapsed || editing) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || collapsed || editing || e.target.closest?.('dialog[open]')) return;
       const opener = notesOpener;
       if (overlay) setCollapsed(true);
       else if (opener && noteMode === 'mine') showNoteMode('passage');

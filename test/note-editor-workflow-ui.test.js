@@ -83,6 +83,7 @@ test('phone: write, reopen, and edit one anchored math note without creating a p
     await selectPassage(page, false);
     await opener.tap();
     await input.fill('Why does $x^2 \\le y$ here?');
+    await sheet.getByRole('region', { name: 'Note math preview' }).locator('.katex').waitFor();
     const text = await sheet.textContent();
     assert.match(text, /Proof of Lemma 1|Lemma 1.*Estimates/s);
     assert.match(text, /Apply the square estimate to the remainder/);

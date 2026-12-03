@@ -9,7 +9,7 @@ try { ({ chromium } = require('playwright')); } catch (e) { /* optional */ }
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 const lines = Array.from({ length: 38 }, (_, i) => 'Intervening paragraph ' + i + ' to push the result down.\n\n').join('');
-const TEX = '\\documentclass{article}\n\\newtheorem{theorem}{Theorem}\n\\begin{document}\n' +
+const TEX = '\\documentclass{article}\n\\newtheorem{theorem}{Theorem}\n\\newcommand{\\Bound}{x^2}\n\\begin{document}\n' +
   '\\section{Warmup}\nFirst recorded line.\\marginpar{Author reminder.}\\todo{Author todo.}\n\n' +
   'Colored passage only.\n\nInk anchor.\n\nThe old prefix kept its ending.\n\n' + lines +
   '\\section{Reliability}\n\\begin{theorem}[Stable bound] Second recorded line.\\end{theorem}\n\n' + lines + '\\end{document}';
@@ -60,7 +60,7 @@ test('phone: browse reading notes in paper order, search, and go back to the pas
     assert.equal(await rows.nth(1).getByRole('img', { name: 'Handwritten note' }).count(), 1);
     assert.match(await rows.nth(2).textContent(), /Theorem 1.*Reliability.*final estimate/s);
     assert.match(await rows.nth(3).textContent(), /Passage not found.*outlived the old draft/s);
-    assert.equal(await rows.nth(3).getByRole('button').count(), 0, 'fallback to surrounding words does not enable a jump');
+    assert.equal(await rows.nth(3).getByRole('button', { name: /Go to passage/ }).count(), 0, 'fallback to surrounding words does not enable a jump');
     assert.doesNotMatch(await notebook.textContent(), /Author reminder|Author todo|Colored passage only/);
     const search = notebook.getByRole('searchbox', { name: 'Search my notes' });
     for (const q of ['estimate', 'THEOREM 1', 'reliability', 'Second recorded']) {
@@ -160,3 +160,115 @@ for (const [name, opts] of [['desktop', { viewport: { width: 1280, height: 800 }
     }, { tex: PROOF_TEX, records: PROOF_NOTES });
   });
 }
+
+const SLIDE_RECORDS = RECORDS.map((a) => a.id === 'two'
+  ? { ...a, note: 'Check the final estimate: \\(\\Bound \\le y\\) follows by monotonicity.' } : a);
+const deckStorage = (page) => page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('texglass:slide-outlines:'))?.[1]);
+const capture = (page, name) => process.env.TEXGLASS_NOTE_SLIDE_PREVIEWS
+  ? page.screenshot({ path: path.join(process.env.TEXGLASS_NOTE_SLIDE_PREVIEWS, name + '.png') }) : undefined;
+
+test('phone: link a filtered reading note to slide two, keep other notes private, and return focus after redraw', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const opts = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, acceptDownloads: true };
+  await withReader(t, opts, async (page, notebook) => {
+    const search = notebook.getByRole('searchbox');
+    const row = (id) => notebook.locator('[data-note-outline="' + id + '"]');
+    const dialog = page.locator('.tg-outline[open]');
+    const chooser = page.getByRole('dialog', { name: 'Add reading note' });
+    const audience = page.getByRole('region', { name: 'Current slide' });
+    const showOnSlide = chooser.getByRole('button', { name: 'Show on slide' });
+    assert.equal(await notebook.getByRole('listitem').filter({ has: page.getByRole('img', { name: 'Handwritten note' }) })
+      .getByRole('button', { name: /Add to slide/ }).count(), 0);
+    assert.ok(await row('lost').isVisible(), 'typed notes with missing passages are eligible');
+    assert.equal(await row('lost').locator('..').getByRole('button', { name: /Go to passage/ }).count(), 0);
+    await row('two').locator('..').locator('.katex').waitFor();
+    await capture(page, '01-notebook');
+
+    await search.fill('final estimate');
+    await row('two').tap();
+    assert.ok(await chooser.isVisible());
+    await chooser.getByRole('button', { name: 'Cancel' }).tap();
+    await page.waitForFunction(() => document.activeElement.dataset.noteOutline === 'two');
+    assert.equal(await deckStorage(page), undefined, 'cancel does not leave a new empty draft');
+    assert.equal(await search.inputValue(), 'final estimate');
+
+    await page.keyboard.press('Enter');
+    await chooser.getByRole('button', { name: 'New blank outline' }).tap();
+    await showOnSlide.tap();
+    assert.match(await dialog.locator('.tg-outline-sources').textContent(), /final estimate/);
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).tap();
+    await dialog.getByLabel('Outline title').fill('Proof walkthrough');
+    await dialog.getByLabel('Slide title').fill('Setup');
+    await dialog.getByRole('button', { name: '+ Blank slide' }).tap();
+    await dialog.getByLabel('Slide title').fill('The key estimate');
+    await dialog.getByLabel('On-slide text', { exact: true }).fill('Apply the bound to the increasing case.');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await page.waitForFunction(() => document.activeElement.dataset.noteOutline === 'two');
+
+    const before = await deckStorage(page);
+    await page.keyboard.press('Enter');
+    await chooser.getByLabel('Slide', { exact: true }).selectOption('1');
+    assert.equal(await chooser.locator('.katex').count(), 1);
+    assert.equal(await deckStorage(page), before, 'opening and choosing a slide do not link anything');
+    assert.ok(await showOnSlide.isVisible());
+    await capture(page, '02-slide-picker');
+    await showOnSlide.tap();
+    assert.match(await dialog.locator('[aria-current="step"]').textContent(), /^2[.]/);
+    assert.match(await dialog.locator('.tg-outline-sources').textContent(), /On slide.*final estimate/s);
+
+    // Replace the source row while the dialog is open, as a notes update would.
+    const original = await row('two').elementHandle();
+    await page.evaluate((notes) => window.TeXglassViewer.margin().setAnnotations(notes), SLIDE_RECORDS.map((a) =>
+      a.id === 'two' ? { ...a, note: a.note + ' Use the sharp form.' } : a));
+    assert.equal(await original.evaluate((el) => el.isConnected), false);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await page.waitForFunction(() => document.activeElement.dataset.noteOutline === 'two');
+    assert.equal(await search.inputValue(), 'final estimate');
+
+    await search.fill('outlived');
+    await row('lost').tap();
+    await chooser.getByLabel('Slide', { exact: true }).selectOption('1');
+    await chooser.getByRole('button', { name: 'Keep in speaker notes' }).tap();
+    assert.match(await dialog.locator('.tg-outline-sources').textContent(), /Speaker notes.*outlived/s);
+    await dialog.getByLabel('Speaker notes', { exact: true }).fill('Private cue: $y^2$.');
+    assert.equal(await dialog.locator('[data-outline-speaker-preview] .katex').count(), 1);
+    await dialog.getByRole('button', { name: 'Present', exact: true }).tap();
+    assert.match(await audience.textContent(), /The key estimate.*Use the sharp form/s);
+    assert.equal(await audience.locator('.katex').count(), 1);
+    assert.doesNotMatch(await audience.textContent(), /outlived|Private cue/);
+    await capture(page, '03-audience-view');
+    await page.keyboard.press('Escape');
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download Markdown' }).tap()]);
+    const markdown = fs.readFileSync(await download.path(), 'utf8');
+    assert.match(markdown, /## Setup\n+---\n+## The key estimate[\s\S]+Use the sharp form/);
+    assert.doesNotMatch(markdown, /outlived|Private cue/);
+    const stored = JSON.parse(await deckStorage(page));
+    assert.deepEqual(stored[0].slides.map((s) => s.refs), [[], [{ id: 'note:two', place: 'slide' }, { id: 'note:lost', place: 'speaker' }]]);
+    assert.doesNotMatch(JSON.stringify(stored), /monotonicity|outlived/, 'the outline stores references, not note copies');
+
+    await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await page.waitForFunction(() => document.activeElement.dataset.noteOutline === 'lost');
+    await row('lost').tap();
+    await chooser.getByLabel('Slide', { exact: true }).selectOption('1');
+    await chooser.getByRole('button', { name: 'Keep in speaker notes' }).tap();
+    assert.match(await chooser.getByRole('status').textContent(), /already in/);
+    assert.deepEqual(JSON.parse(await deckStorage(page)), stored);
+  }, { records: SLIDE_RECORDS });
+});
+
+test('desktop: deleting a note while its picker is open prevents linking and returns focus to search', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  await withReader(t, { viewport: { width: 1280, height: 800 } }, async (page, notebook) => {
+    const search = notebook.getByRole('searchbox');
+    await search.fill('opening argument');
+    await notebook.getByRole('button', { name: /Add to slide/ }).press('Enter');
+    const chooser = page.getByRole('dialog', { name: 'Add reading note' });
+    await chooser.getByRole('button', { name: 'New blank outline' }).press('Enter');
+    const before = await deckStorage(page);
+    await page.evaluate((notes) => window.TeXglassViewer.margin().setAnnotations(notes), RECORDS.filter((a) => a.id !== 'one'));
+    await chooser.getByRole('button', { name: 'Show on slide' }).press('Enter');
+    assert.match(await chooser.textContent(), /no longer available/);
+    assert.equal(await deckStorage(page), before);
+    await chooser.getByRole('button', { name: 'Cancel' }).press('Enter');
+    await page.waitForFunction(() => document.activeElement.matches('.tg-notebook input'));
+    assert.equal(await search.inputValue(), 'opening argument');
+  });
+});

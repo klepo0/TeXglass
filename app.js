@@ -30,6 +30,8 @@
       onCollapse: (on) => store.set('texglass:margin-collapsed', on ? '1' : ''),
       // askAI on the selection bar: a prompt about the passage for Claude or ChatGPT (src/askai.js)
       onAsk: window.TeXglassAskAI ? (range, rect) => askAI.open(range, rect) : null,
+      canOutlineNote: () => !!(paper && outline && insight),
+      onOutlineNote: (id, from, restore) => outline?.openNote('note:' + id, from, restore),
       // a jump to a note opens the folded proof or section around it
       reveal: (el) => reveal(el),
     })
@@ -3959,7 +3961,15 @@
     setItems: outlineSetItems,
     sources: outlineSources,
     renderMath(tex, displayMode) {
-      return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
+      try {
+        return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
+      } catch (e) {
+        // Reuse the paper's preamble for commands defined there, just as notes do.
+        const source = latexOf(doc);
+        const at = source.indexOf('\\begin{document}');
+        if (at < 0) throw e;
+        return TeXglass.renderLive(source.slice(0, at + '\\begin{document}'.length), { tex, display: displayMode });
+      }
     },
     download(content, name) {
       const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
