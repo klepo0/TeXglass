@@ -1,7 +1,7 @@
 'use strict';
-// The side panel's Pins tab (src/pins.js panel, src/insight.js sidePanel): the
-// saved pin sets fixed at the top, the one chosen in its reading order below,
-// drawn like the contents; a click goes to the item. Also: a proof's pin sits
+// The side panel's Pins tab (src/pins.js panel, src/insight.js sidePanel): My
+// pins and Pin sets at the top; rows in the reading order with where each is
+// and its note, a … menu for the rest; a click goes to the item. Also: a proof's pin sits
 // by its title, and text pinned across paragraphs keeps them all in Show only
 // these. Skipped where Playwright and a browser are not installed.
 const test = require('node:test');
@@ -20,14 +20,6 @@ async function openPins(page) {
   await page.waitForSelector('.side-pins', { state: 'visible' });
 }
 
-async function saveAllPins(panel, name) {
-  const destination = panel.getByRole('combobox', { name: /^Add all to( set)?…$/ });
-  await destination.focus();
-  await destination.selectOption({ label: 'New set…' });
-  const input = panel.getByRole('textbox', { name: 'Set name', exact: true });
-  await input.fill(name);
-  await input.press('Enter');
-}
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 const DOC = '\\documentclass{article}\n\\title{Tab}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{theorem}[lemma]{Theorem}\n\\begin{document}\n\\maketitle\n\\section{Start}\n' +
@@ -79,35 +71,24 @@ test('the Pins tab, the proof pin by its title, and text pinned over paragraphs'
     };
     await pinThm('main');
     await pinThm('first');
+    // the Pins tab: My pins under My pins | Pin sets, in the paper's order
     await openPins(page);
-    await page.click('[data-pins-view="order"]');
-    await page.focus('[data-pins-drag="label:first"]');
-    await page.keyboard.press('ArrowDown');
-    await page.click('.tg-pins-row[data-key="label:main"] .tg-pins-pen');
-    await page.fill('.tg-pins-memo-in', 'the point of it all');
-    await page.keyboard.press('Enter');
-    const panel = page.locator('.side-pins');
-    assert.equal(await panel.getByRole('button', { name: 'Save as set…' }).count(), 0);
-    await saveAllPins(panel, 'Talk');
-    await page.keyboard.press('Escape');
-
-    // the Pins tab: the sets on top, the pin list under them, as the toolbar's pin shows it
-    await page.click('[data-side-tab="pins"]');
     const P = '.side-pins ';
     const rowsIn = () => page.$$eval(P + '.tg-pins-row', (r) => r.map((x) => x.dataset.key));
-    assert.deepEqual(await page.$$eval(P + '[data-pins-set]', (b) => b.map((x) => [x.dataset.pinsSet, x.getAttribute('aria-pressed')])), [['Talk', 'true']]);
-    assert.equal(await page.getAttribute(P + '[data-pins-view="order"]', 'aria-pressed'), 'true');
-    assert.deepEqual(await rowsIn(), ['label:main', 'label:first']);
-    assert.match(await page.textContent(P + '.tg-pins-row[data-key="label:main"]'), /the point of it all/);
-    assert.equal(await page.locator(P + '.tg-pins-sets [data-pins-set]').count(), 0, 'the sets are not listed twice');
-    // By kind groups them
-    await page.click(P + '[data-pins-view="kind"]');
-    assert.deepEqual(await page.$$eval(P + '.tg-pins-title', (t) => t.map((x) => x.textContent)), ['Results']);
-    await page.click(P + '[data-pins-view="order"]');
-    // reorder and note in the tab
-    await page.focus(P + '[data-pins-drag="label:first"]');
-    await page.keyboard.press('ArrowUp');
+    const menu = async (key) => {
+      const more = P + `[data-pins-more="${key}"]`;
+      if (await page.getAttribute(more, 'aria-expanded') !== 'true') await page.click(more);
+    };
     assert.deepEqual(await rowsIn(), ['label:first', 'label:main']);
+    // reorder and note from a row's … menu
+    await menu('label:first');
+    await page.click(P + '[data-pins-move="1"][data-key="label:first"]');
+    assert.deepEqual(await rowsIn(), ['label:main', 'label:first']);
+    await menu('label:main');
+    await page.click(P + '.tg-pins-rowmenu [data-pins-memo="label:main"]');
+    await page.fill('.tg-pins-memo-in', 'the point of it all');
+    await page.keyboard.press('Enter');
+    assert.match(await page.textContent(P + '.tg-pins-row[data-key="label:main"]'), /Theorem 1\.2 · §1\s*the point of it all/);
     // a click goes there
     await page.evaluate(() => { document.getElementById('preview-pane').scrollTop = 0; });
     await page.waitForTimeout(200);
@@ -117,42 +98,25 @@ test('the Pins tab, the proof pin by its title, and text pinned over paragraphs'
     await page.waitForTimeout(700);
     const top = await page.$eval('#preview .theorem[data-label="main"]', (el) => el.getBoundingClientRect().top);
     assert.ok(top > 0 && top < 700, 'jumped to Theorem 1.2: ' + top);
-    // × unpins, a second set, and a click on a set pins it
-    await page.click(P + '.tg-pins-row[data-key="label:first"] .tg-pins-x');
+    // Unpin from the menu; pin again
+    await menu('label:first');
+    await page.click(P + '[data-pins-unpin="label:first"]');
     assert.equal(await badge(), '1');
     assert.deepEqual(await rowsIn(), ['label:main']);
-    await saveAllPins(panel, 'Main only');
-    assert.deepEqual(await page.$$eval(P + '[data-pins-set]', (b) => b.map((x) => x.dataset.pinsSet)), ['Main only', 'Talk']);
-    await page.click(P + '[data-pins-set="Talk"]');
-    assert.equal(await badge(), '2');
-    assert.deepEqual(await rowsIn(), ['label:main', 'label:first'], 'the set brings its own order back');
-    // pinned now from a set: still unpinned anywhere, and pinned again
-    await pinThm('first');
-    assert.equal(await badge(), '1');
     await pinThm('first');
     assert.equal(await badge(), '2');
-    // Clear all asks first, then unpins everything; the sets stay
+    // Clear all asks first, then unpins everything; Undo on the map brings nothing back here, so pin again
     await page.click(P + '[data-pins-act="clear"]');
     await page.click(P + '[data-pins-act="clear-cancel"]');
     assert.equal(await badge(), '2');
     await page.click(P + '[data-pins-act="clear"]');
     await page.click(P + '[data-pins-act="clear-ok"]');
     assert.equal(await badge(), '');
-    assert.equal(await page.locator(P + '[data-pins-set]').count(), 2);
-    // The draft can be reopened empty, and reverting it restores the saved pins.
-    await page.click(P + '[data-pins-set="Main only"]');
-    await page.click(P + '[data-pins-set="Talk"]');
-    assert.equal(await badge(), '');
-    await page.click(P + '[data-pins-act="revert"]');
+    assert.match(await page.textContent(P + '.tg-pins-empty'), /Nothing pinned yet/);
+    await pinThm('main');
+    await pinThm('first');
     assert.equal(await badge(), '2');
-    await openPins(page);
-    await page.click('.side-pins [data-pins-act="clear"]');
-    await page.click('.side-pins [data-pins-act="clear-ok"]');
-    assert.equal(await badge(), '');
-    await page.keyboard.press('Escape');
-    await page.click(P + '[data-pins-act="revert"]');
-    assert.equal(await badge(), '2');
-    // Show only these from the tab
+    // Read pinned items from the tab
     await page.click(P + '[data-pins-act="show"]');
     await page.waitForSelector('#preview.pick-view');
     await page.keyboard.press('Escape');
@@ -215,9 +179,8 @@ test('the Pins tab follows the view on screen: What does this use? lists its set
     await page.evaluate(() => document.querySelector('#preview .theorem[data-label="first"] .tg-pin-btn').click());
     await openPins(page);
     const pins = page.locator('.side-pins');
-    await saveAllPins(pins, 'My set');
-    const savedSet = (name) => pins.locator(`[data-pins-set="${name}"]`);
-    const toReview = pins.locator('[data-key="label:first"]').getByLabel('Add to set…');
+    await pins.locator('[data-pins-more="label:first"]').click();
+    const toReview = pins.locator('.tg-pins-rowmenu').getByLabel('Add to set…');
     await toReview.focus();
     await toReview.selectOption({ label: 'New set…' });
     const reviewName = pins.getByRole('textbox', { name: 'Set name' });
@@ -225,10 +188,8 @@ test('the Pins tab follows the view on screen: What does this use? lists its set
     await reviewName.press('Enter');
     const head = () => page.evaluate(() => {
       const h = document.querySelector('.side-pins .tg-pins-panel .tg-pins-head');
-      return h && Array.from(h.children).filter((c) => !c.matches('.tg-pins-views')).map((c) => c.textContent.trim()).join(' ');
+      return h && Array.from(h.children).map((c) => c.textContent.trim()).join(' ');
     });
-    // the header names the set the pins are
-    assert.equal(await head(), 'Pinned 1 My set');
     // What does this use? on the theorem: the tab shows its set, not the reader's pins
     await page.hover('#preview .theorem[data-label="main"]');
     await page.waitForSelector('#preview .theorem[data-label="main"] .uses-btn', { state: 'attached' });
@@ -240,14 +201,10 @@ test('the Pins tab follows the view on screen: What does this use? lists its set
     assert.match(await page.textContent('.side-pins .tg-pins-viewnote'), /your 1 pin comes back/);
     const addAll = pins.getByRole('combobox', { name: 'Add all to…' });
     assert.equal(await pins.getByRole('button', { name: 'Add to my pins' }).count(), 0);
-    assert.equal(await pins.getByRole('button', { name: 'Save as pin set' }).count(), 0);
     await addAll.focus();
     await addAll.selectOption({ label: 'Review' });
-    assert.equal(await savedSet('Review').locator('.tg-sets-size').textContent(), '2');
     assert.match(await pins.locator('.tg-pins-actions .tg-set-feedback').textContent(), /Added to “Review”/);
-    assert.deepEqual(await rows(), ['Lemma 1.1', 'Theorem 1.2']);
     await addAll.selectOption({ label: 'Review' });
-    assert.equal(await savedSet('Review').locator('.tg-sets-size').textContent(), '2');
     assert.match(await pins.locator('.tg-pins-actions .tg-set-feedback').textContent(), /Already in “Review”/);
     // switching to "Used in" moves the tab along
     await page.click('.pick-bar [data-dir="usedBy"]');
@@ -260,32 +217,21 @@ test('the Pins tab follows the view on screen: What does this use? lists its set
     assert.equal(await page.evaluate(() => document.querySelector('#preview .theorem[data-label="first"]').offsetParent), null);
     assert.match(await page.textContent('.pick-bar .uses-what'), /changed/);
     await addAll.focus();
-    await addAll.selectOption({ label: 'New collection…' });
-    const collectionName = pins.getByRole('textbox', { name: 'Collection name' });
-    await collectionName.fill('Review');
-    await collectionName.press('Enter');
-    const reviewCollection = pins.locator('details[data-coll="Review"]');
-    assert.match(await reviewCollection.locator('summary').textContent(), /1 from 1 paper/);
-    assert.match(await reviewCollection.locator('.tg-coll-row').textContent(), /Theorem 1\.2/);
-    const reviewOptions = addAll.locator('option').filter({ hasText: /^Review$/ });
-    assert.deepEqual(await reviewOptions.evaluateAll((options) => options.map((opt) => opt.parentElement.label)), ['Pin sets', 'Collections']);
-    await addAll.selectOption(await reviewOptions.nth(1).getAttribute('value'));
-    assert.match(await pins.locator('.tg-pins-actions .tg-set-feedback').textContent(), /Added to collection “Review”/);
-    assert.equal(await savedSet('Review').locator('.tg-sets-size').textContent(), '2');
     await addAll.selectOption({ label: 'New set…' });
     const subsetName = pins.getByRole('textbox', { name: 'Set name' });
     await subsetName.fill('Filtered dependencies');
     await subsetName.press('Enter');
-    assert.equal(await savedSet('Filtered dependencies').locator('.tg-sets-size').textContent(), '1');
-    // Done: back to the reader's pins, with the set's name
+    // Done: back to the reader's own pins
     await page.click('.side-pins [data-pins-act="view-done"]');
     await page.waitForFunction(() => !document.querySelector('.side-pins .tg-pins-head-view'));
-    assert.equal(await head(), 'Pinned 1 My set');
+    assert.deepEqual(await page.$$eval('.side-pins .tg-pins-row', (r) => r.map((x) => x.dataset.key)), ['label:first']);
     assert.equal(await page.evaluate(() => document.getElementById('preview').classList.contains('pick-view')), false);
-    await savedSet('Review').click();
-    assert.deepEqual(await rows(), ['Lemma 1.1 (Bound)', 'Theorem 1.2']);
-    await savedSet('Filtered dependencies').click();
-    assert.deepEqual(await rows(), ['Theorem 1.2']);
+    await pins.locator('.tg-pins-top [data-pins-page="sets"]').click();
+    await pins.locator('[data-pins-open="Review"]').click();
+    assert.deepEqual(await rows(), ['Lemma 1.1 (Bound) · §1', 'Theorem 1.2 · §1']);
+    await pins.locator('.tg-pins-back').click();
+    await pins.locator('[data-pins-open="Filtered dependencies"]').click();
+    assert.deepEqual(await rows(), ['Theorem 1.2 · §1']);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

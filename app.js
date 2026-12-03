@@ -17,7 +17,7 @@
       // the reader's highlights and notes, kept per paper (see "the reader's notes" below)
       save: (list) => notesChanged(list),
       // text pinned from the selection bar shows in the toolbar's Pinned list
-      // the pins changed: the pin list and the Pins tab follow (through insight), and Show only these
+      // the pins changed: the pin list and the Pins tab follow (through insight), and Read pinned items
       onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); } catch (e) { /* not set up yet */ } },
       renderNote: (text) => {
         const at = doc.indexOf('\\begin{document}');
@@ -1643,7 +1643,7 @@
       let result;
       let body;
       if (handout === true) {
-        // Show only these as a short e-book: the view in the reading order (src/pick.js)
+        // Read pinned items as a short e-book: the view in the reading order (src/pick.js)
         const h = await picker.handout({ ids: true });
         result = { title: (h.title || fileName.textContent || 'Document') + ' (handout)', toc: [] };
         body = h.html;
@@ -3258,8 +3258,8 @@
         : 'Only papers from arXiv or GitHub can be shared as a link';
   }
 
-  // The view on screen goes in the link too (src/share.js): Show only these with
-  // the pins, What does this use?, a search by use (both shown in Show only these).
+  // The view on screen goes in the link too (src/share.js): Read pinned items with
+  // the pins, What does this use?, a search by use (both shown in Read pinned items).
   let sharedView = null; // the view that came in a link, while it shows
 
   /** The view showing now, as Share.encodeView takes it, or null for the whole paper. */
@@ -3337,7 +3337,7 @@
       }
     } else if (v.m === 'u') {
       const el = insight.elOfKey(v.f);
-      // What does this use? (links made before it moved into Show only these too: h is not needed)
+      // What does this use? (links made before it moved into Read pinned items too: h is not needed)
       if (el) { insight.focus(el, v.d, { depth: 'all' }); ok = !!insight.focused(); }
     } else if (v.m === 's') {
       ok = insight.showUses(v.s);
@@ -3783,7 +3783,7 @@
       usedPinned: store.get('texglass:notation-used-pinned') === '1',
       onUsedPinned: (on) => store.set('texglass:notation-used-pinned', on ? '1' : ''),
       statusOf: (el) => (progress ? progress.statusOf(el) : null),
-      // "What does this use?" and a search by use show in Show only these, as a temporary pin set
+      // "What does this use?" and a search by use show in Read pinned items, as a temporary pin set
       picker: () => picker,
       onEditSearch: () => { if (finder) finder.open('uses'); }, // "Change search" on a search by use
       // the reader's pins, hidden results, own links, layout and saved maps
@@ -3841,6 +3841,7 @@
       toc: tocList,
       jump: (el) => jumpTo(el),
       showPinned: picker ? () => picker.show() : undefined,
+      readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
       pinMore: picker ? () => picker.start() : undefined,
       view: picker && window.TeXglassPins.viewOf ? () => TeXglassPins.viewOf(picker) : undefined,
       viewAct: picker && window.TeXglassPins.viewAct ? (a, el) => TeXglassPins.viewAct(picker, a, el) : undefined,
@@ -3894,6 +3895,8 @@
       pinsTab: window.TeXglassPins && insight ? (body) => (pinsPanel = TeXglassPins.panel({
         body, insight, margin, jump: (el) => jumpTo(el),
         showPinned: picker ? () => picker.show() : undefined,
+        readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
+      readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
         // while What does this use? (or a shared view) is on, the tab shows what it shows
         view: picker && TeXglassPins.viewOf ? () => TeXglassPins.viewOf(picker) : undefined,
         viewAct: picker && TeXglassPins.viewAct ? (a, el) => TeXglassPins.viewAct(picker, a, el) : undefined,
@@ -4093,7 +4096,7 @@
           'By each result: a pin and <b>What does this use?</b>; by each proof, <b>Step through</b>.</p>' +
           `<p>Select text to highlight it or write a note in the margin${phone ? ' (swipe in from the right to see your notes)' : ''}.</p>` },
       { target: () => shownEl($('pins')), title: 'Pinned',
-        body: `<p>Pin results, equations and symbols${key('P')} and they gather here. <b>Show only these</b> hides the rest of the paper; “What does this use?” opens there too.</p>` },
+        body: `<p>Pin results, equations and symbols${key('P')} and they gather here. <b>Read pinned items</b> hides the rest of the paper; “What does this use?” opens there too.</p>` },
       { target: () => shownEl($('share')) || orMore('bookmark'), title: 'Share, save, go back',
         body: '<p><b>Share</b> a link that opens this paper at the section you are reading. <b>Bookmark</b> puts it on your list, with tags; <b>Save offline</b> keeps it on this device. ' +
           `After a jump, <b>Back</b>${key('Alt+←')} returns you to where you were.</p>` },
@@ -5232,7 +5235,7 @@
       // &compare=v1: mark what changed since that version (src/diff.js)
       const older = params.get('compare');
       if (older && Diff) return compareArxiv(arxiv, older);
-      // &view=…: the view the sharer had on screen (Show only these, What does this use?…)
+      // &view=…: the view the sharer had on screen (Read pinned items, What does this use?…)
       const view = params.get('view');
       return importArxiv(arxiv).then((ok) => (ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok));
     }

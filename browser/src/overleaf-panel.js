@@ -69,7 +69,7 @@
   let lastLabels = null; // the \label keys, for Go to
   let cursor = -1;
   let insight = null; // notation on hover, notation index, dependency map (src/insight.js)
-  let picker = null; // Show only these: where "What does this use?" shows (src/pick.js)
+  let picker = null; // Read pinned items: where "What does this use?" shows (src/pick.js)
   let params = null; // sliders for \tgparam (src/params.js)
   let cites = null; // citation previews (src/cite.js)
 
@@ -839,11 +839,11 @@
       locked: store.get('texglass:map-locked') === '1',
       onLock: (on) => store.set('texglass:map-locked', on ? '1' : ''),
       onEditSearch: () => { if (finder) finder.open('uses'); }, // "Change search" on a search by use
-      // "What does this use?" and a search by use show in Show only these (src/pick.js)
+      // "What does this use?" and a search by use show in Read pinned items (src/pick.js)
       picker: () => picker,
     })
     : null;
-  // Show only these: what "What does this use?" shows, the rest hidden, with a handout to print
+  // Read pinned items: what "What does this use?" shows, the rest hidden, with a handout to print
   picker = window.TeXglassPick && insight
     ? TeXglassPick.attach({
       root: preview,
@@ -864,6 +864,7 @@
       button: $('pins'), insight, root: preview, toc: tocList, jump: (el) => jumpTo(el), onOpen: () => hidePopover(),
       view: () => TeXglassPins.viewOf(picker),
       viewAct: (a, el) => TeXglassPins.viewAct(picker, a, el),
+      readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, null, name) : undefined,
       // the pin opens the side panel's Pins tab (the list under the pin only when the panel cannot show)
       openTab: TeXglassPins.tabOpener ? TeXglassPins.tabOpener({
         get side() { return sideView; },
@@ -895,6 +896,7 @@
         // while What does this use? is on, the tab shows what it shows
         view: () => TeXglassPins.viewOf(picker),
         viewAct: (a, el) => TeXglassPins.viewAct(picker, a, el),
+        readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, null, name) : undefined,
         onJump: () => { hold(); if (narrow.matches) { tocWanted = false; showToc(); } },
       })) : undefined,
     });

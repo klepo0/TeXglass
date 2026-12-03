@@ -79,17 +79,16 @@ test('Show only these: what a pin rests on, folded; a handout to print or read a
 
     // a reading order (the theorem first) and a note on the theorem
     await openPins(page);
-    await page.click('[data-pins-view="order"]');
     const rows = () => page.$$eval('.side-pins .tg-pins-row', (rs) => rs.map((r) => r.dataset.key));
-    // (a move makes the order the reader's own)
-    await page.focus('[data-pins-drag="label:first"]');
-    await page.keyboard.press((await rows())[0] === 'label:first' ? 'ArrowDown' : 'ArrowUp');
-    if ((await rows())[0] !== 'label:main') {
-      await page.focus('[data-pins-drag="label:main"]');
-      await page.keyboard.press('ArrowUp');
-    }
+    // (a move, from the row's … menu, makes the order the reader's own)
+    const move = async (key, dir) => {
+      { const more = `.side-pins [data-pins-more="${key}"]`; if (await page.getAttribute(more, 'aria-expanded') !== 'true') await page.click(more); }
+      await page.click(`.side-pins [data-pins-move="${dir}"][data-key="${key}"]`);
+    };
+    if ((await rows())[0] !== 'label:main') await move('label:main', -1);
     assert.deepEqual(await rows(), ['label:main', 'label:first']);
-    await page.click('[data-pins-memo="label:main"].tg-pins-pen');
+    { const more = '.side-pins [data-pins-more="label:main"]'; if (await page.getAttribute(more, 'aria-expanded') !== 'true') await page.click(more); }
+    await page.click('.side-pins .tg-pins-rowmenu [data-pins-memo="label:main"]');
     await page.fill('[data-pins-memo-in="label:main"]', 'the point of it all');
     await page.keyboard.press('Enter');
     await page.click('[data-pins-act="show"]');

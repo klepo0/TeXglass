@@ -90,10 +90,10 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **askAI** on a selection: copies a prompt with the passage, its statement, definitions and notation, and opens Claude or ChatGPT with it (no API key).
 - **Handwritten notes look**: ink on squared paper, or chalk on a board in dark mode.
 - **Write with a pen** in the margin on a tablet.
-- **Pin** results and equations on an **editable dependency map**, show only the pinned ones, and **print** exactly that view.
-- **Pins** lets you search and select results, equations, symbols and passages. Add items to named sets from previews and pin rows, switch sets and resume your drafts, or open an on-screen **study sheet** in your reading order.
+- **Pin** results and equations on an **editable dependency map**, read only the pinned ones, and **print** exactly that view.
+- **Pins**: pin a result, proof step, equation, symbol or passage in one tap, then **Add note** or **Add to set…** right away. **My pins** shows each item with where it is and your note; themed **Pin sets** (*Proof techniques*, *Exam revision*) can share a pin without copying it. **Read pinned items** shows only those, as a **study sheet** in your reading order.
 - **Bookmark** papers and tag them (synced), and **Save offline** to keep a paper on your device; find both under **Your papers**, filtered by tag.
-- **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Show only these**, **What does this use?**).
+- **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Read pinned items**, **What does this use?**).
 - **Show me around**: a short first-run tour of the controls, on phones too, replayable from Settings or the **…** menu.
 - **Sync** notes automatically through a private GitHub gist (sign in once), your browser's sync or VS Code Settings Sync.
 

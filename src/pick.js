@@ -827,14 +827,14 @@
         // changing a temporary set: the reader's own pins stay as they are
         bar.innerHTML =
           `<span class="uses-what">${label()} <span class="insight-muted">click results and equations to add or take them away</span></span>` +
-          `<button type="button" data-act="show" class="uses-done"${n ? '' : ' disabled'} title="Show only these">Show only these</button>` +
+          `<button type="button" data-act="show" class="uses-done"${n ? '' : ' disabled'} title="Read only these, the rest hidden">Read these</button>` +
           '<button type="button" data-act="done" title="Back to the whole document and your own pins (Esc)">Done</button>';
       } else if (mode === 'pick') {
         const names = pickedEls().map(blockName).filter(Boolean);
         const list = names.length ? ` <span class="pick-names" title="${esc(names.join(', '))}">${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ', …' : ''}</span>` : '';
         bar.innerHTML =
           `<span class="uses-what">${n ? `<strong>${what(n)} pinned</strong>${list}` : 'Click the results and numbered equations to pin'}</span>` +
-          `<button type="button" data-act="show" class="uses-done"${n ? '' : ' disabled'} title="Show only the pinned results and equations">Show only these</button>` +
+          `<button type="button" data-act="show" class="uses-done"${n ? '' : ' disabled'} title="Show only the pinned results and equations">Read pinned items</button>` +
           (n ? '<button type="button" data-act="clear" title="Take every pin away">Clear all</button>' : '') +
           '<button type="button" data-act="done" title="Back to the whole document (Esc)">Done</button>';
       } else if (isTemp()) {
@@ -853,6 +853,14 @@
           menu('keep-menu', 'Keep', 'Keep these: save them as a pin set, or add them to your pins. Otherwise Done throws them away', keepItems) +
           outMenu(true) +
           '<button type="button" data-act="done" class="uses-done" title="Back to the whole document; your own pins are as they were (Esc)">Done</button>';
+      } else if (shared && shared.kind === 'set') {
+        // a pin set read from the Pins tab: the reader's own pins stay as they are
+        bar.innerHTML =
+          `<span class="uses-what"><strong>${esc(shared.title || 'Pin set')}: ${what(n)}</strong> <span class="insight-muted">your pins stay as they are; proofs fold: tap one to open it</span></span>` +
+          stepper +
+          readingButton +
+          outMenu(false) +
+          '<button type="button" data-act="done" class="uses-done" title="Back to the whole document (Esc)">Done</button>';
       } else if (shared) {
         bar.innerHTML =
           `<span class="uses-what"><strong>Shared view: ${what(n)}</strong> <span class="insight-muted">your own pins stay as they are; proofs fold: click one to open it</span></span>` +
@@ -996,7 +1004,7 @@
       shown: () => pickedEls(),
       /** The view showing without the reader's pins, or null. */
       view: () => (shared && mode ? {
-        kind: isTemp() ? 'uses' : 'shared',
+        kind: isTemp() ? 'uses' : shared.kind === 'set' ? 'set' : 'shared',
         title: shared.title || 'Shared view',
         note: shared.note || '',
         edited: !!shared.edited,

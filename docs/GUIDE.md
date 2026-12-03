@@ -46,7 +46,7 @@ The first time you open TeXglass (the web viewer, the browser extension's
 viewer, or a VS Code preview), a few cards point out where things are: **Open**,
 the side panel (Contents, Map, Pins, Notation), **Navigate**, what you can do in
 the text (previews, pins, What does this use?, Step through, notes), the **pin**
-with Show only these, **Share**, **Bookmark**, **Save offline** and **Back**, and **Settings**
+with Read pinned items, **Share**, **Bookmark**, **Save offline** and **Back**, and **Settings**
 and the **…** menu. On a phone the cards sit at the bottom of the screen (or the
 top) and point at the compact toolbar; the side panel opens as its drawer while
 its card shows.
@@ -82,7 +82,7 @@ letters are ignored while you type in a text field.
 | <kbd>→</kbd> / <kbd>←</kbd> | While [stepping through a proof](#understanding-the-logic): the next / previous piece. <kbd>Space</kbd> and <kbd>Shift+Space</kbd>, <kbd>PageDown</kbd> and <kbd>PageUp</kbd> do the same; <kbd>Home</kbd> / <kbd>End</kbd> go to the first / last piece; <kbd>Esc</kbd> stops. |
 | <kbd>N</kbd> / <kbd>Shift+N</kbd> | Jump to the next / previous margin note (the author's and your own). |
 | <kbd>P</kbd> | [Pin](#everything-pinned-in-one-place) or unpin what is under the pointer (a result, proof, equation or figure), or the selected text. |
-| <kbd>J</kbd> / <kbd>K</kbd> | Go to the next / previous pin, in your reading order (the paper's order until you reorder). In **Show only these**, the next / previous item it shows (like **‹** **›** on its bar). |
+| <kbd>J</kbd> / <kbd>K</kbd> | Go to the next / previous pin, in your reading order (the paper's order until you reorder). In **Read pinned items**, the next / previous item it shows (like **‹** **›** on its bar). |
 | <kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd> | Zoom the document in / out / back to 100%. Ctrl + mouse wheel or a pinch zooms too. |
 | Click a formula | Copy its LaTeX. |
 | <kbd>←</kbd> <kbd>→</kbd> on a divider | Resize the side panel, the margin column or the [text width](#looks-themes-handwritten-notes-zoom) from the keyboard. |
@@ -266,7 +266,7 @@ with three tabs:
 
   A search counts what it found ("3 results use Lemma 2 but not Assumption
   A"). Picking one shows only them (and what you searched for) in
-  [Show only these](#everything-pinned-in-one-place), as a temporary set like
+  [Read pinned items](#everything-pinned-in-one-place), as a temporary set like
   [What does this use?](#understanding-the-logic), starting at the one you
   picked; the bar steps through them, **Change search** reopens the search,
   **Keep** saves them as a pin set or adds them to your pins, **Done** or
@@ -331,28 +331,37 @@ closes it (on a phone too); **Contents** opens it again (on a phone, from the
     drag a result to move it, pin results and equations, hide results, and
     draw your own links or take wrong ones away. **Lock** stops all of that
     (pins still work).
-- **Pins**: your pin sets and pins, in one place. **Saved sets** stay fixed at
-  the top of the tab while you scroll: click one to pin exactly what it holds,
-  in its order (the set pinned now is highlighted, marked "pinned"); **×**
-  deletes a set (the pins stay). **+ Suggest a set: main results** (offered
+- **Pins**: what you pinned, why, and your themed pin sets. **My pins** and
+  **Pin sets** sit at the top of the tab, each with its count. **My pins**
+  lists everything pinned in your reading order (the paper's until you move
+  something): each row shows the item and where it is (*Lemma 2.3 · §2*), with
+  your note under it. Tap a row to go there; its **…** menu holds the rest:
+  **Add note** (or **Edit note**), **Add to set…**, **Move up** / **Move down**,
+  **Unpin**, and which sets it is in. Under the list: **Read pinned items**,
+  **Add all to…** (to a pin set or a collection) and **Clear all** (with
+  nothing pinned, the tab says how to pin and **Pin results…** lets you tick
+  results and equations in the text). With more than six pins, **Search pins**
+  finds them by number, words or note; **Add these to…** then sends only the
+  matches.
+  **Pin sets** lists your themes, such as *Proof techniques* or *Exam
+  revision*. One pin can be in several sets: it is the same pin, with one note.
+  **+ New set** makes an empty one; **+ Suggest a set: main results** (offered
   until you have it) makes a set of the paper's theorems (or, without any, its
-  propositions) with the definitions they rest on, in the paper's order; it is
-  pinned at once when nothing else is, and you change it like any set. Under
-  them is the [pin list](#everything-pinned-in-one-place): **By kind** or **In order** (drag or
-  <kbd>↑</kbd> <kbd>↓</kbd> to reorder), the pencil for a one-line note, **×** to
-  unpin, **Add all to…** and **Update “name”**, **Show only these** and
-  **Clear all** (with nothing pinned, **Pin results…** lets you tick results
-  and equations in the text). Click an item to go to it. Next to the count
-  ("Pinned 11"), the name of the pin set your pins are now shows ("Set 2"; with
-  "(changed)" once you change them after opening it).
+  propositions) with the definitions they rest on, in the paper's order.
+  Tap a set to open it: its name shows at the top, with **‹** back to the sets
+  and **Back to My pins** at the bottom. Opening a set does not change your
+  pins. In a set, the **…** menu offers **Remove from this set** (the pin stays
+  pinned), **Add to another set…** and **Move up** / **Move down** (the set's
+  own order); **Read pinned items** shows only that set's items, and
+  **Delete set** deletes it after asking (its pins stay pinned).
   While [What does this use?](#understanding-the-logic), a search by use or a
   shared view is on, the tab follows it: **Showing** lists what is on screen,
   with its name ("Theorem 2.1 with what it uses"); **×** takes one out of the
   view. **Add all to…** sends the listed pins to a pin set or collection.
   Choose an existing destination or create one under **Pin sets** or
   **Collections**. **Done** shows your own pins again.
-  The **pin** in the toolbar opens this tab. Below them, **Across papers**
-  holds your [collections](#collections-pins-from-several-papers). Not in the
+  The **pin** in the toolbar opens this tab. On the **Pin sets** page,
+  **Across papers** holds your [collections](#collections-pins-from-several-papers). Not in the
   exported reader page.
 - **Notation**: an index of the paper's macros and defined symbols, with
   their meaning in words where the text gives one and a link to the first use.
@@ -409,7 +418,7 @@ kept per paper with your notes, so it is exported, imported and synced with them
   shows on the map as a small round node, linked to the results that refer to
   it. Equations a result's statement or proof refers to come along with a
   **+ uses** pin anyway.
-- **Show only these**: on the map, or in the [Pins tab](#the-side-panel-contents-map-pins-notation)
+- **Read pinned items**: on the map, or in the [Pins tab](#the-side-panel-contents-map-pins-notation)
   (VS Code also: **TeXglass: Show Pinned Results…**), shows only what is pinned,
   with the headings of their sections and the title; the rest is hidden. Proofs
   come along folded to their first line; click one to open it. Under each
@@ -420,15 +429,16 @@ kept per paper with your notes, so it is exported, imported and synced with them
   menu: **Print or save as PDF** and **EPUB e-book** make a handout of the view,
   **Share a link** shares it. **Change** lets you pin or unpin by ticking results and
   equations in the text; **Done** or <kbd>Esc</kbd> shows the whole paper.
-- **Save** the pins as a [pin set](#everything-pinned-in-one-place) (**Save as
-  set…** in the Pins tab, or above the larger map; a name is suggested, such as "Theorem 2 with what it
-  uses", which you can type over): the sets are listed beside **Sets**; click
-  one to pin exactly those again, **×** deletes it. The set whose pins are
-  showing is highlighted; once you change those pins, **Update “name”** keeps
-  the new pins under the same name. **Clear all** clears every pin (symbols
-  too), not the sets. In the side panel the Map tab keeps only the count,
-  **Show only these** and **Pins tab** (the sets and the rest are one click
-  away); the larger map has them all, since the side panel is out of reach there. **Reset map…** leaves the symbols you pinned and the sets alone.
+- **Pin sets**: put pins in a [pin set](#everything-pinned-in-one-place) with
+  **Add to set…** (after pinning, in a pin's **…** menu in the Pins tab, or on a
+  preview). Above the larger map, **Save as set…** keeps the pins now as a set
+  (a name is suggested, such as "Theorem 2 with what it uses", which you can
+  type over) and the sets are listed beside **Sets**: click one there to pin
+  exactly those again (**Update “name”** keeps changes under the same name),
+  **×** deletes it. **Clear all** clears every pin (symbols too), not the sets.
+  In the side panel the Map tab keeps only the count, **Read pinned items** and
+  **Pins tab**; the larger map has them all, since the side panel is out of
+  reach there. **Reset map…** leaves the symbols you pinned and the sets alone.
 - **Hide**: **Hide from map** leaves a result off the map. **Hidden (n)**
   above the map draws the hidden ones faded, so you can pick one and **Show on
   map** again.
@@ -446,10 +456,15 @@ kept per paper with your notes, so it is exported, imported and synced with them
 The **pin** in the toolbar (web viewer, browser extension and the Overleaf
 panel; in VS Code it floats at the top right of the preview once something is
 pinned) shows how many things are pinned, and a click opens the side panel's
-**Pins** tab, which lists them all, grouped by kind (**By kind**) or in your
-own reading order (**In order**). A second click goes back to the tab you were
-on, or closes the panel if the pin opened it. A document with no sections has
-no side panel: there the list opens under the pin instead.
+**Pins** tab (**My pins** and **Pin sets**). A second click goes back to the
+tab you were on, or closes the panel if the pin opened it. A document with no
+sections has no side panel: there the list opens under the pin instead.
+
+**Pinning is one tap.** The moment something is pinned, a bar at the bottom
+says **Pinned** *Lemma 2.3* with **Add note** (why you pinned it), **Add to
+set…** (a theme such as *Proof techniques*; **New set…** starts one), **Undo**
+and **×**. None of it is required: the bar goes away on its own, or when you
+tap elsewhere. What you can pin:
 
 - **Results** and **Equations** pinned on the map, from the text, or with the
   pin on a reference's preview (a result pinned with what it uses says so).
@@ -457,14 +472,16 @@ no side panel: there the list opens under the pin instead.
   "Unnumbered equation" with the start of the formula; they are not drawn on
   the map);
 - **Proofs**: rest on a proof and click the pin just after its title
-  (**Proof.**), on the left like a result's pin by its heading; under
-  **Show only these** a pinned proof shows in full, not folded;
+  (**Proof.**), on the left like a result's pin by its heading (on a phone or
+  tablet these pins always show, by every result and proof); under
+  **Read pinned items** a pinned proof shows in full, not folded;
 - **Figures** (and tables with a caption): rest on one and click the pin at its
   top right, or the pin on its reference's preview;
 - **Notation**: symbols and macros pinned in the **Notation** tab or with the
   pin on a notation preview;
-- **Text**: passages pinned with the pin on the bar that appears when you
+- **Text**: passages pinned with **Pin** on the bar that appears when you
   select text (see [Your own highlights and notes](#your-own-highlights-and-notes)).
+  To pin one step of a proof, select its sentence and tap **Pin**.
 
 Last in Settings, **About TeXglass** shows the version and links to the source
 code on GitHub, this guide, the issue tracker (to report a problem or ask for a
@@ -475,40 +492,37 @@ On a phone Settings fills the screen. The **‹** arrow before its title stays a
 the top while the list scrolls, and it, **Done**, or the phone's own Back
 (button or swipe) close it and return you to the paper.
 
-Click an item to jump to it, **×** to unpin it. **Clear all** unpins
-everything, after asking (your pin sets and notes stay, so a saved set brings
-them back; the reading order goes, so new pins start in the paper's order).
-<kbd>P</kbd> pins (or unpins) what is under the pointer, or the selected text;
-<kbd>J</kbd> and <kbd>K</kbd> go to the next and previous pin. **Show only these** shows only
-the pinned results, proofs, equations and figures and the
+Tap a row to jump to it; its **…** menu has **Add note**, **Add to set…**,
+**Move up** / **Move down** and **Unpin**. **Clear all** unpins everything,
+after asking (your pin sets and notes stay; the reading order goes, so new pins
+start in the paper's order). <kbd>P</kbd> pins (or unpins) what is under the
+pointer, or the selected text; <kbd>J</kbd> and <kbd>K</kbd> go to the next and
+previous pin. **Read pinned items** changes the view, not what is saved: it
+shows only the pinned results, proofs, equations and figures and the
 paragraphs holding pinned text, with what each pinned result rests on folded
-under it; **‹** **›** on its bar step from one pinned item to the next, and
-**Print or share** makes a handout of it or shares it. With nothing pinned
-the list says how to pin. On a phone the pin sits in the toolbar and opens the
-side panel as a drawer on the Pins tab.
+under it, until **Done**; **‹** **›** on its bar step from one pinned item to
+the next, and **Print or share** makes a handout of it or shares it. Opened
+from a set, it shows that set's items. On a phone the pin sits in the toolbar
+and opens the side panel as a drawer on the Pins tab.
 
-**Add to set…** on a preview or pin row sends the item directly to a named
-set. Recent sets appear first, and **New set…** starts a set from that item.
-To find pins in the **Pins** tab, type a theorem number, symbol or note into
-**Search pins**. Check individual rows or use **Select matches** to select
-them together. Use **Add to…** to send the selection to a pin set or
-collection, or choose **Unpin selected**. Checked rows stay selected as you
-change the search.
+**Add to set…** on a preview, after pinning or in a pin's **…** menu sends the
+item to a named set without copying it: a pin in two sets is one pin, with one
+note. Recent sets appear first, and **New set…** starts a set from that item.
 
 ### Collections: pins from several papers
 
 A collection gathers results from several papers in one list, for a talk or a
 literature review ("Mixing times": Theorem 2 of one paper, Lemma 4.1 of
-another). It lives under **Across papers** at the bottom of the side panel's
+another). It lives under **Across papers** on the **Pin sets** page of the side panel's
 **Pins** tab (web viewer and browser extension):
 
 - Pin things in a paper, then **+ Add the N pins here to a collection…**, type
   a name (or pick one you have) and **Add**. Results, equations, figures and
   proofs go in, with their pin notes; symbols and text passages stay out.
   Open the next paper and do the same with the same name.
-- To collect a subset, check those rows in the **Pins** tab, open **Add to…**,
-  and pick a destination under **Collections**. **New collection…** starts one
-  from the selection.
+- To collect a subset, type in **Search pins** in **My pins**, open **Add these
+  to…**, and pick a destination under **Collections**. **New collection…**
+  starts one from them.
 - Click a collection to open it: its items are grouped by paper, the open paper
   marked "open". Click an item to go to it, in this paper or in its own (from
   your [saved copy](#web-viewer) if you have one, else from
@@ -527,16 +541,16 @@ the first time the paper is opened.
 
 - Until you reorder them, pins come in the order they appear in the paper, not
   the order you pinned them in.
-- **In order** shows one list with a handle on each row: drag a handle (mouse,
-  pen or finger) to put the pins in the order you want to read them, or focus a
-  handle and press <kbd>↑</kbd> <kbd>↓</kbd>. Once there is an order, the list
-  opens in it; **By kind** groups the pins again (the order stays). Dragging
-  pinned rows in the **Notation** tab changes the same order.
-- The **pencil** on a row (shown when you rest on the row; always on touch
-  screens) adds a one-line note, such as "start the talk here". <kbd>Enter</kbd>
-  keeps it, <kbd>Esc</kbd> leaves it as it was; clear the text to take it off.
-  The note shows under the item; click it to change it.
-- **Show only these** then opens with a **Reading order** box at the top,
+- **Move up** and **Move down** in a pin's **…** menu put the pins in the
+  order you want to read them (the menu stays open, so you can move a pin
+  several places). Dragging pinned rows in the **Notation** tab changes the
+  same order.
+- **Add note** in the **…** menu (or on the bar that appears after pinning)
+  adds a one-line note on why you pinned it, such as "use this bound in my
+  proof". <kbd>Enter</kbd> or **Save** keeps it, <kbd>Esc</kbd> leaves it as it
+  was; clear the text to take it off. The note shows under the item, in every
+  set the pin is in.
+- **Read pinned items** then opens with a **Reading order** box at the top,
   listing the pins in your order with their notes (click one to go to it), and
   each pin's number and note just above it in the text. Use **Read in this
   order** to arrange the blocks on screen in the same sequence as the
@@ -544,37 +558,39 @@ the first time the paper is opened.
   With notes and no custom order, the box lists the notes.
 
 
-**Pin sets.** A set is a named group of pins to switch between, such as "For
-the talk" and "For the referee report".
+**Pin sets.** A set is a theme you file pins under, such as *Proof techniques*
+or *Exam revision*.
 
-- With the search clear and no rows selected, **Add all to…** → **New set…**
-  saves everything pinned now with its order under a name and opens that set.
-- Open any saved set to work with its pins. **My pins** takes you back to the
-  pins you had when you first opened a set. When you switch, TeXglass remembers
-  membership and order changes for this visit, along with the last pin you
-  jumped to. Return to a set marked **Draft** to pick up where you left off.
-- **Update “name”** saves the draft under the same name. **Revert draft**
-  reloads the saved membership and order. Use **Add all to…** → **New set…**
-  to save the draft under a new name. **×** deletes a set (the pins stay).
+- Add a pin to a set with **Add to set…** (after pinning, in its **…** menu or
+  on a preview); **New set…** there starts a set with it. One pin can be in
+  several sets without being copied: it keeps one note, and unpinning it does
+  not take it out of its sets.
+- **Pin sets** at the top of the Pins tab lists the sets with their sizes; tap
+  one to open it. The set's name shows at the top of the list, **‹** goes back
+  to the sets and **Back to My pins** (or **My pins** at the top) to all your
+  pins. Opening a set lists its items; it does not change what is pinned.
+- In an open set, **Read pinned items** shows only its items, in the set's
+  order with their notes; **Remove from this set** in a row's **…** menu takes
+  one out (it stays pinned); **Delete set** deletes the set after asking.
+- **Add all to…** → **New set…** under My pins saves everything pinned now,
+  with its order, as a set.
 - Sets are the same thing as the map's saved maps: they are listed above the
-  map too (**Sets**, **Save as set…**). Maps saved before sets held only the
-  map's pins; opening one leaves your symbols and passages as they are.
-- The **Pins** tab of the [side panel](#the-side-panel-contents-map-pins-notation)
-  keeps the sets listed at the top, with this whole list under them.
+  larger map too (**Sets**, **Save as set…**), where clicking one pins exactly
+  its items. Maps saved before sets held only the map's pins.
 
 Pins, their order and notes and the sets are kept with your notes, so they
 sync with them and go into exported notes files. A document typed into the web
 viewer keeps them in this browser, under its name. In the Overleaf panel they
 stay in this browser.
 
-**Share** in **Show only these** carries the order, the notes and the set's
+**Share** in **Read pinned items** carries the order, the notes and the set's
 name in the link: the person who opens it sees the same reading order box.
 **Keep these pins** adds the notes too (where they have none of their own) and
 the order (when they have no order yet).
 
 #### What a pin rests on
 
-Under each pinned result (and numbered equation) in **Show only these**, a
+Under each pinned result (and numbered equation) in **Read pinned items**, a
 folded line **Rests on** names the definitions it refers to and the notation its
 formulas use, such as "Definition 2.1, Definition 2.3 · notation 𝓕, μ". Click it
 to open: each definition is shown in full (or marked "shown in this view" when
@@ -586,7 +602,7 @@ and the definitions that one refers to); the notation from the
 
 #### Handouts (print or EPUB)
 
-**Print or share** on the bar of **Show only these** opens a small menu whose
+**Print or share** on the bar of **Read pinned items** opens a small menu whose
 **Print or save as PDF** and **EPUB e-book** turn the view into a short handout:
 
 - the title, then your **Reading order** with the notes (when you made an order
@@ -608,7 +624,7 @@ shared view makes the same handout.
   that result, the results it rests on (directly or not), the equations they
   refer to and the works they cite, with the rest of the paper hidden
   (section headings stay). It opens in
-  [Show only these](#everything-pinned-in-one-place) as a **temporary pin
+  [Read pinned items](#everything-pinned-in-one-place) as a **temporary pin
   set**: your own pins stay as they are, and nothing is kept unless you say so.
   - The result's own proof is open; the proofs of the others stay folded to
     their first line until you click them.
@@ -666,13 +682,13 @@ shared view makes the same handout.
     mark the pieces with `\tgstep`; a proof with such marks is cut only
     there.
   - Settings: **Step through proofs**. VS Code: `texglass.stepThroughProofs`.
-- **Show only these**: see only the results and numbered equations you
+- **Read pinned items**: see only the results and numbered equations you
   pinned (see [Pins and your own map](#pins-and-your-own-map)). Start it from
-  the Pins tab or the map's **Show only these**, or **TeXglass: Show
+  the Pins tab or the map's **Read pinned items**, or **TeXglass: Show
   Pinned Results…** (VS Code, also in the preview's `…` menu).
   - With nothing pinned yet, **Pin results…** in the Pins tab gives every
     result and numbered equation a tick box; click one to pin it, again to
-    unpin it. **Show only these** shows only
+    unpin it. **Read pinned items** shows only
     those, with the headings of their sections and the paper's title.
   - The proof of a shown result comes along folded to its first line. Click
     it to open it; its fold arrow folds it again.
@@ -735,7 +751,7 @@ Overleaf panel).
 - **Pin**: the pin on that bar pins the selected text (it is highlighted
   yellow unless it already has a colour), so it shows under **Text** in the
   toolbar's **Pinned** list; click there to come back to it. A selection over
-  several paragraphs is one pin, and **Show only these** and its handout keep
+  several paragraphs is one pin, and **Read pinned items** and its handout keep
   every paragraph it runs through. Click a pinned
   highlight and the pin again to unpin it (the highlight stays). Pinned text
   syncs with your notes.
@@ -974,11 +990,11 @@ install; after the first visit it opens and renders offline.
   website). A file from this computer has no public link, so the button is
   greyed out.
 - **Share what you see.** When a view is on, the link opens the paper with the
-  same view instead of at a section: **Show only these** with your pinned
+  same view instead of at a section: **Read pinned items** with your pinned
   results, equations, figures and text passages (and the proofs you opened in
   it), **What does this use?** (or what uses it), or a search by use. Links
-  made before these opened in Show only these (with **Hide the rest** or
-  without) still work. The bar of **Show only these** has
+  made before these opened in Read pinned items (with **Hide the rest** or
+  without) still work. The bar of **Read pinned items** has
   **Share a link** under its **Print or share** button too. The view rides along in the link as `&view=…`.
 - Whoever opens such a link sees a **Shared view** bar. Their own pins stay as
   they are: **Keep these pins** adds the shared ones to theirs, **Dismiss** (or
@@ -1234,7 +1250,7 @@ All in the Command Palette under **TeXglass:**.
 | Export to HTML | A standalone page. |
 | Export to EPUB | An e-book for e-readers; with the preview open, its diagrams and PDF and EPS figures come along everywhere. |
 | Convert TeXmark to .tex | Save a `.tmd` file as an ordinary `.tex` file with a standard preamble. |
-| Print / Save as PDF | Laid out like a paper, in the browser; prints the preview, or under **Show only these** (and **What does this use?**) its handout. |
+| Print / Save as PDF | Laid out like a paper, in the browser; prints the preview, or under **Read pinned items** (and **What does this use?**) its handout. |
 | Zoom In | <kbd>Ctrl+=</kbd>. |
 | Zoom Out | <kbd>Ctrl+-</kbd>. |
 | Reset Zoom | <kbd>Ctrl+0</kbd>. |
@@ -1348,7 +1364,7 @@ visit, like the web viewer anywhere.
 
 **Sharing.** **Share** in the toolbar opens the phone's share sheet with a link
 that opens the paper in TeXglass, at the section you are reading, or with the
-view you have on (**Show only these**, **What does this use?**).
+view you have on (**Read pinned items**, **What does this use?**).
 
 **Papers to read offline.** Before a trip, open each paper and tap **Save
 offline** at the top of the **…** menu (**Bookmark**, just above it, puts a

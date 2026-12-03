@@ -120,8 +120,8 @@ test('the pin lists everything pinned, from previews, the Notation tab and a sel
     assert.equal(await page.$eval('#preview .proof:has-text("By Lemmas")', (p) => p.classList.contains('pick-on') && !p.classList.contains('pick-proof')), true, 'a pinned proof shows in full');
     await page.keyboard.press('Escape');
     await openPins(page);
-    await page.click('.tg-pins-row:has-text("Proof of") .tg-pins-x');
-    await page.click('.tg-pins-row:has-text("Figure 1") .tg-pins-x');
+    await page.click('.side-pins .tg-pins-row:has-text("Proof of") .tg-pins-more'); await page.click('.side-pins .tg-pins-rowmenu [data-pins-unpin]');
+    await page.click('.side-pins .tg-pins-row:has-text("Figure 1") .tg-pins-more'); await page.click('.side-pins .tg-pins-rowmenu [data-pins-unpin]');
     await page.keyboard.press('Escape');
     assert.equal(await badge(), '2');
 
@@ -149,10 +149,9 @@ test('the pin lists everything pinned, from previews, the Notation tab and a sel
     await page.click('.tg-hlbar-pin');
     assert.equal(await badge(), '4');
 
-    // the list: grouped, jump on click, × unpins
+    // the list: jump on click, Unpin in the … menu
     await openPins(page);
-    const titles = await page.$$eval('.side-pins .tg-pins-title', (els) => els.map((e) => e.textContent));
-    assert.deepEqual(titles, ['Results', 'Equations', 'Notation', 'Text']);
+    assert.equal(await page.locator('.side-pins .tg-pins-row').count(), 4, 'one list, in the reading order');
     const text = await page.textContent('.side-pins');
     assert.match(text, /Lemma 1\.1/);
     assert.match(text, /\(2\)/);
@@ -161,7 +160,7 @@ test('the pin lists everything pinned, from previews, the Notation tab and a sel
     await page.evaluate(() => { document.getElementById('preview-pane').scrollTop = 0; });
     await page.click('.tg-pins-row:has-text("Middle words") .tg-pins-go');
     assert.equal(await page.isVisible('.side-pins'), true, 'on a wide window the Pins tab stays open after a jump');
-    await page.click('.tg-pins-row:has-text("Lemma 1.1") .tg-pins-x');
+    await page.click('.side-pins .tg-pins-row:has-text("Lemma 1.1") .tg-pins-more'); await page.click('.side-pins .tg-pins-rowmenu [data-pins-unpin]');
     assert.equal(await badge(), '3');
     assert.doesNotMatch(await page.textContent('.side-pins'), /Lemma 1\.1/, 'the list follows');
     // Show only these keeps the paragraph holding the pinned text in view

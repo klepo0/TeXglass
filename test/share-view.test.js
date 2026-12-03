@@ -248,12 +248,13 @@ test('Share keeps the reading order and the notes: the recipient sees the study 
       await page.evaluate((l) => document.querySelector(`#preview .theorem[data-label="${l}"] .tg-pin-btn`).click(), label);
     }
     await openPins(page);
-    await page.click('[data-pins-view="order"]');
     // the paper's order already puts the lemma first; down and up again makes it the reader's own
-    await page.focus('[data-pins-drag="label:lem:a"]');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowUp');
-    await page.click('.tg-pins-row[data-key="label:lem:a"] .tg-pins-pen');
+    { const more = '.side-pins [data-pins-more="label:lem:a"]'; if (await page.getAttribute(more, 'aria-expanded') !== 'true') await page.click(more); }
+    await page.click('.side-pins [data-pins-move="1"][data-key="label:lem:a"]');
+    { const more = '.side-pins [data-pins-more="label:lem:a"]'; if (await page.getAttribute(more, 'aria-expanded') !== 'true') await page.click(more); }
+    await page.click('.side-pins [data-pins-move="-1"][data-key="label:lem:a"]');
+    { const more = '.side-pins [data-pins-more="label:lem:a"]'; if (await page.getAttribute(more, 'aria-expanded') !== 'true') await page.click(more); }
+    await page.click('.side-pins .tg-pins-rowmenu [data-pins-memo="label:lem:a"]');
     await page.fill('.tg-pins-memo-in', 'the tool behind it');
     await page.keyboard.press('Enter');
     await page.click('[data-pins-act="show"]');

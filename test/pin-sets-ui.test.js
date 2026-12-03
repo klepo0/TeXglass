@@ -1,9 +1,9 @@
 'use strict';
-// Pin sets, the reading order and notes on pins (src/pins.js, src/insight.js,
-// src/pick.js): one pin model for the map's pins and the Notation tab's; the
-// Pinned list saves and switches sets, puts pins in order (drag, or ↑ ↓) and
-// takes a one-line note on each; Show only these becomes a study sheet. Kept
-// with the notes. Skipped where Playwright and a browser are not installed.
+// Pins and pin sets (src/pins.js, src/insight.js, src/pick.js): My pins in the
+// reading order, each row the item · where it is with its note, a … menu for the
+// rest; themed pin sets holding one pin in several, opened without changing My
+// pins; Read pinned items for the pins or a set; Pinned · Add note · Add to set…
+// · Undo after each pin. Kept with the notes. Skipped where Playwright and a browser are not installed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -20,14 +20,6 @@ async function openPins(page) {
   await page.waitForSelector('.side-pins', { state: 'visible' });
 }
 
-async function saveAllPins(panel, name) {
-  const destination = panel.getByRole('combobox', { name: /^Add all to( set)?…$/ });
-  await destination.focus();
-  await destination.selectOption({ label: 'New set…' });
-  const input = panel.getByRole('textbox', { name: 'Set name', exact: true });
-  await input.fill(name);
-  await input.press('Enter');
-}
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 const DOC = '\\documentclass{article}\n\\title{Sets}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{theorem}[lemma]{Theorem}\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n\\maketitle\n\\section{Start}\n' +
@@ -45,7 +37,7 @@ async function serve(page) {
   });
 }
 
-test('pin sets, a reading order and notes in the Pinned list, and the study sheet', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+test('My pins: rows in the reading order, Move up / down and a note from the … menu, Read pinned items', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
@@ -67,6 +59,10 @@ test('pin sets, a reading order and notes in the Pinned list, and the study shee
       await page.evaluate((l) => document.querySelector(`#preview .theorem[data-label="${l}"] .tg-pin-btn`).click(), label);
     };
     const rows = () => page.$$eval('.side-pins .tg-pins-row', (rs) => rs.map((r) => r.dataset.key));
+    const menu = async (key) => {
+      const more = `.side-pins [data-pins-more="${key}"]`;
+      if (await page.getAttribute(more, 'aria-expanded') !== 'true') await page.click(more);
+    };
 
     // pin two results and the equation
     await pinThm('main');
@@ -76,62 +72,42 @@ test('pin sets, a reading order and notes in the Pinned list, and the study shee
     await page.evaluate(() => document.querySelector('#preview .math-display .tg-pin-btn').click());
     assert.equal(await badge(), '3');
 
-    // the list: by kind first; In order gives one list with handles
+    // My pins and Pin sets on top; the rows in the paper's order, each with where it is
     await openPins(page);
-    assert.equal(await page.getAttribute('[data-pins-view="kind"]', 'aria-pressed'), 'true');
-    assert.equal(await page.locator('.tg-pins-drag').count(), 0);
-    await page.click('[data-pins-view="order"]');
-    assert.equal(await page.locator('.tg-pins-drag').count(), 3);
-    // before any reordering: the paper's order, not the order they were pinned in
+    assert.equal(await page.getAttribute('.side-pins .tg-pins-top [data-pins-page="mine"]', 'aria-pressed'), 'true');
+    assert.match(await page.textContent('.side-pins .tg-pins-top [data-pins-page="mine"]'), /My pins\s*3/);
     assert.deepEqual(await rows(), ['eq:(1)', 'label:first', 'label:main']);
-    // ↑ on a handle moves it up, and it keeps the focus
-    await page.focus('[data-pins-drag="label:main"]');
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('ArrowUp');
-    assert.deepEqual(await rows(), ['label:main', 'eq:(1)', 'label:first']);
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.pinsDrag), 'label:main');
-    // drag Lemma 1.1 to the top
-    const h = await page.locator('[data-pins-drag="label:first"]').boundingBox();
-    const top = await page.locator('.tg-pins-row').first().boundingBox();
-    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(h.x + h.width / 2, top.y + 3, { steps: 8 });
-    await page.mouse.up();
-    assert.deepEqual(await rows(), ['label:first', 'label:main', 'eq:(1)']);
+    assert.match(await page.textContent('.tg-pins-row[data-key="label:first"] .tg-pins-go'), /Lemma 1\.1.*· §1/);
+    // nothing but the item and its … button on a row
+    assert.equal(await page.locator('.side-pins .tg-pins-row').first().locator('button').count(), 2);
 
-    // a one-line note
-    await page.click('.tg-pins-row[data-key="label:main"] .tg-pins-pen');
+    // Move up from the … menu (the menu stays open for another move)
+    await menu('label:main');
+    await page.click('.side-pins [data-pins-move="-1"][data-key="label:main"]');
+    await page.click('.side-pins [data-pins-move="-1"][data-key="label:main"]');
+    assert.deepEqual(await rows(), ['label:main', 'eq:(1)', 'label:first']);
+    await menu('label:first');
+    await page.click('.side-pins [data-pins-move="-1"][data-key="label:first"]');
+    await page.click('.side-pins [data-pins-move="-1"][data-key="label:first"]');
+    assert.deepEqual(await rows(), ['label:first', 'label:main', 'eq:(1)']);
+    assert.equal(await page.locator('.side-pins [data-pins-move="-1"][data-key="label:first"]').count(), 0, 'no Move up on the first row');
+
+    // a one-line note, shown under the item
+    await menu('label:main');
+    await page.click('.side-pins .tg-pins-rowmenu [data-pins-memo="label:main"]');
     await page.fill('.tg-pins-memo-in', 'start the talk here');
     await page.keyboard.press('Enter');
     assert.equal(await page.textContent('.tg-pins-row[data-key="label:main"] .tg-pins-memo'), 'start the talk here');
     assert.equal(await page.isVisible('.side-pins'), true, 'Enter keeps the list open');
 
-    // save as a set; change the pins; Update and switching back
-    const panel = page.locator('.side-pins');
-    await saveAllPins(panel, 'For the talk');
-    assert.equal(await page.getAttribute('[data-pins-set="For the talk"]', 'aria-current'), 'true');
-    assert.equal(await page.getAttribute('[data-pins-set="For the talk"]', 'aria-pressed'), 'true');
-    await page.click('.tg-pins-row[data-key="label:first"] .tg-pins-x');
-    assert.equal(await page.getAttribute('[data-pins-set="For the talk"]', 'aria-pressed'), 'false');
-    assert.match(await page.textContent('.tg-pins-set-update'), /Update “For the talk”/);
-    await saveAllPins(panel, 'Short');
-    assert.equal(await page.getAttribute('[data-pins-set="Short"]', 'aria-pressed'), 'true');
-    await page.click('[data-pins-set="For the talk"]');
-    assert.equal(await badge(), '3');
-    assert.deepEqual(await rows(), ['label:first', 'label:main', 'eq:(1)'], 'the set brings its order back');
-    assert.equal(await page.getAttribute('[data-pins-set="For the talk"]', 'aria-pressed'), 'true');
-    await page.keyboard.press('Escape');
-
-    // Show only these: the study sheet, in order, with the note
-    await openPins(page);
-    await page.click('[data-pins-act="show"]');
+    // Read pinned items: the study sheet, in order, with the note
+    await page.click('.side-pins [data-pins-act="show"]');
     await page.waitForSelector('#preview.pick-view .pick-sheet');
     assert.match(await page.textContent('.pick-sheet'), /Reading order/);
     const sheet = await page.$$eval('.pick-sheet li', (li) => li.map((x) => x.textContent));
     assert.equal(sheet.length, 3);
     assert.match(sheet[0], /Lemma 1\.1/);
     assert.match(sheet[1], /Theorem 1\.3.*start the talk here/);
-    assert.equal(await page.textContent('#preview .theorem[data-label="main"] ~ .pick-memo, #preview .pick-memo:has(+ .theorem[data-label="main"])').catch(() => ''), '2start the talk here');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#preview .pick-sheet, #preview .pick-memo').count(), 0, 'the sheet goes with the view');
 
@@ -139,12 +115,12 @@ test('pin sets, a reading order and notes in the Pinned list, and the study shee
     await open();
     assert.equal(await badge(), '3');
     await openPins(page);
-    assert.equal(await page.getAttribute('[data-pins-view="order"]', 'aria-pressed'), 'true', 'with an order, the list opens in order');
     assert.deepEqual(await rows(), ['label:first', 'label:main', 'eq:(1)']);
     assert.equal(await page.textContent('.tg-pins-row[data-key="label:main"] .tg-pins-memo'), 'start the talk here');
-    assert.deepEqual(await page.$$eval('[data-pins-set]', (b) => b.map((x) => x.dataset.pinsSet)), ['For the talk', 'Short']);
-    await page.click('[data-pins-setdel="Short"]');
-    assert.deepEqual(await page.$$eval('[data-pins-set]', (b) => b.map((x) => x.dataset.pinsSet)), ['For the talk']);
+    // Unpin from the … menu
+    await menu('eq:(1)');
+    await page.click('.side-pins [data-pins-unpin="eq:(1)"]');
+    assert.deepEqual(await rows(), ['label:first', 'label:main']);
     const stored = await page.evaluate(() => Object.keys(localStorage).map((k) => localStorage.getItem(k)).join('\n'));
     assert.match(stored, /"note":\{[^]*"n":"start the talk here"/);
     assert.deepEqual(errors, []);
@@ -153,7 +129,7 @@ test('pin sets, a reading order and notes in the Pinned list, and the study shee
   }
 });
 
-test('capture a pin into another set, resume a draft, and read and collect selected pins', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+test('themed pin sets: one pin in several sets, a set opens without changing My pins, read a set, Pinned · Add note · Add to set… · Undo', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
@@ -163,93 +139,87 @@ test('capture a pin into another set, resume a draft, and read and collect selec
     await serve(page);
     await page.goto('http://texglass.test/index.html');
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
-    const source = DOC.replace('Last.', 'By Lemma~\\ref{second}.');
-    await page.setInputFiles('#file-input', { name: 'study.tex', mimeType: 'text/x-tex', buffer: Buffer.from(source) });
+    await page.setInputFiles('#file-input', { name: 'study.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 3);
     const theorem = (key) => page.locator(`#preview .theorem[data-label="${key}"]`);
-    for (const el of [theorem('first'), theorem('main'), page.locator('#preview .math-display').first()]) {
-      await el.hover();
-      await el.locator('.tg-pin-btn').evaluate((pin) => pin.click());
-    }
-    await openPins(page);
+    const pin = async (el) => { await el.hover(); await el.locator('.tg-pin-btn').first().evaluate((b) => b.click()); };
     const panel = page.locator('.side-pins');
-    const row = (key) => panel.locator(`.tg-pins-row[data-key="${key}"]`);
-    const act = (name) => panel.locator(`[data-pins-act="${name}"]`);
-    const set = (name) => panel.locator(`[data-pins-set="${name}"]`);
-    const keys = (selector = '.tg-pins-row') => panel.locator(selector).evaluateAll((rows) => rows.map((r) => r.dataset.key));
+    const toast = page.locator('.tg-pin-toast');
+    const keys = () => panel.locator('.tg-pins-row').evaluateAll((rows) => rows.map((r) => r.dataset.key));
     const badge = () => page.locator('#pins .tg-pins-badge').textContent();
+    const newSetFrom = async (select, name) => {
+      await select.focus();
+      await select.selectOption({ label: 'New set…' });
+      const input = select.locator('xpath=ancestor::*[contains(@class,"tg-set-choice")]').getByLabel('Set name');
+      await input.fill(name);
+      await input.press('Enter');
+    };
 
-    await saveAllPins(panel, 'Talk');
-    await panel.locator('[data-pins-view="order"]').click();
-    await row('label:main').locator('[data-pins-drag]').press('ArrowUp');
-    await row('label:main').locator('[data-pins-drag]').press('ArrowUp');
-    await row('eq:(1)').locator('[data-pins-unpin]').click();
-    await row('label:main').locator('[data-pins-go]').click();
-    const rowDestination = row('label:main').getByLabel('Add to set…');
-    await rowDestination.focus();
-    await rowDestination.selectOption({ label: 'New set…' });
-    await row('label:main').getByLabel('Set name').fill('Referee');
-    await row('label:main').getByLabel('Set name').press('Enter');
-    assert.deepEqual(await keys(), ['label:main', 'label:first']);
-    await set('Referee').click();
-    assert.equal(await badge(), '1');
+    // pin: Pinned · Add note · Add to set… · Undo, at once
+    await pin(theorem('first'));
+    await toast.waitFor();
+    assert.match(await toast.textContent(), /Pinned Lemma 1\.1/);
+    await toast.getByRole('button', { name: 'Add note' }).click();
+    await toast.getByRole('textbox').fill('Use this bound in my proof');
+    await toast.getByRole('textbox').press('Enter');
+    assert.match(await toast.textContent(), /Note saved/);
+    await page.keyboard.press('Escape');
+    await pin(theorem('main'));
+    await newSetFrom(toast.getByLabel('Add to set…'), 'Exam revision');
+    assert.match(await toast.textContent(), /Added to “Exam revision”/);
+    // Undo takes the pin away, and out of the set it was just added to
+    await pin(theorem('second'));
+    await toast.getByLabel('Add to set…').focus();
+    await toast.getByLabel('Add to set…').selectOption({ label: 'Exam revision' });
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await badge(), '2');
+    assert.equal(await toast.isVisible(), false);
 
-    await theorem('main').locator('a.ref').first().hover();
-    const previewDestination = page.locator('#ref-popover').getByLabel('Add to set…');
-    await previewDestination.waitFor();
-    await previewDestination.focus();
-    const destinations = () => previewDestination.locator('option').allTextContents();
-    assert.equal((await destinations())[1], 'Referee');
-    await previewDestination.selectOption({ label: 'Talk' });
-    assert.equal(await badge(), '1', 'the reader stays with the current set');
-    await previewDestination.blur();
-    await previewDestination.focus();
-    assert.equal((await destinations())[1], 'Talk');
-    await set('Talk').click();
-    assert.deepEqual(await keys(), ['label:main', 'label:first', 'label:second']);
-    assert.match(await set('Talk').textContent(), /Draft/);
-    await page.keyboard.press('j');
-    assert.equal(await theorem('first').evaluate((el) => el.classList.contains('flash')), true);
-    await act('update').click();
-    assert.doesNotMatch(await set('Talk').textContent(), /Draft/);
+    await openPins(page);
+    assert.match(await panel.locator('.tg-pins-row[data-key="label:first"] .tg-pins-memo').textContent(), /Use this bound in my proof/);
+    // the lemma in two themes, from its … menu
+    await panel.locator('[data-pins-more="label:first"]').click();
+    await newSetFrom(panel.locator('.tg-pins-rowmenu').getByLabel('Add to set…'), 'Proof techniques');
+    assert.match(await panel.locator('.tg-pins-rowmenu').textContent(), /Added to “Proof techniques”/);
+    await panel.locator('.tg-pins-rowmenu').getByLabel('Add to set…').focus();
+    await panel.locator('.tg-pins-rowmenu').getByLabel('Add to set…').selectOption({ label: 'Exam revision' });
+    assert.match(await panel.locator('.tg-pins-rowmenu .tg-pins-in').textContent(), /In Proof techniques, Exam revision|In Exam revision, Proof techniques/);
 
-    await row('label:first').locator('.tg-pins-pen').click();
-    await row('label:first').locator('.tg-pins-memo-in').fill('Talk rehearsal');
-    await row('label:first').locator('.tg-pins-memo-in').press('Enter');
-    const search = panel.getByRole('searchbox', { name: 'Search pins' });
-    await search.fill('rehearsal');
-    assert.deepEqual(await keys('.tg-pins-row:not([hidden])'), ['label:first']);
-    await act('select-matching').click();
-    await search.fill('Theorem 1.3');
-    assert.deepEqual(await keys('.tg-pins-row:not([hidden])'), ['label:main']);
-    await act('select-matching').click();
-    const destination = panel.getByRole('combobox', { name: 'Add to…', exact: true });
-    await destination.focus();
-    assert.deepEqual(await destination.locator('optgroup').evaluateAll((groups) => groups.map((group) => group.label)), ['Pin sets', 'Collections']);
-    await destination.selectOption({ label: 'Referee' });
-    assert.equal(await set('Referee').locator('.tg-sets-size').textContent(), '2');
-    await destination.selectOption({ label: 'New collection…' });
-    const collectionName = panel.getByRole('textbox', { name: 'Collection name' });
-    await collectionName.fill('Literature review');
-    await collectionName.press('Enter');
-    const collection = panel.locator('details[data-coll="Literature review"]');
-    assert.match(await collection.locator('summary').textContent(), /2 from 1 paper/);
-    assert.match(await collection.textContent(), /Talk rehearsal/);
-    await act('unpin-selected').click();
-    assert.deepEqual(await keys(), ['label:second']);
-    await act('revert').click();
-    await search.fill('');
-
-    await act('show').click();
-    const bar = page.locator('.pick-bar');
-    const read = bar.getByRole('button', { name: 'Read in this order' });
-    const top = (el) => el.evaluate((x) => x.getBoundingClientRect().top);
-    assert.ok(await top(theorem('first')) < await top(theorem('main')));
-    await read.click();
-    assert.ok(await top(theorem('main')) < await top(theorem('first')));
-    assert.ok(await top(theorem('first')) < await top(theorem('second')));
-    await read.click();
-    assert.ok(await top(theorem('first')) < await top(theorem('main')));
-    await bar.locator('[data-act="done"]').click();
+    // Pin sets: the themes; open one: My pins stay as they are, the set is named, a way back
+    await panel.locator('.tg-pins-top [data-pins-page="sets"]').click();
+    assert.deepEqual(await panel.locator('[data-pins-open]').evaluateAll((b) => b.map((x) => x.dataset.pinsOpen)), ['Exam revision', 'Proof techniques']);
+    assert.match(await panel.locator('[data-pins-open="Exam revision"]').textContent(), /2/);
+    await panel.locator('[data-pins-open="Exam revision"]').click();
+    assert.equal(await panel.locator('.tg-pins-settitle').textContent(), 'Exam revision');
+    assert.deepEqual(await keys(), ['label:main', 'label:first'], 'in the order they were added');
+    assert.equal(await badge(), '2', 'opening a set leaves My pins alone');
+    // the note is the pin's own, in every set
+    assert.match(await panel.locator('.tg-pins-row[data-key="label:first"] .tg-pins-memo').textContent(), /Use this bound/);
+    // Read pinned items: only the set's items, then Done
+    await panel.locator('[data-pins-act="read-set"]').click();
+    await page.waitForSelector('#preview.pick-view');
+    assert.match(await page.locator('.pick-bar').textContent(), /Exam revision: 2 items/);
+    assert.equal(await theorem('second').isVisible(), false);
+    await page.locator('.pick-bar [data-act="done"]').click();
+    assert.equal(await theorem('second').isVisible(), true);
+    // Remove from this set: the pin stays pinned
+    await panel.locator('[data-pins-more="label:main"]').click();
+    await panel.locator('[data-pins-remove="label:main"]').click();
+    assert.deepEqual(await keys(), ['label:first']);
+    assert.equal(await badge(), '2');
+    // back to My pins
+    await panel.getByRole('button', { name: 'Back to My pins' }).click();
+    assert.deepEqual(await keys(), ['label:first', 'label:main']);
+    // a new, empty set; delete it again (its pins stay)
+    await panel.locator('.tg-pins-top [data-pins-page="sets"]').click();
+    await panel.locator('[data-pins-act="new"]').click();
+    await panel.locator('[data-pins-newname]').fill('Later');
+    await panel.locator('[data-pins-newname]').press('Enter');
+    assert.equal(await panel.locator('.tg-pins-settitle').textContent(), 'Later');
+    await panel.locator('[data-pins-act="delete"]').click();
+    await panel.locator('[data-pins-act="delete-ok"]').click();
+    assert.deepEqual(await panel.locator('[data-pins-open]').evaluateAll((b) => b.map((x) => x.dataset.pinsOpen)), ['Exam revision', 'Proof techniques']);
+    assert.equal(await badge(), '2');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -286,7 +256,8 @@ test('a direct dependency view expands one branch and saves the visible subset',
     await bar.getByRole('menuitem', { name: 'Save as pin set' }).click();
     await bar.locator('[data-act="done"]').click();
     await openPins(page);
-    const set = page.locator('.side-pins [data-pins-set]').filter({ hasText: 'selected branches' });
+    await page.click('.side-pins .tg-pins-top [data-pins-page="sets"]');
+    const set = page.locator('.side-pins [data-pins-open]').filter({ hasText: 'selected branches' });
     await set.click();
     assert.deepEqual(await page.locator('.side-pins .tg-pins-row').evaluateAll((rows) => rows.map((r) => r.dataset.key).sort()), ['label:main', 'label:second']);
     assert.deepEqual(errors, []);

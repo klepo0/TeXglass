@@ -9,7 +9,7 @@
  * whoever gets it can open it.
  *
  * The view on screen rides along too, as &view=…, so that whoever opens the
- * link sees the same thing: "Show only these" with the pinned results,
+ * link sees the same thing: "Read pinned items" with the pinned results,
  * equations, figures and text (and the proofs opened in it), "What does this
  * use?" (or what uses it) with or without "Hide the rest", or a search by use.
  * The view is a small object (see encodeView), written as JSON, squeezed with
@@ -56,7 +56,7 @@
   // --- the view, in a link --------------------------------------------------------
   //
   // A view: { m: 'p' | 'u' | 's', ... }
-  //   'p' Show only these: p: [[key, d]] the map's pins (d: 'self', 'uses',
+  //   'p' Read pinned items: p: [[key, d]] the map's pins (d: 'self', 'uses',
   //       'usedBy', 'both'), t: [{ q, a, b }] pinned text (quote, before, after),
   //       o: [key] results whose proof was opened,
   //       r: [ref] the reading order, n: { ref: note } one-line notes, s: the pin set's name
