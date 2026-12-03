@@ -2590,9 +2590,14 @@
     const saved = !!(paper && libraryHere.has(paper.key));
     tb.setAttribute('aria-pressed', String(saved));
     tb.disabled = !paper;
-    tb.title = saved
-      ? 'This paper is kept on this device and opens with no connection. Click to remove the offline copy'
-      : 'Keep this paper on this device, figures and all, to read it with no connection';
+    // Papers from a private repository have no paper record (openNotes): nothing
+    // about them is kept, so Bookmark and Save offline say why they are off.
+    const isPrivate = !!opened.gh?.private;
+    tb.title = isPrivate
+      ? 'Papers from a private repository stay in this tab and are not saved offline'
+      : saved
+        ? 'This paper is kept on this device and opens with no connection. Click to remove the offline copy'
+        : 'Keep this paper on this device, figures and all, to read it with no connection';
     tb.setAttribute('aria-label', saved ? 'Saved offline' : 'Save offline');
     tb.querySelector('.tb-label').textContent = saved ? 'Saved offline' : 'Save offline';
     const bm = $('bookmark');
@@ -2600,7 +2605,9 @@
     if (bm) {
       bm.setAttribute('aria-pressed', String(marked));
       bm.disabled = !paper;
-      bm.title = marked
+      bm.title = isPrivate
+        ? 'Papers from a private repository are not bookmarked, so their names stay out of your synced list'
+        : marked
         ? 'Bookmarked: click to edit its tags or remove the bookmark'
         : 'Bookmark this paper: it goes on your list (synced with your notes), with tags if you like';
       bm.setAttribute('aria-label', marked ? 'Bookmarked' : 'Bookmark');
@@ -3246,7 +3253,9 @@
     btn.disabled = !can;
     btn.title = can
       ? 'Share a link that opens this paper in TeXglass, at the section you are reading'
-      : 'Only papers from arXiv or GitHub can be shared as a link';
+      : opened.gh?.private
+        ? 'Papers from a private repository are not shared as a link'
+        : 'Only papers from arXiv or GitHub can be shared as a link';
   }
 
   // The view on screen goes in the link too (src/share.js): Show only these with

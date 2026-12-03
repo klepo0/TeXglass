@@ -925,8 +925,11 @@ install; after the first visit it opens and renders offline.
     scopes each token to one account or organization. To switch owners,
     disconnect and connect with a token for the other owner. TeXglass fetches
     the project directly from GitHub and keeps the token and private source
-    in the current tab. Private papers use the web viewer’s reading tools
-    with automatic restore, offline saving and notes sync disabled;
+    in the current tab. Private papers keep the reading tools (contents,
+    notation, map, pins for the tab), but nothing about them is stored or
+    passed on: no automatic restore, no Share link, no Bookmark or Save
+    offline, and no highlights, notes or askAI, which belong to the notes
+    that sync;
   - or pick from this computer: **a .tex file**, **its folder**, or **a .zip
     or .tar.gz** of it (also `.tar`, `.tgz`, or a single gzipped `.tex`, such
     as arXiv's source download or Overleaf's *Download as source*). An archive

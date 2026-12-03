@@ -27,7 +27,7 @@ test('browse a private repository and open an included chapter from a pinned com
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const page = await browser.newPage({ viewport: { width: 1100, height: 844 }, serviceWorkers: 'block' });
     await serve(page);
     const token = 'github_pat_mock_private_browse';
     const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
@@ -84,6 +84,14 @@ test('browse a private repository and open an included chapter from a pinned com
     assert.equal(publicRaw, 0);
     assert.deepEqual(files.map(([path]) => path).sort(), ['drafts/chapter 1.tex', 'drafts/figure.png', 'drafts/paper.bbl', 'drafts/paper.tex']);
     assert.ok(files.every(([, commit, accept]) => commit === 'review-commit' && accept === 'application/vnd.github.raw+json'));
+    // nothing that keeps or passes on the paper: no share link, no bookmark, no offline copy
+    for (const id of ['share', 'bookmark', 'save-offline']) {
+      const b = page.locator('#' + id);
+      if (await b.count()) {
+        assert.equal(await b.isDisabled(), true, id + ' is off for a private paper');
+        assert.match(await b.getAttribute('title'), /private repository/);
+      }
+    }
     const persisted = await page.evaluate(() => JSON.stringify(localStorage));
     for (const secret of [token, 'private-notes', 'A private paragraph.']) assert.ok(!persisted.includes(secret));
     await page.click('#open');
