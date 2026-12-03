@@ -1563,6 +1563,39 @@ test('the picture environment: lines, circles and text placed with \\put, sized 
   assert.ok(Math.abs(m.bbox[2] - 40 / 28.4528) < 0.01 && Math.abs(m.bbox[3] - 20 / 28.4528) < 0.01, JSON.stringify(m.bbox));
 });
 
+test('the picture environment: coordinates and sizes written as dimensions (2cm, 0.5\\linewidth)', () => {
+  const model = (html) => JSON.parse(/data-tikz="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+  // a made-up figure with labels, all in centimetres, as LaTeX has allowed since 2020
+  const { html } = plain(String.raw`\begin{picture}(8cm,3cm)\put(0cm,-0.1cm){\includegraphics[width=8cm,height=3cm]{plot.pdf}}\put(2.5cm,3.2cm){$a$}\put(1cm,0cm){\line(1,0){2cm}}\end{picture}`);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const m = model(html);
+  // 8cm × 3cm (the label sits a little above), not 8pt × 3pt
+  assert.ok(Math.abs(m.bbox[2] - m.bbox[0] - 8) < 0.05, JSON.stringify(m.bbox));
+  assert.ok(m.bbox[3] - m.bbox[1] > 3, JSON.stringify(m.bbox));
+  const line = m.paths.find((p) => p.segs && p.segs.length);
+  assert.ok(line, 'the line is drawn');
+  // \linewidth and \unitlength multiples
+  const w = model(plain(String.raw`\setlength{\unitlength}{0.01\linewidth}\begin{picture}(100,10)\put(0,0){\line(1,0){100}}\end{picture}`).html);
+  assert.ok(Math.abs((w.bbox[2] - w.bbox[0]) * 28.4528 - 345) < 1, JSON.stringify(w.bbox));
+});
+
+test('the picture environment: a size it cannot read gives a render warning', () => {
+  const { html } = plain(String.raw`\begin{picture}(\mywidth,2cm)\put(0,0){\line(1,0){20}}\end{picture}`);
+  assert.match(html, /class="tikz-note">This picture may be drawn at the wrong size[^<]*\\mywidth/);
+  const odd = plain(String.raw`\setlength{\unitlength}{\figunit}\begin{picture}(20,10)\put(0,0){\line(1,0){20}}\end{picture}`).html;
+  assert.match(odd, /tikz-note[^<]*\\figunit/);
+});
+
+test('\\multirow spans rows in a table and leaves no stray width', () => {
+  const { html } = plain(String.raw`\begin{tabular}{|c|c|}\hline \multirow{2}{80pt}{left} & a \\ \cline{2-2} & b \\ \hline c & d \\ \hline\end{tabular}`);
+  assert.match(html, /<td rowspan="2"[^>]*>left<\/td>/);
+  assert.doesNotMatch(html, /80pt/);
+  const rows = html.split('<tr>').slice(1);
+  assert.equal((rows[1].match(/<td/g) || []).length, 1, 'the covered cell is left out');
+  assert.equal((rows[2].match(/<td/g) || []).length, 2);
+  assert.doesNotMatch(plain(String.raw`Text \multirow{3}*{word} here.`).html, /\*|3/);
+});
+
 test('\\count and \\loop … \\repeat in formulas repeat their body', () => {
   const html = realMath(String.raw`$\count1=0 \loop\ifnum\count1<3 x\advance\count1 by 1 \repeat$`).html;
   assert.ok(visible(html).includes(visible(handMath('xxx'))), html);

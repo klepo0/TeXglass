@@ -2486,16 +2486,44 @@
 
   // --- LaTeX's picture environment ------------------------------------------------
 
+  // \textwidth and friends in a picture: an article's column, as the diagrams use
+  const COLUMN_PT = 345;
+
+  /**
+   * A picture coordinate or length in points, or null when it cannot be read:
+   * a plain number (that many `unit`s), a dimension (2cm, -.5mm, 3pt) or a
+   * multiple of \unitlength, \textwidth, \linewidth, \columnwidth or \hsize.
+   */
+  function picLength(str, unit) {
+    const t = String(str).trim();
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(t)) return parseFloat(t) * unit;
+    const m = /^([+-]?(?:\d+\.?\d*|\.\d+)?)\s*(?:([a-z]{2})|\\(unitlength|textwidth|linewidth|columnwidth|hsize))$/.exec(t);
+    if (!m || (m[2] && !PT[m[2]])) return null;
+    const k = m[1] === '' || m[1] === '+' ? 1 : m[1] === '-' ? -1 : parseFloat(m[1]);
+    return k * (m[2] ? PT[m[2]] : m[3] === 'unitlength' ? unit : COLUMN_PT);
+  }
+
   /**
    * A LaTeX picture (\begin{picture}(w,h)(x0,y0) … \end{picture}) written as a
    * TikZ picture in points: \put and \multiput place their content with its
    * lower left corner (its baseline) at the point; \line, \vector, \circle,
    * \oval, \qbezier, \framebox, \makebox and \dashbox are drawn. `unit` is
    * \unitlength in points; \setlength{\unitlength}{…} inside changes it.
+   * Coordinates and lengths may also be dimensions, as LaTeX allows since
+   * 2020 (\put(2cm,-1mm){…}, \begin{picture}(0.8\linewidth,3cm)). Those it
+   * cannot read are listed in `unread`, if given, and taken as plain numbers.
    */
-  function pictureToTikz(body, unit) {
+  function pictureToTikz(body, unit, unread) {
     let u = unit > 0 ? unit : 1;
     const out = [];
+    const labels = []; // where text is put, so cutting a figure to size keeps it
+    // a coordinate or length in units of \unitlength
+    const len = (t) => {
+      const v = picLength(t, u);
+      if (v !== null) return v / u;
+      if (unread && String(t).trim()) unread.push(String(t).trim());
+      return parseFloat(t);
+    };
     let thick = false;
     const lw = () => (thick ? 'line width=0.8pt' : 'line width=0.4pt');
     const n = (x) => round(x);
@@ -2505,7 +2533,7 @@
       if (s[i] !== '(') return null;
       const e = s.indexOf(')', i);
       if (e < 0) return null;
-      const [a, b] = s.slice(i + 1, e).split(',').map((x) => parseFloat(x));
+      const [a, b] = s.slice(i + 1, e).split(',').map(len);
       if (!isFinite(a) || !isFinite(b)) return null;
       return [a, b, e + 1];
     };
@@ -2553,13 +2581,13 @@
           const d = pair(s, j);
           if (!d) break;
           const [l, e] = group(s, d[2]);
-          const [dx, dy] = along(d[0], d[1], parseFloat(l) * u);
+          const [dx, dy] = along(d[0], d[1], len(l) * u);
           out.push(`\\draw[${lw()}${name === 'vector' ? ',->' : ''}] (${n(x)},${n(y)}) -- (${n(x + dx)},${n(y + dy)});`);
           i = e; drew = true; continue;
         }
         if (name === 'circle') {
           const [d, e] = group(s, j);
-          const r = (parseFloat(d) * u) / 2;
+          const r = (len(d) * u) / 2;
           out.push(`\\${m[2] ? 'fill' : 'draw'}[${lw()}] (${n(x)},${n(y)}) circle (${n(r)});`);
           i = e; drew = true; continue;
         }
@@ -2605,7 +2633,11 @@
         if (text) {
           if (/\\(?:put|multiput|qbezier|bezier)(?![A-Za-z])/.test(text)) run(text, x, y);
           // a figure takes no room of its own: the picture's size is what LaTeX lays out
-          else out.push(`\\node[inner sep=0pt,anchor=base west${/\\includegraphics/.test(text) ? ',overlay' : ''}] at (${n(x)},${n(y)}) {${text}};`);
+          else {
+            const figure = /\\includegraphics/.test(text);
+            if (!figure) labels.push([x, y]);
+            out.push(`\\node[inner sep=0pt,anchor=base west${figure ? ',overlay' : ''}] at (${n(x)},${n(y)}) {${text}};`);
+          }
         }
       }
     };
@@ -2659,10 +2691,11 @@
           case 'linethickness': i = group(s, j)[1]; break;
           case 'setlength': {
             const [what, e1] = group(s, j);
-            const [len, e2] = group(s, e1);
+            const [size, e2] = group(s, e1);
             if (/^\s*\\unitlength\s*$/.test(what)) {
-              const pt = toEm(len, 'pt');
-              if (pt) u = pt * 10;
+              const pt = picLength(size, u);
+              if (pt) u = pt;
+              else if (unread) unread.push(size.trim());
             }
             i = e2;
             break;
@@ -2688,9 +2721,17 @@
     // a figure placed in the picture may be a whole page with the drawing in its
     // corner (TeX lets the rest hang out unseen): the picture is cut to its size,
     // with a little room for labels at the edges
+    // with a little room for labels at the edges, and labels put outside it kept
+    // (a tenth of its size: a figure a little wider than the picture still shows whole)
     const m = 6;
+    const mf = Math.max(m, 0.1 * Math.max(w, h) * unit0);
+    let [cx0, cy0, cx1, cy1] = [x0 * unit0 - mf, y0 * unit0 - mf, (x0 + w) * unit0 + mf, (y0 + h) * unit0 + mf];
+    for (const [lx, ly] of labels) {
+      cx0 = Math.min(cx0, lx - m); cy0 = Math.min(cy0, ly - m);
+      cx1 = Math.max(cx1, lx + 4 * m); cy1 = Math.max(cy1, ly + 2 * m);
+    }
     const clip = size && w > 0 && h > 0 && /\\includegraphics/.test(body)
-      ? `\\clip (${n(x0 * unit0 - m)},${n(y0 * unit0 - m)}) rectangle (${n((x0 + w) * unit0 + m)},${n((y0 + h) * unit0 + m)});` : '';
+      ? `\\clip (${n(cx0)},${n(cy0)}) rectangle (${n(cx1)},${n(cy1)});` : '';
     return `[x=1pt,y=1pt]${size ? box0 : ''}${clip}${out.join('\n')}`;
   }
 
@@ -2754,6 +2795,7 @@
     },
     tikzpicture,
     pictureToTikz,
+    picLength,
     _: { evaluate, expandList, matchGroup, skipWs, splitTop, keyVal, unbrace, toEm, color, isColor, arrowSpec, applyArrowStyle, esc, round, POS },
   };
 });

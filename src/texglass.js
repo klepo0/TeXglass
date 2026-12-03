@@ -53,6 +53,24 @@
       ? html.replace(/^<(span|div)\b/, (m) => `${m} data-tg-source="${escapeHtml(`\\begin{${env}}${body}\\end{${env}}`)}"`)
       : html;
 
+  /**
+   * The arguments of \multirow{rows}[struts]{width}[fixup]{text} (the multirow
+   * package), read from i (just after the name): the rows, the text and where
+   * it ends, or null. A negative count (rows above) is drawn as one row.
+   */
+  function multirowArgs(src, i) {
+    const n = readArg(src, i);
+    if (!/^\s*-?\d+\s*$/.test(n.content)) return null;
+    let j = n.end;
+    const o1 = readOpt(src, j);
+    if (o1) j = o1.end;
+    j = readArg(src, j).end; // the width
+    const o2 = readOpt(src, j);
+    if (o2) j = o2.end;
+    const text = readArg(src, j);
+    return { rows: Math.max(1, parseInt(n.content, 10)), text: text.content, end: text.end };
+  }
+
   const escapeHtml = (s) =>
     String(s)
       .replace(/&/g, '&amp;')
@@ -3657,6 +3675,12 @@
         }
       }
 
+      if (name === 'multirow' && !this.macros.multirow) {
+        // \multirow away from the start of a table cell: its text only
+        const mr = multirowArgs(src, i);
+        if (mr) return res(this.flow(mr.text, true), mr.end);
+      }
+
       // Unknown command: drop the name, show its arguments.
       let j = readStar(src, i).end;
       let html = '';
@@ -4263,11 +4287,14 @@
       if (name === 'array' && !mathCells) {
         return this.displayMath('displaymath', `\\begin{array}{${spec.content}}${body.slice(spec.end)}\\end{array}`);
       }
+      // \multirow{n}{width}{text}: rows still covered by a cell above, by column
+      const down = [];
       const trs = rows.map((r) => {
         const cells = splitTop(r, cellSep);
         let col = 0;
         const tds = cells.map((cell) => {
           let span = 1;
+          let rows = 1;
           let align = aligns[col] || 'left';
           let text = cell.trim();
           const mc = /^\\multicolumn\s*\{(\d+)\}\s*\{([^}]*)\}/.exec(text);
@@ -4276,10 +4303,25 @@
             align = /c/.test(mc[2]) ? 'center' : /r/.test(mc[2]) ? 'right' : 'left';
             text = readArg(text, mc[0].length).content;
           }
+          const mr = /^\\multirow(?![A-Za-z@])/.test(text) && !this.macros.multirow && multirowArgs(text, 9);
+          if (mr) {
+            rows = mr.rows;
+            text = (mr.text + text.slice(mr.end)).trim();
+          }
+          const at = col;
           col += span;
+          // an empty cell under a \multirow is part of it
+          if (down[at] > 0) {
+            down[at]--;
+            if (!text) return '';
+          }
+          if (rows > 1) down[at] = rows - 1;
           const html = mathCells && !/\\begin\s*\{minipage\}/.test(text) ? this.inlineMath(text) : this.flow(text, true);
-          return `<td${span > 1 ? ` colspan="${span}"` : ''} style="text-align:${align}">${html}</td>`;
+          const attrs = (span > 1 ? ` colspan="${span}"` : '') + (rows > 1 ? ` rowspan="${rows}"` : '');
+          return `<td${attrs} style="text-align:${align}${rows > 1 ? ';vertical-align:middle' : ''}">${html}</td>`;
         });
+        // columns of this row that the row left out are still covered below
+        for (let c = col; c < down.length; c++) if (down[c] > 0) down[c]--;
         return `<tr>${tds.join('')}</tr>`;
       });
       return `<div class="table-wrap"><table class="tabular"><tbody>${trs.join('')}</tbody></table></div>`;
@@ -4665,12 +4707,20 @@
     picture(body, unit) {
       const T = tikz();
       if (!T || !T.pictureToTikz) return '<span class="graphic-placeholder">[picture diagram]</span>';
-      const toPt = (len) => {
-        const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*(pt|mm|cm|in|bp|pc|em|ex)\s*$/.exec(len || '');
-        if (!m) return 1;
-        return parseFloat(m[1]) * { pt: 1, mm: 2.84528, cm: 28.4528, in: 72.27, bp: 1.00375, pc: 12, em: 10, ex: 4.3 }[m[2]];
-      };
-      return this.tikzpicture(T.pictureToTikz(body, toPt(unit || this.unitlength)));
+      // coordinates and lengths it cannot read would put things in the wrong place
+      // or squash a figure to a few points, so the picture says so
+      const unread = [];
+      const given = unit || this.unitlength;
+      let pt = given ? T.picLength(given, 1) : 1;
+      if (!(pt > 0)) {
+        unread.push(String(given).trim());
+        pt = 1;
+      }
+      const html = this.tikzpicture(T.pictureToTikz(body, pt, unread));
+      if (!unread.length || /tikz-note/.test(html)) return html;
+      const list = [...new Set(unread)].slice(0, 3).map((t) => escapeHtml(t)).join(', ');
+      const note = `<span class="tikz-note">This picture may be drawn at the wrong size: TeXglass could not read ${list}.</span>`;
+      return html.replace(/<\/(span|div)>$/, (m) => note + m);
     }
 
     tikzpicture(body) {
