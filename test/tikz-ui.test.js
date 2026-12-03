@@ -68,3 +68,38 @@ test('tikz pictures: \\clip, patterns, pictures under the drawing, and wide pict
     await browser.close();
   }
 });
+
+test('picture: a figure put a little below the picture keeps its bottom edge', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    // as in \put(0cm,-0.1cm){…} under a picture as tall as the figure
+    const { html } = TeXglass.render(String.raw`\begin{document}
+\begin{picture}(6cm,1.5cm)
+\put(0cm,-0.3cm){\includegraphics[width=6cm,height=1.5cm]{a.png}}
+\put(2cm,0.5cm){label}
+\end{picture}
+\end{document}`, { renderMath: (s) => s, resolveImage: () => PNG });
+    const page = await browser.newPage({ viewport: { width: 600, height: 800 } });
+    await page.setContent(`<style>${fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8')}</style><article id="doc" style="width:500px">${html}</article>`);
+    await page.addScriptTag({ path: path.join(ROOT, 'src/diagrams.js') });
+    await page.waitForFunction(() => document.querySelectorAll('.tikz-svg').length === 1);
+    const r = await page.evaluate(() => new Promise((done) => setTimeout(() => {
+      const img = document.querySelector('.tikz-wrap img');
+      const i = img.getBoundingClientRect();
+      // the lowest edge still painted: inside every box that cuts what overflows it
+      let bottom = i.bottom;
+      for (let e = img.parentElement; e && e.id !== 'doc'; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.overflow !== 'visible' || s.overflowY !== 'visible') bottom = Math.min(bottom, e.getBoundingClientRect().bottom);
+        const inset = /^inset\(([-\d.]+)px ([-\d.]+)px ([-\d.]+)px/.exec(e.style.clipPath || '');
+        if (inset) bottom = Math.min(bottom, e.getBoundingClientRect().bottom - parseFloat(inset[3]));
+      }
+      done({ img: i.bottom, shown: bottom, h: i.height });
+    }, 300)));
+    assert.ok(r.h > 10, `the figure is drawn (${r.h}px tall)`);
+    assert.ok(r.shown >= r.img - 1, `the bottom edge shows: figure ends at ${r.img}, painted to ${r.shown}`);
+  } finally {
+    await browser.close();
+  }
+});

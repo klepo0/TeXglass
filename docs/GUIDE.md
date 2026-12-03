@@ -154,8 +154,11 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   tooltip says which it will do. Folds are remembered.
 - **Diagrams** are drawn, including `tikz-cd`, `xymatrix`, grids with labelled
   arrows from `diagrams.sty`, TikZ pictures (with shadings and snake, zigzag or
-  coil decorations) and LaTeX's own `picture` environment. Pictures wider than
-  the column shrink to fit. `.eps` figures are drawn too, also ones with
+  coil decorations) and LaTeX's own `picture` environment, also with
+  coordinates in `cm`, `mm` or `\linewidth` (`\put(2cm,1cm){…}`). A picture
+  whose sizes TeXglass can't read says so under it and in the render
+  warnings, instead of being drawn squashed. Pictures wider than
+  the column shrink to fit. Tables span `\multirow` cells down their rows. `.eps` figures are drawn too, also ones with
   compressed or masked images.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line (`\todo[inline]` stays in the line).
