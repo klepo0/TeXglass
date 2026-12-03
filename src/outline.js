@@ -1,0 +1,271 @@
+/* Slide outlines in the web viewer. Drafts keep references to paper notes and
+ * pins; downloading Markdown makes a snapshot. No writes to notes or sets. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TeXglassOutline = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const line = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const http = (s) => /^https?:\/\/[^\s<>]+$/i.test(s || '') ? s : '';
+  const blank = () => ({ title: '', text: '', speaker: '', refs: [] });
+  // Keep inequality signs usable in TeX without emitting raw HTML in Markdown.
+  const formulaPattern = () => /(^|[^\\])(\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$)/g;
+  function clean(s) {
+    const text = String(s || '');
+    const literal = (part) => part.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+    let result = '', at = 0;
+    for (const m of text.matchAll(formulaPattern())) {
+      const start = m.index + m[1].length;
+      result += literal(text.slice(at, start)) + m[2].replace(/[<>]/g, (c) => c === '<' ? '\\lt{}' : '\\gt{}');
+      at = start + m[2].length;
+    }
+    return (result + literal(text.slice(at))).replace(/^[ \t]*---+[ \t]*$/gm, '\\---');
+  }
+
+  function markdown(outline, resolve, includeSpeaker, paper) {
+    const source = (x) => {
+      const name = clean(line(x.citation || x.title)).replace(/[\[\]]/g, '\\$&');
+      return http(x.url) ? '[' + name + '](<' + x.url + '>)' : name;
+    };
+    const slides = outline.slides.map((slide, i) => {
+      const body = ['## ' + clean(line(slide.title) || 'Slide ' + (i + 1))];
+      if (slide.text.trim()) body.push(clean(slide.text));
+      const speakers = [];
+      if (slide.speaker.trim()) speakers.push(clean(slide.speaker));
+      for (const ref of slide.refs) {
+        if (ref.place === 'speaker' && !includeSpeaker) continue;
+        const x = resolve(ref.id);
+        const target = ref.place === 'speaker' ? speakers : body;
+        if (!x) { target.push('_[Source no longer available]_'); continue; }
+        const content = ref.memo ? x.memo : x.text;
+        if (content) target.push(clean(content) + '\n\nSource: ' + source(x));
+        else if (!ref.memo) target.push('Source: ' + source(x));
+      }
+      if (includeSpeaker && speakers.length) body.push('### Speaker notes\n\n' + speakers.join('\n\n'));
+      return body.join('\n\n');
+    });
+    return '# ' + clean(line(outline.title) || 'Untitled outline') + '\n\n' +
+      (paper ? 'Paper: ' + clean(line(paper)) + '\n\n' : '') + slides.join('\n\n---\n\n') + '\n';
+  }
+
+  function mathHtml(text, renderMath) {
+    const src = String(text || '');
+    const re = formulaPattern();
+    let html = '', at = 0;
+    for (const m of src.matchAll(re)) {
+      const start = m.index + m[1].length;
+      html += esc(src.slice(at, start));
+      try { html += renderMath ? renderMath(m[3] || m[4], !!m[3]) : esc(m[2]); }
+      catch (e) { html += esc(m[2]); }
+      at = start + m[2].length;
+    }
+    return html + esc(src.slice(at));
+  }
+
+  function attach(o) {
+    const doc = o.document;
+    const win = doc.defaultView;
+    const dialog = doc.createElement('dialog');
+    dialog.className = 'tg-outline';
+    dialog.setAttribute('aria-labelledby', 'tg-outline-heading');
+    doc.body.append(dialog);
+    let paper, drafts, selected, index, cached, opener, storageError, exportSpeaker = false;
+    const sessions = new Map();
+    const key = () => 'texglass:slide-outlines:' + paper.key;
+    const deck = () => drafts.find((d) => d.id === selected);
+    const slide = () => deck().slides[index];
+    const newId = () => win.crypto.randomUUID ? win.crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
+    function save() {
+      if (!paper) return;
+      sessions.set(paper.key, drafts);
+      if (!paper.localOnly) {
+        try { win.localStorage.setItem(key(), JSON.stringify(drafts)); storageError = false; }
+        catch (e) { storageError = true; }
+      }
+      const status = dialog.querySelector('[data-outline-status]');
+      if (status) status.textContent = storageError ? 'Could not save in this browser. Download your outline to keep it.' : '';
+    }
+    function read() {
+      if (sessions.has(paper.key)) return sessions.get(paper.key);
+      if (paper.localOnly) return [];
+      try {
+        const value = JSON.parse(win.localStorage.getItem(key()) || '[]');
+        return Array.isArray(value) ? value.filter((d) => d && d.id && Array.isArray(d.slides) && d.slides.length) : [];
+      } catch (e) { return []; }
+    }
+    function create(set) {
+      const initial = set ? o.setItems(set) : [];
+      const d = { id: newId(), set: set || '', title: set || 'Untitled outline', slides: initial.map((x) => ({
+        ...blank(), refs: [{ id: x.id, place: 'slide' }, ...(x.memo ? [{ id: x.id, place: 'speaker', memo: true }] : [])],
+      })) };
+      if (!d.slides.length) d.slides.push(blank());
+      drafts.push(d);
+      selected = d.id;
+      index = 0;
+      save();
+    }
+    function refreshSources() {
+      cached = new Map((o.paper()?.key === paper.key ? o.sources() : []).map((x) => [x.id, x]));
+    }
+    const resolve = (id) => cached.get(id);
+    const formText = (x) => esc(x);
+    const button = (act, label, extra = '') => '<button type="button" data-outline-act="' + act + '"' + extra + '>' + esc(label) + '</button>';
+    function refHtml(ref, i) {
+      const x = resolve(ref.id);
+      return '<li><div><strong>' + esc(x ? x.title : 'Source no longer available') + '</strong>' +
+        '<span class="tg-outline-placement">' + (ref.place === 'speaker' ? 'Speaker notes' : 'On slide') +
+        (ref.memo ? ' · Pin note' : '') + '</span>' +
+        (x && (ref.memo ? x.memo : x.text) ? '<p class="tg-outline-copy">' + mathHtml(ref.memo ? x.memo : x.text, o.renderMath) + '</p>' : '') +
+        (x && x.citation ? '<small>' + esc(x.citation) + '</small>' : '') + '</div>' +
+        '<div class="tg-outline-row">' +
+        (x && x.open ? button('source-jump', 'Go to source', ' data-index="' + i + '"') : '') +
+        button('flip', ref.place === 'speaker' ? 'Move to slide' : 'Move to speaker notes', ' data-index="' + i + '"') +
+        button('remove', 'Remove', ' data-index="' + i + '"') + '</div></li>';
+    }
+    function render(focus) {
+      const d = deck(), s = slide();
+      const opts = (values) => values.map((x) => '<option value="' + esc(x.id) + '">' + esc(line(x.title).slice(0, 120)) + '</option>').join('');
+      const pins = [...cached.values()].filter((x) => x.kind === 'pin');
+      const notes = [...cached.values()].filter((x) => x.kind === 'note');
+      dialog.innerHTML = '<header><h2 id="tg-outline-heading">Slide outline</h2>' + button('close', 'Close') + '</header>' +
+        '<div class="tg-outline-work">' +
+        '<nav aria-label="Slides"><div class="tg-outline-row">' + button('new', 'New blank outline') + '</div>' +
+        '<label>Outline<select data-outline-draft>' + drafts.map((x) => '<option value="' + esc(x.id) + '"' +
+          (x.id === selected ? ' selected' : '') + '>' + esc(line(x.title) || 'Untitled outline') + '</option>').join('') + '</select></label>' +
+        '<ol class="tg-outline-slides">' + d.slides.map((x, i) => '<li>' +
+          button('select-slide', (i + 1) + '. ' + (line(x.title) || (x.refs[0] && resolve(x.refs[0].id)?.title) || 'Untitled slide'),
+            ' data-index="' + i + '"' + (i === index ? ' aria-current="step"' : '')) + '</li>').join('') + '</ol>' +
+        '<div class="tg-outline-row">' + button('add-slide', '+ Blank slide') + '</div></nav>' +
+        '<section class="tg-outline-editor" aria-label="Edit slide">' +
+        '<label>Outline title<input data-outline-field="outline" value="' + formText(d.title) + '"></label>' +
+        '<label>Slide title<input data-outline-field="title" value="' + formText(s.title) + '"></label>' +
+        '<label>On-slide text<textarea data-outline-field="text" aria-label="On-slide text" rows="4" placeholder="Write your own explanation. Use $…$ for math.">' + formText(s.text) + '</textarea></label>' +
+        '<div class="tg-outline-preview tg-outline-copy" aria-label="On-slide text preview">' + mathHtml(s.text, o.renderMath) + '</div>' +
+        '<label>Speaker notes <small>Not included in downloads unless you choose to include them.</small>' +
+        '<textarea data-outline-field="speaker" aria-label="Speaker notes" rows="3" placeholder="What will you say about this slide?">' + formText(s.speaker) + '</textarea></label>' +
+        '<fieldset><legend>Referenced material</legend>' +
+        (s.refs.length ? '<ul class="tg-outline-sources">' + s.refs.map(refHtml).join('') + '</ul>' : '<p>No references on this slide.</p>') +
+        ((pins.length || notes.length) ? '<label>Source<select data-outline-source><option value="">Choose a pin or reading note</option>' +
+          (pins.length ? '<optgroup label="Pins and Pin sets">' + opts(pins) + '</optgroup>' : '') +
+          (notes.length ? '<optgroup label="Reading notes">' + opts(notes) + '</optgroup>' : '') + '</select></label>' +
+          '<div class="tg-outline-row">' + button('add-source', 'Add to slide') + button('add-speaker', 'Add to speaker notes') + '</div>' : '') +
+        '</fieldset><div class="tg-outline-row">' + button('up', 'Move slide up', index ? '' : ' disabled') +
+        button('down', 'Move slide down', index < d.slides.length - 1 ? '' : ' disabled') +
+        button('delete-slide', 'Delete slide', d.slides.length > 1 ? '' : ' disabled') + '</div></section></div>' +
+        '<footer><div class="tg-outline-row"><label class="tg-outline-check"><input type="checkbox" data-outline-export-speaker' +
+        (exportSpeaker ? ' checked' : '') + '> Include speaker notes in download</label>' +
+        button('download', 'Download Markdown') + button('delete-outline', 'Delete outline') + '</div><small>' +
+        (paper.localOnly ? 'Private paper: this outline stays in this session.' : 'Drafts are saved in this browser, not synced.') +
+        '</small><div data-outline-status role="status">' + (storageError ? 'Could not save in this browser. Download your outline to keep it.' : '') + '</div></footer>';
+      if (focus) dialog.querySelector(focus)?.focus();
+    }
+    function notify(msg) { dialog.querySelector('[data-outline-status]').textContent = msg; }
+    function handleInput(e) {
+      const k = e.target.dataset.outlineField;
+      if (!k) return;
+      if (k === 'outline') {
+        deck().title = e.target.value;
+        dialog.querySelector('select[data-outline-draft]').selectedOptions[0].textContent = line(e.target.value) || 'Untitled outline';
+      } else {
+        slide()[k] = e.target.value;
+        if (k === 'text') dialog.querySelector('.tg-outline-preview').innerHTML = mathHtml(e.target.value, o.renderMath);
+        if (k === 'title') {
+          const ref = slide().refs[0];
+          dialog.querySelector('[aria-current="step"]').textContent = (index + 1) + '. ' +
+            (line(e.target.value) || (ref && resolve(ref.id)?.title) || 'Untitled slide');
+        }
+      }
+      save();
+    }
+    dialog.addEventListener('input', handleInput);
+    dialog.addEventListener('change', (e) => {
+      if (e.target.matches('[data-outline-export-speaker]')) exportSpeaker = e.target.checked;
+      if (!e.target.matches('[data-outline-draft]')) return;
+      selected = e.target.value;
+      index = 0;
+      render('[data-outline-draft]');
+    });
+    dialog.addEventListener('close', () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
+    dialog.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-outline-act]');
+      if (!b) return;
+      const act = b.dataset.outlineAct;
+      const num = Number(b.dataset.index);
+      if (act === 'close') return dialog.close();
+      if (act === 'new') { create(null); return render('[data-outline-field="outline"]'); }
+      if (act === 'select-slide') { index = num; return render('[aria-current="step"]'); }
+      if (act === 'delete-outline') {
+        if (!win.confirm('Delete this outline and its slide text? The original notes and pins will stay.')) return;
+        drafts = drafts.filter((d) => d.id !== selected);
+        selected = drafts.at(-1)?.id;
+        index = 0;
+        if (!selected) { save(); return dialog.close(); }
+        save();
+        return render('[data-outline-draft]');
+      }
+      if (act === 'source-jump') {
+        refreshSources();
+        const x = resolve(slide().refs[num].id);
+        if (!x?.open) { render(); return notify('This source is not in the current version of the paper.'); }
+        // Avoid stealing focus back to the outline button after jumping into the paper.
+        opener = null;
+        dialog.close();
+        x.open();
+        return;
+      }
+      if (act === 'download') {
+        refreshSources();
+        const file = markdown(deck(), resolve, exportSpeaker, paper.title);
+        o.download(file, (line(deck().title).replace(/[^-\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 80) || 'slide-outline') + '.md');
+        return notify('Markdown downloaded.');
+      }
+      let focus = '[data-outline-field="title"]';
+      if (act === 'add-slide') { deck().slides.push(blank()); index = deck().slides.length - 1; }
+      else if (act === 'delete-slide') {
+        if (!win.confirm('Delete this slide and its text? The original notes and pins will stay.')) return;
+        deck().slides.splice(index, 1);
+        index = Math.min(index, deck().slides.length - 1);
+      } else if (act === 'up' || act === 'down') {
+        const j = index + (act === 'up' ? -1 : 1);
+        const slides = deck().slides;
+        [slides[j], slides[index]] = [slides[index], slides[j]];
+        index = j;
+        focus = '[aria-current="step"]';
+      } else if (act === 'add-source' || act === 'add-speaker') {
+        const select = dialog.querySelector('[data-outline-source]');
+        const id = select.value;
+        const place = act === 'add-source' ? 'slide' : 'speaker';
+        if (!cached.has(id)) { select.focus(); return notify('Choose a source first.'); }
+        if (slide().refs.some((r) => r.id === id && r.place === place && !r.memo)) return notify('That source is already here.');
+        slide().refs.push({ id, place });
+        focus = '[data-outline-source]';
+      } else if (act === 'flip') {
+        const ref = slide().refs[num];
+        ref.place = ref.place === 'slide' ? 'speaker' : 'slide';
+        focus = '[data-outline-act="flip"][data-index="' + num + '"]';
+      } else if (act === 'remove') slide().refs.splice(num, 1);
+      else return;
+      save();
+      render(focus);
+    });
+    function open(set, from) {
+      paper = o.paper();
+      if (!paper) return false;
+      opener = from || doc.activeElement;
+      drafts = read();
+      const existing = set ? [...drafts].reverse().find((x) => x.set === set) : drafts.find((x) => x.id === selected) || drafts.at(-1);
+      if (existing) { selected = existing.id; index = 0; }
+      else create(set);
+      refreshSources();
+      exportSpeaker = false;
+      render();
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector('[data-outline-field="title"]').focus();
+      return true;
+    }
+    return { open };
+  }
+  return { attach, markdown, mathHtml };
+});

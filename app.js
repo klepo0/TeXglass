@@ -3633,8 +3633,11 @@
   /** Go to a numbered thing by name ("Theorem 4.1", "Equation (3.2)"), as the Go to box would. */
   function goToNamed(name) {
     if (!window.TeXglassFind) return;
-    const t = TeXglassFind.rankTargets(TeXglassFind.collectTargets(preview), name, 1)[0];
-    if (t) jumpTo(t.el.closest('.math-display') || t.el);
+    const exact = /^\\label\{([^}]+)\}$/.exec(name || '');
+    const el = exact
+      ? Array.from(preview.querySelectorAll('[data-label]')).find((item) => item.dataset.label === exact[1])
+      : TeXglassFind.rankTargets(TeXglassFind.collectTargets(preview), name, 1)[0]?.el;
+    if (el) jumpTo(el.closest('.math-display') || el);
   }
   // o.onBack: Back reopens what the jump came from (the dependency map)
   function jumpTo(target, o) {
@@ -3831,6 +3834,91 @@
       onView: () => { if (pinsPanel) pinsPanel.refresh(); if (pinsButton) pinsButton.refresh(); },
     })
     : null;
+
+  // Slide drafts belong to the open paper. Source records are resolved live from
+  // the reader's pins/notes; the outline never writes changes back to them.
+  function outlineExcerpt(el) {
+    if (!el || !preview.contains(el)) return '';
+    const target = el.matches('.theorem') ? el.querySelector('.thm-body') || el : el;
+    const copy = target.cloneNode(true);
+    for (const x of copy.querySelectorAll('button, .ref-preview, .proof-head, .thm-head, .eqnum, .katex-html[aria-hidden="true"]')) x.remove();
+    for (const m of copy.querySelectorAll('.math[data-tex]')) {
+      const d = m.classList.contains('math-display') || !!m.parentElement?.closest('.math-display') ? '$$' : '$';
+      m.replaceWith(d + m.dataset.tex + d);
+    }
+    return copy.textContent.replace(/\s+/g, ' ').trim();
+  }
+
+  function outlineSource(id, title, text, el, jump, kind, memo, name) {
+    const at = el && (el.closest('.theorem, .math-display, figure, h1, h2, h3, h4, h5, h6') || el);
+    let label = at && at.dataset.label;
+    const src = el && preview.contains(el);
+    if (!label && src) label = el.dataset.label;
+    const where = Share && !opened.gh?.private && shareWhere();
+    // Use the public paper and a stable LaTeX label if there is one. A local or
+    // private document gets a readable citation and a jump inside this viewer.
+    const goto = label ? '\\label{' + label + '}' : (src && name && /^(Theorem|Lemma|Proposition|Corollary|Definition|Equation|Figure)\s/.test(name) ? name : '');
+    return { id, title, text, kind, memo, citation: [paperTitle(), label || (src ? name : '')].filter(Boolean).join(' · '),
+      url: where && Share.link({ ...where, goto }), open: jump };
+  }
+
+  function outlinePin(x) {
+    const passage = x.kind === 'text' && margin && margin.textOf(x.id);
+    const el = x.kind === 'text' ? margin?.textElOf(x.id) : x.el;
+    const title = passage ? 'Passage: ' + passage.quote.replace(/\s+/g, ' ').trim().slice(0, 72) : x.name || x.key;
+    const text = passage ? passage.quote : x.kind === 'notation' && x.tex ? '$' + x.tex + '$' : outlineExcerpt(el?.closest('.math-display') || el);
+    const jump = passage && passage.placed ? () => { closeOutlineDrawer(); margin.goTo(x.id); } :
+      el && preview.contains(el) ? () => { closeOutlineDrawer(); jumpTo(el.closest('.math-display') || el); } : null;
+    return outlineSource('pin:' + x.key, title, text, el, jump, 'pin', insight.pinNote(x.key), passage ? '' : x.name);
+  }
+
+  function closeOutlineDrawer() {
+    if (narrow.matches) { tocWanted = false; showToc(); }
+  }
+
+  function outlineSetItems(name) {
+    return insight ? insight.setItems(name).map(outlinePin) : [];
+  }
+
+  function outlineSources() {
+    if (!insight) return [];
+    const pins = new Map(insight.pinnedList().map((x) => [x.key, outlinePin(x)]));
+    for (const t of margin?.pinnedTexts() || []) pins.set('text:' + t.id, outlinePin({ key: 'text:' + t.id, kind: 'text', id: t.id }));
+    for (const set of insight.pinSets()) for (const x of outlineSetItems(set.name)) if (!pins.has(x.id.slice(4))) pins.set(x.id.slice(4), x);
+    const notes = (margin?.notes() || []).filter((n) => typeof n.note === 'string' && n.note.trim()).map((n) => {
+      const el = margin.textElOf(n.id);
+      const title = n.note.replace(/\s+/g, ' ').trim().slice(0, 90);
+      return outlineSource('note:' + n.id, title, n.note, el, el ? () => { closeOutlineDrawer(); margin.goTo(n.id); } : null, 'note');
+    });
+    return [...pins.values(), ...notes];
+  }
+
+  const outline = window.TeXglassOutline && TeXglassOutline.attach({
+    document,
+    paper: () => paper && { key: paper.key, title: paperTitle(), localOnly: !!opened.gh?.private },
+    setItems: outlineSetItems,
+    sources: outlineSources,
+    renderMath(tex, displayMode) {
+      return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
+    },
+    download(content, name) {
+      const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    },
+  });
+  function openOutline(set, from) {
+    if (!outline) return;
+    setMenu(false);
+    hidePopover();
+    if (!outline.open(set, from)) flashStatus('Open a paper before starting a slide outline.');
+  }
+  if (outline && $('outline-open')) {
+    $('outline-open').hidden = false;
+    $('outline-open').addEventListener('click', () => openOutline(null, $('more')));
+  }
+
   // The pin in the toolbar: how many things are pinned, and a list of them all
   // (results and equations on the map, rows in the Notation tab) to jump to.
   pinsButton = window.TeXglassPins && insight && $('pins')
@@ -3838,6 +3926,7 @@
       button: $('pins'),
       insight,
       margin,
+      outlineSet: outline ? openOutline : undefined,
       root: preview,
       toc: tocList,
       jump: (el) => jumpTo(el),
@@ -3897,6 +3986,7 @@
       // the Pins tab: the pin sets on top, the pin list under them (src/pins.js)
       pinsTab: window.TeXglassPins && insight ? (body) => (pinsPanel = TeXglassPins.panel({
         body, insight, margin, jump: (el) => jumpTo(el),
+        outlineSet: outline ? openOutline : undefined,
         showPinned: picker ? () => picker.show() : undefined,
         readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
       readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,

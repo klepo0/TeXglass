@@ -577,6 +577,21 @@ the first time the paper is opened.
   [handout](#handouts-print-or-epub). Click it again for the paper's order.
   With notes and no custom order, the box lists the notes.
 
+**Draft a slide outline (web viewer and browser extension).** In a **Pin set**,
+choose **Create outline from this set…** to start with one slide per pin, in
+the set's reading order. Open **… → Slide outlines…** to resume a draft or
+start a **New blank outline**. Write your own on-slide text (use `$…$` for
+math) or keep remarks separately in **Speaker notes**. Use **Referenced
+material** to add saved pins or typed reading notes to either part, move
+slides up or down, or **Go to source** to jump back to the paper.
+
+The outline links to the original notes and pins while you edit. Reordering
+or editing it doesn't change them. Drafts are per paper and stay in this
+browser; drafts for private GitHub papers stay in the current session.
+**Download Markdown** makes a copy of the current outline, with source
+citations and links where available. Speaker notes are excluded by default.
+This is an outline for editing or importing elsewhere, not a slideshow.
+
 
 **Pin sets.** A set is a theme you file pins under, such as *Proof techniques*
 or *Exam revision*.
