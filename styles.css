@@ -2886,9 +2886,12 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
     order: var(--pick-order, 0);
   }
 }
-.toolbar .more-compact #settings, .toolbar .more-compact #hand-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
-.more-compact #settings .tb-label, .more-compact #hand-toggle .tb-label { display: inline; }
-.toolbar .more-compact #settings svg, .toolbar .more-compact #hand-toggle svg { width: 18px; height: 18px; }
+.toolbar .more-compact :is(#settings, #theme-toggle, #hand-toggle) { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
+.more-compact :is(#settings, #theme-toggle, #hand-toggle) .tb-label { display: inline; }
+.toolbar .more-compact :is(#settings, #theme-toggle, #hand-toggle) svg { width: 18px; height: 18px; }
+.tb-phone-label { display: none; }
+#theme-toggle .tb-label { display: none; }
+.more-compact #theme-toggle .tb-label { display: inline; }
 .more-compact[hidden] { display: none; }
 .more-compact {
   display: flex;
@@ -2936,7 +2939,7 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
   .toolbar .icon-button svg, .tb-icon { width: 22px; height: 22px; }
   .tb-icon { display: block; }
   #toc-toggle .tb-label, #find .tb-label, #save-offline .tb-label, #bookmark .tb-label, #share .tb-label { display: none; }
-  .more-compact #toc-toggle .tb-label, .more-compact #save-offline .tb-label, .more-compact #bookmark .tb-label { display: inline; }
+  .more-compact :is(#share, #save-offline, #bookmark) .tb-label { display: inline; }
   .toolbar .tb-iconic .tb-icon { width: 22px; height: 22px; }
   .toolbar .more-compact .tb-iconic .tb-icon { width: 18px; height: 18px; }
   #save-offline .tb-icon, #bookmark .tb-icon, #share .tb-icon { width: 22px; height: 22px; }
@@ -2955,8 +2958,26 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
     color: var(--paper);
     font-size: 10px;
   }
-  .more-group { order: 10; }
-  .file-name { flex: 1 1 0; font-size: 13px; }
+  .toolbar > :is(#open, #toc-toggle, #find, #pins, .more-group) { flex: 1 1 0; min-width: 44px; }
+  .toolbar > .more-group > #more { width: 100%; }
+  .toolbar > :is(#open, #toc-toggle, #find, #pins):not([hidden]),
+  .toolbar > .more-group > #more {
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    min-height: 44px;
+  }
+  .toolbar > :is(#open, #toc-toggle) .tb-label, .toolbar .tb-phone-label {
+    display: block;
+    font-size: 10px;
+    line-height: 1.15;
+  }
+  .toolbar .more-glyph { height: 22px; line-height: 18px; }
+  .toolbar > #pins .tg-pins-badge { top: 1px; right: 3px; }
+  .more-compact .file-name { order: -1; flex: 0 0 100%; font-size: 13px; }
   .status { position: absolute; right: 12px; top: 100%; margin-top: 4px; padding: 2px 8px; border-radius: 10px; background: var(--toolbar); font-size: 12px; pointer-events: none; }
   .status:empty { display: none; }
   .more-menu {

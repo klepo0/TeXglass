@@ -109,25 +109,23 @@ test('on a phone: × closes the side panel drawer', { skip: !playwright && 'Play
   try {
     const { ctx, page, errors } = await open(browser, playwright.devices['iPhone 13']);
     assert.equal(await page.locator('#toc-pane').isHidden(), true, 'the drawer starts closed');
-    await page.tap('#more');
-    await page.tap('#more-compact #toc-toggle');
+    await page.tap('#toc-toggle');
     await page.waitForTimeout(150);
-    assert.equal(await page.locator('#toc-pane').isVisible(), true, 'Contents in the … menu opens the drawer');
+    assert.equal(await page.locator('#toc-pane').isVisible(), true, 'Contents opens the drawer');
     const box = await page.locator('#toc-close').boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 390 + 1, 'the × is on screen');
     await page.tap('#toc-close');
     await page.waitForTimeout(150);
     assert.equal(await page.locator('#toc-pane').isHidden(), true, '× closes the drawer');
 
-    // from the keyboard: focus goes back to the visible … button, not into the closed menu
-    await page.tap('#more');
-    await page.tap('#more-compact #toc-toggle');
+    // from the keyboard: focus goes back to the toolbar Contents button
+    await page.tap('#toc-toggle');
     await page.waitForTimeout(150);
     await page.focus('#toc-close');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(150);
     assert.equal(await page.locator('#toc-pane').isHidden(), true, 'Enter on × closes the drawer');
-    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'more', 'focus is on the … button');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'toc-toggle', 'focus is on the Contents button');
     assert.deepEqual(errors, []);
     await ctx.close();
   } finally {

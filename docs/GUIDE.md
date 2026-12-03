@@ -910,7 +910,7 @@ Overleaf panel).
 
 ## Settings: switching features on or off
 
-The **gear** button (on a phone, the first button in the toolbar) opens Settings, a list of TeXglass's reading aids with a
+The **gear** button (on a phone, **… → Settings**) opens Settings, a list of TeXglass's reading aids with a
 switch for each. Turn off what you don't use; **Turn everything back on**
 restores them. Choices apply to every paper at once. **Show me around** at the
 foot replays the [first-run tour](#first-run-tour-show-me-around). Under the switches, *Your
@@ -1401,7 +1401,7 @@ Share, then **Add to Home Screen**. On Android, or in Chrome or Edge, choose
 from the home screen it has no browser bars and works offline after the first
 visit, like the web viewer anywhere.
 
-**Sharing.** **Share** in the toolbar opens the phone's share sheet with a link
+**Sharing.** **… → Share** opens the phone's share sheet with a link
 that opens the paper in TeXglass, at the section you are reading, or with the
 view you have on (**Read pinned items**, **What does this use?**).
 
@@ -1430,21 +1430,23 @@ formula can appear a moment after the text around it.
 screen and point at the compact toolbar (see
 [First-run tour](#first-run-tour-show-me-around)).
 
-**A compact toolbar (windows up to 760px wide).** The toolbar is one row of
-large buttons: **Settings** (the gear, where **Open** is on a wider screen), **Navigate** (the magnifier), the **pin** (it opens
-the side panel on the Pins tab), **Share**, the theme toggle and **…**. The mode switch (Preview,
-Edit), zoom, **Contents** (the side panel; a swipe in from the edge opens
-it too), **Hide proofs**,
-**Bookmark**, **Save offline**, **Edit on GitHub**, **Open** (<kbd>Ctrl+K</kbd> still opens it) and **Handwritten notes** move to the top of the
-**…** menu. They move back when the window is
-wider.
+**A compact toolbar (windows up to 760px wide).** The toolbar keeps **Open**,
+**Contents**, **Find**, **Pins**, and **…** in one row. **Open** opens arXiv,
+GitHub or Files. **Contents** opens this paper's outline when it has
+sections. **Find** opens Navigate (Find, Go to, and Uses), and **Pins**
+opens your pins and Pin sets.
+
+**Settings**, the theme, and **Share** are at the top of **…**. Preview/Edit,
+zoom, **Hide proofs**, **Bookmark**, **Save offline**, **Edit on GitHub**,
+and **Handwritten notes** are there too. The controls move back on a wider
+screen. Keyboard shortcuts still work.
 
 **Drawers you swipe in.** On a narrow screen the side panel and the margin notes
 are drawers over the text, so the text keeps the whole width (a text width set
 on a computer does not apply on a phone):
 
 - Swipe in from the left edge to open the side panel (from the right edge if you
-  moved it to the right). **Contents** in the **…** menu opens it too, and the **×** at its top, a tap outside it, or a swipe back closes it.
+  moved it to the right). **Contents** in the toolbar opens it too, and the **×** at its top, a tap outside it, or a swipe back closes it.
 - Swipe in from the right edge to open the margin. Its small arrow button, or a
   tap on a note's dot at the right edge of the text, opens it too.
 - Swipe a drawer back toward its edge, tap outside it, or press <kbd>Esc</kbd>

@@ -687,7 +687,8 @@
       const n = list.count();
       badge.textContent = n ? String(n > 99 ? '99+' : n) : '';
       badge.hidden = !n;
-      const label = n ? `Pinned: ${n} ${n === 1 ? 'thing' : 'things'}` : 'Pinned: nothing yet';
+      const name = opts.buttonName ? opts.buttonName() : 'Pinned';
+      const label = n ? `${name}: ${n} ${n === 1 ? 'thing' : 'things'}` : `${name}: nothing yet`;
       button.setAttribute('aria-label', label);
       button.title = n ? `${label}. Click to see them all and jump to one` : 'Pinned: results, equations and symbols you pin gather here';
       button.classList.toggle('tg-pins-some', !!n);

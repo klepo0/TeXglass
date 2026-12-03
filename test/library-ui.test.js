@@ -38,10 +38,9 @@ function tar(files) {
 const TEX = '\\documentclass{article}\n\\usepackage{graphicx}\n\\title{Saved \\emph{heat} bounds\\thanks{Thanks.}}\n\\begin{document}\n\\maketitle\n\\section{Kept offline}\nA figure:\n\n\\includegraphics{fig}\n\\end{document}\n';
 const TARBALL = zlib.gzipSync(tar({ 'main.tex': TEX, 'fig.png': PNG }));
 
-// On a phone, Open is in the … menu (the Settings gear has its toolbar spot).
+// Open is directly available on a phone.
 async function openOnPhone(page) {
-  await page.click('#more');
-  await page.click('#more-compact #open');
+  await page.click('#open');
 }
 
 async function serve(context, arxiv) {

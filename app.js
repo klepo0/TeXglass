@@ -638,6 +638,13 @@
   });
 
   tocToggle.addEventListener('click', () => {
+    if (narrow.matches && (!tocWanted || (sideView && sideView.tab() !== 'toc'))) {
+      tocWanted = true;
+      showToc();
+      if (sideView) sideView.show('toc');
+      spyToc();
+      return;
+    }
     tocWanted = !tocWanted;
     if (!narrow.matches) store.set('texglass:toc', tocWanted ? 'on' : 'off');
     showToc();
@@ -648,7 +655,7 @@
     tocWanted = false;
     if (!narrow.matches) store.set('texglass:toc', 'off');
     showToc();
-    // focus goes back to what opens it: Contents, or the … menu that holds it on a narrow screen
+    // focus goes back to Contents (or More if Contents is unavailable)
     (tocToggle.offsetParent ? tocToggle : $('more')).focus({ preventScroll: true });
   });
   // On a phone the contents open as a drawer over the page: start closed, and
@@ -1775,9 +1782,11 @@
   const moreMenu = $('more-menu');
   const menuItems = () => [...moreMenu.querySelectorAll('[role^="menuitem"]')].filter((b) => !b.hidden && !b.disabled && b.getClientRects().length);
   function setMenu(open, focusFirst) {
+    const returnFocus = !open && narrow.matches && moreMenu.contains(document.activeElement);
     moreMenu.hidden = !open;
     moreBtn.setAttribute('aria-expanded', String(open));
-    if (open && focusFirst) menuItems()[0].focus();
+    if (open && focusFirst) menuItems()[0]?.focus();
+    if (returnFocus) moreBtn.focus({ preventScroll: true });
   }
   moreBtn.addEventListener('click', () => setMenu(moreMenu.hidden, false));
   moreBtn.addEventListener('keydown', (e) => {
@@ -1804,37 +1813,35 @@
   });
 
   // --- phones and tablets ---------------------------------------------------------
-  // A narrow window keeps a few large buttons in the toolbar (Open,
-  // Navigate, the pin, Share, the theme, "…"); the others, Save for offline,
-  // Settings and the handwritten look too, move to the top of the "…" menu and back
-  // again when the window widens. The side panel and the margin notes become
-  // drawers: their buttons open them, and so does a swipe in from the edge of the
-  // screen (src/touch.js); a swipe back, a tap outside or Escape closes them.
+  // The reader's four frequent actions stay in reach on a phone.
+  // Move the rest into More and restore their original desktop order.
   const compact = $('more-compact');
-  const COMPACT_MOVES = ['.mode-switch', '.zoom-group', '#toc-toggle', '#fold-proofs', '#bookmark', '#save-offline', '#gh-link', '#open', '#hand-toggle', '#render-actions']
+  const COMPACT_MOVES = ['#settings', '#theme-toggle', '#share', '.mode-switch', '.zoom-group', '#fold-proofs',
+    '#bookmark', '#save-offline', '#gh-link', '#hand-toggle', '#render-actions', '#file-name']
     .map((sel) => document.querySelector('.toolbar ' + sel))
     .filter(Boolean)
     .map((el) => ({ el, parent: el.parentNode, next: el.nextSibling }));
-  // Settings and Open swap places on a phone: the gear takes Open's spot, first in
-  // the toolbar, so Settings (and About TeXglass in it) is one tap away; Open is
-  // in the menu, and Ctrl+K still opens it.
-  const gear = $('settings');
-  const gearHome = gear ? { parent: gear.parentNode, next: gear.nextSibling } : null;
-  const openSpot = $('open') ? $('open').nextSibling : null; // what follows Open in the toolbar
+  const moreGroup = moreBtn.closest('.more-group');
+  const moreNext = moreGroup.nextSibling;
+  const compactMenuItems = [$('settings'), $('theme-toggle'), $('share'), warningButton, originalPdf].filter(Boolean);
   function setCompact(on) {
     if (on) {
-      if (gear && openSpot) openSpot.parentNode.insertBefore(gear, openSpot);
       for (const m of COMPACT_MOVES) compact.appendChild(m.el);
+      // Keep keyboard order and visual order the same.
+      const pins = $('pins');
+      pins.parentNode.insertBefore(moreGroup, pins.nextSibling);
     } else {
       for (const m of COMPACT_MOVES.slice().reverse()) m.parent.insertBefore(m.el, m.next && m.next.parentNode === m.parent ? m.next : null);
-      if (gear) gearHome.parent.insertBefore(gear, gearHome.next && gearHome.next.parentNode === gearHome.parent ? gearHome.next : null);
+      moreGroup.parentNode.insertBefore(moreGroup, moreNext);
     }
-    for (const action of [warningButton, originalPdf]) {
-      if (on) action.setAttribute('role', 'menuitem');
-      else action.removeAttribute('role');
+    for (const item of compactMenuItems) {
+      if (on) item.setAttribute('role', 'menuitem');
+      else item.removeAttribute('role');
     }
+    $('find').setAttribute('aria-label', on ? 'Find' : 'Navigate');
     compact.hidden = !on || !COMPACT_MOVES.some((m) => !m.el.hidden);
     document.body.classList.toggle('compact', on);
+    if (pinsButton) pinsButton.refresh();
   }
   // in the menu, those buttons close it once used (zooming keeps it open, to zoom again)
   compact.addEventListener('click', (e) => {
@@ -3924,6 +3931,7 @@
   pinsButton = window.TeXglassPins && insight && $('pins')
     ? TeXglassPins.attach({
       button: $('pins'),
+      buttonName: () => narrow.matches ? 'Pins' : 'Pinned',
       insight,
       margin,
       outlineSet: outline ? openOutline : undefined,
@@ -4143,6 +4151,7 @@
     settingsPanel.element.querySelector('.features-head').prepend(back);
     settingsPanel.element.addEventListener('close', () => {
       if (history.state && history.state.tgSettings) history.back(); // closed with its own buttons: drop the entry
+      if (narrow.matches && !document.querySelector('.tg-coach-card')) moreBtn.focus({ preventScroll: true });
     });
     window.addEventListener('popstate', () => { if (settingsPanel.isOpen()) settingsPanel.close(); });
   }
@@ -4174,14 +4183,14 @@
     let tocOpened = false;
     return [
       { target: () => orMore('open'), title: 'Open a paper',
-        body: `<p>${phone ? '<b>Open</b> is in the <b>…</b> menu. ' : ''}Search arXiv by words or an id, paste a GitHub link, or open a <code>.tex</code> file from this computer${key('Ctrl+K')}.</p>` },
+        body: `<p>${phone ? 'Tap <b>Open</b> in the toolbar. ' : ''}Search arXiv by words or an id, paste a GitHub link, or open a <code>.tex</code> file from this computer${key('Ctrl+K')}.</p>` },
       { title: 'The side panel',
         target: () => (phone ? (tocWanted ? tocPane : null) : (shownEl(tocPane) || orMore('toc-toggle'))),
         before: () => { if (phone && !tocWanted && !tocToggle.hidden) { tocWanted = true; tocOpened = true; showToc(); } },
         after: () => { if (tocOpened) { tocOpened = false; tocWanted = false; showToc(); } },
         body: '<p><b>Contents</b>, the <b>Map</b> of which result uses which, your <b>Pins</b>, and the <b>Notation</b> index: where each symbol is defined.' +
-          (phone ? ' Swipe in from the edge of the screen to open it.' : '') + '</p>' },
-      { target: () => shownEl($('find')), title: 'Navigate',
+          (phone ? ' Tap <b>Contents</b> in the toolbar, or swipe in from the edge.' : '') + '</p>' },
+      { target: () => shownEl($('find')), title: phone ? 'Find' : 'Navigate',
         body: `<p>Search the text${key('Ctrl+F')}, go to “Theorem 2.1”${key('Ctrl+G')}, or ask the <b>Uses</b> tab for “Lemma 2 but not Assumption A”.</p>` },
       { title: 'Reading the paper', hot: true,
         target: () => preview.querySelector('.theorem'),
@@ -4190,10 +4199,10 @@
           `<p>Select text to highlight it or write a note in the margin${phone ? ' (swipe in from the right to see your notes)' : ''}.</p>` },
       { target: () => shownEl($('pins')), title: 'Pinned',
         body: `<p>Pin results, equations and symbols${key('P')} and they gather here. <b>Read pinned items</b> hides the rest of the paper; “What does this use?” opens there too.</p>` },
-      { target: () => shownEl($('share')) || orMore('bookmark'), title: 'Share, save, go back',
+      { target: () => orMore('share') || orMore('bookmark'), title: 'Share, save, go back',
         body: '<p><b>Share</b> a link that opens this paper at the section you are reading. <b>Bookmark</b> puts it on your list, with tags; <b>Save offline</b> keeps it on this device. ' +
           `After a jump, <b>Back</b>${key('Alt+←')} returns you to where you were.</p>` },
-      { target: () => shownEl($('settings')) || shownEl($('more')), title: 'Settings and “…”',
+      { target: () => orMore('settings') || shownEl($('more')), title: 'Settings and “…”',
         body: '<p>Switch reading aids on or off in <b>Settings</b>. Export, print and your notes are in the <b>…</b> menu, and so is this tour: <b>Show me around</b>.</p>' },
     ];
   }
@@ -4234,6 +4243,7 @@
     document.body.classList.toggle('theme-dark', dark);
     themeButton.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
     themeButton.title = dark ? 'Switch to light theme' : 'Switch to dark theme';
+    themeButton.querySelector('.tb-label').textContent = dark ? 'Light theme' : 'Dark theme';
   }
 
   themeButton.addEventListener('click', () => {
