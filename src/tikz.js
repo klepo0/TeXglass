@@ -2516,7 +2516,7 @@
   function pictureToTikz(body, unit, unread) {
     let u = unit > 0 ? unit : 1;
     const out = [];
-    const labels = []; // where text is put, so cutting a figure to size keeps it
+    const figures = []; // \includegraphics nodes, cut to the picture's size apart from the rest
     // a coordinate or length in units of \unitlength
     const len = (t) => {
       const v = picLength(t, u);
@@ -2633,11 +2633,8 @@
         if (text) {
           if (/\\(?:put|multiput|qbezier|bezier)(?![A-Za-z])/.test(text)) run(text, x, y);
           // a figure takes no room of its own: the picture's size is what LaTeX lays out
-          else {
-            const figure = /\\includegraphics/.test(text);
-            if (!figure) labels.push([x, y]);
-            out.push(`\\node[inner sep=0pt,anchor=base west${figure ? ',overlay' : ''}] at (${n(x)},${n(y)}) {${text}};`);
-          }
+          else if (/\\includegraphics/.test(text)) figures.push(`\\node[inner sep=0pt,anchor=base west,overlay] at (${n(x)},${n(y)}) {${text}};`);
+          else out.push(`\\node[inner sep=0pt,anchor=base west] at (${n(x)},${n(y)}) {${text}};`);
         }
       }
     };
@@ -2719,20 +2716,15 @@
     // the picture's own box, so it takes the room LaTeX gives it
     const box0 = `\\path (${n(x0 * unit0)},${n(y0 * unit0)}) rectangle (${n((x0 + w) * unit0)},${n((y0 + h) * unit0)});`;
     // a figure placed in the picture may be a whole page with the drawing in its
-    // corner (TeX lets the rest hang out unseen): the picture is cut to its size,
-    // with a little room for labels at the edges
-    // with a little room for labels at the edges, and labels put outside it kept
-    // (a tenth of its size: a figure a little wider than the picture still shows whole)
-    const m = 6;
-    const mf = Math.max(m, 0.1 * Math.max(w, h) * unit0);
-    let [cx0, cy0, cx1, cy1] = [x0 * unit0 - mf, y0 * unit0 - mf, (x0 + w) * unit0 + mf, (y0 + h) * unit0 + mf];
-    for (const [lx, ly] of labels) {
-      cx0 = Math.min(cx0, lx - m); cy0 = Math.min(cy0, ly - m);
-      cx1 = Math.max(cx1, lx + 4 * m); cy1 = Math.max(cy1, ly + 2 * m);
+    // corner (TeX lets the rest hang out unseen): figures are cut to the picture's
+    // size, with a tenth of it to spare so one a little wider still shows whole.
+    // They are drawn first, in a scope of their own, so labels and lines are not cut.
+    const mf = Math.max(6, 0.1 * Math.max(w, h) * unit0);
+    let figs = figures.join('\n');
+    if (figs && size && w > 0 && h > 0) {
+      figs = `\\begin{scope}\\clip (${n(x0 * unit0 - mf)},${n(y0 * unit0 - mf)}) rectangle (${n((x0 + w) * unit0 + mf)},${n((y0 + h) * unit0 + mf)});\n${figs}\n\\end{scope}`;
     }
-    const clip = size && w > 0 && h > 0 && /\\includegraphics/.test(body)
-      ? `\\clip (${n(cx0)},${n(cy0)}) rectangle (${n(cx1)},${n(cy1)});` : '';
-    return `[x=1pt,y=1pt]${size ? box0 : ''}${clip}${out.join('\n')}`;
+    return `[x=1pt,y=1pt]${size ? box0 : ''}${figs ? figs + '\n' : ''}${out.join('\n')}`;
   }
 
   function tikzpicture(body, cb) {

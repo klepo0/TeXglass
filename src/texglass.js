@@ -3031,7 +3031,7 @@
       if (name === 'setlength') {
         // \unitlength, for the picture environments that follow
         const unit = /^\s*\{?\s*\\unitlength\s*\}?\s*\{([^{}]*)\}/.exec(src.slice(i, i + 80));
-        if (unit) this.unitlength = unit[1];
+        if (unit) this.unitlength = this.nextUnit(this.unitlength, unit[1]);
       }
       if (DROP_ARGS.has(name)) return res('', dropArgs(src, i));
 
@@ -4287,10 +4287,12 @@
       if (name === 'array' && !mathCells) {
         return this.displayMath('displaymath', `\\begin{array}{${spec.content}}${body.slice(spec.end)}\\end{array}`);
       }
-      // \multirow{n}{width}{text}: rows still covered by a cell above, by column
-      const down = [];
+      // \multirow{n}{width}{text}: for each column, the rows below this one that
+      // a cell above still covers
+      let down = [];
       const trs = rows.map((r) => {
         const cells = splitTop(r, cellSep);
+        const next = down.map((d) => Math.max(0, d - 1));
         let col = 0;
         const tds = cells.map((cell) => {
           let span = 1;
@@ -4301,7 +4303,7 @@
           if (mc) {
             span = parseInt(mc[1], 10);
             align = /c/.test(mc[2]) ? 'center' : /r/.test(mc[2]) ? 'right' : 'left';
-            text = readArg(text, mc[0].length).content;
+            text = readArg(text, mc[0].length).content.trim();
           }
           const mr = /^\\multirow(?![A-Za-z@])/.test(text) && !this.macros.multirow && multirowArgs(text, 9);
           if (mr) {
@@ -4311,17 +4313,13 @@
           const at = col;
           col += span;
           // an empty cell under a \multirow is part of it
-          if (down[at] > 0) {
-            down[at]--;
-            if (!text) return '';
-          }
-          if (rows > 1) down[at] = rows - 1;
+          if (!text && down[at] > 0) return '';
+          if (rows > 1) for (let c = at; c < at + span; c++) next[c] = rows - 1;
           const html = mathCells && !/\\begin\s*\{minipage\}/.test(text) ? this.inlineMath(text) : this.flow(text, true);
           const attrs = (span > 1 ? ` colspan="${span}"` : '') + (rows > 1 ? ` rowspan="${rows}"` : '');
           return `<td${attrs} style="text-align:${align}${rows > 1 ? ';vertical-align:middle' : ''}">${html}</td>`;
         });
-        // columns of this row that the row left out are still covered below
-        for (let c = col; c < down.length; c++) if (down[c] > 0) down[c]--;
+        down = next;
         return `<tr>${tds.join('')}</tr>`;
       });
       return `<div class="table-wrap"><table class="tabular"><tbody>${trs.join('')}</tbody></table></div>`;
@@ -4648,7 +4646,7 @@
           else if (m[1] === 'picture') {
             // \setlength{\unitlength}{…} just before it, in the same formula, sets its unit
             const units = [...rest.slice(0, m.index).matchAll(/\\setlength\s*\{?\s*\\unitlength\s*\}?\s*\{([^{}]*)\}/g)];
-            out.push(this.picture(body, units.length ? units[units.length - 1][1] : null));
+            out.push(this.picture(body, units.length ? units.reduce((u, x) => this.nextUnit(u, x[1]), this.unitlength) : null));
           }
           else out.push(m[1] === 'tikzcd' ? T.tikzcd(body, math) : this.tikzpicture(body));
           rest = rest.slice(e.end);
@@ -4703,6 +4701,19 @@
       return html || withSource('<span class="graphic-placeholder">[commutative diagram]</span>', 'diagram', body);
     }
 
+    /**
+     * \unitlength after \setlength{\unitlength}{value}, from `prev` (null: TeX's
+     * 1pt): in points when it can be read, so 2\unitlength doubles the old value;
+     * else as written, which the picture then reports.
+     */
+    nextUnit(prev, value) {
+      const T = tikz();
+      if (!T || !T.picLength) return value;
+      const before = prev ? T.picLength(prev, NaN) : 1;
+      const pt = T.picLength(value, before);
+      return pt > 0 ? `${pt}pt` : value;
+    }
+
     /** LaTeX's picture environment, drawn as a TikZ picture (unit: \unitlength as written). */
     picture(body, unit) {
       const T = tikz();
@@ -4711,7 +4722,7 @@
       // or squash a figure to a few points, so the picture says so
       const unread = [];
       const given = unit || this.unitlength;
-      let pt = given ? T.picLength(given, 1) : 1;
+      let pt = given ? T.picLength(given, NaN) : 1;
       if (!(pt > 0)) {
         unread.push(String(given).trim());
         pt = 1;

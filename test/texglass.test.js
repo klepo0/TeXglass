@@ -1594,6 +1594,31 @@ test('\\multirow spans rows in a table and leaves no stray width', () => {
   assert.equal((rows[1].match(/<td/g) || []).length, 1, 'the covered cell is left out');
   assert.equal((rows[2].match(/<td/g) || []).length, 2);
   assert.doesNotMatch(plain(String.raw`Text \multirow{3}*{word} here.`).html, /\*|3/);
+  // a cell two columns wide and two rows tall: both covered columns of the next row are left out
+  const wide = plain(String.raw`\begin{tabular}{lll}\multicolumn{2}{l}{\multirow{2}{*}{AB}} & C1 \\ & & C2 \\ A3 & B3 & C3\end{tabular}`).html;
+  const r = wide.split('<tr>').slice(1);
+  assert.match(r[0], /<td colspan="2" rowspan="2"[^>]*>AB<\/td>/);
+  assert.equal((r[1].match(/<td/g) || []).length, 1, r[1]);
+  assert.match(r[1], /C2/);
+  assert.equal((r[2].match(/<td/g) || []).length, 3);
+});
+
+test('the picture environment: \\setlength{\\unitlength}{2\\unitlength} doubles the unit before it', () => {
+  const model = (html) => JSON.parse(/data-tikz="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+  const { html } = plain(String.raw`\setlength{\unitlength}{1cm}\setlength{\unitlength}{2\unitlength}\begin{picture}(4,2)\put(0,0){\line(1,0){4}}\end{picture}`);
+  assert.doesNotMatch(html, /tikz-note/);
+  const m = model(html);
+  assert.ok(Math.abs(m.bbox[2] - m.bbox[0] - 8) < 0.05, JSON.stringify(m.bbox));
+});
+
+test('the picture environment: labels outside the picture are not cut with its figures', () => {
+  const { html } = plain(String.raw`\begin{picture}(5cm,2cm)\put(0,0){\includegraphics[width=5cm]{plot.pdf}}\put(0,3cm){\makebox(1cm,1cm){Top label}}\end{picture}`);
+  const m = JSON.parse(/data-tikz="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+  // the clip holds the figure only; the label is drawn after it, outside that scope
+  assert.equal((m.clips || []).length, 1);
+  const label = m.nodes.find((n) => !n.ov);
+  assert.ok(label && label.clip === undefined, JSON.stringify(m.nodes));
+  assert.ok(m.bbox[3] >= 3.4, JSON.stringify(m.bbox));
 });
 
 test('\\count and \\loop … \\repeat in formulas repeat their body', () => {
