@@ -2005,6 +2005,17 @@
 
   const SECTIONS = { part: 0, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5, subparagraph: 6 };
 
+  /**
+   * Environments that only change line spacing, line numbering or line breaking (setspace,
+   * lineno, \begin{sloppypar}): name → how many {arguments} \begin takes. The viewer draws
+   * nothing for them, so they are dropped and what they hold is drawn as if outside.
+   */
+  const LAYOUT_ONLY_ENVS = new Map([
+    ['spacing', 1], ['singlespace', 0], ['singlespace*', 0], ['onehalfspace', 0], ['doublespace', 0],
+    ['linenumbers', 0], ['linenumbers*', 0], ['runninglinenumbers', 0], ['runninglinenumbers*', 0],
+    ['pagewiselinenumbers', 0], ['sloppypar', 0],
+  ]);
+
   const MATH_ENVS = new Set([
     'equation', 'equation*', 'align', 'align*', 'gather', 'gather*', 'multline', 'multline*', 'flalign',
     'flalign*', 'alignat', 'alignat*', 'eqnarray', 'eqnarray*', 'displaymath', 'dmath', 'dmath*',
@@ -2917,7 +2928,17 @@
 
       if (name === 'begin') {
         const a = readArg(src, i);
-        return this.environment(a.content.trim(), src, a.end, inline);
+        const env = a.content.trim();
+        // Line spacing, line numbers, sloppy breaking: nothing to draw, so only the
+        // \begin (and \end, a stray \end below) go. What it holds stays at the level it
+        // is at, so a paper wrapped in \begin{spacing}{1} … is still split into blocks
+        // (the viewer redraws and lays out a block at a time, and skips off-screen ones).
+        if (LAYOUT_ONLY_ENVS.has(env) && !this.envs[env]) {
+          let j = a.end;
+          for (let k = LAYOUT_ONLY_ENVS.get(env); k > 0; k--) j = readArg(src, j).end;
+          return res('', j);
+        }
+        return this.environment(env, src, a.end, inline);
       }
       if (name === 'end') return res('', readArg(src, i).end);
 
