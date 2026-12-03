@@ -775,7 +775,7 @@ Overleaf panel).
   every paragraph it runs through. Click a pinned
   highlight and the pin again to unpin it (the highlight stays). Pinned text
   syncs with your notes.
-- **Note**: the note button on that bar writes a note on the selection; or
+- **Add note**: select a passage and choose **Add note** on that bar; or
   drag the **note pad** (bottom right) onto any line. Drag the pad's dotted
   handle to move the pad itself (arrow keys on the handle work too). Drag a
   note in the margin to move it to another line.
@@ -796,7 +796,11 @@ Overleaf panel).
   panel to copy by hand. <kbd>Esc</kbd> closes the panel; on a phone it is a
   sheet along the bottom.
 - In a note, `$…$` is maths with the paper's own macros. <kbd>Ctrl+Enter</kbd>
-  saves, <kbd>Esc</kbd> cancels. Hover a note for edit and delete.
+  saves, <kbd>Esc</kbd> cancels. The editor shows the nearby result or section
+  and a short excerpt. On desktop it opens in the margin; on phones it opens
+  as a bottom sheet above the keyboard. **Save** returns you to the passage.
+  **Cancel** leaves existing notes and highlights alone. Open a note's margin
+  marker and choose **Edit** to make changes, by touch or keyboard.
 - Each paper's notes are one small file, `paper.texglass.json`, keyed by the
   paper: its arXiv id, its GitHub path, or for a `.tex` file its name and title.
 - Notes are anchored to the text they mark (a quote plus its surroundings),

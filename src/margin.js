@@ -326,6 +326,10 @@
     let placed = new Map(); // annotation id -> { start, end, exact } where it is now
     const noteHtml = new Map(); // note text -> rendered HTML
     let editing = null; // id of the note being edited
+    let draft = null; // a new note, not included in saved annotations until Save
+    let dismissEditor = null;
+    let provisionalCard = null;
+    const forLayout = () => draft ? list.concat(draft) : list;
     let penSeen = false; // a pen has touched the page: the margin column shows, to write in (below)
     let inkLive = null; // { svg, path, strokes, timer } while a pen writes in the margin
 
@@ -515,9 +519,10 @@
 
     function place() {
       placed = new Map();
-      if (!list.length) return;
+      const objects = forLayout();
+      if (!objects.length) return;
       const ix = getIndex();
-      for (const a of list) {
+      for (const a of objects) {
         const at = locate(ix.text, a.anchor || {}, hintFor(a.anchor || {}));
         if (at) placed.set(a.id, at);
       }
@@ -612,9 +617,9 @@
     function readerCards() {
       if (!study) return [];
       const out = [];
-      for (const a of list) {
+      for (const a of forLayout()) {
         const at = placed.get(a.id);
-        const hasNote = typeof a.note === 'string';
+        const hasNote = typeof a.note === 'string' || a.id === provisionalCard;
         const lost = !at || (a.anchor && a.anchor.quote && at.end <= at.start);
         if (!hasNote && !lost) continue; // a highlight alone has no card
         const el = page.createElement('div');
@@ -622,7 +627,7 @@
         el.dataset.id = a.id;
         el.style.setProperty('--note-c', `var(--tg-hl-${COLORS.includes(a.color) ? a.color : 'yellow'})`);
         el.title = 'Drag to another line';
-        el.innerHTML = `${lost ? '<div class="tg-mcard-tag">Text not found</div>' : ''}<span class="tg-mcard-tools">${hasNote ? `<button type="button" class="tg-mcard-edit" aria-label="Edit note" title="Edit">${ICONS.edit}</button>` : ''}<button type="button" class="tg-mcard-del" aria-label="Delete" title="Delete">${ICONS.trash}</button></span>` +
+        el.innerHTML = `${lost ? '<div class="tg-mcard-tag">Text not found</div>' : ''}<span class="tg-mcard-tools">${hasNote ? `<button type="button" class="tg-mcard-edit" aria-label="Edit note" title="Edit note">${ICONS.edit}<span>Edit</span></button>` : ''}<button type="button" class="tg-mcard-del" aria-label="Delete" title="Delete">${ICONS.trash}</button></span>` +
           `<div class="tg-mcard-body">${lost && !hasNote ? `Highlight: “${escapeHtml((a.anchor.quote || '').slice(0, 80))}”` : noteBody(a)}</div>`;
         const top = () => {
           const p = placed.get(a.id);
@@ -656,6 +661,9 @@
     /** Make the cards again (the document or the notes changed). */
     function build() {
       if (editing) return; // not under the reader's typing; done when they finish
+      const active = page.activeElement;
+      const editFocus = active && layer.contains(active) && active.matches('.tg-mcard-edit')
+        ? active.closest('.tg-mcard-user').dataset.id : null;
       layer.replaceChildren();
       cards = texCards().concat(readerCards());
       for (const c of cards) layer.appendChild(c.el);
@@ -666,6 +674,7 @@
       if (inkLive) layer.appendChild(inkLive.svg);
       cards.forEach((c) => ro && ro.observe(c.el));
       layout();
+      if (editFocus) cards.find((c) => c.id === editFocus)?.el.querySelector('.tg-mcard-edit')?.focus({ preventScroll: true });
     }
 
     let frame = 0;
@@ -764,6 +773,7 @@
       const t = c.src ? { key: c.src, mnote: c.src } : { key: c.id, note: list.find((a) => a.id === c.id) };
       current = { key: t.key, scroll: pane.scrollTop };
       pulse(t);
+      if (e.detail === 0) c.el.querySelector('.tg-mcard-edit')?.focus({ preventScroll: true });
     });
 
     const kindOf = (c) => (c.src ? (c.src.classList.contains('mnote-todo') ? 'todo' : 'par') : 'mine');
@@ -786,9 +796,9 @@
         const first = g[0];
         const b = page.createElement('button');
         b.type = 'button';
-        b.tabIndex = -1;
         b.className = 'tg-mdot tg-mdot-' + kindOf(first.c);
         b.dataset.card = String(first.i);
+        if (first.c.id) b.dataset.note = first.c.id;
         const c = first.c.el.style.getPropertyValue('--note-c');
         if (c) b.style.setProperty('--note-c', c);
         if (g.length > 1) b.classList.add('tg-mdot-more');
@@ -1059,7 +1069,7 @@
     bar.setAttribute('role', 'toolbar');
     bar.setAttribute('aria-label', 'Highlight');
     bar.innerHTML = COLORS.map((c) => `<button type="button" class="tg-swatch" data-color="${c}" style="--sw: var(--tg-hl-${c})" aria-label="Highlight ${c}" title="Highlight ${c}"></button>`).join('') +
-      `<button type="button" class="tg-hlbar-note" aria-label="Add a note" title="Add a note">${ICONS.note}</button>` +
+      `<button type="button" class="tg-hlbar-note" aria-label="Add note" title="Add note">${ICONS.note}<span>Add note</span></button>` +
       `<button type="button" class="tg-hlbar-pin" aria-pressed="false" aria-label="Pin this text" title="Pin this text: it joins My pins in the Pins tab, to come back to">${ICONS.pin}<span class="tg-hlbar-pin-t">Pin</span></button>` +
       `<button type="button" class="tg-hlbar-del" aria-label="Remove highlight" title="Remove highlight">${ICONS.trash}</button>` +
       (opts.onAsk ? '<button type="button" class="tg-hlbar-ask" title="askAI: copy a prompt about this passage (with the statement, definitions and notation it needs) for Claude or ChatGPT">askAI</button>' : '');
@@ -1188,12 +1198,11 @@
         hideBar();
         changed();
       } else if (b.classList.contains('tg-hlbar-note')) {
-        if (!a) a = add(target.start, target.end, { color: 'yellow' });
-        if (typeof a.note !== 'string') a.note = '';
+        if (editing) return;
+        if (!a) a = newNote(target.start, target.end, { color: 'yellow' });
         win.getSelection().removeAllRanges();
         hideBar();
-        changed();
-        edit(a.id, true);
+        edit(a, b);
       } else if (b.classList.contains('tg-hlbar-pin')) {
         // a pinned passage is a highlight (yellow unless it has a colour) marked pin: it syncs with the notes
         const fresh = !a; // Undo on the pin list's bar takes a new highlight away again
@@ -1265,66 +1274,144 @@
 
     // --- editing a note ----------------------------------------------------------------
 
-    function edit(id, fresh) {
-      const card = layer.querySelector(`.tg-mcard-user[data-id="${id}"]`);
-      const a = byId(id);
-      if (!card || !a) return;
-      if (collapsed) setCollapsed(false, true);
-      editing = id;
-      const body = card.querySelector('.tg-mcard-body');
-      const ta = page.createElement('textarea');
-      ta.className = 'tg-mcard-input';
-      ta.value = a.note || '';
-      ta.placeholder = a.ink ? 'Add words to it… ($…$ for maths)' : 'Write a note… ($…$ for maths)';
-      ta.rows = 2;
-      body.replaceChildren(ta);
+    function newNote(start, end, fields) {
+      draft = Object.assign({ id: newId(), anchor: anchorFor(start, end), created: new Date().toISOString(), note: '' }, fields);
+      return draft;
+    }
+
+    function noteContext(a) {
+      const at = placed.get(a.id);
+      const point = at && toDom(getIndex(), at.start);
+      const el = point && (point.node.nodeType === 1 ? point.node : point.node.parentElement);
+      const proof = el?.closest('.proof');
+      let result = el?.closest('.theorem');
+      if (!result && proof) {
+        const before = proof.closest('.src-block')?.previousElementSibling || proof.previousElementSibling;
+        result = before?.matches('.theorem') ? before : before?.querySelector('.theorem');
+      }
+      const name = result?.querySelector('.thm-name')?.textContent.trim();
+      let section;
+      if (el) for (const h of doc.querySelectorAll(':is(h1, h2, h3, h4, h5, h6):is(.part, .chapter, .section, .subsection, .subsubsection, .appendix)')) {
+        if (!h.contains(el) && !(h.compareDocumentPosition(el) & win.Node.DOCUMENT_POSITION_FOLLOWING)) break;
+        const heading = h.cloneNode(true);
+        const num = heading.querySelector('.secnum');
+        if (num) num.remove();
+        section = [num?.textContent.trim(), heading.textContent.trim()].filter(Boolean).join(' ');
+      }
+      const where = [proof && name ? 'Proof of ' + name : name, section].filter(Boolean).join(' · ');
+      const quote = a.anchor?.quote || (at ? getIndex().text.slice(at.start, at.start + 120) : '');
+      return { where: where || (proof ? 'Proof' : 'This passage'), quote: quote.length > 120 ? quote.slice(0, 117).trimEnd() + '…' : quote };
+    }
+
+    function edit(a, opener) {
+      if (!a || editing) return;
+      const wasCollapsed = collapsed;
+      const scrollTop = pane.scrollTop;
+      const mobile = overlay;
+      const fresh = typeof a.note !== 'string' || draft === a;
+      place();
+      if (!mobile) {
+        provisionalCard = a.id;
+        build();
+        if (collapsed) setCollapsed(false, false);
+      }
+      const card = cards.find((c) => c.id === a.id)?.el;
+      if (!mobile && !card) { draft = null; provisionalCard = null; return; }
+      editing = a.id;
+      const editor = page.createElement(mobile ? 'dialog' : 'div');
+      editor.className = 'tg-mnote-editor' + (mobile ? ' tg-mnote-sheet' : '');
+      editor.setAttribute('aria-label', fresh ? 'Add note' : 'Edit note');
+      const { where, quote } = noteContext(a);
       const ink = inkSvg(a.ink);
-      if (ink) ta.insertAdjacentHTML('beforebegin', ink); // writing words under a handwritten note
-      card.classList.add('tg-mcard-editing');
-      const grow = () => {
-        ta.style.height = 'auto';
-        ta.style.height = ta.scrollHeight + 'px';
-        layoutSoon();
+      editor.innerHTML = '<strong class="tg-mnote-title">' + (fresh ? 'Add note' : 'Edit note') + '</strong>' +
+        '<div class="tg-mnote-where">' + escapeHtml(where) + '</div>' +
+        (quote ? '<blockquote class="tg-mnote-quote">' + escapeHtml(quote) + '</blockquote>' : '') + ink +
+        '<label class="tg-mnote-label">Note text<textarea aria-label="Note text" class="tg-mcard-input" rows="3" placeholder="$…$ for maths"></textarea></label>' +
+        '<div class="tg-mnote-actions"><button type="button" class="tg-mnote-cancel">Cancel</button><button type="button" class="tg-mnote-save">Save</button></div>';
+      const ta = editor.querySelector('textarea');
+      ta.value = a.note || '';
+      const vv = win.visualViewport;
+      const sizeSheet = () => {
+        if (!mobile || !vv) return;
+        editor.style.setProperty('--tg-keyboard-inset', Math.max(0, win.innerHeight - vv.height - vv.offsetTop) + 'px');
+        editor.style.setProperty('--tg-visual-height', vv.height + 'px');
       };
-      ta.addEventListener('input', grow);
-      grow();
-      ta.focus();
-      let done = false;
-      const finish = (keep) => {
-        if (done) return;
-        done = true;
-        editing = null;
-        const text = ta.value.replace(/\s+$/, '');
-        if (keep) a.note = text;
-        if (!(a.note || '').trim() && !inkSvg(a.ink) && (fresh || keep)) {
-          // An empty note goes; a highlight it was on stays.
-          if (a.anchor && a.anchor.quote && a.color) delete a.note;
-          else list = list.filter((x) => x !== a);
+      function closeEditor() {
+        if (mobile) {
+          vv?.removeEventListener('resize', sizeSheet);
+          vv?.removeEventListener('scroll', sizeSheet);
+          editor.close();
         }
-        changed();
-      };
-      ta.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
+        editor.remove();
+        editing = null;
+        dismissEditor = null;
+        provisionalCard = null;
+        draft = null;
+      }
+      dismissEditor = closeEditor;
+      function finish(keep) {
+        const wasDraft = draft === a;
+        const value = ta.value.trimEnd();
+        if (keep) {
+          if (value || a.ink) {
+            a.note = value;
+            if (wasDraft) list.push(a);
+          } else if (!wasDraft) {
+            if (a.color || a.pin) delete a.note;
+            else list = list.filter((x) => x !== a);
+          }
+        }
+        closeEditor();
+        if (mobile && keep) setCollapsed(true);
+        else if (!keep && wasCollapsed) setCollapsed(true);
+        if (keep && (!wasDraft || value)) changed();
+        else { place(); build(); }
+        pane.scrollTop = scrollTop;
+        const trigger = collapsed ? Array.from(dots.children).find((b) => b.dataset.note === a.id) :
+          cards.find((c) => c.id === a.id)?.el.querySelector('.tg-mcard-edit');
+        (trigger || (opener?.isConnected && !opener.closest('[hidden]') ? opener : pad)).focus({ preventScroll: true });
+      }
+      editor.querySelector('.tg-mnote-save').addEventListener('click', () => finish(true));
+      editor.querySelector('.tg-mnote-cancel').addEventListener('click', () => finish(false));
+      editor.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
           e.preventDefault();
           e.stopPropagation();
-          finish(false);
-        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          finish(true);
+          finish(e.key !== 'Escape');
         }
       });
-      ta.addEventListener('blur', () => finish(true));
+      if (mobile) {
+        editor.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
+        vv?.addEventListener('resize', sizeSheet);
+        vv?.addEventListener('scroll', sizeSheet);
+        sizeSheet();
+        page.body.appendChild(editor);
+        editor.showModal();
+      } else {
+        card.querySelector('.tg-mcard-body').replaceChildren(editor);
+        card.classList.add('tg-mcard-editing');
+        const grow = () => {
+          ta.style.height = 'auto';
+          ta.style.height = ta.scrollHeight + 'px';
+          layoutSoon();
+        };
+        ta.addEventListener('input', grow);
+        grow();
+        layout();
+      }
+      pane.scrollTop = scrollTop;
+      ta.focus({ preventScroll: true });
     }
 
     layer.addEventListener('click', (e) => {
       const card = e.target.closest('.tg-mcard-user');
       if (!card) return;
       if (e.target.closest('.tg-mcard-del')) remove(card.dataset.id);
-      else if (e.target.closest('.tg-mcard-edit')) edit(card.dataset.id, false);
+      else if (e.target.closest('.tg-mcard-edit')) edit(byId(card.dataset.id), e.target.closest('.tg-mcard-edit'));
     });
     layer.addEventListener('dblclick', (e) => {
       const card = e.target.closest('.tg-mcard-user');
-      if (card && !card.classList.contains('tg-mcard-editing') && typeof (byId(card.dataset.id) || {}).note === 'string') edit(card.dataset.id, false);
+      if (card && !card.classList.contains('tg-mcard-editing') && typeof (byId(card.dataset.id) || {}).note === 'string') edit(byId(card.dataset.id), card.querySelector('.tg-mcard-edit'));
     });
     layer.addEventListener('mouseover', (e) => {
       const card = e.target.closest('.tg-mcard-user');
@@ -1466,30 +1553,27 @@
       move(e);
     }
 
-    pad.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      startDrag(e, null, (i, moved) => {
-        if (!moved) {
-          // A click: a note on the selection, or on the line in the middle of the pane.
-          const s = selectionInDoc();
-          if (s) {
-            i = null;
-            const a = add(s.start, s.end, { color: 'yellow', note: '' });
-            win.getSelection().removeAllRanges();
-            changed();
-            edit(a.id, true);
-            return;
-          }
-          const p = pane.getBoundingClientRect();
-          i = offsetAtPoint(p.left + p.width / 2, p.top + p.height / 2, true);
+    function noteFromPad(i, moved) {
+      if (!study || editing) return;
+      if (!moved) {
+        const s = selectionInDoc();
+        if (s) {
+          const a = newNote(s.start, s.end, { color: 'yellow' });
+          win.getSelection().removeAllRanges();
+          edit(a, pad);
+          return;
         }
-        i = wordStart(i);
-        if (i == null) return;
-        const a = add(i, i, { note: '' });
-        changed();
-        edit(a.id, true);
-      });
+        const p = pane.getBoundingClientRect();
+        i = offsetAtPoint(p.left + p.width / 2, p.top + p.height / 2, true);
+      }
+      i = wordStart(i);
+      if (i != null) edit(newNote(i, i), pad);
+    }
+    pad.addEventListener('pointerdown', (e) => {
+      if (e.button === 0 && !editing) startDrag(e, null, noteFromPad);
     });
+    // Pointer activation is handled by startDrag; keyboard activation has no drag.
+    pad.addEventListener('click', (e) => { if (e.detail === 0) noteFromPad(null, false); });
 
     layer.addEventListener('pointerdown', (e) => {
       const head = e.target.closest('.tg-mcard-user:not(.tg-mcard-editing)');
@@ -1529,7 +1613,7 @@
     }
     // a tap outside the open drawer closes it (a note's dot opens it: see above)
     page.addEventListener('pointerdown', (e) => {
-      if (!overlay || collapsed || layer.contains(e.target) || bar.contains(e.target) || dock.contains(e.target)) return;
+      if (!overlay || collapsed || editing || layer.contains(e.target) || bar.contains(e.target) || dock.contains(e.target)) return;
       if (e.target.closest && e.target.closest('.mnote')) return;
       setCollapsed(true);
     }, true);
@@ -1677,6 +1761,7 @@
 
     function setAnnotations(next) {
       // ticks of the hypothesis checker travel with the notes but are not shown here
+      dismissEditor?.();
       list = Array.isArray(next) ? next.filter((a) => a && typeof a.id === 'string' && a.anchor && a.kind !== 'check') : [];
       editing = null;
       refresh();
@@ -1685,6 +1770,7 @@
 
     function setStudy(on) {
       study = !!on;
+      if (!study) dismissEditor?.();
       dock.hidden = !study;
       if (study) placePad();
       if (!study) hideBar();

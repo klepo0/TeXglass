@@ -353,10 +353,12 @@ test('the note pad moves by its handle and remembers where; dragging the pad its
     await page.mouse.down();
     await page.mouse.move(target.x, target.y, { steps: 6 });
     await page.mouse.up();
-    assert.equal(await page.evaluate(() => window.saved.length), 1, 'a note was added');
+    assert.equal(await page.evaluate(() => window.saved.length), 0, 'the dropped note is only a draft until Save');
+    await page.getByRole('textbox', { name: 'Note text' }).fill('A note from the pad.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.saved[0][0].note), 'A note from the pad.');
 
     // Double-clicking the handle puts the pad back in its corner.
-    await page.keyboard.press('Escape');
     await page.hover('.tg-note-dock');
     await page.dblclick('.tg-note-dock-grip');
     const home = await padBox();
