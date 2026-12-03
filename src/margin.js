@@ -328,6 +328,7 @@
     let editing = null; // id of the note being edited
     let draft = null; // a new note, not included in saved annotations until Save
     let dismissEditor = null;
+    let incoming = null; // notes that came in (sync) while one was being written: taken in when it closes
     let provisionalCard = null;
     const forLayout = () => draft ? list.concat(draft) : list;
     let penSeen = false; // a pen has touched the page: the margin column shows, to write in (below)
@@ -1351,6 +1352,18 @@
       dismissEditor = closeEditor;
       function finish(keep) {
         const wasDraft = draft === a;
+        const tookIncoming = !!incoming;
+        if (incoming) {
+          // Notes came in while this one was being written: take them in, then apply this edit to them.
+          list = cleanAnnotations(incoming);
+          incoming = null;
+          if (!wasDraft) {
+            const now = byId(a.id);
+            if (now) {
+              if (keep) a = now;
+            } else if (keep) list.push(a); // deleted elsewhere, but just saved here: keep it
+          }
+        }
         const value = ta.value.trimEnd();
         if (keep) {
           if (value || a.ink) {
@@ -1365,6 +1378,7 @@
         if (mobile && keep) setCollapsed(true);
         else if (!keep && wasCollapsed) setCollapsed(true);
         if (keep && (!wasDraft || value)) changed();
+        else if (tookIncoming) { refresh(); if (opts.onPins) opts.onPins(); }
         else { place(); build(); }
         pane.scrollTop = scrollTop;
         const trigger = collapsed ? Array.from(dots.children).find((b) => b.dataset.note === a.id) :
@@ -1759,10 +1773,16 @@
       build();
     }
 
+    // ticks of the hypothesis checker travel with the notes but are not shown here
+    const cleanAnnotations = (next) => (Array.isArray(next) ? next.filter((a) => a && typeof a.id === 'string' && a.anchor && a.kind !== 'check') : []);
+
     function setAnnotations(next) {
-      // ticks of the hypothesis checker travel with the notes but are not shown here
-      dismissEditor?.();
-      list = Array.isArray(next) ? next.filter((a) => a && typeof a.id === 'string' && a.anchor && a.kind !== 'check') : [];
+      if (dismissEditor) {
+        // Not under the reader's typing: Save or Cancel takes these in.
+        incoming = next;
+        return;
+      }
+      list = cleanAnnotations(next);
       editing = null;
       refresh();
       if (opts.onPins) opts.onPins();
@@ -1770,7 +1790,10 @@
 
     function setStudy(on) {
       study = !!on;
-      if (!study) dismissEditor?.();
+      if (!study && dismissEditor) {
+        dismissEditor();
+        if (incoming) { list = cleanAnnotations(incoming); incoming = null; refresh(); if (opts.onPins) opts.onPins(); }
+      }
       dock.hidden = !study;
       if (study) placePad();
       if (!study) hideBar();

@@ -369,6 +369,65 @@ test('the note pad moves by its handle and remembers where; dragging the pad its
   }
 });
 
+test('notes that arrive while one is being written wait for Save or Cancel and lose neither', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
+    await page.setContent(`<style>${fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8')}</style>` +
+      `<main class="panes"><section class="pane" id="pane"><article id="preview" class="document">${DOC()}</article></section></main>`);
+    await page.addScriptTag({ path: path.join(ROOT, 'src/margin.js') });
+    await page.evaluate(() => {
+      const doc = document.getElementById('preview');
+      window.saved = [];
+      window.margin = TeXglassMargin.attach({
+        pane: document.getElementById('pane'),
+        doc,
+        study: true,
+        files: () => ['paper.tex'],
+        blocks: () => Array.from(doc.querySelectorAll('.src-block')).map((el, k) => ({ el, line: k * 3, file: 0 })),
+        save: (list) => window.saved.push(list),
+      });
+      window.mine = { id: 'mine', note: 'Old words.', anchor: { quote: 'main difficulty', prefix: 'The ', suffix: ' is' } };
+      window.theirs = { id: 'theirs', note: 'From another device.', anchor: { quote: 'fixed point', prefix: 'by a ', suffix: ' argument' } };
+      window.margin.setAnnotations([window.mine]);
+    });
+    const card = (id) => page.locator(`.tg-mcard-user[data-id="${id}"]`);
+    const input = page.getByRole('textbox', { name: 'Note text' });
+
+    // Editing a note: a sync brings in another note; the editor and its words stay.
+    await card('mine').getByRole('button', { name: 'Edit note' }).click();
+    await input.fill('New words, half typed');
+    await page.evaluate(() => window.margin.setAnnotations([Object.assign({}, window.mine), window.theirs]));
+    assert.equal(await input.inputValue(), 'New words, half typed', 'the editor is still open with the typed words');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const kept = await page.evaluate(() => window.saved[window.saved.length - 1].map((a) => [a.id, a.note]).sort());
+    assert.deepEqual(kept, [['mine', 'New words, half typed'], ['theirs', 'From another device.']]);
+    await card('theirs').waitFor();
+
+    // Cancelling a new note still takes in what arrived meanwhile.
+    await page.evaluate(() => {
+      const p = document.querySelectorAll('#preview p')[0];
+      const r = document.createRange();
+      r.selectNodeContents(p.firstChild);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      document.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', shiftKey: true }));
+    });
+    await page.getByRole('button', { name: 'Add note', exact: true }).click();
+    await input.fill('Never mind.');
+    const third = { id: 'third', note: 'Another arrival.', anchor: { quote: 'torus', prefix: 'the ', suffix: ' through' } };
+    await page.evaluate((third) => window.margin.setAnnotations(window.margin.notes().concat(third)), third);
+    const savedBefore = await page.evaluate(() => window.saved.length);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await card('third').waitFor();
+    assert.deepEqual((await page.evaluate(() => window.margin.notes().map((a) => a.id))).sort(), ['mine', 'theirs', 'third']);
+    assert.equal(await page.evaluate(() => window.saved.length), savedBefore, 'cancelling saves nothing');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('the highlight bar sits below a selection, clear of the system\'s own menu above it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
