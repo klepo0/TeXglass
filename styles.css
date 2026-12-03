@@ -2068,6 +2068,7 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   font: inherit; text-decoration: underline; cursor: pointer;
 }
 .tg-note-list-jump::after { content: ""; position: absolute; inset: 0; }
+.tg-note-list-quote .katex-display { position: relative; z-index: 1; }
 .tg-note-list-row:has(.tg-note-list-jump:hover) { background: var(--accent-soft); }
 .tg-note-list-outline {
   position: relative; z-index: 1; margin: 3px 0 0 8px; padding: 3px 7px;
@@ -2334,12 +2335,12 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   border-inline-start: 2px solid var(--rule); overflow-wrap: anywhere;
 }
 .tg-mnote-preview p { margin: 0; }
-:is(.tg-note-list-content, .tg-mcard-user, .tg-mnote-preview) .katex-display {
+:is(.tg-note-list-content, .tg-mcard-user, .tg-mnote-preview, .tg-note-list-quote, .tg-mnote-quote) .katex-display {
   margin-block: 0.35em;
   overflow-x: auto;
   overflow-y: hidden;
 }
-:is(.tg-note-list-content, .tg-mcard-user, .tg-mnote-preview) .katex-display > .katex {
+:is(.tg-note-list-content, .tg-mcard-user, .tg-mnote-preview, .tg-note-list-quote, .tg-mnote-quote) .katex-display > .katex {
   width: max-content;
   min-width: 100%;
 }

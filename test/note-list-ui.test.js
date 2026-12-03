@@ -21,7 +21,7 @@ const RECORDS = [
   { id: 'highlight', color: 'green', pin: true, anchor: { quote: 'Colored passage only.' } },
 ];
 
-async function withReader(t, opts, fn, { tex = TEX, records = RECORDS, engine = chromium } = {}) {
+async function withReader(t, opts, fn, { tex = TEX, records = RECORDS, engine = chromium, query = '' } = {}) {
   let browser;
   try { browser = await engine.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
@@ -36,7 +36,7 @@ async function withReader(t, opts, fn, { tex = TEX, records = RECORDS, engine = 
       return route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] || 'application/octet-stream' });
     });
     await page.route(/^https?:\/\/(?!texglass\.test)/, (route) => route.fulfill({ status: 503, body: '' }));
-    await page.goto('http://texglass.test/index.html');
+    await page.goto('http://texglass.test/index.html' + query);
     await page.waitForSelector('#preview h1, #preview h2');
     await page.setInputFiles('#file-input', { name: 'reading-notes.tex', mimeType: 'text/x-tex', buffer: Buffer.from(tex) });
     await page.locator('#preview .theorem').first().waitFor({ state: 'attached' });
@@ -362,4 +362,74 @@ test('the same saved note uses the macros of the current paper, not the previous
     await page.getByRole('button', { name: 'All my notes', exact: true }).click();
     assert.equal(await math.textContent(), 'y3');
   }, { records });
+});
+
+const PASSAGE_TEX = TEX.replace('First recorded line.', String.raw`First recorded line: $\Bound \le y$ in prose.
+\[\frac{u}{v}\]
+This ends the chosen passage.
+
+The next passage has $w^3$.`);
+for (const [name, opts, engine] of [
+  ['desktop Chromium', { viewport: { width: 1280, height: 800 } }, chromium],
+  ['phone WebKit', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, webkit],
+]) {
+  test(name + ': context equations render when creating and reopening a note', { skip: !engine && 'Playwright is not installed' }, async (t) => {
+    const lost = { id: 'missing', note: 'Old note', anchor: { quote: 'Deleted <b>passage</b> with $x$.' } };
+    await withReader(t, opts, async (page, notebook) => {
+      const missing = notebook.locator('.tg-note-list-quote');
+      assert.equal(await missing.textContent(), lost.anchor.quote, 'do not attach math from nearby text to a missing passage');
+      assert.equal(await missing.locator('b, .katex').count(), 0);
+      await page.getByRole('button', { name: 'This passage', exact: true }).click();
+      const p = page.locator('#preview p', { hasText: 'First recorded line:' }).first();
+      await p.scrollIntoViewIfNeeded();
+      await p.evaluate((el) => {
+        const math = el.querySelector('.math .katex-html');
+        const walker = document.createTreeWalker(math, NodeFilter.SHOW_TEXT);
+        const firstGlyph = walker.nextNode();
+        const documentEnd = [...document.querySelectorAll('#preview p')].find((p) => p.textContent.includes('This ends the chosen passage.'));
+        const range = document.createRange();
+        range.setStart(firstGlyph, 1);
+        range.setEnd(documentEnd.lastChild, documentEnd.lastChild.length);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        document.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', shiftKey: true }));
+      });
+      await page.getByRole('button', { name: 'Add note', exact: true }).click();
+      const editor = page.locator('.tg-mnote-editor');
+      async function checkQuote(quote) {
+        await quote.locator('.katex').first().waitFor();
+        assert.equal(await quote.locator('.katex').count(), 2);
+        assert.equal(await quote.locator('.katex-display').count(), 1);
+        assert.match(await quote.locator('.katex-html').first().textContent(), /x2.*y/);
+        assert.doesNotMatch(await quote.textContent(), /First recorded line:|The next passage/);
+      }
+      await checkQuote(editor.locator('.tg-mnote-quote'));
+      await editor.getByRole('textbox', { name: 'Note text' }).fill('Is this bound sharp?');
+      await editor.getByRole('button', { name: 'Save', exact: true }).click();
+      const anchor = await page.evaluate(() => window.TeXglassViewer.notes().find((a) => a.note === 'Is this bound sharp?').anchor);
+      assert.doesNotMatch(anchor.quote, /<\w+|\\frac/, 'the anchor stays plain text for sync');
+      await page.locator('#more').click();
+      const all = page.getByRole('menuitem', { name: 'All my notes' });
+      if (!(await all.isVisible())) await page.getByRole('menuitem', { name: 'Study', exact: true }).click();
+      await all.click();
+      const row = notebook.getByRole('listitem').filter({ hasText: 'Is this bound sharp?' });
+      await checkQuote(row.locator('.tg-note-list-quote'));
+      await row.getByRole('button', { name: /Go to passage/ }).click();
+      assert.ok(anchor.quote.includes('in prose.'), 'the saved note still points to the selected passage');
+    }, { tex: PASSAGE_TEX, records: [lost], engine });
+  });
+}
+
+test('All my notes shows equations even when the phone has not drawn them in the paper yet', { skip: !webkit && 'Playwright is not installed' }, async (t) => {
+  const opts = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+  // The result is many paragraphs away, beyond the lazy drawing viewport.
+  const tex = TEX.replace('Second recorded line.', String.raw`Offscreen: $\Bound$ is positive.`);
+  const records = [{ id: 'offscreen', note: 'A saved question.', anchor: { quote: 'Offscreen: x2 is positive.' } }];
+  await withReader(t, opts, async (page, notebook) => {
+    const drawing = notebook.locator('.tg-note-list-quote .katex-html');
+    assert.equal(await page.locator('#preview .theorem .tg-lazy').count(), 1, 'the paper is still using its offscreen placeholder');
+    assert.equal(await drawing.textContent(), 'x2');
+    assert.equal(await drawing.locator('.base').count(), 1, 'the quote has a real visual drawing');
+    assert.ok(await notebook.locator('.tg-note-list-quote math msup').count(), 'the quote has full accessible MathML');
+  }, { tex, records, engine: webkit, query: '?lazy=1' });
 });

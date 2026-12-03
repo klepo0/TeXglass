@@ -835,13 +835,13 @@ Overleaf panel).
   saved maths renders in the margin and **All my notes**, using the paper's
   own macros. <kbd>Ctrl+Enter</kbd>
   saves, <kbd>Esc</kbd> cancels. The editor shows the nearby result or section
-  and a short excerpt. On desktop it opens in the margin; on phones it opens
-  as a bottom sheet above the keyboard. **Save** returns you to the passage.
+  and a short excerpt with its equations. On desktop it opens in the margin; on
+  phones it opens as a bottom sheet above the keyboard. **Save** returns you to the passage.
   **Cancel** leaves existing notes and highlights alone. Open a note's margin
   marker and choose **Edit** to make changes, by touch or keyboard.
 - Choose **More → Study → All my notes** in the web viewer (or choose **All my notes** in the margin) to see your typed and handwritten
-  reading notes in paper order. Search by note text, result, section, or quoted
-  passage (the whole passage you marked, not just the excerpt shown). Tap a note
+  reading notes in paper order, with equations in the quoted passages. Search by
+  note text, result, section, or the whole quoted passage (not just the excerpt). Tap a note
   to return to its passage, opening a folded proof or section around it if
   needed. On a wide screen the list stays open beside the text with your search,
   so you can go from note to note; on a phone the drawer gets out of the way.
