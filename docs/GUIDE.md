@@ -587,7 +587,7 @@ slides up or down, or **Go to source** to jump back to the paper.
 
 The outline links to the original notes and pins while you edit. Reordering
 or editing it doesn't change them. Drafts are per paper and stay in this
-browser; drafts for private GitHub papers stay in the current session.
+browser. Slide outlines aren't available for private GitHub papers.
 **Download Markdown** makes a copy of the current outline, with source
 citations and links where available. Speaker notes are excluded by default.
 This is an outline for editing or importing elsewhere, not a slideshow.
