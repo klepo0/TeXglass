@@ -2126,6 +2126,10 @@
     if (margin) margin.setStudy(on);
     const item = $('notes-toggle');
     if (item) item.setAttribute('aria-checked', String(studyOn()));
+    if ($('all-notes')) {
+      $('all-notes').hidden = !margin?.openNotes;
+      $('all-notes').disabled = !on;
+    }
     for (const id of ['notes-export', 'notes-import']) if ($(id)) $(id).disabled = !paper;
   }
 
@@ -2540,6 +2544,13 @@
   updateSyncMenu();
   if ($('more')) $('more').addEventListener('click', updateSyncMenu); // keep "last synced" fresh
 
+  $('all-notes')?.addEventListener('click', () => {
+    setMenu(false);
+    finder?.close();
+    hidePopover();
+    if (narrow.matches && !tocPane.hidden) { tocWanted = false; showToc(); }
+    margin?.openNotes($('more'));
+  });
   if ($('notes-toggle')) {
     $('notes-toggle').addEventListener('click', () => {
       setFeature('notes', !studyOn());
@@ -3653,7 +3664,7 @@
   function jumpTo(target, o) {
     hidePopover();
     reveal(target);
-    TeXglassScroll.to(previewPane, target, { align: 'center', onBack: o && o.onBack });
+    TeXglassScroll.to(previewPane, target, { align: 'center', onBack: o?.onBack, smooth: o?.smooth !== false, history: o?.history !== false });
     target.classList.remove('flash');
     void target.offsetWidth;
     target.classList.add('flash');
@@ -3673,6 +3684,34 @@
     jumpTo(target);
   });
 
+  function addStudyNote(el, back) {
+    if (!margin?.canAddAt() || !preview.contains(el)) return;
+    const place = previewPane.scrollTop;
+    const restore = () => {
+      if (!preview.contains(el)) return false;
+      previewPane.scrollTop = place;
+      return back?.() === true;
+    };
+    jumpTo(el, { history: false, smooth: false });
+    if (!margin.addAt(el, back && restore)) restore();
+  }
+  const studyActions = {
+    actions(el) {
+      const actions = [['read', 'Read result']];
+      if (insight?.canShowResult(el)) actions.push(['map', 'Show on map']);
+      if (margin?.canAddAt()) actions.push(['note', 'Add note']);
+      if (insight?.keyOfEl(el)) actions.push(['pin', insight.isPinned(el) ? 'Unpin' : 'Pin']);
+      return actions;
+    },
+    run(action, el, back) {
+      if (!preview.contains(el)) return;
+      if (action === 'read') jumpTo(el, { onBack: back });
+      else if (action === 'map') insight?.showResult(el, back);
+      else if (action === 'note') addStudyNote(el, back);
+      else if (action === 'pin') insight?.togglePin(el);
+    },
+  };
+
   // --- find and go to ----------------------------------------------------------------
 
   // Ctrl+F searches the rendered text; Ctrl+G goes to "Lemma 4.1", "(3.2)", "§2".
@@ -3683,6 +3722,7 @@
       scroller: previewPane,
       reveal,
       onJump: hidePopover,
+      study: studyActions,
       labels: () => lastLabels, // Go to by \label key
       // Uses tab: pick a result, see what it uses and what uses it, or show only one side
       onFocus: (el, o) => { if (insight) insight.focus(el, (o && o.dir) || 'both', { at: o && o.at }); },
@@ -3778,6 +3818,8 @@
     ? window.TeXglassInsight.attach({
       root: preview,
       jump: (el, o) => jumpTo(el, o),
+      canAddNote: () => !!margin?.canAddAt(),
+      addNote: addStudyNote,
       renderTex: (texs, defs) => (window.TeXglass && TeXglass.renderSnippets ? TeXglass.renderSnippets(defs, texs) : null),
       hover: featureOn('notationHover'),
       onHoverChange: (on) => setFeature('notationHover', on),
@@ -3940,7 +3982,8 @@
       outlineSet: outline ? openOutline : undefined,
       root: preview,
       toc: tocList,
-      jump: (el) => jumpTo(el),
+      jump: jumpTo,
+      study: studyActions, scope: () => paper?.key || opened,
       showPinned: picker ? () => picker.show() : undefined,
       readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
       pinMore: picker ? () => picker.start() : undefined,
@@ -3996,11 +4039,17 @@
       onTab: (tab) => { if (tab === 'toc') spyToc(); },
       // the Pins tab: the pin sets on top, the pin list under them (src/pins.js)
       pinsTab: window.TeXglassPins && insight ? (body) => (pinsPanel = TeXglassPins.panel({
-        body, insight, margin, jump: (el) => jumpTo(el),
+        body, insight, margin, jump: jumpTo, study: studyActions, scope: () => paper?.key || opened,
+        reopen: () => {
+          if (tocToggle.hidden) return false;
+          tocWanted = true;
+          showToc();
+          sideView.show('pins');
+          return !tocPane.hidden;
+        },
         outlineSet: outline ? openOutline : undefined,
         showPinned: picker ? () => picker.show() : undefined,
         readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
-      readSet: picker ? (name) => TeXglassPins.readSet(picker, insight, margin, name) : undefined,
         // while What does this use? (or a shared view) is on, the tab shows what it shows
         view: picker && TeXglassPins.viewOf ? () => TeXglassPins.viewOf(picker) : undefined,
         viewAct: picker && TeXglassPins.viewAct ? (a, el) => TeXglassPins.viewAct(picker, a, el) : undefined,

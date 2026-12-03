@@ -2043,6 +2043,14 @@
           return;
         }
         if (!e.target.closest('.dep-node')) view.lastNodeClick = null; // a double click is two on the node, nothing between
+        const addNote = e.target.closest('[data-map-note]');
+        if (addNote && addNote._target && opts.canAddNote?.()) {
+          e.preventDefault();
+          const st = mapPlace(view);
+          view.leave();
+          opts.addNote(addNote._target, () => returnTo(view, st, '[data-map-note]'));
+          return;
+        }
         const read = e.target.closest('[data-read]');
         if (read) {
           e.preventDefault();
@@ -3774,7 +3782,8 @@
     function fillDeps(view) {
       const body = view.body;
       const active = document_.activeElement;
-      const restorePinFocus = body.contains(active) && active.matches('.dep-pin-one');
+      // a redraw (a pin, or a note saved from the map) keeps the keyboard on the same control
+      const refocus = body.contains(active) && ['.dep-pin-one', '[data-map-note]'].find((q) => active.matches(q));
       const g = getGraph();
       if (!view.expanded) view.expanded = new Set();
       const linked = g.nodes.filter((n) => n.uses.size || n.usedBy.size || n.cites.size);
@@ -3853,7 +3862,7 @@
         else if (view.selectedEq != null && eqs.some((q) => q.key === view.selectedEq)) selectEq(view, eqs.find((q) => q.key === view.selectedEq).order);
         else body.querySelector('.dep-detail').innerHTML = `<p class="insight-muted">${NOTHING_PICKED}</p>`;
       }
-      if (restorePinFocus) body.querySelector('.dep-pin-one')?.focus({ preventScroll: true });
+      if (refocus) body.querySelector('.dep-detail ' + refocus)?.focus({ preventScroll: true });
     }
 
     // --- reading progress on the map (src/progress.js) ---------------------------
@@ -4078,7 +4087,7 @@
       const wrap = view.body.querySelector('.dep-wrap');
       const detail = view.body.querySelector('.dep-detail');
       return {
-        selected: view.selected, selectedCite: view.selectedCite, selectedEq: view.selectedEq,
+        selected: view.selected, selectedCite: view.selectedCite, selectedEq: view.selectedEq, sourceBack: view.sourceBack,
         expanded: new Set(view.expanded || []), scale: view.scale || 1,
         l: wrap ? wrap.scrollLeft : 0, t: wrap ? wrap.scrollTop : 0,
         top: view.scroller ? view.scroller.scrollTop : null, d: detail ? detail.scrollTop : 0,
@@ -4086,9 +4095,9 @@
     }
 
     /** Show a map again as it was at mapPlace(): Back after Read result. */
-    function returnTo(view, st) {
+    function returnTo(view, st, action = '[data-read]') {
       if (!feats.map) return;
-      Object.assign(view, { selected: st.selected, selectedCite: st.selectedCite, selectedEq: st.selectedEq, expanded: new Set(st.expanded) });
+      Object.assign(view, { selected: st.selected, selectedCite: st.selectedCite, selectedEq: st.selectedEq, expanded: new Set(st.expanded), sourceBack: st.sourceBack });
       view.scale = st.scale;
       if (view === dialogView) {
         dialogView.tab = 'deps';
@@ -4106,8 +4115,9 @@
       const detail = view.body.querySelector('.dep-detail');
       if (detail) detail.scrollTop = st.d;
       // the keyboard carries on from the result it read
-      const read = view.body.querySelector('.dep-detail [data-read]');
-      if (read) read.focus({ preventScroll: true });
+      const control = view.body.querySelector('.dep-detail ' + action) || view.body.querySelector('.dep-detail-title');
+      control?.focus({ preventScroll: true });
+      return !!control;
     }
 
     /**
@@ -4322,6 +4332,14 @@
 
     /** Wire Read result in a detail just drawn (or hide it when there is nothing to go to). */
     function finishDetail(view, detail, el) {
+      if (el && getGraph().byEl.has(el) && opts.canAddNote?.()) {
+        const button = document_.createElement('button');
+        button.type = 'button';
+        button.dataset.mapNote = '';
+        button.textContent = 'Add note';
+        button._target = el;
+        detail.querySelector('.dep-actions')?.insertBefore(button, detail.querySelector('[data-mpin]'));
+      }
       detail.classList.add('dep-detail-on');
       const read = detail.querySelector('[data-read]');
       if (!read) return;
@@ -4543,10 +4561,17 @@
         '<button type="button" class="insight-close" aria-label="Close">×</button>' +
         '</div><div class="insight-body"></div>';
       document_.body.appendChild(dialog);
-      dialog.querySelector('.insight-close').addEventListener('click', () => dialog.close());
+      const dismiss = () => {
+        const back = dialogView.sourceBack;
+        dialogView.sourceBack = null;
+        dialog.close();
+        back?.();
+      };
+      dialog.querySelector('.insight-close').addEventListener('click', dismiss);
+      dialog.addEventListener('cancel', (e) => { e.preventDefault(); dismiss(); });
       dialog.addEventListener('close', () => { if (popView === dialogView) hidePop(); });
       dialog.addEventListener('click', (e) => {
-        if (e.target === dialog) dialog.close(); // a click on the backdrop
+        if (e.target === dialog) dismiss(); // a click on the backdrop
       });
       dialog.querySelector('.insight-tabs').addEventListener('click', (e) => {
         const b = e.target.closest('button[data-tab]');
@@ -4555,7 +4580,7 @@
       dialog.querySelector('.insight-head').addEventListener('change', (e) => {
         if (e.target.matches('.insight-hover input')) setHover(e.target.checked, true);
       });
-      dialogView = { body: dialog.querySelector('.insight-body'), tab: 'notation', selected: null, side: false, zoomable: true, leave: () => dialog.close(), isShown: () => dialog.open };
+      dialogView = { body: dialog.querySelector('.insight-body'), tab: 'notation', selected: null, side: false, zoomable: true, leave: () => { dialogView.sourceBack = null; dialog.close(); }, isShown: () => dialog.open };
       wire(dialogView);
       // In the larger map, + − 0 (with Ctrl/Cmd or without) and F zoom the map, not
       // the page. Listened for on the document: focus falls back to the body when
@@ -4593,6 +4618,7 @@
       }
       if (!dialog) build();
       if (which) dialogView.tab = which;
+      dialogView.sourceBack = null;
       if (selected != null) dialogView.selected = selected;
       fillDialog();
       if (!dialog.open) dialog.showModal();
@@ -4603,7 +4629,7 @@
       (t.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(t.type)));
     function toggleMap() {
       if (!feats.map) return;
-      if (dialog && dialog.open && dialogView.tab === 'deps') { dialog.close(); return; }
+      if (dialog && dialog.open && dialogView.tab === 'deps') { dialog.querySelector('.insight-close').click(); return; }
       let selected = null;
       for (const v of views) if (v !== dialogView && v.tab === 'deps' && v.isShown() && v.selected != null) selected = v.selected;
       open('deps', selected);
@@ -5043,6 +5069,21 @@
 
     return {
       open,
+      canShowResult(el) {
+        const n = feats.map && getGraph().byEl.get(el);
+        return !!n && !hiddenSet().has(n.key);
+      },
+      showResult(el, back) {
+        const n = feats.map && getGraph().byEl.get(el);
+        if (!n || hiddenSet().has(n.key)) return false;
+        if (!dialog) build();
+        Object.assign(dialogView, { tab: 'deps', selected: n.order, selectedCite: null, selectedEq: null, sourceBack: back });
+        fillDialog();
+        if (!dialog.open) dialog.showModal();
+        const title = dialogView.body.querySelector('.dep-detail-title');
+        title?.focus({ preventScroll: true });
+        return true;
+      },
       toggleMap,
       mount,
       invalidate,

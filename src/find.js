@@ -416,6 +416,7 @@
       `<button type="button" class="find-icon find-next" title="Next match (Enter)" aria-label="Next match">${ICONS.down}</button>` +
       `<button type="button" class="find-icon find-close" title="Close (Esc)" aria-label="Close">${ICONS.close}</button>` +
       '</div>' +
+      (options.study ? '<div class="find-study" role="group" aria-label="Selected result actions" hidden></div>' : '') +
       '<ul class="goto-list" role="listbox" aria-label="Places to go to" hidden></ul>';
     doc.body.appendChild(bar);
     const input = bar.querySelector('.find-input');
@@ -424,7 +425,31 @@
     const prevBtn = bar.querySelector('.find-prev');
     const nextBtn = bar.querySelector('.find-next');
 
+    const study = bar.querySelector('.find-study');
     let mode = 'find';
+    let studySpec = '';
+    function paintStudy() {
+      if (!study) return;
+      const t = mode !== 'find' && results[selected];
+      const actions = t?.type === 'theorem' ? options.study.actions(t.el) : [];
+      study.hidden = !actions.length;
+      const spec = actions.map(([id, name]) => '<button type="button" data-study-act="' + escapeHtml(id) + '">' + escapeHtml(name) + '</button>').join('');
+      if (studySpec !== spec) { studySpec = spec; study.innerHTML = spec; }
+    }
+    function restoreFrom(t, action) {
+      const saved = { mode, query: input.value, direct: usesDirect, top: list.scrollTop, kind: kinds[selected] };
+      return () => {
+        if (!rootEl.contains(t.el)) return;
+        usesDirect = saved.direct;
+        open(saved.mode, saved.query);
+        const k = results.findIndex((x, i) => x.el === t.el && kinds[i] === saved.kind);
+        if (k >= 0) select(k);
+        list.scrollTop = saved.top;
+        input.setSelectionRange(saved.query.length, saved.query.length);
+        if (action === 'note') study?.querySelector('[data-study-act="note"]')?.focus({ preventScroll: true });
+        return true;
+      };
+    }
     let matches = []; // Ranges, in document order
     let current = -1;
     let capped = false;
@@ -618,6 +643,7 @@
       count.textContent = '';
       bar.classList.toggle('no-match', !!q && !results.length);
       input.setAttribute('aria-activedescendant', results.length ? 'goto-0' : '');
+      paintStudy();
     }
     /** No text yet: every result, to pick one. One name: that result, what it uses and what uses it. */
     function usesOneHtml(p) {
@@ -753,10 +779,12 @@
       count.textContent = '';
       bar.classList.toggle('no-match', !!q && !results.length);
       input.setAttribute('aria-activedescendant', results.length ? 'goto-0' : '');
+      paintStudy();
     }
     function select(k) {
-      if (!results.length) return;
+      if (!results.length) { paintStudy(); return; }
       selected = (k + results.length) % results.length;
+      paintStudy();
       list.querySelectorAll('[aria-selected]').forEach((li) => li.removeAttribute('aria-selected'));
       const li = list.querySelector(`[data-k="${selected}"]`);
       if (li) {
@@ -776,6 +804,13 @@
         return;
       }
       if (mode === 'uses' && goUses(t, kinds[k])) return;
+      if (mode === 'goto' && t.type === 'theorem' && options.study) {
+        select(k);
+        const back = restoreFrom(t);
+        close();
+        options.study.run('read', t.el, back);
+        return;
+      }
       close();
       reveal(t.el);
       // Glide only when it is close; a long smooth scroll sweeps the whole page.
@@ -840,6 +875,7 @@
       prevBtn.hidden = nextBtn.hidden = m !== 'find';
       if (m === 'find') {
         list.hidden = true;
+        paintStudy();
         bar.classList.remove('no-match');
         search(false);
         if (current >= 0) scrollToRange(matches[current]);
@@ -933,6 +969,20 @@
       if (tab) {
         setMode(tab.dataset.mode);
         input.focus();
+        return;
+      }
+      const action = e.target.closest('[data-study-act]');
+      if (action) {
+        const t = results[selected];
+        if (!t || !rootEl.contains(t.el)) return;
+        const act = action.dataset.studyAct;
+        const back = restoreFrom(t, act);
+        if (act !== 'pin') close();
+        options.study.run(act, t.el, back);
+        if (act === 'pin') {
+          paintStudy();
+          study.querySelector('[data-study-act="pin"]')?.focus({ preventScroll: true });
+        }
         return;
       }
       const ps = e.target.closest('.uses-pinset');

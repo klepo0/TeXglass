@@ -426,6 +426,7 @@
       if (overlay) save = false;
       const was = collapsed;
       collapsed = on;
+      if (on) notesOpener = null;
       if (was && !on && noteMode === 'mine' && study) fillNotebook();
       layout();
       if (save && (force || was !== on) && opts.onCollapse) opts.onCollapse(on);
@@ -501,6 +502,7 @@
     const noteStatus = notebook.querySelector('.tg-note-search-status');
     const noteList = notebook.querySelector('.tg-note-list');
     let noteMode = 'passage';
+    let notesOpener = null;
     let notebookRows = []; // { a, found, pos, searchable, el }, in paper order
     // Long papers with many notes: where each note sits (result, section) is worked
     // out once per placing of the notes, and each row is drawn once until its note
@@ -584,6 +586,7 @@
     function showNoteMode(mode) {
       if (mode === noteMode || editing) return;
       noteMode = mode;
+      if (mode === 'passage') notesOpener = null;
       for (const button of noteModes.querySelectorAll('button')) {
         button.setAttribute('aria-pressed', String(button.dataset.noteMode === mode));
       }
@@ -858,7 +861,7 @@
     }
 
     function layout() {
-      const on = cards.length > 0 || (penSeen && study) || !!inkLive;
+      const on = (study && !collapsed && noteMode === 'mine') || cards.length > 0 || (penSeen && study) || !!inkLive;
       doc.classList.toggle('tg-with-margin', on);
       doc.classList.toggle('tg-margin-collapsed', on && collapsed);
       doc.classList.toggle('tg-margin-overlay', on && overlay);
@@ -1502,7 +1505,7 @@
       return { where: where || (proof ? 'Proof' : 'This passage'), quote: quote.length > 120 ? quote.slice(0, 117).trimEnd() + '…' : quote };
     }
 
-    function edit(a, opener) {
+    function edit(a, opener, onFinish) {
       if (!a || editing) return;
       const wasCollapsed = collapsed;
       const scrollTop = pane.scrollTop;
@@ -1579,6 +1582,7 @@
         else if (tookIncoming) { refresh(); if (opts.onPins) opts.onPins(); }
         else { place(); build(); }
         pane.scrollTop = scrollTop;
+        if (onFinish?.()) return;
         const trigger = collapsed ? Array.from(dots.children).find((b) => b.dataset.note === a.id) :
           cards.find((c) => c.id === a.id)?.el.querySelector('.tg-mcard-edit');
         (trigger || (opener?.isConnected && !opener.closest('[hidden]') ? opener : pad)).focus({ preventScroll: true });
@@ -1830,7 +1834,11 @@
       setCollapsed(true);
     }, true);
     page.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && overlay && !collapsed && !editing) setCollapsed(true);
+      if (e.key !== 'Escape' || e.defaultPrevented || collapsed || editing) return;
+      const opener = notesOpener;
+      if (overlay) setCollapsed(true);
+      else if (opener && noteMode === 'mine') showNoteMode('passage');
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
     });
     if (win.TeXglassTouch) {
       win.TeXglassTouch.swipeAway(layer, { edge: 'right', enabled: () => overlay && !collapsed, onSwipe: () => setCollapsed(true) });
@@ -2010,7 +2018,7 @@
       return out.sort((x, y) => x.at - y.at).map(({ id, quote, placed: p }) => ({ id, quote, placed: p }));
     }
     /** Scroll to a note or highlight by its id, and light it up; false if it is not in the text. */
-    function goTo(id) {
+    function goTo(id, options) {
       const a = byId(id);
       const at = a && placed.get(id);
       const r = at && rangeOf(at.start, at.end);
@@ -2024,7 +2032,7 @@
       const t = { kind: 'mine', key: id, note: a, range: r };
       current = { key: id, scroll: null };
       const target = { getBoundingClientRect: () => rectOf(t) || { top: 0, height: 0 } };
-      if (win.TeXglassScroll) win.TeXglassScroll.to(pane, target, { align: 'center', smooth: true });
+      if (win.TeXglassScroll) win.TeXglassScroll.to(pane, target, { align: 'center', smooth: true, onBack: options?.onBack });
       else {
         const rr = target.getBoundingClientRect();
         const p = pane.getBoundingClientRect();
@@ -2145,6 +2153,27 @@
 
     return {
       refresh, setAnnotations, setStudy, layout, notes,
+      openNotes(from) {
+        if (!study || editing) return false;
+        setCollapsed(false);
+        showNoteMode('mine');
+        // Focus the heading control, not the search input: no unsolicited phone keyboard.
+        noteModes.querySelector('[data-note-mode="mine"]').focus({ preventScroll: true });
+        notesOpener = from;
+        return true;
+      },
+      canAddAt: () => study && !editing,
+      addAt(el, onFinish) {
+        if (!study || editing || !el || !doc.contains(el)) return false;
+        const ix = getIndex();
+        const body = el.querySelector('.thm-body') || el;
+        const node = ix.nodes.find((x) => body.contains(x.node) && x.end > x.start);
+        if (!node) return false;
+        showNoteMode('passage');
+        const end = Math.min(node.end, node.start + 80);
+        edit(newNote(node.start, end), null, onFinish);
+        return true;
+      },
       // A new paper should not inherit another paper's search or margin view.
       resetNoteView: () => showNoteMode('passage'),
       pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts,

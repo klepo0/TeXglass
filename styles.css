@@ -1634,6 +1634,14 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   overflow: hidden;
 }
 .find-bar[hidden] { display: none; }
+.find-study { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 6px; border-bottom: 1px solid var(--rule); }
+.find-study[hidden] { display: none; }
+.find-study button {
+  background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 5px;
+  padding: 4px 8px; font: inherit; font-size: 0.82em; cursor: pointer; min-height: 30px;
+}
+.find-study button:hover, .find-study button:focus-visible { background: var(--accent-soft); }
+@media (pointer: coarse) { .find-study button { min-height: 44px; } }
 .find-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; }
 .find-modes { display: flex; flex: none; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
 .find-modes button {
