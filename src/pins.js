@@ -156,6 +156,7 @@
         html += '<p class="tg-pins-empty">Nothing in this set yet. In <b>My pins</b>, open a pin’s <b>…</b> menu and choose <b>Add to set…</b>.</p>';
       } else html += search + rows(items, o.set);
       html += '<div class="tg-pins-actions">' +
+        (o.outlineSet && items.length ? '<button type="button" data-pins-act="outline-set">Create outline from this set…</button>' : '') +
         (items.some((x) => x.el || x.placed) && o.readSet ? `<button type="button" class="tg-pins-read" data-pins-act="read-set" title="${READ_TITLE}">Read pinned items</button>` : '') +
         (o.deleting
           ? '<span class="tg-pins-clear-ask">Delete this set? Its pins stay pinned.</span><button type="button" class="tg-pins-clear-yes" data-pins-act="delete-ok">Delete set</button><button type="button" data-pins-act="delete-cancel">Keep</button>'
@@ -383,7 +384,7 @@
       try { starter = page === 'sets' && insight.starterSet ? insight.starterSet() : null; } catch (e) { starter = null; }
       el.innerHTML = listHtml(items, {
         page, set: openSet, sets, count: mine.length,
-        showPinned: !!o.showPinned, readSet: !!o.readSet, pinMore: !!o.pinMore,
+        showPinned: !!o.showPinned, readSet: !!o.readSet, pinMore: !!o.pinMore, outlineSet: !!o.outlineSet,
         menuFor, editing, flash, clearing, deleting, naming, starter,
         search: items.length > 6, destination: has('setDestination'),
       });
@@ -506,6 +507,8 @@
         refill(sel('data-pins-page', p) + ':not(.tg-pins-back)');
         return;
       }
+      const outline = e.target.closest('[data-pins-act="outline-set"]');
+      if (outline && openSet && o.outlineSet) { o.outlineSet(openSet, outline); return; }
       const openBtn = e.target.closest('[data-pins-open]');
       if (openBtn) { setPage('set', openBtn.dataset.pinsOpen); refill('.tg-pins-back'); return; }
       if (e.target.closest('[data-pins-starter]')) {
@@ -675,7 +678,7 @@
       insight.setTextPins({ get: () => margin.pinnedTextIds(), set: (ids) => margin.setPinnedTexts(ids), el: (id) => (margin.textElOf ? margin.textElOf(id) : null), go: (id) => margin.goTo(id) });
     }
     const list = controller(menu, {
-      insight, margin, jump: opts.jump, showPinned: opts.showPinned, readSet: opts.readSet, pinMore: opts.pinMore,
+      insight, margin, jump: opts.jump, showPinned: opts.showPinned, readSet: opts.readSet, pinMore: opts.pinMore, outlineSet: opts.outlineSet,
       view: opts.view, viewAct: opts.viewAct,
       done: () => close(), placed: () => place(),
     });
@@ -1000,7 +1003,7 @@
     const collEl = body.children[1];
     let shown = false;
     const list = controller(listEl, {
-      insight, margin: opts.margin, jump: opts.jump, showPinned: opts.showPinned, readSet: opts.readSet, pinMore: opts.pinMore,
+      insight, margin: opts.margin, jump: opts.jump, showPinned: opts.showPinned, readSet: opts.readSet, pinMore: opts.pinMore, outlineSet: opts.outlineSet,
       view: opts.view, viewAct: opts.viewAct,
       done: () => { if (opts.onJump) opts.onJump(); },
       onPage: () => fillColl(),
