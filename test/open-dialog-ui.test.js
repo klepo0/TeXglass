@@ -46,6 +46,8 @@ test('browse a private repository and open an included chapter from a pinned com
       if (req.headers().authorization !== 'Bearer ' + token) return route.fulfill({ status: 401, headers });
       if (url.pathname === '/user/repos') return json([{ full_name: 'ada/private-notes', private: true, default_branch: 'main' }]);
       const endpoint = url.pathname.replace('/repos/ada/private-notes', '');
+      if (endpoint === '') return json({ full_name: 'ada/private-notes', private: true, default_branch: 'main' });
+      if (endpoint === '/commits/draft%2Freview') return json({ sha: 'review-commit', commit: { tree: { sha: 'review-tree' } } });
       if (endpoint === '/branches') return json([{ name: 'main', commit: { sha: 'main-commit' } }, { name: 'draft/review', commit: { sha: 'review-commit' } }]);
       if (endpoint === '/git/commits/main-commit') return json({ tree: { sha: 'main-tree' } });
       if (endpoint === '/git/commits/review-commit') return json({ tree: { sha: 'review-tree' } });
@@ -92,6 +94,16 @@ test('browse a private repository and open an included chapter from a pinned com
         assert.match(await b.getAttribute('title'), /private repository/);
       }
     }
+    // while connected, a link typed in Open goes through the token too
+    const fetched = files.length;
+    await page.click('#open');
+    await page.fill('#arxiv-input', 'https://github.com/ada/private-notes/blob/draft/review/drafts/paper.tex');
+    await page.click('#arxiv-go');
+    await page.locator('#status').getByText('Opened drafts/paper.tex from ada/private-notes').waitFor();
+    await page.locator('#preview').getByText('A private paragraph.').waitFor();
+    assert.ok(files.length > fetched, 'the link was read through the token');
+    assert.equal(await page.locator('#bookmark').isDisabled(), true);
+    assert.equal(publicRaw, 0);
     const persisted = await page.evaluate(() => JSON.stringify(localStorage));
     for (const secret of [token, 'private-notes', 'A private paragraph.']) assert.ok(!persisted.includes(secret));
     await page.click('#open');

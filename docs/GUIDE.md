@@ -921,7 +921,11 @@ install; after the first visit it opens and renders offline.
   - choose **Browse my GitHub repositories** to open a TeX file from a private
     repository. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
     for the repositories you want to read, with **Contents: read**. Connect
-    with the token, then pick a repository, branch, folder and TeX file. GitHub
+    with the token, then pick a repository, branch, folder and TeX file.
+    While you are connected, `gh owner/repo` and GitHub links typed or pasted
+    in **Open** go through the token too, so private repositories open there
+    the same way as public ones (one the token cannot see is opened without
+    it). GitHub
     scopes each token to one account or organization. To switch owners,
     disconnect and connect with a token for the other owner. TeXglass fetches
     the project directly from GitHub and keeps the token and private source

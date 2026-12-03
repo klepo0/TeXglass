@@ -66,6 +66,39 @@ test('authenticated browsing paginates, filters folders and reads project assets
   assert.equal(file.ref, 'draft/review');
 });
 
+test('a connected token opens owner/repo, folder and file links of a private repository', async () => {
+  const api = 'https://api.github.com';
+  const base = api + '/repos/o/r';
+  const repo = { full_name: 'o/r', private: true, default_branch: 'main' };
+  const main = '\\documentclass{article}\\begin{document}Main text.\\end{document}';
+  const files = {
+    [base]: repo,
+    [base + '/commits/main']: { sha: 'main-sha', commit: { tree: { sha: 'main-tree' } } },
+    [base + '/commits/draft%2Freview']: { sha: 'review-sha', commit: { tree: { sha: 'review-tree' } } },
+    [base + '/git/trees/main-tree?recursive=1']: { tree: [{ type: 'blob', path: 'notes/chapter.tex' }, { type: 'blob', path: 'notes/main.tex' }, { type: 'blob', path: 'README.md' }] },
+    [base + '/contents/notes/main.tex?ref=main-sha']: main,
+    [base + '/contents/notes/chapter.tex?ref=main-sha']: 'A chapter.',
+    [base + '/contents/notes/main.tex?ref=review-sha']: main.replace('Main', 'Review'),
+  };
+  const session = G.connect('github_pat_mock', { fetch: async (url) => {
+    if (url === base + '/commits/draft') return new Response(null, { status: 422 });
+    const body = files[url];
+    if (body === undefined) return new Response(null, { status: 404 });
+    return typeof body === 'string' ? new Response(body) : Response.json(body);
+  } });
+  let hit = await session.openLink('o/r');
+  assert.deepEqual(hit.repo, repo);
+  assert.equal(hit.file.path, 'notes/main.tex');
+  assert.match(hit.file.source, /Main text\./);
+  hit = await session.openLink('https://github.com/o/r/tree/main/notes');
+  assert.equal(hit.file.path, 'notes/main.tex');
+  hit = await session.openLink('https://github.com/o/r/blob/draft/review/notes/main.tex');
+  assert.equal(hit.file.ref, 'draft/review');
+  assert.match(hit.file.source, /Review text\./);
+  // a repository this token cannot see: null, so the public importer gets a go
+  assert.equal(await session.openLink('other/repo'), null);
+});
+
 test('authenticated browsing explains rejected credentials', async () => {
   assert.throws(() => G.connect('ghp_classic'), /fine-grained/);
   const session = G.connect('github_pat_expired', { fetch: async () => new Response(null, { status: 401 }) });

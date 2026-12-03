@@ -100,7 +100,7 @@
     const credential = String(token || '').trim();
     if (!/^github_pat_[\w]+$/.test(credential)) throw new Error('Enter a fine-grained GitHub personal access token.');
 
-    async function request(path, signal, as = 'json') {
+    async function request(path, signal, as = 'json', missingOk = false) {
       const res = await doFetch(API + path, {
         headers: {
           Accept: as === 'json' ? 'application/vnd.github+json' : 'application/vnd.github.raw+json',
@@ -116,7 +116,8 @@
         if (res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub’s rate limit was reached. Try again later.');
         throw new Error('GitHub denied access. Check the token’s repository selection, Contents read permission and any organization approval.');
       }
-      if (res.status === 404) return null;
+      // 422: a branch, tag or commit that does not exist (asked for by name in a link)
+      if (res.status === 404 || (missingOk && res.status === 422)) return null;
       if (!res.ok) throw new Error(`GitHub returned ${res.status}.`);
       return as === 'json' ? res.json() : as === 'blob' ? res.blob() : res.text();
     }
@@ -151,6 +152,58 @@
         entries.sort((a, b) => Number(b.type === 'tree') - Number(a.type === 'tree') || a.path.localeCompare(b.path));
         return { entries, truncated: data.truncated };
       },
+      /**
+       * Open a link or owner/repo the way the public importer does, but through
+       * the token, so private repositories open too: a file link opens that file,
+       * a folder or repository its main .tex file, all from one commit.
+       * Resolves to { repo, file }, or null when this token cannot see the
+       * repository (it may be public: open it without the token then).
+       */
+      async openLink(input, signal) {
+        const loc = parseUrl(input);
+        if (!loc) throw new Error('That does not look like a link to a GitHub repository or file.');
+        const repo = await request(`/repos/${encodeURIComponent(loc.owner)}/${encodeURIComponent(loc.repo)}`, signal);
+        if (!repo) return null;
+        const commitOf = (ref) => request(`${repoPath(repo)}/commits/${encodeURIComponent(ref)}`, signal, 'json', true);
+        let snapshot = null;
+        let path = '';
+        if (loc.kind === 'repo') {
+          const c = await commitOf(repo.default_branch);
+          if (c) snapshot = { ref: repo.default_branch, commit: c.sha, tree: c.commit.tree.sha };
+        } else {
+          // the branch may hold slashes: try each split, shortest branch first
+          const options = splits(loc.rest);
+          if (loc.kind === 'tree') options.push({ ref: loc.rest.join('/'), path: '' });
+          for (const o of options) {
+            const c = await commitOf(o.ref);
+            if (c) {
+              snapshot = { ref: o.ref, commit: c.sha, tree: c.commit.tree.sha };
+              path = o.path;
+              break;
+            }
+          }
+        }
+        if (!snapshot) throw new Error(`Could not find that branch in ${repo.full_name}.`);
+        if (loc.kind !== 'file') {
+          const listing = await readTree(repo, snapshot.tree, signal, true);
+          if (!listing) throw new Error(`Could not list ${repo.full_name}. Check the token’s Contents read permission.`);
+          const prefix = path ? path + '/' : '';
+          const texPaths = (listing.tree || []).filter((e) => e.type === 'blob' && e.path.startsWith(prefix) && TEX_EXT.test(e.path)).map((e) => e.path);
+          if (!texPaths.length) {
+            throw new Error(listing.truncated
+              ? `${repo.full_name} is too large for GitHub to list in full. Open the link to the .tex file itself, or use Browse my GitHub repositories.`
+              : `There is no .tex file in ${repo.full_name}${path ? '/' + path : ''}.`);
+          }
+          const texts = {};
+          for (const p of rankMain(texPaths, prefix)) {
+            const t = await request(`${repoPath(repo)}/contents/${encodePath(p)}?ref=${encodeURIComponent(snapshot.commit)}`, signal, 'text');
+            if (t != null) texts[p] = t;
+          }
+          path = Arxiv.pickMain(texts);
+          if (!path) throw new Error(`Could not read the .tex files in ${repo.full_name}.`);
+        }
+        return { repo, file: await this.open(repo, snapshot, path, signal) };
+      },
       open(repo, snapshot, path, signal) {
         return importFile(repo.full_name, {
           selected: {
@@ -173,6 +226,15 @@
    * options: { fetch, maxFiles (default 60), maxImages (default 40) }.
    * Returns { name, source, images: { path: Blob }, owner, repo, ref, path, links, files }.
    */
+  /** The likeliest main files among texPaths (under prefix), at most 8, best first. */
+  function rankMain(texPaths, prefix) {
+    return texPaths
+      .map((p) => ({ p, score: (/^(main|ms|paper|article|thesis|arxiv)\.tex$/i.test(p.split('/').pop()) ? 2 : 0) - p.slice(prefix.length).split('/').length }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8)
+      .map((x) => x.p);
+  }
+
   async function importFile(input, options) {
     options = options || {};
     const doFetch = options.fetch || fetch;
@@ -270,12 +332,8 @@
         } else {
           if (!texPaths.length) throw new Error(`There is no .tex file in ${where}${dir ? '/' + dir : ''}.`);
           // Read the likeliest few and let the arXiv chooser pick the one with \documentclass.
-          const ranked = texPaths
-            .map((p) => ({ p, score: (/^(main|ms|paper|article|thesis|arxiv)\.tex$/i.test(p.split('/').pop()) ? 2 : 0) - p.slice(prefix.length).split('/').length }))
-            .sort((a, b) => b.score - a.score)
-            .slice(0, 8);
           const texts = {};
-          for (const { p } of ranked) {
+          for (const p of rankMain(texPaths, prefix)) {
             const t = await readFile(ref, p);
             if (t != null) texts[p] = t;
           }

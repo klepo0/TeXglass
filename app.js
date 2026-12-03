@@ -4666,6 +4666,8 @@
 
   const ghSay = arxivSay;
 
+  let githubSession = null; // a token's session, from Browse my GitHub repositories (below)
+
   async function importGitHub(input) {
     if (ghBusy || !window.TeXglassGitHub) return false;
     if (!TeXglassGitHub.parseUrl(input)) {
@@ -4678,12 +4680,23 @@
     ghSay('Downloading from GitHub…');
     showStatus('Opening from GitHub…');
     try {
+      // Connected with a token (Browse my GitHub repositories): links and
+      // owner/repo open through it, so private repositories open here too.
+      // A repository the token cannot see is tried without it, as before.
+      const viaToken = githubSession ? await githubSession.openLink(input) : null;
+      if (viaToken) {
+        if (arxivDialog.open) arxivDialog.close();
+        showGitHubFile(viaToken.file, isPrivateRepo(viaToken.repo));
+        return true;
+      }
       const file = await TeXglassGitHub.importFile(input);
       if (arxivDialog.open) arxivDialog.close();
       showGitHubFile(file);
       return true;
     } catch (e) {
-      ghSay(e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message, true);
+      let msg = e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message;
+      if (!githubSession && /private/.test(msg)) msg += ' For a private repository, choose Browse my GitHub repositories, connect a token, then open it here again.';
+      ghSay(msg, true);
       showStatus('');
       if (!arxivDialog.open) openArxivDialog(input);
       return false;
@@ -4722,7 +4735,7 @@
   const githubFolderNav = $('github-folder-nav');
   const githubFolderUp = $('github-folder-up');
   const githubMessage = $('github-browser-message');
-  let githubSession = null;
+  const isPrivateRepo = (repo) => repo.private !== false || repo.visibility === 'internal';
   let githubRepos = [];
   let githubBranches = [];
   let githubSnapshot = null;
@@ -4827,7 +4840,7 @@
     const open = () => browseGitHub('Opening TeX project…', async (signal) => {
       const file = await githubSession.open(repo, githubSnapshot, path, signal);
       signal.throwIfAborted();
-      showGitHubFile(file, repo.private !== false || repo.visibility === 'internal');
+      showGitHubFile(file, isPrivateRepo(repo));
       githubBrowserSay('');
       githubBrowser.close();
     }, open);
