@@ -1565,7 +1565,7 @@
         if (!mathPreview) return;
         win.clearTimeout(mathTimer);
         const text = ta.value;
-        if (!/\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([^\n]+?\\\)|\\\[[\s\S]+?\\\]/.test(text)) {
+        if (!/\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([^\n]+?\\\)|\\\[[\s\S]+?\\\]|\\begin\s*\{/.test(text)) {
           mathPreview.hidden = true;
           return;
         }
@@ -2234,6 +2234,11 @@
       pinnedTextIds: () => list.filter((a) => a.pin && a.anchor && a.anchor.quote).map((a) => a.id),
       /** The paragraph (or item, display…) holding one passage, by its id. */
       textElOf: (id) => blockAt(placed.get(id)),
+      /** The exact range of a placed passage, for retaining its math on slides. */
+      textRangeOf: (id) => {
+        const at = placed.get(id);
+        return at && at.end > at.start ? rangeOf(at.start, at.end) : null;
+      },
       /** Every block a passage runs through (several when it spans paragraphs), by its id. */
       textElsOf: (id) => blocksAt(placed.get(id)),
       /** A passage by its id, pinned or not: { id, quote, placed } (null: none with a quote). */
