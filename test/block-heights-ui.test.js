@@ -36,7 +36,7 @@ test('blockheights.js is loaded by the viewer, the VS Code preview and the Overl
   assert.match(fs.readFileSync(path.join(ROOT, 'vscode/scripts/copy-shared.js'), 'utf8'), /'src\/blockheights\.js'/);
 });
 
-async function open(t, width, { init, scrollbars } = {}) {
+async function open(t, width, { init, scrollbars, doc = LONG } = {}) {
   let browser;
   // Playwright hides scrollbars by default; a real one is needed to drag it
   try { browser = await playwright.chromium.launch(scrollbars ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return null; }
@@ -45,7 +45,7 @@ async function open(t, width, { init, scrollbars } = {}) {
     localStorage.setItem('texglass:last', d);
     localStorage.setItem('texglass:last-name', 'long.tex');
     localStorage.setItem('texglass:coach', 'done');
-  }, LONG);
+  }, doc);
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const errors = [];
@@ -62,11 +62,20 @@ async function open(t, width, { init, scrollbars } = {}) {
   return { browser, page, errors };
 }
 
-/** Wait until every block has been measured, then a little more for the diagrams' second look. */
-const settled = (page) => page.waitForFunction(() => window.TeXglassBlockHeights && !TeXglassBlockHeights.pending()
-  && [...document.querySelectorAll('#preview > .src-block')].every((b) => b.style.containIntrinsicSize), null, { timeout: 30000 })
-  .then(() => page.waitForTimeout(600))
-  .then(() => page.waitForFunction(() => !TeXglassBlockHeights.pending(), null, { timeout: 30000 }));
+/**
+ * Wait until every block has been measured. Measuring lays out formulas that may need a
+ * KaTeX font not loaded yet, and a font that arrives has every block measured again, so
+ * wait until the fonts are in and nothing is queued, twice in a row.
+ */
+async function settled(page) {
+  const quiet = () => page.waitForFunction(() => window.TeXglassBlockHeights && !TeXglassBlockHeights.pending()
+    && document.fonts.status === 'loaded'
+    && [...document.querySelectorAll('#preview > .src-block')].every((b) => b.style.containIntrinsicSize), null, { timeout: 30000 });
+  await quiet();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(300);
+  await quiet();
+}
 
 /** The document's length at each tenth of the way through it. */
 const lengths = (page) => page.evaluate(async () => {
@@ -192,6 +201,42 @@ test('blocks are still measured when every idle callback times out', { skip: !pl
   const { browser, page, errors } = s;
   try {
     await settled(page);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// Many diagrams in a row: blocks with diagrams stay laid out for two frames before they are
+// measured, and those count against the same batch, so a long run of them is spread out
+// rather than all laid out in one frame.
+const DIAGRAMMED = String.raw`\documentclass{article}
+\usepackage{tikz-cd}
+\begin{document}
+${Array.from({ length: 80 }, (_, k) => `Diagram ${k}: \\[ \\begin{tikzcd} A_{${k}} \\arrow[r] & B \\end{tikzcd} \\]\n\n`).join('')}
+\end{document}`;
+
+test('blocks with diagrams are laid out a batch at a time, even when idle callbacks time out', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const s = await open(t, 1000, {
+    doc: DIAGRAMMED,
+    init: () => {
+      window.requestIdleCallback = (f) => setTimeout(() => f({ didTimeout: true, timeRemaining: () => 0 }), 20);
+      window.mostLaidOut = 0;
+      const count = () => {
+        window.mostLaidOut = Math.max(window.mostLaidOut, document.querySelectorAll('#preview > .src-block.tg-measuring').length);
+        requestAnimationFrame(count);
+      };
+      requestAnimationFrame(count);
+    },
+  });
+  if (!s) return;
+  const { browser, page, errors } = s;
+  try {
+    await settled(page);
+    const total = await page.evaluate(() => document.querySelectorAll('#preview > .src-block [data-cd], #preview > .src-block [data-tikz]').length);
+    assert.ok(total >= 60, `the document has many diagrams: ${total}`);
+    const most = await page.evaluate(() => window.mostLaidOut);
+    assert.ok(most > 0 && most <= 8, `at most a batch laid out at once, not ${most}`);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

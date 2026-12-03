@@ -21,6 +21,7 @@
   const doc = global.document;
   if (!doc || global.TeXglassBlockHeights || !global.ResizeObserver) return;
   const MEASURING = 'tg-measuring'; // styles.css: laid out as on screen, while measured
+  const SETTLE_MAX = 8; // blocks with diagrams laid out at a time: each one draws its diagrams
   const BUDGET = 8; // ms of measuring per slice, where there is no requestIdleCallback
 
   let preview = null;
@@ -107,20 +108,30 @@
     const idleTime = deadline && deadline.timeRemaining && !deadline.didTimeout;
     const end = idleTime ? () => deadline.timeRemaining() < 2 : () => global.performance.now() - t0 > BUDGET;
     const sc = scroller();
+    const canSettle = !settleFrame; // blocks with diagrams already waiting get their two frames first
     let first = true;
     while (queue.size && (first || !end())) {
       first = false;
+      // Blocks with diagrams count against the same batch, and at most a batch of them
+      // waits laid out at a time: a long run of them is spread over idle moments too.
       const els = [];
+      let started = 0;
       for (const el of queue) {
-        queue.delete(el);
-        if (!el.isConnected || el.parentNode !== preview || done.get(el) === width || lazy(el) || settling.has(el)) continue;
-        // Diagrams fit themselves to their box a frame after they are laid out
-        // (src/diagrams.js): their blocks stay laid out until then, and are measured after.
-        if (el.querySelector(DIAGRAMS)) { settle(el, sc); continue; }
-        els.push(el);
-        if (els.length >= batch) break;
+        if (!el.isConnected || el.parentNode !== preview || done.get(el) === width || lazy(el) || settling.has(el)) { queue.delete(el); continue; }
+        if (el.querySelector(DIAGRAMS)) {
+          if (!canSettle || settling.size >= Math.min(batch, SETTLE_MAX)) continue; // its turn comes once those are measured
+          queue.delete(el);
+          // Diagrams fit themselves to their box a frame after they are laid out
+          // (src/diagrams.js): their blocks stay laid out until then, and are measured after.
+          settle(el, sc);
+          started++;
+        } else {
+          queue.delete(el);
+          els.push(el);
+        }
+        if (els.length + started >= batch) break;
       }
-      if (!els.length) continue;
+      if (!els.length) break; // only diagrams left, waiting their turn (settle comes back)
       // all the writes, one layout for the reads, then the writes again
       const top = anchoring ? 0 : sc.getBoundingClientRect().top;
       const before = anchoring ? null : els.map((el) => el.getBoundingClientRect());
@@ -132,7 +143,8 @@
       const dt = global.performance.now() - t1;
       batch = dt < 2 ? Math.min(64, batch * 2) : dt > 6 ? Math.max(1, batch >> 1) : batch;
     }
-    if (queue.size) later();
+    // blocks with diagrams being laid out call back once measured
+    if (queue.size && !settling.size) later();
   }
 
   /**
@@ -244,8 +256,8 @@
   global.TeXglassBlockHeights = {
     /** Measure every block again (testing, or after a change this file cannot see). */
     refresh() { if (!preview) return; for (const el of preview.children) if (isBlock(el)) { done.delete(el); queue.add(el); } later(); },
-    /** Blocks waiting to be measured. */
-    pending: () => queue.size,
+    /** Blocks waiting to be measured, or being measured (blocks with diagrams). */
+    pending: () => queue.size + settling.size,
   };
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start); else start();
 })(typeof window !== 'undefined' ? window : globalThis);
