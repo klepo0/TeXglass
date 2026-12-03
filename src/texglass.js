@@ -1449,7 +1449,7 @@
         // A macro such as AV${}_\infty$ or $x$ leaves and re-enters math in
         // text, but the shifts are redundant already in math. Do not apply
         // this inside a text box or where the macro holds a box/environment.
-        const inTextBox = /\\(?:text[a-z]*|mbox|[hv]box|vcenter|raisebox|rotatebox|scalebox|resizebox|makebox|framebox|parbox|begin|mathrel|mathpalette|mathchoice|[rl]?lap)(?![A-Za-z@])/.test(m.body);
+        const inTextBox = /\\(?:text[a-z]*|mbox|[hv]box|vcenter|fbox|f?colorbox|raisebox|rotatebox|scalebox|resizebox|makebox|framebox|parbox|begin|mathrel|mathpalette|mathchoice|[rl]?lap)(?![A-Za-z@])/.test(m.body);
         const source = ctx.mode === 'math' && !inTextBox ? m.body.replace(/(?<!\\)\$/g, '') : m.body;
         body = lex(ctx, source).reverse();
         mode = ctx.mode;

@@ -1596,3 +1596,14 @@ $x\unfsym$
   assert.doesNotMatch(html, /color:#cc0000/);
   assert.match(html, /→/);
 });
+
+for (const box of [String.raw`\fbox`, String.raw`\colorbox{yellow}`, String.raw`\fcolorbox{black}{yellow}`]) {
+  test(`preserves math shifts inside ${box} in a user macro`, () => {
+    const { html } = realMath(String.raw`\newcommand{\boxedmath}{${box}{$\alpha$}}
+\begin{document}
+$x\boxedmath$
+\end{document}`);
+    assert.doesNotMatch(html, /color:#cc0000/);
+    assert.match(html, /α/);
+  });
+}
