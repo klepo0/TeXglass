@@ -1095,7 +1095,7 @@
       const pinB = bar.querySelector('.tg-hlbar-pin');
       pinB.setAttribute('aria-pressed', String(pinOn));
       pinB.setAttribute('aria-label', pinOn ? 'Unpin this text' : 'Pin this text');
-      pinB.title = pinOn ? 'Pinned: click to unpin (the highlight stays)' : 'Pin this text: it joins the Pinned list in the toolbar, to come back to';
+      pinB.title = pinOn ? 'Pinned: click to unpin (the highlight stays)' : 'Pin this text: it joins My pins in the Pins tab, to come back to';
       bar.hidden = false;
       const p = pane.getBoundingClientRect();
       const w = bar.offsetWidth;
@@ -1196,6 +1196,7 @@
         edit(a.id, true);
       } else if (b.classList.contains('tg-hlbar-pin')) {
         // a pinned passage is a highlight (yellow unless it has a colour) marked pin: it syncs with the notes
+        const fresh = !a; // Undo on the pin list's bar takes a new highlight away again
         if (!a) a = add(target.start, target.end, { color: 'yellow', pin: true });
         else if (a.pin) delete a.pin;
         else a.pin = true;
@@ -1203,7 +1204,7 @@
         hideBar();
         changed();
         // the pin list offers a note and a set for it at once (src/pins.js)
-        if (a.pin && typeof win.CustomEvent === 'function') page.dispatchEvent(new win.CustomEvent('texglass:pinned', { detail: { key: 'text:' + a.id } }));
+        if (a.pin && typeof win.CustomEvent === 'function') page.dispatchEvent(new win.CustomEvent('texglass:pinned', { detail: { key: 'text:' + a.id, created: fresh } }));
       } else if (b.classList.contains('tg-hlbar-del') && a) {
         hideBar();
         remove(a.id);
@@ -1831,6 +1832,8 @@
     return {
       refresh, setAnnotations, setStudy, layout, notes,
       pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts,
+      /** Take a highlight away altogether (Undo of a pin that made it). */
+      removeText: (id) => { if (byId(id)) remove(id); },
       /** The ids of the pinned passages. */
       pinnedTextIds: () => list.filter((a) => a.pin && a.anchor && a.anchor.quote).map((a) => a.id),
       /** The paragraph (or item, display…) holding one passage, by its id. */

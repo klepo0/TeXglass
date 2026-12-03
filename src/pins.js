@@ -259,7 +259,8 @@
       const byId = new Map(texts().map((t) => [t.id, t]));
       for (const x of out) {
         if (x.kind !== 'text') continue;
-        const t = byId.get(x.id);
+        // a saved passage stays usable after it is unpinned from My pins: its highlight is still there
+        const t = byId.get(x.id) || (margin && margin.textOf ? margin.textOf(x.id) : null);
         x.name = t ? textName(t.quote) : 'A passage no longer pinned';
         x.placed = t ? t.placed : false;
       }
@@ -300,10 +301,12 @@
       if (!place || !has('setDestination')) return;
       const filtering = !!query.trim();
       const rows = filtering ? items.filter((x) => matches(x)) : items;
-      if (!rows.length) { place.remove(); return; }
+      // the slot stays (empty while nothing matches), so the picker comes back with the matches
+      place.replaceChildren();
+      if (!rows.length) return;
       const collection = o.collectionDestination && o.collectionDestination(rows);
       const label = filtering ? 'Add these to…' : collection ? 'Add all to…' : 'Add all to set…';
-      place.replaceWith(insight.setDestination(rows.map((row) => row.key).filter(Boolean), {
+      place.appendChild(insight.setDestination(rows.map((row) => row.key).filter(Boolean), {
         label,
         allWorkingPins: !filtering,
         collection,
@@ -331,12 +334,7 @@
       const empty = el.querySelector('[data-pins-no-matches]');
       if (empty) empty.hidden = !!el.querySelector('.tg-pins-row:not([hidden])');
       el.classList.toggle('tg-pins-filtering', !!query.trim());
-      const bulk = el.querySelector('.tg-pins-actions .tg-set-choice');
-      if (bulk && page === 'mine') {
-        const spot = doc.createElement('span');
-        bulk.replaceWith(spot);
-        fillBulkDestination(spot);
-      }
+      if (page === 'mine') fillBulkDestination(el.querySelector('[data-pins-destination-bulk]'));
     }
 
     /** The view on screen when it is not the reader's pins (o.view(): the host's picker), or null. A set being read stays on its page. */
@@ -748,6 +746,7 @@
     doc.body.appendChild(toast);
     let toastKey = null;
     let toastSetsBefore = []; // the sets the pin was in already: Undo leaves it there
+    let toastCreated = false; // a passage's highlight was made by this pin: Undo takes it away too
     let toastTimer = null;
     let toastHeld = false; // the pointer or the focus is in it: it stays
     const TOAST_MS = 8000;
@@ -771,7 +770,7 @@
     }
     function showToast(key, status) {
       if (opts.toast === false) return;
-      if (!status) toastSetsBefore = has('setsWith') ? insight.setsWith(key) : [];
+      if (!status) { toastSetsBefore = has('setsWith') ? insight.setsWith(key) : []; toastCreated = false; }
       toastKey = key;
       const name = nameOfPin(key);
       toast.innerHTML = `<span class="tg-pin-toast-msg">${ICON}<span>Pinned${name ? ` <b>${esc(name)}</b>` : ''}${status ? ` · <span class="tg-pin-toast-status">${esc(status)}</span>` : ''}</span></span>` +
@@ -830,8 +829,13 @@
       if (a === 'note') { toastNote(); return; }
       if (a === 'undo' && toastKey) {
         const key = toastKey;
+        const created = toastCreated;
         hideToast();
-        if (key.startsWith('text:')) { if (margin && margin.unpinText) margin.unpinText(key.slice(5)); } else insight.unpinKey(key);
+        if (key.startsWith('text:')) {
+          const id = key.slice(5);
+          if (created && margin && margin.removeText) margin.removeText(id); // the highlight came with the pin
+          else if (margin && margin.unpinText) margin.unpinText(id); // a highlight that was there stays
+        } else insight.unpinKey(key);
         // and out of the sets it was just added to
         if (has('setsWith') && has('removeFromSet')) for (const name of insight.setsWith(key)) if (!toastSetsBefore.includes(name)) insight.removeFromSet(name, [key]);
       }
@@ -839,7 +843,10 @@
     // one thing pinned: on the map, by a heading, from a preview, the Notation tab, P …
     if (has('onPinned')) insight.onPinned((key) => setTimeout(() => showToast(key), 0));
     // … or a passage, from the selection's bar (src/margin.js)
-    doc.addEventListener('texglass:pinned', (e) => { if (e.detail && e.detail.key) setTimeout(() => showToast(e.detail.key), 0); });
+    doc.addEventListener('texglass:pinned', (e) => {
+      const d = e.detail;
+      if (d && d.key) setTimeout(() => { showToast(d.key); toastCreated = !!d.created; }, 0);
+    });
 
     // --- the keyboard: P pins what is under the pointer (or selected), J / K step through the pins ---
     const root = opts.root || null;
@@ -1201,6 +1208,7 @@
     if (!picker || !picker.showShared || !insight || !insight.setItems) return false;
     const rows = () => {
       const quotes = new Map((margin && margin.pinnedTexts ? margin.pinnedTexts() : []).map((t) => [t.id, t.quote]));
+      const quoteOf = (id) => quotes.get(id) || (margin && margin.textOf ? (margin.textOf(id) || {}).quote : '') || '';
       const out = [];
       for (const x of insight.setItems(name)) {
         if (x.kind === 'notation') continue;
@@ -1209,7 +1217,7 @@
         if (!els || !els[0]) continue;
         out.push({
           el: els[0], more: els.slice(1).filter(Boolean), key: x.key,
-          name: x.kind === 'text' ? '“' + clip(quotes.get(x.id) || '') + '”' : x.name,
+          name: x.kind === 'text' ? '“' + clip(quoteOf(x.id)) + '”' : x.name,
           note: insight.pinNote ? insight.pinNote(x.key) : '',
         });
       }
