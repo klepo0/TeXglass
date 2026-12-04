@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TeXglass for arXiv: Privacy Policy</title>
+  <style>
+    :root { color-scheme: light dark; --page: #faf9f6; --text: #1e2430; --link: #214e9f; }
+    @media (prefers-color-scheme: dark) {
+      :root { --page: #171c25; --text: #ecedf0; --link: #afcbff; }
+    }
+    body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.65 system-ui, sans-serif; overflow-wrap: anywhere; }
+    header, main { max-width: 45rem; margin: 0 auto; padding-inline: 1.25rem; }
+    header { padding-block: 1.65rem .6rem; }
+    main { padding-bottom: 3rem; }
+    h1 { font: 700 clamp(1.9rem, 5vw, 2.8rem)/1.18 Georgia, serif; margin: .5rem 0 1.25rem; }
+    h2 { font-size: 1.16rem; line-height: 1.35; margin: 1.8rem 0 .35rem; }
+    p { margin: 0 0 1rem; }
+    a { color: var(--link); text-underline-offset: .15em; }
+  </style>
+</head>
+<body>
+  <header><a href="./">TeXglass</a></header>
+  <main>
+    <h1>TeXglass for arXiv: Privacy Policy</h1>
+    <p>TeXglass for arXiv is a browser extension by Khoa Le for reading and previewing LaTeX. It does not use advertising or analytics trackers, sell user data, or send reading data to a TeXglass-operated collection server.</p>
+
+    <h2>Reading and previewing</h2>
+    <p>When you invoke the toolbar action or shortcut, TeXglass uses the current tab’s URL to find the relevant paper or Overleaf project. Its scripts on supported academic sites use paper identifiers and public metadata to offer a reading link. Searches, paper downloads, and citation lookups send relevant search terms, identifiers, or bibliographic metadata to the services needed for the feature: arXiv, HAL, DataCite, Crossref, OpenAlex, and Semantic Scholar. The bundled reader renders LaTeX in your browser. It reads local files you choose, or local TeX files and related files you open after enabling Chrome’s file URL access. On Overleaf, the preview reads the open editor; if you explicitly choose to load project files, it downloads them directly from Overleaf using your existing session.</p>
+
+    <h2>Storage and sync</h2>
+    <p>The extension stores preferences and reading data such as notes, highlights, progress, and proof-map edits in the browser. When Chrome sync is enabled, Chrome’s extension storage can sync eligible settings and reading data through your Google account. If you separately enable GitHub notes sync, TeXglass sends your notes, highlights, progress, and saved-paper list directly to a secret gist in your GitHub account. The notes-sync token is stored in the browser and used to authenticate with GitHub. If you use the separate GitHub repository reader, TeXglass requests the selected files from GitHub; a token you enter to read private repositories is kept only until that tab reloads or closes.</p>
+
+    <h2>Optional external tools</h2>
+    <p>If you open a hosted viewer, it receives the requested paper identifier. When you choose Open ChatGPT or Open Claude from askAI, the prepared prompt, which may contain selected text and context from the paper, is passed to the service you choose. Copying the prompt does not by itself send it to either service. External services handle requests under their own privacy policies.</p>
+
+    <h2>Your choices</h2>
+    <p>You can delete notes in TeXglass, clear its browser data, disable Chrome sync, turn off file URL access, and disconnect GitHub sync. To remove a copy already stored on GitHub, delete the gist in your GitHub account; disconnecting does not delete it. For privacy questions, use <a href="https://github.com/klepo0/TeXglass/issues">TeXglass support</a>. Please don’t post private documents, notes, or tokens in a public issue.</p>
+  </main>
+</body>
+</html>
