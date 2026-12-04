@@ -186,6 +186,7 @@ function build(target) {
 
   // The extension's own files.
   copyDir(SRC, out, (name) => name !== 'icon.svg');
+  copy(path.join(__dirname, 'README.md'), path.join(out, 'README.md'));
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest(target), null, 2) + '\n');
 
   // The viewer.

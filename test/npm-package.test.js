@@ -20,7 +20,7 @@ function packed() {
 test('the package holds the CLI, the converter and the reader page scripts', () => {
   const files = packed();
   const needed = [
-    pkg.main, pkg.bin.texglass, 'styles.css',
+    'README.md', pkg.main, pkg.bin.texglass, 'styles.css',
     'src/bib.js', 'src/tikz.js', 'src/export.js', 'src/diagrams.js',
     ...TeXglassExport.READER_SCRIPTS.filter((f) => f.startsWith('src/')),
   ];

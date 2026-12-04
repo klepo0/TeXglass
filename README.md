@@ -6,12 +6,17 @@
 
 <p align="center">
   <b>Read LaTeX like a paper, not like code.</b><br>
-  For mathematicians and scientists reading arXiv papers or writing LaTeX:
-  the math rendered, theorems numbered, references live, diagrams drawn.
-  Then the smart part: <b>What does this use?</b> lights up everything a theorem
-  rests on, a <b>dependency map</b> shows how the results fit together, a
-  <b>hypothesis checker</b> lists what a cited lemma needs, and <b>notation on
-  hover</b> tells you what a symbol means. No TeX install, no compile step.
+  Read arXiv papers and LaTeX drafts with rendered math, clickable references,
+  and a map of how theorems fit together. Follow a proof, then save the results
+  and notes you want to revisit. No TeX install or compile step.
+</p>
+
+<p align="center">
+  <a href="https://klepo0.github.io/TeXglass/?tour"><b>▶ Take the short tour</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://klepo0.github.io/TeXglass/">Open the web viewer</a><br>
+  Tap or hover over a theorem reference to preview it. Use <b>What does this use?</b>
+  on a result to see which lemmas it depends on.
 </p>
 
 <p align="center">
@@ -22,12 +27,6 @@
   <a href="https://klepo0.github.io/TeXglass/dashboard/"><img src="https://img.shields.io/badge/render%20dashboard-nightly-2f6fb2" alt="Render dashboard"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-555" alt="License: PolyForm Noncommercial 1.0.0"></a>
   <a href="https://buymeacoffee.com/texglass"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-ffdd00?logo=buymeacoffee&amp;logoColor=black" alt="Support TeXglass on Buy Me a Coffee"></a>
-</p>
-
-<p align="center">
-  <a href="https://klepo0.github.io/TeXglass/?gh=https://github.com/jimjamzola/RH-Alpoge-Reconstruction/blob/main/manuscript/main.tex"><b>▶ Try it now</b></a>: <i>The Alpöge Proof of the Riemann Hypothesis</i> by Jimmie Adriazola, a 287-page reconstruction of the proof by Levent Alpöge and Claude, opened from GitHub in the web viewer, or <a href="https://klepo0.github.io/TeXglass/?gh=https://github.com/jimjamzola/RH-Alpoge-Reconstruction/blob/main/manuscript/main.tex&amp;view=1eyJtIjoicCIsInAiOltbImxhYmVsOnJlbTpzdGVwYW5vdiIsInVzZXMiXV19">a slice of the paper</a>, whatever matters most, in a chosen style, and share your slice with others, or print or export it as a handout.<br>
-  <b>More long papers:</b> <a href="https://klepo0.github.io/TeXglass/?arxiv=math%2F0605667"><i>Notes on Perelman’s Papers</i></a> by Bruce Kleiner and John Lott (216 pages) and <a href="https://klepo0.github.io/TeXglass/?arxiv=math%2F0607607"><i>Ricci Flow and the Poincaré Conjecture</i></a> by John W. Morgan and Gang Tian (493 pages).<br>
-  <a href="https://klepo0.github.io/TeXglass/?tour"><b>▶ Take the tour</b></a>: a short paper with notes on what to try, from hover previews to the dependency map.
 </p>
 
 <p align="center">
@@ -57,8 +56,51 @@
 | **[Web viewer](https://klepo0.github.io/TeXglass/)** | Open the link. Search arXiv, paste an arXiv or GitHub link (or type `gh owner/repo`), or open a `.tex` file, folder, `.zip` or `.tar.gz`. | Reading papers in any browser |
 | **[VS Code extension](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)** | `ext install klepo1.texglass`, open a `.tex` file, press **Ctrl+K V**. Also on [Open VSX](https://open-vsx.org/extension/klepo1/texglass). | Writing LaTeX with a live preview |
 | **[Home Screen app](docs/GUIDE.md#on-phones-and-tablets)** | On a phone or tablet, open the [web viewer](https://klepo0.github.io/TeXglass/), then Share → **Add to Home Screen** (iPhone, iPad) or **Install TeXglass as an app** in the **…** menu (Android). | Reading on the go, offline too |
-| **[arXiv browser extension](browser/README.md)** | **Firefox (desktop and Android):** [Install from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/). **Chrome and Edge:** download the Chrome zip from the [latest release](https://github.com/klepo0/TeXglass/releases/latest) and follow the [install steps](browser/README.md#chrome-or-edge). | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
+| **[arXiv browser extension](browser/README.md)** | **Firefox (desktop and Android):** [Install from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/). **Chrome and Edge:** follow the [browser release install steps](https://github.com/klepo0/TeXglass/blob/main/browser/README.md#chrome-or-edge). | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
 | **[npm package](https://www.npmjs.com/package/texglass)** | Run `npx texglass paper.tex -o paper.html` to create a standalone HTML page, or `npm install texglass` to use the library. | Command-line conversion and JavaScript projects |
+
+### Find a paper
+
+- **Have an arXiv ID or link?** In the web viewer, choose **Open**, paste it,
+  and select **Import**.
+- **Looking for a topic or title?** Type it in **Open** and select **Search**.
+  Put quotes around an exact phrase, such as `"Riemann hypothesis"`.
+- **Looking for an author?** Open **Sort & filter**, enter a name such as
+  `Terence Tao`, and choose **Apply filters**. Leave the main search box blank
+  for an author-only search, or add a topic to narrow it down. The same panel
+  lets you set a publication-year range and sort the full result list.
+
+### Use the npm package
+
+With Node.js 18 or later, convert a local LaTeX file without installing TeX:
+
+```sh
+npx texglass paper.tex -o paper.html
+npx texglass paper.tex --reader -o paper-reader.html
+npx texglass paper.tex --epub -o paper.epub
+```
+
+Open the HTML in your browser. The default HTML includes the math fonts;
+keep referenced figure files at their relative paths when sharing it.
+`--reader` adds reference previews, Contents, Map and Notation.
+Run `npx texglass --help` for all options.
+
+For JavaScript projects, `npm install texglass` exposes
+`require('texglass').render(source, options)`. It returns an HTML fragment
+plus the document title, labels and table of contents. Supply a
+`renderMath(tex, displayMode, macros)` callback (for example, using KaTeX)
+in Node.js. See the [command-line guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#command-line)
+for export details.
+
+## Try it on real papers
+
+- [*The Alpöge Proof of the Riemann Hypothesis*](https://klepo0.github.io/TeXglass/?gh=https://github.com/jimjamzola/RH-Alpoge-Reconstruction/blob/main/manuscript/main.tex)
+  by Jimmie Adriazola (287 pages), a reconstruction of an argument by Levent
+  Alpöge and Claude. Try the [short slice](https://klepo0.github.io/TeXglass/?gh=https://github.com/jimjamzola/RH-Alpoge-Reconstruction/blob/main/manuscript/main.tex&view=1eyJtIjoicCIsInAiOltbImxhYmVsOnJlbTpzdGVwYW5vdiIsInVzZXMiXV19) to see how a shared reading view works.
+- [*Notes on Perelman’s Papers*](https://klepo0.github.io/TeXglass/?arxiv=math%2F0605667)
+  by Bruce Kleiner and John Lott (216 pages).
+- [*Ricci Flow and the Poincaré Conjecture*](https://klepo0.github.io/TeXglass/?arxiv=math%2F0607607)
+  by John W. Morgan and Gang Tian (493 pages).
 
 ## Features
 
@@ -91,9 +133,11 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **askAI** on a selection: copies a prompt with the passage, its statement, definitions and notation, and opens Claude or ChatGPT with it (no API key).
 - **Handwritten notes look**: ink on squared paper, or chalk on a board in dark mode.
 - **Write with a pen** in the margin on a tablet.
-- **Pin** results and equations on an **editable dependency map**, read only the pinned ones, and **print** exactly that view.
-- **Pins**: pin a result, proof step, equation, symbol or passage in one tap, then **Add note** or **Add to set…** right away. **My pins** shows each item with where it is and your note; themed **Pin sets** (*Proof techniques*, *Exam revision*) can share a pin without copying it. **Read pinned items** shows only those, as a **study sheet** in your reading order.
-- **Bookmark** papers and tag them (synced), and **Save offline** to keep a paper on your device; find both under **Your papers**, filtered by tag.
+- **Pins and pin sets**: save a result, proof step, equation, symbol or passage,
+  and add a note about why it matters. Group pins by theme in a **Pin set**,
+  find them on the editable dependency map, or use **Read pinned items** to
+  read and print a study sheet in your reading order.
+- **Bookmark** papers and tag them (synced), and **Save offline** to keep a paper on your device; find both under **My library**, filtered by tag.
 - **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Read pinned items**, **What does this use?**).
 - **Show me around**: a short first-run tour of the controls, on phones too, replayable from Settings or the **…** menu.
 - **Sync** notes automatically through a private GitHub gist (sign in once), your browser's sync or VS Code Settings Sync.
@@ -128,8 +172,8 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ## Reliability, privacy and offline use
 
 - **Tested every night**: the [render dashboard](https://klepo0.github.io/TeXglass/dashboard/)
-  opens about 200 arXiv papers across maths, physics and computer science and
-  lists what broke.
+  opens 390 arXiv papers across two test sets and reports what rendered, what
+  broke, and how long the papers took to load.
 - **Private**: your files and papers stay in your browser or editor. Citation
   previews ask DataCite and Crossref only when you hover, and can be switched
   off. The extensions and the command line count nothing; the public website
