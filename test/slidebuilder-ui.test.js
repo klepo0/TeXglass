@@ -291,3 +291,105 @@ test('phone: pinned display equations and maths inside a pinned passage keep the
     await browser.close();
   }
 });
+
+test('desktop: a moved title leaves its slide, the Markdown notes opt-in stays with its deck, presentations start without notes and keep keyboard focus, and a failed save keeps the draft', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 860 }, acceptDownloads: true });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    await page.click('#more');
+    await page.click('#outline-open');
+    const panel = page.getByRole('region', { name: 'Slide builder' });
+    await panel.waitFor();
+    const stage = panel.locator('.tg-sb-edit');
+    const thumbs = panel.locator('.tg-sb-strip li[data-slide] > button');
+    const more = async () => { if (!(await panel.locator('.tg-sb-more').evaluate((d) => d.open))) await panel.locator('.tg-sb-more summary').click(); };
+    const download = async () => {
+      await more();
+      const [file] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download Markdown' }).click()]);
+      return fs.readFileSync(await file.path(), 'utf8');
+    };
+
+    // a titled slide whose title box goes to the next slide: the title goes with it
+    await panel.getByRole('button', { name: '+ Title' }).click();
+    await panel.getByLabel('Slide title').fill('Opening words');
+    await panel.getByRole('button', { name: 'Done' }).click();
+    await panel.getByLabel('Speaker notes', { exact: true }).fill('Cue for deck A');
+    if (!(await panel.getByRole('button', { name: 'To next slide' }).isVisible())) await stage.locator('.tg-sb-k-title').click();
+    await panel.getByRole('button', { name: 'To next slide' }).click();
+    assert.equal(await thumbs.nth(0).getAttribute('aria-label'), 'Slide 1: untitled');
+    assert.equal(await thumbs.nth(1).getAttribute('aria-label'), 'Slide 2: Opening words');
+    const md = await download();
+    assert.equal((md.match(/Opening words/g) || []).length, 1, md);
+    assert.match(md, /## Slide 1[\s\S]+## Opening words/);
+
+    // speaker notes in Markdown, ticked for this deck only
+    await more();
+    await panel.getByLabel('Speaker notes in Markdown').check();
+    assert.match(await download(), /Cue for deck A/);
+    await panel.getByRole('button', { name: 'New deck' }).click();
+    await panel.getByLabel('Speaker notes', { exact: true }).fill('Cue for deck B');
+    await panel.getByLabel('Deck title').click();
+    assert.doesNotMatch(await download(), /Cue for deck B/, 'a new deck starts without the opt-in');
+    await more();
+    assert.equal(await panel.getByLabel('Speaker notes in Markdown').isChecked(), false);
+    await panel.getByLabel('Deck', { exact: true }).selectOption({ index: 0 });
+    assert.doesNotMatch(await download(), /Cue for deck A/, 'changing deck drops the opt-in');
+    await page.keyboard.press('Escape');
+
+    // presenting: notes shown in one presentation are hidden at the start of the next
+    await panel.getByRole('button', { name: '▶ Present' }).click();
+    const show = page.getByRole('dialog', { name: 'Presentation' });
+    await show.waitFor();
+    await page.keyboard.press('n');
+    await show.getByRole('complementary', { name: 'Speaker notes' }).waitFor();
+    await page.keyboard.press('Escape');
+    await panel.getByRole('button', { name: '▶ Present' }).click();
+    await show.waitFor();
+    assert.equal(await show.locator('.tg-sb-show-notes-panel').count(), 0);
+    assert.doesNotMatch(await show.textContent(), /Cue for deck A/);
+    // clicking Next keeps the keyboard in the presentation
+    await show.getByRole('button', { name: 'Next slide' }).click();
+    assert.equal(await show.getByRole('status').textContent(), '2 / 2');
+    assert.ok(await show.evaluate((el) => el.contains(document.activeElement)));
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await show.getByRole('status').textContent(), '1 / 2');
+    // Enter and Space press the focused control instead of turning the slide
+    await show.getByRole('button', { name: 'Notes' }).focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await show.getByRole('button', { name: 'Notes' }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await show.getByRole('status').textContent(), '1 / 2');
+    await page.keyboard.press(' ');
+    assert.equal(await show.getByRole('button', { name: 'Notes' }).getAttribute('aria-pressed'), 'false');
+    assert.equal(await show.getByRole('status').textContent(), '1 / 2');
+    await show.getByRole('button', { name: 'Exit' }).focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await show.isVisible(), false);
+
+    // the browser's storage is full: the change stays in this tab, and the builder says so at once
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (String(k).startsWith('texglass:slide-outlines:')) throw new DOMException('full', 'QuotaExceededError');
+        return set.call(this, k, v);
+      };
+    });
+    assert.equal(await panel.getByRole('alert').isVisible(), false);
+    await panel.getByLabel('Deck title').fill('Renamed deck');
+    await panel.getByRole('alert').waitFor();
+    assert.match(await panel.getByRole('alert').textContent(), /could not save/);
+    await panel.getByRole('button', { name: 'Close the slide builder' }).click();
+    if (!(await page.isVisible('#outline-open'))) await page.click('#more');
+    await page.click('#outline-open');
+    await panel.waitFor();
+    assert.equal(await panel.getByLabel('Deck title').inputValue(), 'Renamed deck');
+    assert.equal(await panel.getByRole('alert').isVisible(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

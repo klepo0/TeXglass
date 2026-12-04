@@ -363,6 +363,7 @@
     let stacking = null; // the pieces of a split box, kept one under another after fitting
     let showAt = 0, showNotes = false;
     const resolve = (id) => cached.get(id);
+    const UNSAVED = 'This browser could not save your slides (its storage may be full). They stay here while this tab is open: download or print the deck to keep it.';
     const deck = () => drafts.find((d) => d.id === selected);
     const slide = () => deck().slides[index];
     const box = (id) => slide().boxes.find((b) => b.id === id);
@@ -370,7 +371,11 @@
       cached = new Map((o.paper()?.key === paper.key ? o.sources() : []).map((x) => [x.id, x]));
     }
     function save() {
-      if (paper) store.write(win, paper, drafts);
+      if (!paper) return;
+      const ok = store.write(win, paper, drafts);
+      // say so at once, so the deck can be downloaded or printed before the tab goes
+      const warn = panel.querySelector('.tg-sb-unsaved');
+      if (warn && warn.hidden !== ok) warn.hidden = ok;
     }
     /** Remember the slide before a change, for Undo. */
     function remember() {
@@ -514,7 +519,7 @@
           btn('new-deck', 'New deck') + btn('present', '▶ Present', ' class="tg-sb-primary"') +
           '<details class="tg-sb-more"><summary>Export</summary><div>' +
             btn('download', 'Download Markdown') + btn('print', 'Print / save as PDF') +
-            '<label><input type="checkbox" data-sb-speaker' + (exportSpeaker ? ' checked' : '') + '> Speaker notes in Markdown</label>' +
+            '<label><input type="checkbox" data-sb-speaker' + (exportSpeaker() ? ' checked' : '') + '> Speaker notes in Markdown</label>' +
             btn('delete-deck', 'Delete deck') + '</div></details>' +
           btn('close', '×', ' class="tg-sb-close" aria-label="Close the slide builder" title="Close the slide builder"') +
         '</header>' +
@@ -556,7 +561,8 @@
             '<label class="tg-sb-speaker">Speaker notes <small>(not shown when presenting)</small>' +
               '<textarea data-sb-field="speaker" aria-label="Speaker notes" rows="2" placeholder="What will you say on this slide?">' + esc(s.speaker || '') + '</textarea></label>' +
             speakerRefs(s) +
-            '<div class="tg-sb-status" role="status">' + (store.failed ? 'Could not save in this browser. Download the deck to keep it.' : '') + '</div>' +
+            '<p class="tg-sb-unsaved" role="alert"' + (paper && store.unsaved(paper) ? '' : ' hidden') + '>' + UNSAVED + '</p>' +
+            '<div class="tg-sb-status" role="status"></div>' +
           '</div>' +
         '</div>';
       panel.style.setProperty('--tg-sb-font', o.paperFont?.() || '');
@@ -567,7 +573,10 @@
       if (editing) startEdit(editing, true);
       if (focus) (panel.querySelector(focus) || panel).focus({ preventScroll: true });
     }
-    let exportSpeaker = false;
+    // the Markdown speaker-notes opt-in holds only for the deck (of the paper) it was ticked for
+    let speakerOptIn = '';
+    const deckKey = () => (paper ? paper.key : '') + '\n' + selected;
+    const exportSpeaker = () => speakerOptIn === deckKey();
     /** Pins and notes kept in the speaker notes: listed under them, with a way back onto the slide. */
     function speakerRefs(s) {
       const refs = s.refs.map((r, i) => ({ r, i })).filter(({ r }) => r.place === 'speaker');
@@ -626,8 +635,12 @@
         if (!from.boxes.some((x) => x.kind === 'ref' && x.ref === b.ref && !!x.memo === !!b.memo)) from.refs = from.refs.filter((r) => !same(r));
         if (!dest.refs.some(same)) dest.refs.push({ id: b.ref, place: 'slide', ...(b.memo ? { memo: true } : {}) });
       }
-      if (b.kind === 'title' && dest.boxes.some((x) => x.kind === 'title')) b.kind = 'text';
-      else if (b.kind !== 'title') {
+      if (b.kind === 'title') {
+        // the title goes with its box: the slide it leaves has none now
+        from.title = '';
+        if (dest.boxes.some((x) => x.kind === 'title')) b.kind = 'text';
+        else dest.title = b.text;
+      } else if (b.kind !== 'title') {
         // under what the slide already holds, if it fits there
         const spot = freeSpot(dest.boxes, b.w, b.h);
         if (spot.h === b.h) Object.assign(b, { x: spot.x, y: spot.y, w: spot.w });
@@ -841,7 +854,7 @@
         case 'download': {
           refresh();
           const name = (line(deck().title).replace(/[^-\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 80) || 'slides') + '.md';
-          o.download(markdown(deck(), resolve, exportSpeaker, paper.title), name);
+          o.download(markdown(deck(), resolve, exportSpeaker(), paper.title), name);
           return status('Markdown downloaded.');
         }
         case 'print': return printDeck();
@@ -964,9 +977,9 @@
     panel.addEventListener('change', (e) => {
       if (e.target.matches('[data-sb-deck]')) {
         selected = e.target.value;
-        index = 0; picked = editing = null; history = []; future = [];
+        index = 0; picked = editing = null; history = []; future = []; speakerOptIn = '';
         render('[data-sb-deck]');
-      } else if (e.target.matches('[data-sb-speaker]')) exportSpeaker = e.target.checked;
+      } else if (e.target.matches('[data-sb-speaker]')) speakerOptIn = e.target.checked ? deckKey() : '';
     });
     panel.addEventListener('focusout', (e) => {
       // typing ends when focus leaves the box
@@ -1175,6 +1188,8 @@
       if (editing) finishEdit();
       refresh();
       showAt = clamp(at, 0, deck().slides.length - 1);
+      // every presentation starts with the speaker notes hidden, whatever the last one ended with
+      showNotes = false;
       show.hidden = false;
       show.classList.toggle('tg-sb-show-notes', showNotes);
       drawShow();
@@ -1184,6 +1199,7 @@
     function drawShow() {
       const d = deck(), s = d.slides[showAt];
       layout(s, resolve);
+      const had = doc.activeElement && show.contains(doc.activeElement) ? doc.activeElement.dataset.show || 'surface' : '';
       const notes = [String(s.speaker || '').trim() ? rich(s.speaker) : '']
         .concat(s.refs.filter((r) => r.place === 'speaker').map((r) => { const x = resolve(r.id); return x ? rich(r.memo ? x.memo : x.text) : ''; }))
         .filter(Boolean).join('');
@@ -1197,6 +1213,11 @@
           '<button type="button" data-show="notes" aria-pressed="' + showNotes + '" title="Speaker notes (N)">Notes</button>' +
           '<button type="button" data-show="exit" title="Exit (Esc)">Exit</button></nav>';
       fitShow();
+      // redrawing removed the focused control: put focus back on its new copy, or on the show itself
+      if (had) {
+        const again = had !== 'surface' && show.querySelector('[data-show="' + had + '"]');
+        (again && !again.disabled ? again : show).focus({ preventScroll: true });
+      }
     }
     function fitShow() {
       const stage = show.querySelector('.tg-sb-big');
@@ -1231,6 +1252,8 @@
     show.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key;
+      // Enter and Space on a focused control press that control
+      if ((k === 'Enter' || k === ' ') && e.target.closest('button, a')) return;
       if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'Enter') { e.preventDefault(); step(1); }
       else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace') { e.preventDefault(); step(-1); }
       else if (k === 'Home') { e.preventDefault(); showAt = 0; drawShow(); }
@@ -1289,7 +1312,7 @@
       else create(set);
       index = clamp(at || 0, 0, deck().slides.length - 1);
       picked = editing = null;
-      history = []; future = [];
+      history = []; future = []; speakerOptIn = '';
       panel.hidden = false;
       grip.hidden = false;
       o.root.classList.add('tg-sb-source');

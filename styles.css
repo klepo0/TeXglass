@@ -3679,6 +3679,7 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 .tg-sb-speaker { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
 .tg-sb-speaker textarea { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 7px; resize: vertical; }
 .tg-sb-status { color: var(--muted); min-height: 1.2em; }
+.tg-sb-unsaved { margin: .4em 0; padding: .4em .6em; border-left: 3px solid #c0392b; background: color-mix(in srgb, #c0392b 10%, transparent); }
 
 /* the slide itself: white paper in every theme, as on a projector */
 .tg-sb-stage {

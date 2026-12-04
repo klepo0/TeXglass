@@ -75,11 +75,14 @@
    * for a private paper.
    */
   const sessions = new Map();
+  // papers whose latest drafts are only in this tab, because saving them failed
+  const dirty = new Set();
   const storeKey = (paper) => 'texglass:slide-outlines:' + paper.key;
   const store = {
     failed: false,
+    unsaved(paper) { return dirty.has(paper.key); },
     read(win, paper) {
-      if (paper.localOnly) return sessions.get(paper.key) || [];
+      if (paper.localOnly || dirty.has(paper.key)) return sessions.get(paper.key) || [];
       try {
         const value = JSON.parse(win.localStorage.getItem(storeKey(paper)) || '[]');
         return Array.isArray(value) ? value.filter((d) => d && d.id && Array.isArray(d.slides) && d.slides.length) : [];
@@ -88,8 +91,8 @@
     write(win, paper, drafts) {
       sessions.set(paper.key, drafts);
       if (paper.localOnly) return true;
-      try { win.localStorage.setItem(storeKey(paper), JSON.stringify(drafts)); store.failed = false; }
-      catch (e) { store.failed = true; }
+      try { win.localStorage.setItem(storeKey(paper), JSON.stringify(drafts)); store.failed = false; dirty.delete(paper.key); }
+      catch (e) { store.failed = true; dirty.add(paper.key); }
       return !store.failed;
     },
   };

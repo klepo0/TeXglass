@@ -651,18 +651,22 @@ but a typed note can be linked even if its original passage is missing.
 Use the arrow keys, Space, Page Up / Page Down, or click the right or left
 part of the slide to go forward or back; **Home** and **End** go to the first
 and last slide. <kbd>N</kbd> (or **Notes**) shows your speaker notes under the
-slide; they are not on screen otherwise. Escape (or **Exit**) returns to the
+slide; they are not on screen otherwise, and every presentation starts with
+them hidden. Escape (or **Exit**) returns to the
 builder, on the slide you ended on.
 
 **Export.** Under **Export**, **Download Markdown** makes a copy of the deck,
 box by box from top to bottom, with source citations and links where
-available (tick **Speaker notes in Markdown** to include them).
+available (tick **Speaker notes in Markdown** to include them; the tick applies to
+the current deck only and clears when you switch deck or paper).
 **Print / save as PDF** prints one slide to a landscape page, so your
 browser's *Save as PDF* gives a PDF of the deck. **Delete deck** deletes it
 (your pins and notes stay).
 
 The slides link to the original notes and pins; editing or reordering slides
-never changes them. Decks are per paper and stay in this browser; for a
+never changes them. Decks are per paper and stay in this browser (if the browser cannot save
+them, for example because its storage is full, the builder says so and keeps
+your changes while the tab is open, so download or print the deck); for a
 private GitHub paper they last only for the session.
 
 **Pin sets.** A set is a theme you file pins under, such as *Proof techniques*
