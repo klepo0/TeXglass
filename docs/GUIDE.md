@@ -664,10 +664,14 @@ browser's *Save as PDF* gives a PDF of the deck. **Delete deck** deletes it
 (your pins and notes stay).
 
 The slides link to the original notes and pins; editing or reordering slides
-never changes them. Decks are per paper and stay in this browser (if the browser cannot save
-them, for example because its storage is full, the builder says so and keeps
-your changes while the tab is open, so download or print the deck); for a
-private GitHub paper they last only for the session.
+never changes them. Decks are per paper. They are kept in this browser and,
+when you are signed in to **Sync notes with GitHub…**, they sync through your
+gist like your notes, so a deck made on your laptop is there on your tablet.
+When the same deck is changed on two devices, the later change wins; a deck
+deleted on one device is deleted on the others. If the browser cannot save
+them (for example because its storage is full), the builder says so and keeps
+your changes while the tab is open, so download or print the deck. For a
+private GitHub paper decks last only for the session and are never synced.
 
 **Pin sets.** A set is a theme you file pins under, such as *Proof techniques*
 or *Exam revision*.
@@ -925,7 +929,9 @@ Overleaf panel).
   in your own GitHub account (there is no TeXglass server), and come back
   wherever you sign in. **You sign in once, and from then on it is
   automatic**: it syncs on opening a paper, a few seconds after an edit, and
-  when you come back to the tab. There is no button you need to press.
+  when you come back to the tab. There is no button you need to press. In the
+  web viewer and the browser extension, your bookmarks, collections and
+  slide decks go there too.
   - VS Code: run **TeXglass: Sync Highlights and Notes with GitHub** once; it
     uses VS Code's GitHub sign-in. While a preview is open, the status bar
     shows **Notes sync on** (its tooltip says when it last synced); click it

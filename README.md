@@ -44,7 +44,7 @@
   that open on a tap, notes written with Apple Pencil or a stylus, and a
   home-screen app that works offline.
 - **Your notes go with you.** Highlights, margin notes, reading progress and
-  your bookmarks (with your tags) sync through your own GitHub gist, with no
+  your bookmarks (with your tags) and slide decks sync through your own GitHub gist, with no
   TeXglass server. Sign in once; after that it syncs automatically.
 - **Works offline and stays private.** Save papers for a train or a plane and
   read them with no connection. Your files never leave your browser or editor.

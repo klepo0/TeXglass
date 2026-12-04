@@ -2471,6 +2471,7 @@
     }
     if (window.TeXglassLibrary) delete papers[TeXglassLibrary.LIST_KEY]; // the saved-papers list in a gist's file
     if (window.TeXglassCollections) delete papers[TeXglassCollections.LIST_KEY]; // and the collections
+    if (window.TeXglassOutline) delete papers[TeXglassOutline.store.SYNC_KEY]; // and the slide decks
     const keys = Object.keys(papers);
     // One paper's file goes on the open paper (its notes find their text again);
     // a file of many papers (the gist's) fills in each of them.
@@ -2989,6 +2990,13 @@
         if (Collections) {
           const mc = await g.sync(Collections.LIST_KEY, readCollections());
           if (mc) { writeCollections(Object.assign(Collections.emptyList(), mc), true); if (pinsPanel) pinsPanel.refresh(); }
+        }
+        // slide decks of every paper, one more record (src/outline.js store.list)
+        const decks = window.TeXglassOutline && TeXglassOutline.store;
+        if (decks) {
+          const md = await g.sync(decks.SYNC_KEY, decks.list(window));
+          const changed = md ? decks.apply(window, md) : [];
+          if (changed.length && slides) slides.reload(changed);
         }
         store.set('texglass:gist-synced', new Date().toISOString());
         updateLibraryButton();
@@ -4120,6 +4128,12 @@
     download: (content, name) => outlineDownload(content, name),
     block: slideBlock,
     excerpt: slideExcerpt,
+  });
+  // a deck saved here goes to the notes gist a moment later, like collections
+  let decksTimer = 0;
+  if (slides && TeXglassOutline.store.onChange) TeXglassOutline.store.onChange(() => {
+    clearTimeout(decksTimer);
+    decksTimer = setTimeout(syncLibrary, 2500);
   });
   function openOutline(set, from, restore) {
     if (!outline) return;

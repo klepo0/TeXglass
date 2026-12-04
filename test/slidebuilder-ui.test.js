@@ -426,3 +426,74 @@ test('desktop: a moved title leaves its slide, the Markdown notes opt-in stays w
     await browser.close();
   }
 });
+
+test('slide decks sync through the notes gist: made on one device, shown and deleted on another', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const device = async () => {
+      const context = await browser.newContext({ viewport: { width: 1400, height: 860 } });
+      await context.route('https://api.github.com/**', (route) => {
+        const req = route.request();
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+        if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+        if (req.headers().authorization !== 'Bearer tok') return json(401, {});
+        const u = new URL(req.url());
+        const body = req.postData() ? JSON.parse(req.postData()) : null;
+        if (u.pathname === '/gists' && req.method() === 'GET') return json(200, [...gists.values()]);
+        if (u.pathname === '/gists' && req.method() === 'POST') {
+          const g = { id: 'g' + (gists.size + 1), files: {} };
+          for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
+          gists.set(g.id, g);
+          return json(201, g);
+        }
+        const g = gists.get(u.pathname.split('/')[2]);
+        if (!g) return json(404, {});
+        if (req.method() === 'PATCH') for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
+        return json(200, g);
+      });
+      const page = await context.newPage();
+      await page.addInitScript(() => { if (!localStorage.getItem('texglass:gist-token')) localStorage.setItem('texglass:gist-token', 'tok'); });
+      await serve(page);
+      await openDoc(page);
+      return page;
+    };
+    const inGist = () => { const g = [...gists.values()][0]; return g ? JSON.parse(g.files['texglass-notes.json'].content).papers.slides : null; };
+    const until = async (f, what) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200)); assert.ok(f(), what); };
+    const openBuilder = async (page) => {
+      await page.click('#more');
+      await page.click('#outline-open');
+      const panel = page.getByRole('region', { name: 'Slide builder' });
+      await panel.waitFor();
+      return panel;
+    };
+
+    const laptop = await device();
+    const panelA = await openBuilder(laptop);
+    await panelA.getByLabel('Deck title').fill('Seminar talk');
+    await panelA.getByRole('button', { name: '+ Text box' }).click();
+    await panelA.getByLabel('Box text').fill('Made on the laptop with $x^2$.');
+    await laptop.keyboard.press('Control+Enter');
+    await until(() => (inGist()?.notes || []).some((n) => n.anchor.deck.title === 'Seminar talk' && /laptop/.test(JSON.stringify(n.anchor.deck))), 'the deck reaches the gist');
+
+    const tablet = await device();
+    await tablet.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => k.startsWith('texglass:slide-outlines:') && v.includes('Seminar talk')));
+    const panelB = await openBuilder(tablet);
+    assert.equal(await panelB.getByLabel('Deck title').inputValue(), 'Seminar talk');
+    assert.match(await panelB.locator('.tg-sb-edit').textContent(), /Made on the laptop with/);
+    assert.equal(await panelB.locator('.tg-sb-edit .katex').count(), 1);
+
+    // deleted on the tablet: gone from the laptop's open builder after its next sync
+    tablet.once('dialog', (d) => d.accept());
+    await panelB.locator('.tg-sb-more summary').click();
+    await panelB.getByRole('button', { name: 'Delete deck' }).click();
+    await until(() => { const g = inGist(); return g && !g.notes.some((n) => n.anchor.deck.title === 'Seminar talk'); }, 'the deletion reaches the gist');
+    await laptop.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await laptop.waitForFunction(() => document.querySelector('.tg-sb [data-sb-field="deck"]').value === 'Untitled deck');
+    assert.doesNotMatch(await panelA.textContent(), /Made on the laptop/);
+  } finally {
+    await browser.close();
+  }
+});

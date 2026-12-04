@@ -1366,7 +1366,26 @@
     function signature() {
       return JSON.stringify([...cached.values()].map((x) => [x.id, x.title, x.text, x.memo, x.citation]));
     }
-    return { open, close, update, isOpen: () => !panel.hidden, present: (i) => present(i ?? index) };
+    /**
+     * Decks of these papers changed on another device (synced through the
+     * notes gist): show them, once nothing is being typed or dragged here.
+     */
+    let reloadTimer = 0;
+    function reload(keys) {
+      clearTimeout(reloadTimer);
+      if (panel.hidden || !paper || !(keys || []).includes(paper.key)) return;
+      if (editing || drag || !show.hidden) { reloadTimer = setTimeout(() => reload(keys), 1000); return; }
+      drafts = store.read(win, paper);
+      if (!drafts.length) create(null);
+      if (!deck()) { selected = drafts[drafts.length - 1].id; index = 0; picked = null; history = []; future = []; speakerOptIn = ''; }
+      index = clamp(index, 0, deck().slides.length - 1);
+      if (picked && !box(picked)) picked = null;
+      history = []; future = [];
+      const focus = doc.activeElement && panel.contains(doc.activeElement) && doc.activeElement.matches('[data-sb-field="speaker"], [data-sb-field="deck"]') ? '[data-sb-field="' + doc.activeElement.dataset.sbField + '"]' : null;
+      render(focus);
+    }
+
+    return { open, close, update, reload, isOpen: () => !panel.hidden, present: (i) => present(i ?? index) };
   }
 
   return { attach, layout, tidy, splitText, splitAt, snap, markdown, slideTitle, freeSpot };
