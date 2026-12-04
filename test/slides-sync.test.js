@@ -109,3 +109,48 @@ test('an answer from the gist that left before a local save or delete does not u
   store.apply(w, NotesSync.merge(store.list(w), old));
   assert.deepEqual(titles(w), ['Beta (newer)']);
 });
+
+/** One gist on a fake GitHub that keeps its history; GETs can be held to make two devices read the same version. */
+function fakeGitHub() {
+  const versions = [];
+  const gist = { id: 'g1', public: false };
+  const put = (content) => { versions.unshift({ version: 'v' + (versions.length + 1), content }); };
+  put(JSON.stringify({ texglass: 1, papers: {} }));
+  const view = (v) => ({ id: gist.id, public: gist.public, history: versions.map((x) => ({ version: x.version })).slice(versions.indexOf(v)), files: { 'texglass-notes.json': { content: v.content } } });
+  let hold = null;
+  const fetch = async (url, init) => {
+    const u = new URL(url);
+    const method = (init && init.method) || 'GET';
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+    if (u.pathname === '/gists' && method === 'GET') return ok([{ id: gist.id, files: { 'texglass-notes.json': {} } }]);
+    const [, , gid, ver] = u.pathname.split('/');
+    if (gid !== gist.id) return { ok: false, status: 404, json: async () => ({}) };
+    if (method === 'PATCH') { put(JSON.parse(init.body).files['texglass-notes.json'].content); return ok(view(versions[0])); }
+    if (ver) return ok(view(versions.find((x) => x.version === ver)));
+    const answer = view(versions[0]);
+    if (hold) await hold;
+    return ok(answer);
+  };
+  return { fetch, holdGets(p) { hold = p; }, papers: () => JSON.parse(versions[0].content).papers };
+}
+
+test('two devices writing the gist at once both keep their decks', async () => {
+  const gh = fakeGitHub();
+  const { store, NotesSync } = fresh();
+  const wa = fakeWin(), wb = fakeWin();
+  store.write(wa, paper, [deck('A', 'Laptop deck')], new Date('2026-12-01T10:00:00Z'));
+  store.write(wb, paper, [deck('B', 'Tablet deck')], new Date('2026-12-01T10:00:01Z'));
+  let release;
+  gh.holdGets(new Promise((r) => { release = r; }));
+  const a = NotesSync.gist('tok', { fetch: gh.fetch });
+  const b = NotesSync.gist('tok', { fetch: gh.fetch });
+  const ra = a.sync(store.SYNC_KEY, store.list(wa), { privateOnly: true });
+  const rb = b.sync(store.SYNC_KEY, store.list(wb), { privateOnly: true });
+  await new Promise((r) => setTimeout(r, 20)); // both have asked for the same version
+  gh.holdGets(null);
+  release();
+  const [ma, mb] = await Promise.all([ra, rb]);
+  const ids = (r) => r.notes.map((n) => n.id).sort();
+  assert.deepEqual(ids(gh.papers().slides), ['A', 'B'], 'the gist keeps both decks');
+  assert.deepEqual(ids(mb.notes.length > ma.notes.length ? mb : ma), ['A', 'B']);
+});

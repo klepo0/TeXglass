@@ -441,42 +441,45 @@ test('desktop: a moved title leaves its slide, the Markdown notes opt-in stays w
   }
 });
 
+/** A browser signed in to a fake gist account (any token tok, tok2, …), with the paper open. */
+async function gistDevice(browser, gists, decksOn) {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 860 } });
+  await context.route('https://api.github.com/**', (route) => {
+    const req = route.request();
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+    if (!/^Bearer tok\d*$/.test(req.headers().authorization || '')) return json(401, {});
+    const u = new URL(req.url());
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    if (u.pathname === '/gists' && req.method() === 'GET') return json(200, [...gists.values()]);
+    if (u.pathname === '/gists' && req.method() === 'POST') {
+      const g = { id: 'g' + (gists.size + 1), public: body.public, files: {} };
+      for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
+      gists.set(g.id, g);
+      return json(201, g);
+    }
+    const g = gists.get(u.pathname.split('/')[2]);
+    if (!g) return json(404, {});
+    if (req.method() === 'PATCH') for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
+    return json(200, g);
+  });
+  const page = await context.newPage();
+  await page.addInitScript((on) => {
+    if (!localStorage.getItem('texglass:gist-token')) localStorage.setItem('texglass:gist-token', 'tok');
+    if (on.on && localStorage.getItem('texglass:sync-decks') === null) localStorage.setItem('texglass:sync-decks', on.tag);
+  }, { on: decksOn, tag: 'on:' + require('../src/notes-sync.js').hash('tok') });
+  await serve(page);
+  await openDoc(page);
+  return page;
+}
+
 test('slide decks sync through the notes gist: made on one device, shown and deleted on another', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
     const gists = new Map();
-    const device = async (decksOn = true) => {
-      const context = await browser.newContext({ viewport: { width: 1400, height: 860 } });
-      await context.route('https://api.github.com/**', (route) => {
-        const req = route.request();
-        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
-        if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-        const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
-        if (req.headers().authorization !== 'Bearer tok') return json(401, {});
-        const u = new URL(req.url());
-        const body = req.postData() ? JSON.parse(req.postData()) : null;
-        if (u.pathname === '/gists' && req.method() === 'GET') return json(200, [...gists.values()]);
-        if (u.pathname === '/gists' && req.method() === 'POST') {
-          const g = { id: 'g' + (gists.size + 1), public: body.public, files: {} };
-          for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
-          gists.set(g.id, g);
-          return json(201, g);
-        }
-        const g = gists.get(u.pathname.split('/')[2]);
-        if (!g) return json(404, {});
-        if (req.method() === 'PATCH') for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
-        return json(200, g);
-      });
-      const page = await context.newPage();
-      await page.addInitScript((on) => {
-        if (!localStorage.getItem('texglass:gist-token')) localStorage.setItem('texglass:gist-token', 'tok');
-        if (on && localStorage.getItem('texglass:sync-decks') === null) localStorage.setItem('texglass:sync-decks', '1');
-      }, decksOn);
-      await serve(page);
-      await openDoc(page);
-      return page;
-    };
+    const device = (decksOn = true) => gistDevice(browser, gists, decksOn);
     const inGist = () => { const g = [...gists.values()][0]; return g ? JSON.parse(g.files['texglass-notes.json'].content).papers.slides : null; };
     const until = async (f, what) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200)); assert.ok(f(), what); };
     const openBuilder = async (page) => {
@@ -550,7 +553,7 @@ test('slide decks are never sent to a public gist', { skip: !chromium && 'Playwr
       return json(200, gist);
     });
     const page = await context.newPage();
-    await page.addInitScript(() => { localStorage.setItem('texglass:gist-token', 'tok'); localStorage.setItem('texglass:sync-decks', '1'); });
+    await page.addInitScript((tag) => { localStorage.setItem('texglass:gist-token', 'tok'); localStorage.setItem('texglass:sync-decks', tag); }, 'on:' + require('../src/notes-sync.js').hash('tok'));
     await serve(page);
     await openDoc(page);
     await page.click('#more');
@@ -562,6 +565,42 @@ test('slide decks are never sent to a public gist', { skip: !chromium && 'Playwr
     assert.match(await page.evaluate(() => localStorage.getItem('texglass:decks-sync-error')), /not private/);
     assert.ok(!patches.some((c) => c.includes('Kept off a public gist')));
     assert.ok(!gist.files['texglass-notes.json'].content.includes('"slides"'));
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the slide-deck tick is for one sign-in: signing out or using another token turns it off', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const page = await gistDevice(browser, gists, false);
+    const openSync = async () => { await page.click('#more'); await page.click('#notes-sync'); await page.locator('#notes-sync-dialog').waitFor(); };
+    const box = page.getByLabel('Also sync my slide decks');
+    await openSync();
+    assert.equal(await box.isChecked(), false);
+    await box.check();
+    await page.waitForFunction(() => !/Checking/.test(document.getElementById('notes-sync-message').textContent));
+    assert.equal(await box.isChecked(), true, 'a private gist: the tick stays');
+    // another token: off again
+    await page.getByRole('button', { name: 'Use another token' }).click();
+    await page.fill('#notes-sync-token', 'tok2');
+    await page.getByRole('button', { name: 'Use this token' }).click();
+    await page.waitForFunction(() => /Signed in/.test(document.getElementById('notes-sync-message').textContent));
+    assert.equal(await box.isChecked(), false, 'a new token needs a new tick');
+    await box.check();
+    await page.waitForFunction(() => !/Checking/.test(document.getElementById('notes-sync-message').textContent));
+    assert.equal(await box.isChecked(), true);
+    // sign out, sign in again: off
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:sync-decks')), null);
+    await openSync();
+    assert.equal(await box.isVisible(), false, 'nothing to tick before signing in');
+    await page.fill('#notes-sync-token', 'tok2');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.waitForFunction(() => /Signed in/.test(document.getElementById('notes-sync-message').textContent));
+    assert.equal(await box.isChecked(), false);
   } finally {
     await browser.close();
   }

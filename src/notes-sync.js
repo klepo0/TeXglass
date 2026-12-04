@@ -571,18 +571,9 @@
     }
 
     let isPublic = null;
-    /** Every paper in the gist: { key: record }. */
-    async function read() {
-      let g;
-      try {
-        g = await call('GET', '/gists/' + (await find()));
-      } catch (e) {
-        if (e.status !== 404 || !id) throw e;
-        id = null; // deleted on GitHub: look again (or make a new one)
-        g = await call('GET', '/gists/' + (await find()));
-      }
-      isPublic = typeof g.public === 'boolean' ? g.public : null;
-      const f = g.files && g.files[GIST_FILE];
+    /** The papers in a gist (or one of its past versions) as GitHub answered it. */
+    async function papersOf(g) {
+      const f = g && g.files && g.files[GIST_FILE];
       if (!f) return {};
       let text = f.content || '';
       if (f.truncated && f.raw_url) {
@@ -595,10 +586,39 @@
         return {};
       }
     }
+    const versionOf = (g) => (g && Array.isArray(g.history) && g.history[0] && g.history[0].version) || null;
+    // the version of the gist the last read() saw: a write checks nobody wrote in between
+    let seen = null;
 
-    /** Replace the gist's file with these papers. */
+    /** Every paper in the gist: { key: record }. */
+    async function read() {
+      let g;
+      try {
+        g = await call('GET', '/gists/' + (await find()));
+      } catch (e) {
+        if (e.status !== 404 || !id) throw e;
+        id = null; // deleted on GitHub: look again (or make a new one)
+        g = await call('GET', '/gists/' + (await find()));
+      }
+      isPublic = typeof g.public === 'boolean' ? g.public : null;
+      seen = versionOf(g);
+      return papersOf(g);
+    }
+
+    /**
+     * Replace the gist's file with these papers. Resolves to the versions
+     * another device wrote between the last read and this write (whose changes
+     * this write replaced), newest first: [] when there were none, null when
+     * that cannot be told.
+     */
     async function write(papers) {
-      await call('PATCH', '/gists/' + (await find()), { files: { [GIST_FILE]: { content: toStore(papers) } } });
+      const g = await call('PATCH', '/gists/' + (await find()), { files: { [GIST_FILE]: { content: toStore(papers) } } });
+      const history = (g && Array.isArray(g.history) ? g.history : []).map((h) => h && h.version);
+      const was = seen;
+      seen = history[0] || null;
+      if (!was || !history.length) return [];
+      const at = history.indexOf(was);
+      return at < 0 ? null : history.slice(1, at);
     }
 
     /**
@@ -606,9 +626,13 @@
      * with the gist and write back what changed. Resolves to the merged
      * record(s), to keep locally. With opts.privateOnly, a gist that GitHub
      * says is public is neither read into nor written to (it throws).
+     *
+     * Two devices can read the same version and both write: GitHub keeps the
+     * second. So after writing, the versions written in between are read and
+     * merged in, and the result written again, until no one wrote in between.
      */
     async function sync(key, local, opts) {
-      const all = await read();
+      let all = await read();
       if (opts && opts.privateOnly && isPublic !== false) throw new Error('The notes gist is not private, so slide decks are not synced to it.');
       const mine = key == null ? local || {} : { [key]: local };
       let changed = false;
@@ -618,7 +642,27 @@
         if (!equal(merged, all[k] || empty())) changed = true;
         all[k] = out[k] = merged;
       }
-      if (changed) await write(all);
+      for (let round = 0; changed && round < 5; round++) {
+        let between = await write(all);
+        if (between && !between.length) break;
+        let theirs = [];
+        if (between) {
+          for (const v of between) theirs.push(await papersOf(await call('GET', '/gists/' + (await find()) + '/' + v)));
+        } else {
+          // the version read is no longer in the history GitHub shows: merge the latest instead
+          const latest = await read();
+          theirs = [latest];
+        }
+        changed = false;
+        for (const other of theirs) {
+          for (const [k, r] of Object.entries(other)) {
+            const merged = merge(all[k], Object.assign({}, r, { paper: k }));
+            if (!equal(merged, all[k] || empty())) changed = true;
+            all[k] = merged;
+            if (k in out) out[k] = merged;
+          }
+        }
+      }
       return key == null ? out : out[key];
     }
 

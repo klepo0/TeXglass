@@ -669,7 +669,8 @@ them on your other devices too, tick **Also sync my slide decks** in **Sync
 notes with GitHub…** (it is off until you do): each deck then goes whole to
 your private notes gist, with its text, passages copied from the paper and
 speaker notes, so a deck made on your laptop is there on your tablet. Decks
-are never sent to a gist that is public.
+are never sent to a gist that is public. The tick is for the sign-in it was
+given under: signing out, or using another token, turns it off again.
 When the same deck is changed on two devices, the later change wins; a deck
 deleted on one device is deleted on the others. If the browser cannot save
 them (for example because its storage is full), the builder says so and keeps

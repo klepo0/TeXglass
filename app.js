@@ -2531,8 +2531,13 @@
       ? syncStateLine() + '. Notes and bookmarks sync on their own; click for details or to sign out'
       : 'Keep your highlights and notes in step on all your devices, through a private gist on your GitHub account. Sign in once; after that it is automatic';
   }
-  /** Whether slide decks sync too: off until the reader ticks it in the sync dialog. */
-  function syncDecksOn() { return store.get('texglass:sync-decks') === '1'; }
+  /**
+   * Whether slide decks sync too: off until the reader ticks it in the sync
+   * dialog. The tick is for the token it was given under: signing out, or in
+   * with another token (another GitHub account, perhaps), turns it off again.
+   */
+  const decksTag = () => (gistToken() && NotesSync ? 'on:' + NotesSync.hash(gistToken()) : '');
+  function syncDecksOn() { const tag = decksTag(); return !!tag && store.get('texglass:sync-decks') === tag; }
   function renderSyncDialog(note) {
     const on = !!gistToken();
     const err = store.get('texglass:gist-error');
@@ -2555,6 +2560,8 @@
     $('notes-sync-message').textContent = note || '';
     const decksBox = $('notes-sync-decks');
     if (decksBox) {
+      // only once signed in: the tick belongs to that account's gist
+      for (const el of syncDialog.querySelectorAll('.notes-sync-decks, .notes-sync-decks-about')) el.hidden = !on;
       decksBox.checked = syncDecksOn();
       const derr = on && syncDecksOn() ? store.get('texglass:decks-sync-error') : '';
       $('notes-sync-decks-error').textContent = derr ? 'Slide decks did not sync: ' + derr : '';
@@ -2583,6 +2590,8 @@
         return;
       }
       const had = gistToken();
+      // a new token may be another account: slide decks wait for a new tick
+      if (fresh !== had) store.remove('texglass:sync-decks');
       store.set('texglass:gist-token', fresh);
       store.remove('texglass:gist-id');
       store.set('texglass:gist-error', '');
@@ -2604,9 +2613,15 @@
     });
     $('notes-sync-cancel').addEventListener('click', () => syncDialog.close());
     $('notes-sync-decks')?.addEventListener('change', (e) => {
-      store.set('texglass:sync-decks', e.target.checked ? '1' : '');
+      store.set('texglass:sync-decks', e.target.checked ? decksTag() : '');
       store.set('texglass:decks-sync-error', '');
-      if (e.target.checked && gistToken()) syncLibrary().then(() => renderSyncDialog());
+      if (!e.target.checked || !gistToken()) return;
+      // check the gist first: if decks cannot go there (it is public, say), the tick is taken back
+      $('notes-sync-message').textContent = 'Checking your gist…';
+      syncLibrary().then(() => {
+        if (store.get('texglass:decks-sync-error')) store.set('texglass:sync-decks', '');
+        renderSyncDialog();
+      });
     });
     $('notes-sync-replace').addEventListener('click', () => {
       $('notes-sync-token-box').hidden = false;
@@ -2623,6 +2638,7 @@
     });
     $('notes-sync-signout').addEventListener('click', () => {
       store.remove('texglass:gist-token');
+      store.remove('texglass:sync-decks');
       store.remove('texglass:gist-id');
       store.remove('texglass:gist-error');
       store.remove('texglass:gist-synced');
