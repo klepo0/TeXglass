@@ -339,6 +339,25 @@ test('desktop: a moved title leaves its slide, the Markdown notes opt-in stays w
     assert.equal(await panel.getByLabel('Speaker notes in Markdown').isChecked(), false);
     await panel.getByLabel('Deck', { exact: true }).selectOption({ index: 0 });
     assert.doesNotMatch(await download(), /Cue for deck A/, 'changing deck drops the opt-in');
+    // ... and so does coming back to a deck through deleting another
+    const decks = () => panel.getByLabel('Deck', { exact: true }).locator('option').count();
+    const removeDeck = async () => {
+      page.once('dialog', (d) => d.accept());
+      await more();
+      await panel.getByRole('button', { name: 'Delete deck' }).click();
+    };
+    await panel.getByLabel('Deck', { exact: true }).selectOption({ index: 1 });
+    await removeDeck();
+    assert.equal(await decks(), 1);
+    await more();
+    await panel.getByLabel('Speaker notes in Markdown').check();
+    await panel.getByRole('button', { name: 'New deck' }).click();
+    await removeDeck();
+    assert.equal(await decks(), 1);
+    assert.equal(await panel.getByLabel('Deck title').inputValue(), 'Untitled deck');
+    await more();
+    assert.equal(await panel.getByLabel('Speaker notes in Markdown').isChecked(), false);
+    assert.doesNotMatch(await download(), /Cue for deck A/, 'deleting a deck drops the opt-in');
     await page.keyboard.press('Escape');
 
     // presenting: notes shown in one presentation are hidden at the start of the next
@@ -369,6 +388,20 @@ test('desktop: a moved title leaves its slide, the Markdown notes opt-in stays w
     await show.getByRole('button', { name: 'Exit' }).focus();
     await page.keyboard.press('Enter');
     assert.equal(await show.isVisible(), false);
+
+    // Split on a linked one-sentence pin changes nothing: the box stays linked
+    await page.evaluate(() => window.TeXglassViewer.insight().addPins([['label:first', 'self']]));
+    await page.waitForFunction(() => document.querySelector('.tg-sb [data-sb="add-source"]'));
+    await panel.locator('[data-sb="add-source"]').first().evaluate((b) => b.click());
+    const linked = stage.locator('.tg-sb-k-ref');
+    await linked.waitFor();
+    const before = await stored(page);
+    await linked.click();
+    await panel.getByRole('button', { name: 'Split', exact: true }).click();
+    assert.match(await panel.getByRole('status').textContent(), /Nothing to split/);
+    assert.equal(await stored(page), before, 'nothing saved');
+    assert.equal(await stage.locator('.tg-sb-k-ref').count(), 1);
+    assert.equal(await panel.getByRole('button', { name: 'Copy to edit' }).isVisible(), true, 'still linked');
 
     // the browser's storage is full: the change stays in this tab, and the builder says so at once
     await page.evaluate(() => {

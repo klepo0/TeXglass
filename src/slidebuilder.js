@@ -680,10 +680,15 @@
     }
     /** Cut a box into smaller ones, stacked where it was (pieces: or splitText of its text). */
     function split(b, pieces) {
+      // work out the pieces first: a box that does not split stays as it is (and linked)
+      let parts = pieces;
+      if (!parts) {
+        const x = b.kind === 'ref' ? resolve(b.ref) : null;
+        parts = splitText(b.kind === 'ref' ? (x ? (b.memo ? x.memo : x.text) : '') : b.text);
+      }
+      if (parts.length < 2) { status('Nothing to split: this box holds a single sentence or formula.'); return; }
       if (b.kind === 'ref') b = unlink(b);
       else remember();
-      const parts = pieces || splitText(b.text);
-      if (parts.length < 2) { save(); redraw(b.id); status('Nothing to split: this box holds a single sentence or formula.'); return; }
       const s = slide();
       const ws = parts.map(textWeight);
       const total = ws.reduce((a, c) => a + c, 0);
@@ -863,7 +868,7 @@
           drafts = drafts.filter((d) => d.id !== selected);
           if (!drafts.length) create(null);
           selected = drafts[drafts.length - 1].id;
-          index = 0; picked = null; history = [];
+          index = 0; picked = null; history = []; future = []; speakerOptIn = '';
           save();
           return render('[data-sb-deck]');
         }
@@ -1298,6 +1303,7 @@
       drafts.push(d);
       selected = d.id;
       index = 0;
+      speakerOptIn = '';
       save();
     }
     let opener = null;
