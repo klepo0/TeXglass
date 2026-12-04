@@ -1137,12 +1137,12 @@ can be bookmarked, saved offline, both or neither.
 **The … menu**, in groups:
 
 - **Papers**: **OAI preprints…**, **My library…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
-- **Save**: save changes to the source (<kbd>Ctrl+S</kbd>) or convert a
-  TeXmark file to ordinary LaTeX.
-- **Present & export**: open **Slide outlines…** or export the full paper
-  as PDF, standalone HTML (optionally with reading tools), or EPUB. These
-  exports use the full paper, even while reading a pin set. Use the reading
-  view's **Export handout** or **Handout & share** menu for a scoped handout.
+- **Save**: save changes to the source (<kbd>Ctrl+S</kbd>).
+- **Present & export**: open **Slide outlines…**, print the full paper or save
+  it as a PDF, or open **Export as…** for HTML, HTML with reading tools, EPUB,
+  or **Convert to .tex** (TeXmark only). These options use the full paper,
+  even while reading a pin set. Use the reading view's **Export handout**
+  or **Handout & share** menu for a scoped handout.
 - **Study**: **All my notes**, **Highlights and notes**, and **Reading progress**.
 - **Your notes**: **Sync notes with GitHub…** (**Syncing with GitHub…** once
   signed in), **Export notes** and **Import notes…**.
@@ -1385,7 +1385,7 @@ folder, and `npx texglass --ai-prompt` prints the
 [prompt for an AI chatbot](#let-an-ai-chatbot-suggest-the-hints) that suggests
 its hints.
 
-`--reader` (or **Full paper as HTML with reading tools** under **More → Present & export** in the web viewer)
+`--reader` (or **Full paper as HTML with reading tools** under **More → Present & export → Export as…** in the web viewer)
 adds the reading tools to the page, about 650 KB more, still one file that
 works offline:
 
@@ -1404,7 +1404,7 @@ in the browser that opens it.
 
 ## E-books (EPUB)
 
-**Full paper as EPUB** (web viewer, **More → Present & export**), **TeXglass: Export to EPUB** (VS
+**Full paper as EPUB** (web viewer, **More → Present & export → Export as…**), **TeXglass: Export to EPUB** (VS
 Code) and `npx texglass paper.tex --epub` (command line, writes `paper.epub`)
 make an EPUB 3 e-book for Apple Books, Kobo, Thorium, Calibre, Google Play
 Books or a Kindle (send it with Send to Kindle). **Handout as EPUB** on the bar of **Show
@@ -1609,7 +1609,7 @@ author:
 The web viewer opens `.tmd` files like `.tex` files: with **Open**,
 <kbd>Ctrl+O</kbd> or by dropping one on the page. Everything works on them:
 previews, the map, pins, notes and editing in place (which edits the `.tmd`
-text). **Convert to .tex** in the **…** menu (shown for `.tmd` files)
+text). **Convert to .tex** under **More → Present & export → Export as…** (shown for `.tmd` files)
 downloads an ordinary LaTeX file with a standard preamble, ready for arXiv
 or a journal. In VS Code, `.tmd` files get the live preview too, and
 **TeXglass: Convert TeXmark to .tex** saves the `.tex` file beside them. The full syntax is in the

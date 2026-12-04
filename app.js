@@ -1806,27 +1806,76 @@
   // --- the "…" menu: Save, Export, Print ---------------------------------------
   const moreBtn = $('more');
   const moreMenu = $('more-menu');
-  const menuItems = () => [...moreMenu.querySelectorAll('[role^="menuitem"]')].filter((b) => !b.hidden && !b.disabled && b.getClientRects().length);
+  const exportToggle = $('more-export-toggle');
+  const exportOptions = $('more-export-options');
+  const menuItems = (group = moreMenu) => [...group.querySelectorAll('[role^="menuitem"]')].filter((b) => !b.hidden && !b.disabled && b.getClientRects().length);
+  function sizeMoreMenu() {
+    if (moreMenu.hidden) return;
+    const viewport = window.visualViewport;
+    const bottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+    const room = Math.floor(bottom - moreMenu.getBoundingClientRect().top - 8);
+    moreMenu.style.setProperty('--more-menu-height', Math.max(0, room) + 'px');
+  }
+  function setExportOptions(open, focusFirst = false) {
+    exportOptions.hidden = !open;
+    exportToggle.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    if (focusFirst) {
+      menuItems(exportOptions)[0]?.focus();
+    } else {
+      // Show the choices without moving the page or scrolling the trigger away.
+      const panel = moreMenu.getBoundingClientRect();
+      const overflow = exportOptions.getBoundingClientRect().bottom + 4 - panel.bottom;
+      const beforeTrigger = exportToggle.getBoundingClientRect().top - panel.top - 4;
+      if (overflow > 0 && beforeTrigger > 0) moreMenu.scrollTop += Math.min(overflow, beforeTrigger);
+    }
+  }
   function setMenu(open, focusFirst) {
+    const wasOpen = !moreMenu.hidden;
     const returnFocus = !open && narrow.matches && moreMenu.contains(document.activeElement);
     moreMenu.hidden = !open;
     moreBtn.setAttribute('aria-expanded', String(open));
-    if (open && focusFirst) menuItems()[0]?.focus();
+    if (open) {
+      sizeMoreMenu();
+      if (!wasOpen) moreMenu.scrollTop = 0;
+      if (focusFirst) menuItems()[0]?.focus();
+    } else {
+      setExportOptions(false);
+    }
     if (returnFocus) moreBtn.focus({ preventScroll: true });
   }
+  window.addEventListener('resize', sizeMoreMenu);
+  window.visualViewport?.addEventListener('resize', sizeMoreMenu);
+  window.visualViewport?.addEventListener('scroll', sizeMoreMenu);
   moreBtn.addEventListener('click', () => setMenu(moreMenu.hidden, false));
   window.TeXglassTouch?.tap?.(moreBtn);
   moreBtn.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setMenu(true, true); }
+    else if (e.key === 'Escape' && !moreMenu.hidden) { e.preventDefault(); setMenu(false); }
   });
-  // Choosing an item closes the menu first (its own listener above does the work).
-  moreMenu.addEventListener('click', (e) => { if (e.target.closest('[role^="menuitem"]')) setMenu(false); });
+  exportToggle.addEventListener('click', (e) => setExportOptions(exportOptions.hidden, e.detail === 0));
+  // The disclosure keeps the menu open; choosing an actual action closes it.
+  moreMenu.addEventListener('click', (e) => {
+    const item = e.target.closest('[role^="menuitem"]');
+    if (item && item !== exportToggle) setMenu(false);
+  });
   moreMenu.addEventListener('keydown', (e) => {
-    const items = menuItems();
-    const i = items.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const active = document.activeElement;
+    const inExport = exportOptions.contains(active);
+    if (e.key === 'ArrowRight' && active === exportToggle) {
       e.preventDefault();
-      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+      setExportOptions(true, true);
+    } else if (!exportOptions.hidden && (inExport || active === exportToggle) && (e.key === 'ArrowLeft' || e.key === 'Escape')) {
+      e.preventDefault();
+      setExportOptions(false);
+      exportToggle.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const items = menuItems();
+      if (!items.length) return;
+      e.preventDefault();
+      const i = items.indexOf(active);
+      if (i < 0) (e.key === 'ArrowDown' ? items[0] : items.at(-1)).focus();
+      else items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setMenu(false);

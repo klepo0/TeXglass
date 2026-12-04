@@ -95,15 +95,18 @@
         <div class="more-sep" role="separator"></div>
         <div class="more-head" role="presentation">Save</div>
         <button id="save" type="button" role="menuitem" title="Save your changes (Ctrl+S)">Save<kbd>Ctrl+S</kbd></button>
-        <button id="convert-tex" type="button" role="menuitem" title="Download this TeXmark (.tmd) file as an ordinary LaTeX .tex file, with a standard preamble, ready for arXiv or a journal" hidden>Convert to .tex</button>
         <div class="more-sep" role="separator"></div>
         <div class="more-head" id="more-present-heading" role="presentation">Present &amp; export</div>
         <div role="group" aria-labelledby="more-present-heading">
           <button id="outline-open" type="button" role="menuitem" hidden>Slide outlines…</button>
           <button id="print" type="button" role="menuitem" title="Print the entire paper or save it as a PDF, even while reading a pin set">Print full paper / PDF</button>
-          <button id="export" type="button" role="menuitem" title="Download the entire paper as a standalone HTML page, math and numbering included">Full paper as HTML</button>
-          <button id="export-reader" type="button" role="menuitem" title="Download the entire paper as HTML with reference previews, notation, contents, the map and search">Full paper as HTML with reading tools</button>
-          <button id="export-epub" type="button" role="menuitem" title="Download the entire paper as an EPUB e-book with MathML formulas">Full paper as EPUB</button>
+          <button id="more-export-toggle" type="button" role="menuitem" aria-expanded="false" aria-controls="more-export-options">Export as…<span class="more-chevron" aria-hidden="true">▸</span></button>
+          <div id="more-export-options" class="more-export-options" role="group" aria-labelledby="more-export-toggle" hidden>
+            <button id="convert-tex" type="button" role="menuitem" title="Download this TeXmark (.tmd) file as an ordinary LaTeX .tex file, with a standard preamble, ready for arXiv or a journal" hidden>Convert to .tex</button>
+            <button id="export" type="button" role="menuitem" title="Download the entire paper as a standalone HTML page, math and numbering included">Full paper as HTML</button>
+            <button id="export-reader" type="button" role="menuitem" title="Download the entire paper as HTML with reference previews, notation, contents, the map and search">Full paper as HTML with reading tools</button>
+            <button id="export-epub" type="button" role="menuitem" title="Download the entire paper as an EPUB e-book with MathML formulas">Full paper as EPUB</button>
+          </div>
         </div>
         <div class="more-sep" role="separator"></div>
         <div class="more-head" role="presentation">Study</div>

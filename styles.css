@@ -222,6 +222,9 @@ body {
   left: 0;
   z-index: 50;
   min-width: 210px;
+  max-height: var(--more-menu-height, calc(100dvh - 80px));
+  overflow: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   padding: 4px;
@@ -230,7 +233,11 @@ body {
   background: var(--paper);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
-.more-menu[hidden] { display: none; }
+.more-menu[hidden], .toolbar .more-menu [hidden] { display: none; }
+.more-menu > * { flex-shrink: 0; }
+.more-menu .more-export-options { margin-inline-start: 10px; border-inline-start: 1px solid var(--rule); }
+.more-menu .more-chevron { color: var(--muted); flex: none; }
+.more-menu [aria-expanded="true"] .more-chevron { transform: rotate(90deg); }
 .toolbar .more-menu button {
   display: flex;
   justify-content: space-between;
@@ -245,6 +252,7 @@ body {
   white-space: nowrap;
 }
 @media (hover: hover) { .toolbar .more-menu button:hover { background: var(--accent-soft); } }
+.toolbar .more-menu .more-export-options button { white-space: normal; }
 .toolbar .more-menu button:focus-visible { background: var(--accent-soft); outline: none; }
 .more-menu kbd, .more-menu .more-hint { font: inherit; font-size: 12px; color: var(--muted); }
 .more-menu .more-sep { height: 1px; margin: 4px 6px; background: var(--rule); }
@@ -3137,9 +3145,6 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
     left: auto;
     right: 0;
     width: min(320px, calc(100vw - 16px));
-    max-height: calc(100dvh - 80px);
-    overflow: auto;
-    overscroll-behavior: contain;
   }
   .toolbar .more-menu button { min-height: 44px; align-items: center; font-size: 15px; }
   .toolbar .more-menu .more-support { display: flex; min-height: 44px; align-items: center; font-size: 14px; }
