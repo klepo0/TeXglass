@@ -77,7 +77,7 @@ test('EPS: control flow, dictionaries and errors that do not stop the drawing', 
   assert.equal(Eps.toSvg('%!PS\n{ } loop\n'), null); // a runaway loop is cut short
 });
 
-test('arXiv import draws .eps figures as SVG unless a picture of the same name is there', async () => {
+test('arXiv import draws EPS and MetaPost figures as SVG unless a browser image exists', async () => {
   const tarball = (files) => {
     const blocks = [];
     for (const [name, text] of Object.entries(files)) {
@@ -93,14 +93,23 @@ test('arXiv import draws .eps figures as SVG unless a picture of the same name i
   const p = await A.importPaper('cond-mat/0503313', { fetch: respond(tarball({
     'art.tex': '\\documentclass{article}\\begin{document}\\includegraphics{hex.eps}\\includegraphics{plot}\\end{document}',
     'hex.eps': FIG, 'plot.eps': FIG, 'plot.png': 'PNG',
+    'draws/strands.mps': FIG.replace('%%BoundingBox:', '%%Creator: MetaPost\n%%BoundingBox:'),
+    'draws/cached.mps': FIG, 'draws/cached.png': 'PNG',
   })) });
-  assert.deepEqual(Object.keys(p.images).sort(), ['hex.eps', 'plot.png']);
+  assert.deepEqual(Object.keys(p.images).sort(), ['draws/cached.png', 'draws/strands.mps', 'hex.eps', 'plot.png']);
   assert.equal(p.images['hex.eps'].type, 'image/svg+xml');
   assert.match(await p.images['hex.eps'].text(), /^<svg /);
   const resolve = A.imageResolver({ 'hex.eps': 'blob:hex', 'plot.png': 'blob:plot' }, p.source);
   assert.equal(resolve('hex.eps'), 'blob:hex');
   assert.equal(resolve('hex'), 'blob:hex');
   assert.equal(resolve('plot'), 'blob:plot');
+  assert.equal(p.images['draws/strands.mps'].type, 'image/svg+xml');
+  assert.match(await p.images['draws/strands.mps'].text(), /<path /);
+  const find = A.imageResolver({ 'draws/strands.mps': 'blob:mps', 'draws/cached.png': 'blob:png' },
+    String.raw`\graphicspath{{draws/}}`);
+  assert.equal(find('strands'), 'blob:mps');
+  assert.equal(find('strands.mps'), 'blob:mps');
+  assert.equal(find('cached.mps'), 'blob:png');
 });
 
 test('pictures inside EPS files: image data in the file itself, colour images, masks and JPEGs', () => {

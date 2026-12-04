@@ -1717,3 +1717,43 @@ test('a layout-only environment at the top of a paper is still a group', () => {
   assert.doesNotMatch(r.html, /<(?:b|strong)[^>]*>[^<]*After/);
   assert.match(text(r.html), /See 1\./, 'a \\label after it refers to the section outside');
 });
+
+test('renders glossary names, including grouped commas and math, in prose and formulas', () => {
+  const src = String.raw`\newcommand{\G}{\mathbb G}
+\newglossaryentry{gr}{description={Contains {nested, text}},name={\ensuremath{\G(i,j)}}}
+\newglossaryentry{label}{name={graded module, left},description={Nothing printed}}
+\begin{document}
+See \gls*{gr}. \glsadd{label}\gls{label}. $V_{\gls*[hyper=false]{gr}}$, $\gls{label}$.
+\end{document}`;
+  const { html, defs } = realMath(src);
+  assert.doesNotMatch(html, /math-error|katex-error|color:#cc0000|Nothing printed|Contains/);
+  assert.match(html, /graded module, left/);
+  assert.ok(visible(html).includes(visible(handMath(String.raw`V_{\mathbb G(i,j)}`))));
+  const [snippet] = TeXglass.renderSnippets(defs, [String.raw`\gls{gr}`], {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: false }),
+  });
+  assert.doesNotMatch(snippet, /katex-error|color:#cc0000/);
+  assert.ok(visible(snippet).includes(visible(handMath(String.raw`\mathbb G(i,j)`))));
+});
+
+test('plain TeX math glue keeps its natural width without printing stretch and shrink', () => {
+  const src = String.raw`\newcommand{\co}{\nobreak\mskip2mu\mathpunct{}\nonscript
+  \mkern-\thinmuskip{:}\penalty300\mskip6muplus1mu minus .5mu\relax}
+\begin{document}$f\co X\to Y$\end{document}`;
+  const { html } = realMath(src);
+  assert.doesNotMatch(html, /math-error|katex-error|color:#cc0000|plus|minus/);
+  assert.ok(visible(html).includes(visible(handMath(String.raw`f\nobreak\mskip2mu\mathpunct{}\mkern-3mu{:}\mskip6mu X\to Y`))));
+});
+
+test('poly is an operator unless the document defines it itself', () => {
+  assert.ok(visible(realMath(String.raw`$\poly(n)$`).html).includes(visible(handMath(String.raw`\operatorname{poly}(n)`))));
+  assert.ok(visible(realMath(String.raw`\newcommand{\poly}{P}$\poly(n)$`).html).includes(visible(handMath('P(n)'))));
+});
+
+
+test('undefined glossary labels remain visible as rendering issues', () => {
+  const src = String.raw`\newglossaryentry{gr}{name={graded module}}$\gls{typo}$`;
+  const { html } = realMath(src);
+  assert.match(html, /class="mord text" style="color:#cc0000;">[^]*?>\\gls</);
+  assert.match(html, /unknown.+entry.+typo/);
+});
