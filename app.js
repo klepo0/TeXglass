@@ -18,7 +18,7 @@
       save: (list) => notesChanged(list),
       // text pinned from the selection bar shows in the toolbar's Pinned list
       // the pins changed: the pin list and the Pins tab follow (through insight), and Read pinned items
-      onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); } catch (e) { /* not set up yet */ } },
+      onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); if (slides) slides.update(); } catch (e) { /* not set up yet */ } },
       renderNote: window.TeXglassOutline?.mathHtml
         ? (text) => TeXglassOutline.mathHtml(text, renderNoteMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
         : undefined,
@@ -80,6 +80,7 @@
   let insight = null; // notation on hover, notation index, dependency map (src/insight.js)
   let progress = null; // reading progress on the results (src/progress.js)
   let steps = null; // stepping through a proof (src/steps.js)
+  let slides = null; // the slide builder beside the paper (src/slidebuilder.js)
   let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
   let picker = null; // "Show pinned results" (src/pick.js)
   let pinsButton = null; // the toolbar's pin: everything pinned (src/pins.js)
@@ -314,6 +315,7 @@
     if (picker) picker.refresh(); // the same selection, on the new page
     if (progress) progress.refresh(); // status markers, once the browser is idle
     if (steps) steps.refresh(); // "Step through" buttons; a proof being stepped through carries on
+    if (slides) slides.update(); // linked pins and notes on the slides follow the new render
     if (params) params.refresh(); // sliders by what uses a \tgparam; moved values stay
     if (cites) cites.decorate(preview); // "Open in TeXglass" on bibliography entries on arXiv
     if (comparing) markChanges(blocks, source); // comparing two versions: what changed since the older one
@@ -3933,7 +3935,7 @@
       locked: store.get('texglass:map-locked') === '1',
       onLock: (on) => store.set('texglass:map-locked', on ? '1' : ''),
       showPinned: () => { if (picker) picker.show(); },
-      onPinsChange: () => { if (picker) picker.pinsChanged(); },
+      onPinsChange: () => { if (picker) picker.pinsChanged(); if (slides) slides.update(); },
     })
     : null;
   // Show pinned results: pin results and numbered equations, see (and print) only
@@ -4056,28 +4058,78 @@
     setItems: outlineSetItems,
     sources: outlineSources,
     paperFont: () => getComputedStyle(preview).fontFamily,
-    renderMath(tex, displayMode) {
-      try {
-        return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
-      } catch (e) {
-        // Reuse the paper's preamble for commands defined there, just as notes do.
-        const source = latexOf(doc);
-        const at = source.indexOf('\\begin{document}');
-        if (at < 0) throw e;
-        return TeXglass.renderLive(source.slice(0, at + '\\begin{document}'.length), { tex, display: displayMode });
-      }
-    },
-    download(content, name) {
-      const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
-      const a = document.createElement('a');
-      a.href = url; a.download = name; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    },
+    renderMath: (tex, displayMode) => outlineMath(tex, displayMode),
+    download: (content, name) => outlineDownload(content, name),
+    // a reading note added from All my notes: the slide builder shows it on its slide
+    afterLink: (deck, index, back) => { if (slides) slides.open(null, deck, index, back); },
+  });
+  function outlineMath(tex, displayMode) {
+    try {
+      return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
+    } catch (e) {
+      // Reuse the paper's preamble for commands defined there, just as notes do.
+      const source = latexOf(doc);
+      const at = source.indexOf('\\begin{document}');
+      if (at < 0) throw e;
+      return TeXglass.renderLive(source.slice(0, at + '\\begin{document}'.length), { tex, display: displayMode });
+    }
+  }
+  function outlineDownload(content, name) {
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  // The slide builder (src/slidebuilder.js): a panel beside the paper where the
+  // outline drafts are laid out as slides. Blocks of the paper drag onto a slide
+  // as text with their maths in TeX; pins and notes stay linked.
+  function slideBlock(el) {
+    if (!el || !preview.contains(el)) return null;
+    const thm = el.closest('.theorem');
+    if (thm && !el.closest('.math-display')) {
+      const head = thm.querySelector('.thm-head');
+      return { head: head ? head.textContent.replace(/\s+/g, ' ').replace(/\.\s*$/, '').trim() : '', text: outlineExcerpt(thm), style: 'block', wide: true };
+    }
+    const proof = el.closest('.proof');
+    if (proof && !el.closest('.math-display') && el === proof) return { head: 'Proof', text: outlineExcerptText(proof), style: 'block', wide: true };
+    if (/^H[2-4]$/.test(el.tagName)) {
+      const title = el.cloneNode(true);
+      title.querySelector('.secnum')?.remove();
+      return { head: '', text: outlineExcerptText(title), style: 'plain' };
+    }
+    const text = outlineExcerptText(el);
+    return text ? { head: '', text, style: 'plain', wide: text.length > 160 } : null;
+  }
+  function slideExcerpt(range) {
+    const mathAt = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.math[data-tex]');
+    const r = range.cloneRange();
+    const first = mathAt(r.startContainer), last = mathAt(r.endContainer);
+    if (first) r.setStartBefore(first);
+    if (last) r.setEndAfter(last);
+    return outlineExcerptText(r.cloneContents());
+  }
+  slides = outline && window.TeXglassSlideBuilder && TeXglassSlideBuilder.attach({
+    document,
+    container: $('panes'),
+    root: preview,
+    paper: () => paper && { key: paper.key, title: paperTitle(), localOnly: !!opened.gh?.private },
+    setItems: outlineSetItems,
+    sources: outlineSources,
+    paperFont: () => getComputedStyle(preview).fontFamily,
+    renderMath: (tex, display) => outlineMath(tex, display),
+    download: (content, name) => outlineDownload(content, name),
+    block: slideBlock,
+    excerpt: slideExcerpt,
   });
   function openOutline(set, from, restore) {
     if (!outline) return;
     setMenu(false);
     hidePopover();
+    if (slides) {
+      closeOutlineDrawer(); // on a phone the side panel covers the builder's sheet
+      if (!slides.open(set, null, 0, { el: from, restore })) flashStatus('Open a paper before making slides.');
+      return;
+    }
     if (!outline.open(set, from, restore)) flashStatus('Open a paper before starting a slide outline.');
   }
   if (outline && $('outline-open')) {

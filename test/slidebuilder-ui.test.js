@@ -1,0 +1,293 @@
+'use strict';
+// The slide builder (src/slidebuilder.js) in the web viewer: a panel beside the
+// paper where pins, notes, paragraphs, theorems and formulas become boxes on
+// 16:9 slides that can be moved, resized, split and presented.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+let chromium = null;
+try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
+
+const DOC = '\\documentclass{article}\n\\title{Sets}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{theorem}[lemma]{Theorem}\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n\\maketitle\n\\section{Start}\n' +
+  'Let $f\\colon \\R \\to \\R$ be smooth.\n\\begin{equation}\\label{eq:a} a = b \\end{equation}\n' +
+  '\\begin{lemma}[Bound]\\label{first} First.\\end{lemma}\\begin{proof} Clear.\\end{proof}\n' +
+  '\\begin{lemma}\\label{second} Second.\\end{lemma}\\begin{proof} Clear.\\end{proof}\n' +
+  '\\begin{theorem}\\label{main} Every smooth $f$ satisfies\n\\[ \\|f\\|_\\infty \\le C. \\]\nMoreover the constant is sharp. Equality holds only for linear $f$.\\end{theorem}' +
+  '\\begin{proof} By Lemmas~\\ref{first} and~\\ref{second}.\\end{proof}\n\\end{document}';
+
+async function serve(page) {
+  await page.route('http://texglass.test/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+    const file = path.join(ROOT, p);
+    if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+  });
+}
+async function openDoc(page) {
+  await page.goto('http://texglass.test/index.html');
+  await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+  await page.setInputFiles('#file-input', { name: 'slides-paper.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+  await page.waitForFunction(() => document.querySelectorAll('#preview .theorem[data-label]').length === 3);
+}
+const stored = (page) => page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('texglass:slide-outlines:'))?.[1]);
+async function openPins(page) {
+  if (!(await page.isVisible('.side-pins'))) await page.click('#pins');
+  await page.waitForSelector('.side-pins', { state: 'visible' });
+}
+
+test('phone: a Pin set becomes slides with linked pins, own text and maths, private speaker notes, Markdown and a presentation', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, acceptDownloads: true });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    await page.evaluate(() => {
+      const g = window.TeXglassViewer.insight();
+      g.addPins([['label:first', 'self']]);
+      g.setPinNote('label:first', 'Explain the key bound');
+      g.saveView('Exam revision');
+      window.TeXglassViewer.margin().setAnnotations([{ id: 'own', note: 'Check the $x^2$ estimate.', anchor: { quote: 'First.', prefix: '', suffix: '' } }]);
+    });
+    await openPins(page);
+    await page.locator('.side-pins [data-pins-page="sets"]').first().tap();
+    await page.locator('.side-pins [data-pins-open="Exam revision"]').tap();
+    const setLaunch = page.locator('.side-pins [data-pins-act="outline-set"]');
+    assert.equal(await setLaunch.textContent(), 'Make slides from this set…');
+    await setLaunch.tap();
+
+    const panel = page.getByRole('region', { name: 'Slide builder' });
+    await panel.waitFor();
+    const stage = panel.locator('.tg-sb-edit');
+    assert.equal(await panel.locator('.tg-sb-strip li[data-slide]').count(), 1);
+    assert.match(await stage.locator('.tg-sb-k-ref').textContent(), /Lemma 1\.1.*First\./s);
+    assert.match(await stage.locator('.tg-sb-k-title').textContent(), /Lemma 1\.1/);
+    assert.doesNotMatch(await stage.textContent(), /Explain the key bound/, 'the pin note goes to the speaker notes');
+    assert.match(await panel.locator('.tg-sb-speaker-refs').textContent(), /Pin note.*Explain the key bound/s);
+
+    // an empty box to type text and maths in
+    await panel.getByRole('button', { name: '+ Text box' }).tap();
+    await panel.getByLabel('Box text').fill('First compare $x^2$ with $y$.\n\n- one\n- two');
+    await panel.getByRole('button', { name: 'Done' }).tap();
+    const own = stage.locator('.tg-sb-k-text');
+    assert.equal(await own.locator('.katex').count(), 2);
+    assert.equal(await own.locator('li').count(), 2);
+    await panel.getByLabel('Speaker notes', { exact: true }).fill('Private rehearsal cue.');
+    await panel.getByRole('button', { name: '+ Slide' }).tap();
+    await panel.getByLabel('Slide title').fill('My opening');
+    await panel.getByRole('button', { name: 'Done' }).tap();
+    assert.equal(await panel.locator('.tg-sb-strip li[data-slide]').count(), 2);
+    // Alt+↑ in the strip moves the current slide up
+    await panel.locator('.tg-sb-strip [aria-current="true"] button').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    assert.match(await panel.locator('.tg-sb-strip li[data-slide]').first().getAttribute('aria-current') || '', /true/);
+    assert.match(await panel.locator('.tg-sb-strip li[data-slide] button').first().getAttribute('aria-label'), /My opening/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+
+    const download = async () => {
+      if (!(await panel.locator('.tg-sb-more').evaluate((d) => d.open))) await panel.locator('.tg-sb-more summary').tap();
+      const [file] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download Markdown' }).tap()]);
+      return fs.readFileSync(await file.path(), 'utf8');
+    };
+    const plain = await download();
+    assert.match(plain, /## My opening[\s\S]+---[\s\S]+## Lemma 1\.1[\s\S]+First\.[\s\S]+Source: Sets · first[\s\S]+First compare \$x\^2\$ with \$y\$\./);
+    assert.doesNotMatch(plain, /rehearsal|Explain the key bound|Check the/);
+    await panel.locator('.tg-sb-more summary').tap();
+    await panel.getByLabel('Speaker notes in Markdown').check();
+    const full = await download();
+    assert.match(full, /### Speaker notes[\s\S]+Private rehearsal cue[\s\S]+Explain the key bound/);
+    const saved = await stored(page);
+    assert.match(saved, /pin:label:first/);
+    assert.doesNotMatch(saved, /Explain the key bound|Check the/, 'slides store links to pins and notes, not copies');
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.insight().pinnedList().map((x) => x.key)), ['label:first']);
+
+    // present from the second slide
+    await panel.locator('.tg-sb-strip li[data-slide] button').nth(1).tap();
+    await panel.getByRole('button', { name: '▶ Present' }).tap();
+    const show = page.getByRole('dialog', { name: 'Presentation' });
+    await show.waitFor();
+    assert.equal(await show.getByRole('status').textContent(), '2 / 2');
+    assert.equal(await show.locator('textarea, select, input').count(), 0);
+    assert.match(await show.textContent(), /Lemma 1\.1.*First compare/s);
+    assert.equal(await show.locator('.tg-sb-stage .katex').count(), 2);
+    assert.doesNotMatch(await show.textContent(), /rehearsal|Explain the key bound/, 'speaker notes stay hidden');
+    await page.keyboard.press('n');
+    assert.match(await show.getByRole('complementary', { name: 'Speaker notes' }).textContent(), /Private rehearsal cue.*Explain the key bound/s);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await show.getByRole('status').textContent(), '1 / 2');
+    assert.match(await show.textContent(), /My opening/);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await show.getByRole('status').textContent(), '1 / 2', 'no wrapping');
+    await page.keyboard.press('Escape');
+    assert.equal(await show.isVisible(), false);
+    assert.equal(await stored(page), saved, 'presenting changes nothing');
+
+    // closing gives focus back to the launcher; slides come back on reopening, with pins up to date
+    await panel.getByRole('button', { name: 'Close the slide builder' }).tap();
+    await page.waitForFunction(() => document.activeElement.matches('[data-pins-act="outline-set"]'));
+    await page.evaluate(() => window.TeXglassViewer.insight().setPinNote('label:first', 'Updated after making the slides.'));
+    await openDoc(page);
+    await page.tap('#more');
+    await page.tap('#outline-open');
+    await panel.waitFor();
+    assert.match(await panel.locator('.tg-sb-strip li[data-slide] button').first().getAttribute('aria-label'), /My opening/);
+    await panel.locator('.tg-sb-strip li[data-slide] button').nth(1).tap();
+    assert.match(await panel.locator('.tg-sb-speaker-refs').textContent(), /Updated after making the slides/);
+    await stage.locator('.tg-sb-k-ref .tg-sb-head').tap();
+    await panel.getByRole('button', { name: 'Go to source' }).tap();
+    await page.waitForFunction(() => document.querySelector('#preview .theorem[data-label="first"]').classList.contains('flash'));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('desktop: drag a formula in from the paper, add a theorem with its handle, split it, undo, nudge and carry a box to the next slide', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    await page.click('#more');
+    await page.click('#outline-open');
+    const panel = page.getByRole('region', { name: 'Slide builder' });
+    await panel.waitFor();
+    const stage = panel.locator('.tg-sb-edit');
+    const boxes = stage.locator('.tg-sb-box');
+    assert.match(await stage.textContent(), /Drag a paragraph, theorem or formula here/);
+
+    // the handle by the theorem, clicked: the whole theorem, with its heading, in a box
+    await page.hover('#preview .theorem[data-label="main"] .thm-name');
+    const grab = page.locator('.tg-sb-grab');
+    await grab.waitFor();
+    await grab.click();
+    assert.equal(await boxes.count(), 1);
+    const thm = boxes.first();
+    assert.equal(await thm.locator('.tg-sb-head').textContent(), 'Theorem 1.3');
+    assert.equal(await thm.locator('.katex-display').count(), 1);
+    assert.ok(await thm.evaluate((el) => el.classList.contains('tg-sb-block')));
+    // a displayed formula, dragged by its handle onto the slide
+    await page.locator('#preview .math-display').first().hover();
+    await page.waitForTimeout(150);
+    await page.dragAndDrop('.tg-sb-grab', '.tg-sb-edit', { targetPosition: { x: 300, y: 250 } });
+    await page.waitForFunction(() => document.querySelectorAll('.tg-sb-edit .tg-sb-box').length === 2);
+    assert.equal(await boxes.nth(1).locator('.katex-display').count(), 1);
+
+    // HTML typed into a box is shown as text
+    await panel.getByRole('button', { name: '+ Text box' }).click();
+    await panel.getByLabel('Box text').fill('<em>Literal</em> and $x < y$');
+    await page.keyboard.press('Control+Enter');
+    const typed = boxes.nth(2);
+    assert.match(await typed.textContent(), /<em>Literal<\/em>/);
+    assert.equal(await typed.locator('em').count(), 0);
+
+    // split the theorem: the opening sentence with its formula, then the rest
+    await thm.locator('.tg-sb-head').click();
+    await panel.getByRole('button', { name: 'Split', exact: true }).click();
+    assert.equal(await boxes.count(), 4);
+    assert.match(await panel.getByRole('status').textContent(), /Split into 2 boxes/);
+    const pieces = await page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith('texglass:slide-outlines:'))[1])[0].slides[0].boxes
+      .filter((b) => /smooth|sharp/.test(b.text)).map((b) => [b.head, b.text, b.y, b.h]));
+    assert.equal(pieces.length, 2);
+    assert.equal(pieces[0][0], 'Theorem 1.3');
+    assert.match(pieces[0][1], /satisfies[\s\S]*\\\|f\\\|_\\infty/);
+    assert.match(pieces[1][1], /^Moreover the constant is sharp/);
+    assert.ok(pieces[1][2] >= pieces[0][2] + pieces[0][3], 'the second piece is under the first');
+    await panel.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await boxes.count(), 3);
+
+    // keyboard: arrows move the box a step, Alt+arrows resize it
+    const pos = (el) => el.evaluate((n) => [parseFloat(n.style.left), parseFloat(n.style.top), parseFloat(n.style.width)]);
+    const before = await pos(boxes.nth(2));
+    await boxes.nth(2).focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+ArrowUp');
+    const after = await pos(boxes.nth(2));
+    assert.equal(Math.round((after[0] - before[0]) * 10) / 10, 1);
+    assert.equal(Math.round((after[1] - before[1]) * 10) / 10, -Math.min(5, before[1]));
+    await page.keyboard.press('Alt+ArrowLeft');
+    assert.equal(Math.round(((await pos(boxes.nth(2)))[2] - after[2]) * 10) / 10, -1);
+
+    // move the selected box to a new slide after this one
+    await panel.getByRole('button', { name: 'To next slide' }).click();
+    assert.equal(await panel.locator('.tg-sb-strip li[data-slide]').count(), 2);
+    assert.equal(await panel.locator('.tg-sb-strip li[data-slide="1"]').getAttribute('aria-current'), 'true');
+    assert.equal(await boxes.count(), 1);
+    assert.match(await boxes.first().textContent(), /Literal/);
+    // the box is moved by dragging; it snaps to the middle of the slide
+    const sb = await stage.boundingBox();
+    const bb = await boxes.first().boundingBox();
+    await page.mouse.move(bb.x + 10, bb.y + 10);
+    await page.mouse.down();
+    const target = sb.x + sb.width / 2 - bb.width / 2 + 10 + 3;
+    await page.mouse.move(target, bb.y + 40, { steps: 5 });
+    await page.mouse.up();
+    const [x, , w] = await pos(boxes.first());
+    assert.equal(Math.round((x + w / 2) * 10) / 10, 50);
+
+    // the presentation scales the slide to the window
+    await panel.getByRole('button', { name: '▶ Present' }).click();
+    const big = page.locator('.tg-sb-show .tg-sb-big');
+    await big.waitFor();
+    const size = await big.boundingBox();
+    assert.ok(Math.abs(size.width / size.height - 16 / 9) < 0.02);
+    await page.keyboard.press('Escape');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('phone: pinned display equations and maths inside a pinned passage keep their maths and the paper\'s font on slides', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await serve(page);
+    await openDoc(page);
+    await page.waitForFunction(() => document.querySelector('#preview .math-display[data-tex] .katex'));
+    const pins = await page.evaluate(() => {
+      const p = Array.from(document.querySelectorAll('#preview p')).find((el) => el.textContent.includes('be smooth.'));
+      // the selection starts inside a formula and ends in the prose after it
+      const q = p.querySelector('.katex-html').textContent.trim().slice(1) + ' be smooth.';
+      const viewer = window.TeXglassViewer;
+      const count = viewer.margin().pinTexts([{ q }]);
+      const g = viewer.insight();
+      g.pin(document.querySelector('#preview .math-display[data-tex]'));
+      g.saveView('Equations and passages');
+      return { count, kinds: g.pinnedList().map((x) => x.kind) };
+    });
+    assert.equal(pins.count, 1);
+    assert.ok(pins.kinds.includes('equation'));
+    await openPins(page);
+    await page.locator('.side-pins [data-pins-page="sets"]').first().tap();
+    await page.locator('.side-pins [data-pins-open="Equations and passages"]').tap();
+    await page.locator('.side-pins [data-pins-act="outline-set"]').tap();
+    const panel = page.getByRole('region', { name: 'Slide builder' });
+    await panel.waitFor();
+    const slides = panel.locator('.tg-sb-strip li[data-slide] button');
+    assert.equal(await slides.count(), 2);
+    const font = (el) => el.evaluate((node) => getComputedStyle(node).fontFamily);
+    const paperFont = await font(page.locator('#preview'));
+    for (let i = 0; i < 2; i++) {
+      await slides.nth(i).tap();
+      const ref = panel.locator('.tg-sb-edit .tg-sb-k-ref');
+      assert.ok(await ref.locator('.katex').count() >= 1);
+      assert.equal(await ref.locator('.math-error, .katex-error').count(), 0);
+      assert.equal(await font(ref), paperFont);
+    }
+  } finally {
+    await browser.close();
+  }
+});

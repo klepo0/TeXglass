@@ -586,34 +586,84 @@ the first time the paper is opened.
   [handout](#handouts-print-or-epub). Click it again for the paper's order.
   With notes and no custom order, the box lists the notes.
 
-**Draft a slide outline (web viewer and browser extension).** In a **Pin set**,
-choose **Create outline from this set…** to start with one slide per pin, in
-the set's reading order. Open **More → Present & export → Slide outlines…** to resume a draft or
-start a **New blank outline**. Write your own on-slide text (use `$…$` for
-math) or keep remarks separately in **Speaker notes**. Use **Referenced
-material** to add saved pins or typed reading notes to either part, move
-slides up or down, or **Go to source** to jump back to the paper. Closing
-the outline returns focus to the action you opened it from.
+**Make slides (web viewer and browser extension).** Open **More → Present &
+export → Slides…**, or in a **Pin set** choose **Make slides from this set…**
+to start with one slide per pin, in the set's reading order. The slide builder
+opens beside the paper (on a phone, as a sheet over its lower half), with the
+slides in a strip on the left and the current slide as a 16:9 canvas.
 
-From **All my notes**, use **Add to slide…** on a typed note. Pick an outline
-and slide, then choose **Show on slide** or **Keep in speaker notes**. This
-links the original note, so later edits appear when you present or export
-again. Ink-only notes can't be linked yet, but a typed note can be linked even
-if its original passage is missing. Math renders in the note editor preview,
-in the slide picker, and on the slide. Both dollar and LaTeX bracket math work.
+A slide is made of boxes:
 
-Choose **Present** to open the audience view on the selected slide. Use
-**Previous** and **Next** or the left and right arrow keys. Long slides scroll
-without hiding the controls. The audience sees your on-slide text, math, and
-sources placed on the slide, never speaker notes. **Exit** or Escape returns
-to the same slide in the editor.
+- **From the paper**: while the builder is open, hover over a paragraph,
+  theorem, proof, heading or displayed formula and a **⠿ To slide** handle
+  appears beside it. Drag the handle onto the slide to drop the block where
+  you let go, or click it to add the block to the current slide (on a touch
+  screen, tap the block first, then the handle). You can also select any part
+  of the text and drag the selection onto the slide. The maths comes along as
+  TeX and is drawn again on the slide; a theorem keeps its heading
+  (*Theorem 2.3*) and is shown in a box with a coloured bar.
+- **Pins and notes**: **+ Pin or note** lists your pins and typed reading
+  notes. Drag one onto the slide, or click it. These boxes stay linked: if you
+  edit the note or the pin's note later, the slide shows the new text.
+  **Copy to edit** turns a linked box into your own editable copy.
+- **Your own text**: **+ Text box** adds an empty box. Type text and maths in
+  it: `$x^2$` inline, `$$…$$` or `\[…\]` displayed, a blank line for a new
+  paragraph, and lines starting with `- ` for bullets. **+ Title** adds a
+  title box when the slide has none. Double-click a box (or press
+  <kbd>Enter</kbd> on it) to type in it again; **Done**, <kbd>Ctrl+Enter</kbd>
+  or Escape ends typing.
 
-The outline links to the original notes and pins while you edit. Reordering
-or editing it doesn't change them. Drafts are per paper and stay in this
-browser. Slide outlines aren't available for private GitHub papers.
-**Download Markdown** makes a copy of the current outline, with source
-citations and links where available. Speaker notes are excluded by default.
+Click a box to select it. Drag it to move it, and drag its handles (right
+edge, bottom edge, corner) to resize it. While you drag, the box snaps to the
+middle and edges of the slide and to the other boxes (hold <kbd>Alt</kbd> to
+place it freely). With a box selected, the arrow keys move it one step
+(<kbd>Shift</kbd> for five steps) and <kbd>Alt</kbd>+arrows resize it;
+<kbd>Delete</kbd> removes it. The box tools above the slide make its text
+smaller or larger (**A−**, **A+**), show it **Boxed** with its heading or
+**Plain**, bring it **To front** or send it **To back**, **Go to source** in the
+paper, or **Delete box**. A box whose content does not fit gets a red shadow
+along its bottom: make it bigger, make the text smaller, or split it.
 
+**Split a long box.** **Split** cuts a long paragraph or theorem into smaller
+boxes, stacked where it was: at blank lines, or, for a single paragraph, at
+the ends of sentences. A displayed formula is never cut and stays with the
+words that lead into it (*… satisfies*) and those that follow it (*where …*).
+While typing in a box, **Split at cursor** cuts it in two exactly where the
+cursor is. Then move a piece to another slide with **To next slide** (a new
+slide is added after the last one), or drag the box onto a slide in the strip.
+
+**Slides and decks.** **+ Slide** adds a slide after the current one,
+**Duplicate slide** copies it, and **Delete slide** removes it. Drag slides in
+the strip to reorder them, or press <kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd> there.
+**Tidy layout** arranges a slide's boxes under its title. **Undo**
+(<kbd>Ctrl+Z</kbd>) takes back the last change. A deck has a title, and
+**New deck** starts another one for the same paper; pick between them with
+the menu at the top. Drag the builder's left edge to give it more or less room.
+
+**Speaker notes.** Under the slide, write what you will say. From **All my
+notes**, use **Add to slide…** on a typed note, pick a deck and slide, then
+**Show on slide** or **Keep in speaker notes**: the builder opens on that
+slide. Notes kept in the speaker notes are listed under them, with **Show on
+slide** to put one on the slide instead. Ink-only notes can't be linked yet,
+but a typed note can be linked even if its original passage is missing.
+
+**Present.** **▶ Present** shows the current slide full screen, scaled to fit.
+Use the arrow keys, Space, Page Up / Page Down, or click the right or left
+part of the slide to go forward or back; **Home** and **End** go to the first
+and last slide. <kbd>N</kbd> (or **Notes**) shows your speaker notes under the
+slide; they are not on screen otherwise. Escape (or **Exit**) returns to the
+builder, on the slide you ended on.
+
+**Export.** Under **Export**, **Download Markdown** makes a copy of the deck,
+box by box from top to bottom, with source citations and links where
+available (tick **Speaker notes in Markdown** to include them).
+**Print / save as PDF** prints one slide to a landscape page, so your
+browser's *Save as PDF* gives a PDF of the deck. **Delete deck** deletes it
+(your pins and notes stay).
+
+The slides link to the original notes and pins; editing or reordering slides
+never changes them. Decks are per paper and stay in this browser; for a
+private GitHub paper they last only for the session.
 
 **Pin sets.** A set is a theme you file pins under, such as *Proof techniques*
 or *Exam revision*.
@@ -1138,7 +1188,7 @@ can be bookmarked, saved offline, both or neither.
 
 - **Papers**: **OAI preprints…**, **My library…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
 - **Save**: save changes to the source (<kbd>Ctrl+S</kbd>).
-- **Present & export**: open **Slide outlines…**, print the full paper or save
+- **Present & export**: open **Slides…** (the slide builder), print the full paper or save
   it as a PDF, or open **Export as…** for HTML, HTML with reading tools, EPUB,
   or **Convert to .tex** (TeXmark only). These options use the full paper,
   even while reading a pin set. Use the reading view's **Export handout**

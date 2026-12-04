@@ -123,6 +123,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Search by structure**: every result that uses a lemma, an assumption or an equation, and not another ("Theorem 1 but not Assumption A").
 - **Hypothesis checker**: a cited lemma's hypotheses split out, each with a box to tick.
 - **Step through a proof** one sentence, equation or list item at a time, like a slide reveal.
+- **Make slides** beside the paper: drag paragraphs, theorems, formulas, pins and notes onto 16:9 slides, type your own text and maths, move, resize and split boxes, then present full screen with speaker notes or print to PDF.
 - **Notation on hover** and a **notation index** of the paper's macros and defined symbols.
 - **Reading progress** per result and section, with **What should I read next?**
 - **Compare versions**: arXiv v1 against v2 (or any two drafts), with changed, new and removed theorems, proofs, equations and text marked, matched by label rather than by line.

@@ -158,7 +158,7 @@
         html += '<p class="tg-pins-empty">Nothing in this set yet. In <b>My pins</b>, open a pin’s <b>…</b> menu and choose <b>Add to set…</b>.</p>';
       } else html += search + rows(items, o.set);
       html += '<div class="tg-pins-actions">' +
-        (o.outlineSet && items.length ? '<button type="button" data-pins-act="outline-set">Create outline from this set…</button>' : '') +
+        (o.outlineSet && items.length ? '<button type="button" data-pins-act="outline-set">Make slides from this set…</button>' : '') +
         (items.some((x) => x.el || x.placed) && o.readSet ? `<button type="button" class="tg-pins-read" data-pins-act="read-set" title="${READ_TITLE}">Read pinned items</button>` : '') +
         (o.deleting
           ? '<span class="tg-pins-clear-ask">Delete this set? Its pins stay pinned.</span><button type="button" class="tg-pins-clear-yes" data-pins-act="delete-ok">Delete set</button><button type="button" data-pins-act="delete-cancel">Keep</button>'

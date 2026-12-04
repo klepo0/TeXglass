@@ -69,6 +69,31 @@
     return html + literal(src.slice(at));
   }
 
+  /**
+   * The drafts of each paper, shared by the outline dialog and the slide
+   * builder (src/slidebuilder.js): in this browser, or only for this session
+   * for a private paper.
+   */
+  const sessions = new Map();
+  const storeKey = (paper) => 'texglass:slide-outlines:' + paper.key;
+  const store = {
+    failed: false,
+    read(win, paper) {
+      if (paper.localOnly) return sessions.get(paper.key) || [];
+      try {
+        const value = JSON.parse(win.localStorage.getItem(storeKey(paper)) || '[]');
+        return Array.isArray(value) ? value.filter((d) => d && d.id && Array.isArray(d.slides) && d.slides.length) : [];
+      } catch (e) { return sessions.get(paper.key) || []; }
+    },
+    write(win, paper, drafts) {
+      sessions.set(paper.key, drafts);
+      if (paper.localOnly) return true;
+      try { win.localStorage.setItem(storeKey(paper), JSON.stringify(drafts)); store.failed = false; }
+      catch (e) { store.failed = true; }
+      return !store.failed;
+    },
+  };
+
   function attach(o) {
     const doc = o.document;
     const win = doc.defaultView;
@@ -78,32 +103,19 @@
     doc.body.append(dialog);
     let paper, drafts, selected, index, cached, opener, restoreFocus, storageError, exportSpeaker = false;
     let editorScroll = 0, linkingNote = null;
-    const sessions = new Map();
-    const key = () => 'texglass:slide-outlines:' + paper.key;
     const deck = () => drafts.find((d) => d.id === selected);
     const slide = () => deck().slides[index];
     const newId = () => win.crypto.randomUUID ? win.crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
     function save() {
       if (!paper) return;
-      sessions.set(paper.key, drafts);
-      if (!paper.localOnly) {
-        try { win.localStorage.setItem(key(), JSON.stringify(drafts)); storageError = false; }
-        catch (e) { storageError = true; }
-      }
+      storageError = !store.write(win, paper, drafts);
       const status = dialog.querySelector('[data-outline-status]');
       if (status) status.textContent = storageError ? 'Could not save in this browser. Download your outline to keep it.' : '';
     }
-    function read() {
-      if (sessions.has(paper.key)) return sessions.get(paper.key);
-      if (paper.localOnly) return [];
-      try {
-        const value = JSON.parse(win.localStorage.getItem(key()) || '[]');
-        return Array.isArray(value) ? value.filter((d) => d && d.id && Array.isArray(d.slides) && d.slides.length) : [];
-      } catch (e) { return []; }
-    }
+    const read = () => store.read(win, paper);
     function create(set) {
       const initial = set ? o.setItems(set) : [];
-      const d = { id: newId(), set: set || '', title: set || 'Untitled outline', slides: initial.map((x) => ({
+      const d = { id: newId(), set: set || '', title: set || 'Untitled deck', slides: initial.map((x) => ({
         ...blank(), refs: [{ id: x.id, place: 'slide' }, ...(x.memo ? [{ id: x.id, place: 'speaker', memo: true }] : [])],
       })) };
       if (!d.slides.length) d.slides.push(blank());
@@ -195,15 +207,15 @@
     }
     function renderNoteLink(focus) {
       const note = resolve(linkingNote), d = deck();
-      const target = d ? '<label>Outline<select data-outline-draft aria-label="Outline">' + drafts.map((x) =>
+      const target = d ? '<label>Deck<select data-outline-draft aria-label="Deck">' + drafts.map((x) =>
         '<option value="' + esc(x.id) + '"' + (x.id === selected ? ' selected' : '') + '>' +
-        esc(line(x.title) || 'Untitled outline') + '</option>').join('') + '</select></label>' +
+        esc(line(x.title) || 'Untitled deck') + '</option>').join('') + '</select></label>' +
         '<label>Slide<select data-outline-target aria-label="Slide">' + d.slides.map((s, i) => {
           const ref = s.refs.find((r) => r.place === 'slide');
           const title = line(s.title) || (ref && resolve(ref.id)?.title) || 'Untitled slide';
           return '<option value="' + i + '"' + (i === index ? ' selected' : '') + '>' + (i + 1) + '. ' + esc(title) + '</option>';
         }).join('') + '</select></label>' :
-        '<p>No outlines for this paper yet.</p>' + button('new-to-link', 'New blank outline');
+        '<p>No slide decks for this paper yet.</p>' + button('new-to-link', 'New deck');
       dialog.classList.add('tg-outline-link');
       dialog.innerHTML = '<header><h2 id="tg-outline-heading">Add reading note</h2>' + button('close', 'Cancel') + '</header>' +
         '<section class="tg-outline-editor">' +
@@ -226,6 +238,14 @@
       linkingNote = null;
       dialog.classList.remove('tg-outline-link');
       save();
+      if (o.afterLink) {
+        // the slide builder takes over, on the slide the note went to
+        const at = { deck: selected, index }, back = { el: opener, restore: restoreFocus };
+        opener = restoreFocus = null;
+        dialog.close();
+        o.afterLink(at.deck, at.index, back);
+        return;
+      }
       render('[data-outline-act="present"]');
       notify(place === 'slide' ? 'Reading note added to the slide.' : 'Reading note added to speaker notes.');
     }
@@ -436,5 +456,5 @@
     }
     return { open, openNote };
   }
-  return { attach, markdown, mathHtml };
+  return { attach, markdown, mathHtml, store };
 });
