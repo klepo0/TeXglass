@@ -1,10 +1,6 @@
 'use strict';
-// A dragged scrollbar stays under the pointer (src/blockheights.js): the blocks of a long
-// document skip layout off screen (content-visibility: auto) and used to stand in at a
-// 120px guess, so the page grew under the thumb as each one was drawn. Now every block is
-// measured in idle moments and keeps its real height, so scrolling through the whole
-// document no longer changes its length. Runs in a real browser and is skipped where
-// Playwright and a browser are not installed.
+// The real native scrollbar keeps its range while held and a drag to the
+// estimated end still reaches the final text when offscreen blocks expand.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -26,6 +22,10 @@ ${Array.from({ length: 40 }, (_, s) => `\\section{Part ${s}}\n`
     + Array.from({ length: 4 }, (_, k) => `Words around a formula, enough of them to wrap. `.repeat(1 + ((s * 7 + k) % 9))
       + `\\begin{align} \\sum_{n=1}^{\\infty} a_{${s},${k}} n^{-2} &= \\int_0^1 f(x)\\,dx \\\\ b &= \\frac{1}{2} \\end{align}\n\n`).join('')
     + (s % 10 === 3 ? `\\[ \\begin{tikzcd} A \\arrow[r, "f"] \\arrow[d] & B \\arrow[d, "g"] \\\\ C \\arrow[r] & D \\end{tikzcd} \\]\n\n` : '')).join('')}
+\begin{thebibliography}{99}
+${Array.from({ length: 45 }, (_, k) => '\\bibitem{ref' + k + '} Author. A long entry that wraps across several lines at a narrower text width. An example of a bibliography that is longer than the initial offscreen estimate.\n').join('')}
+\end{thebibliography}
+Final marker at the actual end of the paper.
 \end{document}`;
 
 test('blockheights.js is loaded by the viewer, the VS Code preview and the Overleaf panel, and cached offline', () => {
@@ -36,7 +36,7 @@ test('blockheights.js is loaded by the viewer, the VS Code preview and the Overl
   assert.match(fs.readFileSync(path.join(ROOT, 'vscode/scripts/copy-shared.js'), 'utf8'), /'src\/blockheights\.js'/);
 });
 
-async function open(t, width, { init, scrollbars, doc = LONG } = {}) {
+async function open(t, width, { scrollbars, doc = LONG } = {}) {
   let browser;
   // Playwright hides scrollbars by default; a real one is needed to drag it
   try { browser = await playwright.chromium.launch(scrollbars ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return null; }
@@ -46,7 +46,6 @@ async function open(t, width, { init, scrollbars, doc = LONG } = {}) {
     localStorage.setItem('texglass:last-name', 'long.tex');
     localStorage.setItem('texglass:coach', 'done');
   }, doc);
-  if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -62,200 +61,132 @@ async function open(t, width, { init, scrollbars, doc = LONG } = {}) {
   return { browser, page, errors };
 }
 
-/**
- * Wait until every block has been measured. Measuring lays out formulas that may need a
- * KaTeX font not loaded yet, and a font that arrives has every block measured again, so
- * wait until the fonts are in and nothing is queued, twice in a row.
- */
-async function settled(page) {
-  const quiet = () => page.waitForFunction(() => window.TeXglassBlockHeights && !TeXglassBlockHeights.pending()
-    && document.fonts.status === 'loaded'
-    && [...document.querySelectorAll('#preview > .src-block')].every((b) => b.style.containIntrinsicSize), null, { timeout: 30000 });
-  await quiet();
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(300);
-  await quiet();
+const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const state = (page) => page.evaluate(() => {
+  const pane = document.getElementById('preview-pane');
+  const edge = pane.getBoundingClientRect();
+  const bar = pane.offsetWidth - pane.clientWidth - 2 * pane.clientLeft;
+  const x = edge.left + pane.clientLeft + pane.clientWidth + bar / 2;
+  const top = edge.top + pane.clientTop;
+  const blocks = document.querySelectorAll('#preview > .src-block');
+  const tail = blocks[blocks.length - 1];
+  const last = tail.getBoundingClientRect();
+  return {
+    height: pane.scrollHeight, scroll: pane.scrollTop, gap: pane.scrollHeight - pane.clientHeight - pane.scrollTop,
+    bar, x, top, bottom: top + pane.clientHeight, blocks: blocks.length,
+    known: [...blocks].filter((b) => b.style.containIntrinsicSize).length,
+    frozen: document.getElementById('preview').classList.contains('tg-frozen'),
+    ending: last.top < top + pane.clientHeight && last.bottom > top &&
+      tail.textContent.includes('Final marker at the actual end of the paper.'),
+  };
+});
+
+test('the viewer remembers heights it sees without laying out all offscreen blocks', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const s = await open(t, 1000);
+  if (!s) return;
+  const { browser, page, errors } = s;
+  try {
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(450);
+    const first = await state(page);
+    assert.ok(first.known > 0 && first.known < first.blocks / 3, JSON.stringify(first));
+    // Let a clearly offscreen block come into view and wait for its measured height.
+    const end = page.locator('#preview > .src-block').last();
+    assert.equal(await end.evaluate((b) => b.style.containIntrinsicSize), '');
+    await end.evaluate((b) => b.scrollIntoView());
+    await page.waitForFunction(() => [...document.querySelectorAll('#preview > .src-block')].at(-1).style.containIntrinsicSize !== '');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+async function dragToEnd(page, { quick = false } = {}) {
+  const first = await state(page);
+  assert.ok(first.bar > 0, 'the pane shows a native scrollbar');
+  assert.ok(first.known < first.blocks / 3, 'most of the paper is still offscreen and unmeasured');
+  const from = first.top + first.bar + 6;
+  await page.mouse.move(first.x, from);
+  await page.mouse.down();
+  assert.ok((await state(page)).frozen, 'a native scrollbar press freezes the range');
+  const steps = quick ? 1 : 12;
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(first.x, from + i * (first.bottom - 1 - from) / steps, { steps: 2 });
+    await frames(page);
+    const held = await state(page);
+    assert.ok(held.frozen);
+    assert.equal(held.height, first.height, 'the scroll range must not change while held');
+  }
+  assert.ok((await state(page)).gap <= 2, 'the pointer reached the end of the frozen range');
+  await page.mouse.up();
+  await page.mouse.move(first.x - 30, first.bottom - 16);
+  return first;
 }
 
-/** The document's length at each tenth of the way through it. */
-const lengths = (page) => page.evaluate(async () => {
-  const pane = document.getElementById('preview-pane');
-  const out = [];
-  for (let k = 0; k <= 10; k++) {
-    pane.scrollTop = (k / 10) * (pane.scrollHeight - pane.clientHeight);
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    out.push(pane.scrollHeight);
-  }
-  return out;
-});
-
-/** The height each block stands in at, before a scroll through. */
-const kept = (page) => page.evaluate(() => [...document.querySelectorAll('#preview > .src-block')].map((b) => b.style.containIntrinsicSize));
-/**
- * For a failure: the blocks whose height changed once drawn (blocks on screen record their
- * drawn height), and what they hold.
- */
-const changed = (page, before) => page.evaluate((was) => {
-  const out = [];
-  document.querySelectorAll('#preview > .src-block').forEach((b, i) => {
-    if (b.style.containIntrinsicSize === was[i]) return;
-    out.push(`block ${i} kept ${was[i]} drawn ${b.style.containIntrinsicSize} (${b.querySelector('[data-cd], [data-tikz]') ? 'diagram' : 'text'}: ${b.textContent.trim().slice(0, 30)})`);
-  });
-  return out.length ? out.join('; ') : 'no block changed its kept height';
-}, before);
-
-test('the document keeps its length while it is scrolled through', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
-  const s = await open(t, 1000);
+test('a first native scrollbar drag to the end reaches the final text after release and can return to the top', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const s = await open(t, 1000, { scrollbars: true });
   if (!s) return;
   const { browser, page, errors } = s;
   try {
-    await settled(page);
-    const k = await kept(page);
-    const h = await lengths(page);
-    assert.ok(Math.max(...h) - Math.min(...h) <= 4, `length changed while scrolling: ${h.join(' ')}; ${await changed(page, k)}`);
-    // each block stands in at its own height, not the guess
-    const sizes = await page.evaluate(() => [...document.querySelectorAll('#preview > .src-block')].map((b) => b.style.containIntrinsicSize));
-    assert.ok(new Set(sizes).size > 5, `few different heights: ${[...new Set(sizes)].join(' ')}`);
-    // blocks with diagrams were measured after the diagrams had fitted themselves
-    const diagrams = await page.evaluate(async () => {
-      const pane = document.getElementById('preview-pane');
-      const out = [];
-      for (const b of document.querySelectorAll('#preview > .src-block')) {
-        if (!b.querySelector('[data-cd], [data-tikz]')) continue;
-        const kept = parseFloat(b.style.containIntrinsicSize);
-        pane.scrollTop = b.offsetTop - 100;
-        for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
-        out.push([kept, b.getBoundingClientRect().height]);
-      }
-      return out;
-    });
-    assert.ok(diagrams.length >= 3, 'the document has diagrams');
-    for (const [kept, real] of diagrams) assert.ok(Math.abs(kept - real) <= 1, `a diagram's block kept ${kept}px but is ${real}px`);
-
-    // a narrower column: measured again, and still steady
-    await page.setViewportSize({ width: 700, height: 800 });
-    await page.waitForTimeout(300);
-    await settled(page);
-    const k2 = await kept(page);
-    const h2 = await lengths(page);
-    assert.ok(Math.max(...h2) - Math.min(...h2) <= 4, `length changed while scrolling after a resize: ${h2.join(' ')}; ${await changed(page, k2)}`);
-    assert.ok(h2[0] > h[0], 'a narrower column makes a longer page');
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
-});
-
-test('nothing is measured while a mouse button is held (a scrollbar being dragged)', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
-  const s = await open(t, 1000);
-  if (!s) return;
-  const { browser, page, errors } = s;
-  try {
-    await settled(page);
-    await page.mouse.move(500, 400);
+    const first = await dragToEnd(page, { quick: true });
+    await page.waitForTimeout(250);
+    const end = await state(page);
+    assert.ok(end.height > first.height, 'test must exercise a growing scroll range');
+    assert.ok(end.ending && end.gap <= 2 && !end.frozen, JSON.stringify(end));
+    await page.mouse.move(end.x, end.bottom - end.bar - 6);
     await page.mouse.down();
-    // forget every height and ask for them again, with the button held
+    await page.mouse.move(end.x, end.top + 1, { steps: 15 });
+    await frames(page);
+    await page.mouse.up();
+    await page.mouse.move(end.x - 30, end.top + 16);
+    await frames(page);
+    const start = await state(page);
+    assert.ok(start.scroll <= 2 && !start.frozen, JSON.stringify(start));
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('positioned paper content cannot extend the frozen scroll range', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const s = await open(t, 1000, { scrollbars: true });
+  if (!s) return;
+  const { browser, page, errors } = s;
+  try {
+    const first = await state(page);
+    await page.mouse.move(first.x, first.top + first.bar + 6);
+    await page.mouse.down();
+    const frozen = await state(page);
+    assert.ok(frozen.frozen);
+    await page.evaluate((height) => {
+      const node = document.createElement('div');
+      node.id = 'late-positioned-content';
+      node.style.cssText = 'position:absolute;left:0;height:50px;top:' + (height + 5000) + 'px';
+      document.getElementById('preview').append(node);
+    }, frozen.height);
+    await frames(page);
+    assert.equal((await state(page)).height, frozen.height);
+    await page.evaluate(() => document.getElementById('late-positioned-content').remove());
+    await page.mouse.up();
+    assert.equal((await state(page)).frozen, false);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('a new user scroll cancels end following', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const s = await open(t, 1000, { scrollbars: true });
+  if (!s) return;
+  const { browser, page, errors } = s;
+  try {
+    const first = await dragToEnd(page);
+    await page.mouse.move(first.x - 275, first.bottom - 120);
+    await page.mouse.wheel(0, -550);
+    // A late figure can still increase the real height. Do not undo the user's wheel scroll.
     await page.evaluate(() => {
-      document.querySelectorAll('#preview > .src-block').forEach((b) => b.style.removeProperty('contain-intrinsic-size'));
-      TeXglassBlockHeights.refresh();
+      const p = document.getElementById('preview');
+      const late = document.createElement('div');
+      late.style.height = '180px';
+      p.append(late);
     });
-    await page.waitForTimeout(800);
-    const unmeasured = () => [...document.querySelectorAll('#preview > .src-block')].filter((b) => !b.style.containIntrinsicSize).length;
-    const total = await page.evaluate(() => document.querySelectorAll('#preview > .src-block').length);
-    const held = await page.evaluate(unmeasured);
-    // blocks drawn on screen keep their size; the rest wait for the release
-    assert.ok(held >= total - 10, `measured while held: ${total - held} of ${total}`);
-    await page.mouse.up();
-    await settled(page);
-    assert.equal(await page.evaluate(unmeasured), 0);
+    await page.waitForTimeout(250);
+    const left = await state(page);
+    assert.ok(left.gap >= 400 && !left.frozen, JSON.stringify(left));
     assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
-});
-
-test('the document keeps its length while its scrollbar is dragged before the blocks are measured', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
-  // no idle moments: nothing gets measured, every block off screen is still a guess
-  const s = await open(t, 1000, { scrollbars: true, init: () => { window.requestIdleCallback = () => 1; } });
-  if (!s) return;
-  const { browser, page, errors } = s;
-  try {
-    await page.waitForTimeout(300);
-    const box = await page.evaluate(() => {
-      const pane = document.getElementById('preview-pane');
-      const r = pane.getBoundingClientRect();
-      return { x: r.right - pane.clientLeft - (pane.offsetWidth - pane.clientWidth - 2 * pane.clientLeft) / 2, top: r.top, h: pane.clientHeight, bar: pane.offsetWidth - pane.clientWidth };
-    });
-    assert.ok(box.bar > 0, 'the pane shows a scrollbar');
-    assert.ok(await page.evaluate(() => TeXglassBlockHeights.pending() > 20), 'blocks wait to be measured');
-    const length = () => page.evaluate(() => [document.getElementById('preview-pane').scrollHeight, document.getElementById('preview-pane').scrollTop]);
-    const [h0] = await length();
-    // grab the thumb at the top and drag it to the bottom
-    const y0 = box.top + box.bar + 6;
-    await page.mouse.move(box.x, y0);
-    await page.mouse.down();
-    const seen = [];
-    for (let k = 1; k <= 15; k++) {
-      await page.mouse.move(box.x, y0 + (k * (box.h - 2 * box.bar - 20)) / 15, { steps: 3 });
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      seen.push(await length());
-    }
-    assert.ok(seen[seen.length - 1][1] > h0 / 2, `the drag scrolled the pane: ${seen.map((x) => x[1]).join(' ')}`);
-    for (const [h] of seen) assert.equal(h, h0, `length changed during the drag: ${seen.map((x) => x[0]).join(' ')}`);
-    await page.mouse.up();
-    // released: the document takes its real length again
-    assert.equal(await page.evaluate(() => document.getElementById('preview').classList.contains('tg-frozen')), false);
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
-});
-
-test('blocks are still measured when every idle callback times out', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
-  // a busy page: each callback comes late, with no idle time left
-  const s = await open(t, 1000, { init: () => { window.requestIdleCallback = (f) => setTimeout(() => f({ didTimeout: true, timeRemaining: () => 0 }), 20); } });
-  if (!s) return;
-  const { browser, page, errors } = s;
-  try {
-    await settled(page);
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
-});
-
-// Many diagrams in a row: blocks with diagrams stay laid out for two frames before they are
-// measured, and those count against the same batch, so a long run of them is spread out
-// rather than all laid out in one frame.
-const DIAGRAMMED = String.raw`\documentclass{article}
-\usepackage{tikz-cd}
-\begin{document}
-${Array.from({ length: 80 }, (_, k) => `Diagram ${k}: \\[ \\begin{tikzcd} A_{${k}} \\arrow[r] & B \\end{tikzcd} \\]\n\n`).join('')}
-\end{document}`;
-
-test('blocks with diagrams are laid out a batch at a time, even when idle callbacks time out', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
-  const s = await open(t, 1000, {
-    doc: DIAGRAMMED,
-    init: () => {
-      window.requestIdleCallback = (f) => setTimeout(() => f({ didTimeout: true, timeRemaining: () => 0 }), 20);
-      window.mostLaidOut = 0;
-      const count = () => {
-        window.mostLaidOut = Math.max(window.mostLaidOut, document.querySelectorAll('#preview > .src-block.tg-measuring').length);
-        requestAnimationFrame(count);
-      };
-      requestAnimationFrame(count);
-    },
-  });
-  if (!s) return;
-  const { browser, page, errors } = s;
-  try {
-    await settled(page);
-    const total = await page.evaluate(() => document.querySelectorAll('#preview > .src-block [data-cd], #preview > .src-block [data-tikz]').length);
-    assert.ok(total >= 60, `the document has many diagrams: ${total}`);
-    const most = await page.evaluate(() => window.mostLaidOut);
-    assert.ok(most > 0 && most <= 8, `at most a batch laid out at once, not ${most}`);
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
+  } finally { await browser.close(); }
 });
