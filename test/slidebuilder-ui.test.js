@@ -446,7 +446,7 @@ test('slide decks sync through the notes gist: made on one device, shown and del
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
     const gists = new Map();
-    const device = async () => {
+    const device = async (decksOn = true) => {
       const context = await browser.newContext({ viewport: { width: 1400, height: 860 } });
       await context.route('https://api.github.com/**', (route) => {
         const req = route.request();
@@ -458,7 +458,7 @@ test('slide decks sync through the notes gist: made on one device, shown and del
         const body = req.postData() ? JSON.parse(req.postData()) : null;
         if (u.pathname === '/gists' && req.method() === 'GET') return json(200, [...gists.values()]);
         if (u.pathname === '/gists' && req.method() === 'POST') {
-          const g = { id: 'g' + (gists.size + 1), files: {} };
+          const g = { id: 'g' + (gists.size + 1), public: body.public, files: {} };
           for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
           gists.set(g.id, g);
           return json(201, g);
@@ -469,7 +469,10 @@ test('slide decks sync through the notes gist: made on one device, shown and del
         return json(200, g);
       });
       const page = await context.newPage();
-      await page.addInitScript(() => { if (!localStorage.getItem('texglass:gist-token')) localStorage.setItem('texglass:gist-token', 'tok'); });
+      await page.addInitScript((on) => {
+        if (!localStorage.getItem('texglass:gist-token')) localStorage.setItem('texglass:gist-token', 'tok');
+        if (on && localStorage.getItem('texglass:sync-decks') === null) localStorage.setItem('texglass:sync-decks', '1');
+      }, decksOn);
       await serve(page);
       await openDoc(page);
       return page;
@@ -483,6 +486,23 @@ test('slide decks sync through the notes gist: made on one device, shown and del
       await panel.waitFor();
       return panel;
     };
+
+    // off until ticked: a deck made with only notes sync on stays on the device
+    const quiet = await device(false);
+    const panelQ = await openBuilder(quiet);
+    await panelQ.getByLabel('Deck title').fill('Never uploaded');
+    await quiet.waitForFunction(() => document.getElementById('notes-sync').textContent && localStorage.getItem('texglass:gist-synced'));
+    await quiet.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await quiet.waitForTimeout(3500);
+    assert.ok(gists.size >= 1, 'notes sync ran');
+    assert.ok(!JSON.stringify([...gists.values()]).includes('Never uploaded'), 'no deck without the opt-in');
+    // the opt-in is in the sync dialog, off, and says what goes up
+    await quiet.click('#more');
+    await quiet.click('#notes-sync');
+    const box = quiet.getByLabel('Also sync my slide decks');
+    assert.equal(await box.isChecked(), false);
+    assert.match(await quiet.textContent('#notes-sync-dialog'), /speaker notes/);
+    await quiet.close();
 
     const laptop = await device();
     const panelA = await openBuilder(laptop);
@@ -507,6 +527,41 @@ test('slide decks sync through the notes gist: made on one device, shown and del
     await laptop.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await laptop.waitForFunction(() => document.querySelector('.tg-sb [data-sb-field="deck"]').value === 'Untitled deck');
     assert.doesNotMatch(await panelA.textContent(), /Made on the laptop/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('slide decks are never sent to a public gist', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gist = { id: 'pub', public: true, files: { 'texglass-notes.json': { content: JSON.stringify({ texglass: 1, papers: {} }) } } };
+    const patches = [];
+    const context = await browser.newContext({ viewport: { width: 1400, height: 860 } });
+    await context.route('https://api.github.com/**', (route) => {
+      const req = route.request();
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+      const u = new URL(req.url());
+      if (u.pathname === '/gists' && req.method() === 'GET') return json(200, [gist]);
+      if (req.method() === 'PATCH') { const body = JSON.parse(req.postData()); patches.push(body.files['texglass-notes.json'].content); gist.files['texglass-notes.json'] = { content: body.files['texglass-notes.json'].content }; }
+      return json(200, gist);
+    });
+    const page = await context.newPage();
+    await page.addInitScript(() => { localStorage.setItem('texglass:gist-token', 'tok'); localStorage.setItem('texglass:sync-decks', '1'); });
+    await serve(page);
+    await openDoc(page);
+    await page.click('#more');
+    await page.click('#outline-open');
+    const panel = page.getByRole('region', { name: 'Slide builder' });
+    await panel.waitFor();
+    await panel.getByLabel('Deck title').fill('Kept off a public gist');
+    await page.waitForFunction(() => localStorage.getItem('texglass:decks-sync-error'), null, { timeout: 10000 });
+    assert.match(await page.evaluate(() => localStorage.getItem('texglass:decks-sync-error')), /not private/);
+    assert.ok(!patches.some((c) => c.includes('Kept off a public gist')));
+    assert.ok(!gist.files['texglass-notes.json'].content.includes('"slides"'));
   } finally {
     await browser.close();
   }

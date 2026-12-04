@@ -272,6 +272,8 @@ body {
 }
 .toolbar .more-menu .more-support:hover, .toolbar .more-menu .more-support:focus-visible { background: var(--accent-soft); outline: none; }
 #notes-sync-dialog .local-note { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+#notes-sync-dialog .notes-sync-decks { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 4px 0 2px; }
+#notes-sync-dialog .notes-sync-decks-about { margin-left: 22px; }
 /* Signed in: a plain status line says syncing is automatic; Sync now is a quiet link. */
 #notes-sync-dialog .notes-sync-state { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: var(--accent-soft); font-size: 14px; }
 #notes-sync-dialog .notes-sync-state::before { content: "\2713"; font-weight: 700; color: var(--accent); }

@@ -64,3 +64,48 @@ test('a paper kept only for the session never goes into the record', () => {
   store.write(w, { key: 'github:private', localOnly: true }, [deck('p1', 'Private')]);
   assert.deepEqual(store.list(w).notes, []);
 });
+
+test('saving one deck from an older snapshot keeps decks that came in from another device', () => {
+  const { store } = fresh();
+  const w = fakeWin();
+  store.write(w, paper, [deck('A', 'Alpha'), deck('B', 'Beta')], new Date('2026-12-01T10:00:00Z'));
+  const snapshot = store.read(w, paper); // what the builder holds while typing in A
+  // B changed and C added elsewhere, taken in by a sync
+  const incoming = store.list(w);
+  incoming.notes = incoming.notes.map((n) => (n.id === 'B' ? Object.assign({}, n, { updated: '2026-12-02T10:00:00.000Z', anchor: { paper: paper.key, deck: Object.assign({}, n.anchor.deck, { title: 'Beta (synced)' }) } }) : n));
+  incoming.notes.push({ id: 'C', kind: 'deck', anchor: { paper: paper.key, deck: deck('C', 'Gamma') }, updated: '2026-12-02T10:00:00.000Z' });
+  store.apply(w, incoming);
+  // the builder saves its edit to A from the old snapshot
+  snapshot[0].title = 'Alpha (edited)';
+  store.write(w, paper, snapshot, new Date('2026-12-03T10:00:00Z'), { save: ['A'] });
+  assert.deepEqual(titles(w), ['Alpha (edited)', 'Beta (synced)', 'Gamma']);
+  const rec = store.list(w);
+  assert.equal(rec.notes.find((n) => n.id === 'B').updated, '2026-12-02T10:00:00.000Z', 'B keeps the synced stamp');
+  assert.deepEqual(Object.keys(rec.deleted), [], 'C is not marked deleted');
+  // deleting is explicit
+  store.write(w, paper, snapshot, new Date('2026-12-03T11:00:00Z'), { remove: ['B'] });
+  assert.deepEqual(titles(w), ['Alpha (edited)', 'Gamma']);
+  assert.deepEqual(Object.keys(store.list(w).deleted), ['B']);
+});
+
+test('an answer from the gist that left before a local save or delete does not undo it', () => {
+  const { store, NotesSync } = fresh();
+  const w = fakeWin();
+  store.write(w, paper, [deck('A', 'Alpha'), deck('B', 'Beta')], new Date('2026-12-01T10:00:00Z'));
+  const answer = NotesSync.merge(null, store.list(w)); // the gist's answer, as sent
+  // meanwhile: A deleted, B edited here
+  store.write(w, paper, store.read(w, paper), new Date('2026-12-01T10:00:05Z'), { remove: ['A'] });
+  const b = store.read(w, paper).find((d) => d.id === 'B');
+  b.title = 'Beta (newer)';
+  store.write(w, paper, [b], new Date('2026-12-01T10:00:06Z'), { save: ['B'] });
+  // what app.js does with the answer: merge it with the list as it is now
+  store.apply(w, NotesSync.merge(store.list(w), answer));
+  assert.deepEqual(titles(w), ['Beta (newer)']);
+  assert.deepEqual(Object.keys(store.list(w).deleted), ['A']);
+  // and an older deletion in an answer does not remove a newer edit
+  const old = NotesSync.merge(null, store.list(w));
+  old.notes = [];
+  old.deleted = Object.assign({}, old.deleted, { B: '2026-12-01T10:00:03.000Z' });
+  store.apply(w, NotesSync.merge(store.list(w), old));
+  assert.deepEqual(titles(w), ['Beta (newer)']);
+});

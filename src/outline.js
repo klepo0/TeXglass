@@ -80,6 +80,7 @@
   const PREFIX = 'texglass:slide-outlines:';
   const GONE = 'texglass:slide-outlines-deleted';
   const storeKey = (paper) => PREFIX + paper.key;
+  const tryGet = (win, k) => { try { return win.localStorage.getItem(k); } catch (e) { return null; } };
   const parse = (text, fallback) => { try { return JSON.parse(text || 'null') || fallback; } catch (e) { return fallback; } };
   const validDecks = (value) => Array.isArray(value) ? value.filter((d) => d && d.id && Array.isArray(d.slides) && d.slides.length) : [];
   /** A deck without its 'updated' stamp, for comparing contents. */
@@ -102,22 +103,36 @@
      * Keep a paper's decks. Each deck is stamped 'updated' when it changed and a
      * deleted deck is remembered (for 180 days), so that other devices can be
      * brought up to date through the notes gist.
+     *
+     * With change = { save: [ids], remove: [ids] } only those decks are written
+     * or deleted, on top of what is stored now: decks that came in from another
+     * device since `drafts` was read are kept as they are. Without it, `drafts`
+     * is the whole list.
      */
-    write(win, paper, drafts, now) {
-      sessions.set(paper.key, drafts);
-      if (paper.localOnly) return true;
+    write(win, paper, drafts, now, change) {
+      if (paper.localOnly) { sessions.set(paper.key, drafts); return true; }
       const t = (now || new Date()).toISOString();
+      const stored = validDecks(parse(tryGet(win, storeKey(paper)), []));
+      let list = drafts;
+      if (change) {
+        const base = dirty.has(paper.key) ? (sessions.get(paper.key) || stored) : stored;
+        const mine = new Map(drafts.map((d) => [d.id, d]));
+        const save = new Set(change.save || []), remove = new Set(change.remove || []);
+        list = base.filter((d) => !remove.has(d.id)).map((d) => (save.has(d.id) && mine.has(d.id) ? mine.get(d.id) : d));
+        for (const id of save) if (mine.has(id) && !remove.has(id) && !list.some((d) => d.id === id)) list.push(mine.get(id));
+      }
+      sessions.set(paper.key, list);
       try {
-        const before = new Map(validDecks(parse(win.localStorage.getItem(storeKey(paper)), [])).map((d) => [d.id, d]));
+        const before = new Map(stored.map((d) => [d.id, d]));
         const gone = parse(win.localStorage.getItem(GONE), {});
-        for (const d of drafts) {
+        for (const d of list) {
           const old = before.get(d.id);
           before.delete(d.id);
           d.updated = old && old.updated && bare(old) === bare(d) ? old.updated : t;
           delete gone[d.id];
         }
         for (const id of before.keys()) gone[id] = { paper: paper.key, t };
-        win.localStorage.setItem(storeKey(paper), JSON.stringify(drafts));
+        win.localStorage.setItem(storeKey(paper), JSON.stringify(list));
         win.localStorage.setItem(GONE, JSON.stringify(gone));
         store.failed = false; dirty.delete(paper.key);
       } catch (e) { store.failed = true; dirty.add(paper.key); }

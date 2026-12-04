@@ -570,6 +570,7 @@
       return (id = made.id);
     }
 
+    let isPublic = null;
     /** Every paper in the gist: { key: record }. */
     async function read() {
       let g;
@@ -580,6 +581,7 @@
         id = null; // deleted on GitHub: look again (or make a new one)
         g = await call('GET', '/gists/' + (await find()));
       }
+      isPublic = typeof g.public === 'boolean' ? g.public : null;
       const f = g.files && g.files[GIST_FILE];
       if (!f) return {};
       let text = f.content || '';
@@ -602,10 +604,12 @@
     /**
      * Merge `local` (one paper's record, or { key: record } when `key` is null)
      * with the gist and write back what changed. Resolves to the merged
-     * record(s), to keep locally.
+     * record(s), to keep locally. With opts.privateOnly, a gist that GitHub
+     * says is public is neither read into nor written to (it throws).
      */
-    async function sync(key, local) {
+    async function sync(key, local, opts) {
       const all = await read();
+      if (opts && opts.privateOnly && isPublic !== false) throw new Error('The notes gist is not private, so slide decks are not synced to it.');
       const mine = key == null ? local || {} : { [key]: local };
       let changed = false;
       const out = {};
@@ -618,7 +622,7 @@
       return key == null ? out : out[key];
     }
 
-    return { find, read, write, sync, id: () => id };
+    return { find, read, write, sync, id: () => id, isPublic: () => isPublic };
   }
 
   return { VERSION, GIST_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };

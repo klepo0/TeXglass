@@ -370,9 +370,17 @@
     function refresh() {
       cached = new Map((o.paper()?.key === paper.key ? o.sources() : []).map((x) => [x.id, x]));
     }
-    function save() {
+    function save() { persist({ save: [selected] }); }
+    /**
+     * Write only the decks this change touched, on top of what is stored now
+     * (decks synced in from another device meanwhile stay as they came), then
+     * take the stored list back, keeping the deck being worked on.
+     */
+    function persist(change) {
       if (!paper) return;
-      const ok = store.write(win, paper, drafts);
+      const ok = store.write(win, paper, drafts, null, change);
+      const here = deck();
+      drafts = store.read(win, paper).map((d) => (here && d.id === here.id ? here : d));
       // say so at once, so the deck can be downloaded or printed before the tab goes
       const warn = panel.querySelector('.tg-sb-unsaved');
       if (warn && warn.hidden !== ok) warn.hidden = ok;
@@ -865,11 +873,12 @@
         case 'print': return printDeck();
         case 'delete-deck': {
           if (!win.confirm('Delete this deck and the text on its slides? Your pins and notes stay.')) return;
-          drafts = drafts.filter((d) => d.id !== selected);
+          const gone = selected;
+          drafts = drafts.filter((d) => d.id !== gone);
+          persist({ remove: [gone] });
           if (!drafts.length) create(null);
           selected = drafts[drafts.length - 1].id;
           index = 0; picked = null; history = []; future = []; speakerOptIn = '';
-          save();
           return render('[data-sb-deck]');
         }
         case 'select-slide': return go(+b.dataset.index);

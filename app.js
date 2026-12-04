@@ -2531,6 +2531,8 @@
       ? syncStateLine() + '. Notes and bookmarks sync on their own; click for details or to sign out'
       : 'Keep your highlights and notes in step on all your devices, through a private gist on your GitHub account. Sign in once; after that it is automatic';
   }
+  /** Whether slide decks sync too: off until the reader ticks it in the sync dialog. */
+  function syncDecksOn() { return store.get('texglass:sync-decks') === '1'; }
   function renderSyncDialog(note) {
     const on = !!gistToken();
     const err = store.get('texglass:gist-error');
@@ -2551,6 +2553,12 @@
     $('notes-sync-cancel').hidden = on;
     $('notes-sync-go').textContent = on ? 'Done' : 'Sign in';
     $('notes-sync-message').textContent = note || '';
+    const decksBox = $('notes-sync-decks');
+    if (decksBox) {
+      decksBox.checked = syncDecksOn();
+      const derr = on && syncDecksOn() ? store.get('texglass:decks-sync-error') : '';
+      $('notes-sync-decks-error').textContent = derr ? 'Slide decks did not sync: ' + derr : '';
+    }
   }
   function showSyncDialog() {
     if (!syncDialog) return;
@@ -2595,6 +2603,11 @@
       flashStatus('Signed in to GitHub: notes now sync automatically');
     });
     $('notes-sync-cancel').addEventListener('click', () => syncDialog.close());
+    $('notes-sync-decks')?.addEventListener('change', (e) => {
+      store.set('texglass:sync-decks', e.target.checked ? '1' : '');
+      store.set('texglass:decks-sync-error', '');
+      if (e.target.checked && gistToken()) syncLibrary().then(() => renderSyncDialog());
+    });
     $('notes-sync-replace').addEventListener('click', () => {
       $('notes-sync-token-box').hidden = false;
       $('notes-sync-replace').hidden = true;
@@ -2991,12 +3004,24 @@
           const mc = await g.sync(Collections.LIST_KEY, readCollections());
           if (mc) { writeCollections(Object.assign(Collections.emptyList(), mc), true); if (pinsPanel) pinsPanel.refresh(); }
         }
-        // slide decks of every paper, one more record (src/outline.js store.list)
+        // slide decks of every paper, one more record (src/outline.js store.list),
+        // only when the reader turned that on, and only into a private gist
         const decks = window.TeXglassOutline && TeXglassOutline.store;
-        if (decks) {
-          const md = await g.sync(decks.SYNC_KEY, decks.list(window));
-          const changed = md ? decks.apply(window, md) : [];
-          if (changed.length && slides) slides.reload(changed);
+        if (decks && syncDecksOn()) {
+          const sentDecks = JSON.stringify(decks.list(window));
+          try {
+            const md = await g.sync(decks.SYNC_KEY, JSON.parse(sentDecks), { privateOnly: true });
+            if (md) {
+              // decks saved or deleted here while the request was out win over its older answer
+              const nowDecks = decks.list(window);
+              const changed = decks.apply(window, NotesSync.merge(nowDecks, md));
+              if (changed.length && slides) slides.reload(changed);
+              if (JSON.stringify(nowDecks) !== sentDecks) libraryAgain = true;
+            }
+            store.set('texglass:decks-sync-error', '');
+          } catch (e) {
+            store.set('texglass:decks-sync-error', e.message);
+          }
         }
         store.set('texglass:gist-synced', new Date().toISOString());
         updateLibraryButton();
@@ -4129,9 +4154,10 @@
     block: slideBlock,
     excerpt: slideExcerpt,
   });
-  // a deck saved here goes to the notes gist a moment later, like collections
+  // a deck saved here goes to the notes gist a moment later, like collections (when deck sync is on)
   let decksTimer = 0;
   if (slides && TeXglassOutline.store.onChange) TeXglassOutline.store.onChange(() => {
+    if (!syncDecksOn()) return;
     clearTimeout(decksTimer);
     decksTimer = setTimeout(syncLibrary, 2500);
   });
