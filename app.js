@@ -4683,6 +4683,7 @@
       openViewport?.addEventListener('resize', sizeOpenDialog);
       openViewport?.addEventListener('scroll', sizeOpenDialog);
     }
+    updateArxivButton();
     arxivInput.focus();
     arxivInput.select();
   }
@@ -4690,7 +4691,13 @@
   // --- searching arXiv (through DataCite and fallbacks; arXiv's own API blocks web pages) ---
 
   let searchRun = 0; // newer searches win over slower older ones
-  let searchState = null; // { query, page, results, total, more }
+  let searchState = null; // { query, page, results, total, more, filters, provider }
+  const arxivFilters = $('arxiv-filters');
+  const arxivFilterSummary = $('arxiv-filter-summary');
+  const arxivAuthor = $('arxiv-author');
+  const arxivSort = $('arxiv-sort');
+  const arxivFromYear = $('arxiv-year-from');
+  const arxivToYear = $('arxiv-year-to');
 
   /** Text with $…$ / \(…\) maths through KaTeX, everything else escaped. */
   function mathText(text) {
@@ -4728,6 +4735,25 @@
     const v = arxivInput.value.trim();
     const kind = v ? classifyQuery(v).kind : 'arxiv-search';
     arxivGo.textContent = kind === 'arxiv-open' ? 'Import' : kind === 'gh-open' ? 'Open' : 'Search';
+    arxivFilters.hidden = kind !== 'arxiv-search';
+  }
+
+  function readArxivFilters() {
+    return {
+      author: arxivAuthor.value.trim(), sort: arxivSort.value,
+      fromYear: arxivFromYear.value.trim(), toYear: arxivToYear.value.trim(),
+    };
+  }
+
+  function summarizeArxivFilters(filters) {
+    const { author, sort, fromYear, toYear } = filters;
+    const parts = [
+      author,
+      fromYear && toYear ? (fromYear === toYear ? fromYear : `${fromYear}–${toYear}`)
+        : fromYear ? `from ${fromYear}` : toYear ? `through ${toYear}` : '',
+      sort === 'relevance' ? '' : arxivSort.selectedOptions[0]?.textContent,
+    ].filter(Boolean);
+    arxivFilterSummary.textContent = parts.length ? ' · ' + parts.join(' · ') : '';
   }
 
   function showResults(on) {
@@ -4801,20 +4827,26 @@
       frag.appendChild(li);
     }
     arxivResults.appendChild(frag);
-    showResults(st.results.length > 0);
+    showResults(st.source === 'arxiv' || st.results.length > 0);
     arxivContent.scrollTop = scroll;
   }
 
-  async function searchArxiv(query, page) {
+  async function searchArxiv(query, page = 1, filters = page > 1 ? searchState?.filters : readArxivFilters()) {
+    const provider = page > 1 ? searchState?.provider : null;
     const run = ++searchRun;
-    page = page || 1;
-    if (page === 1) arxivContent.scrollTop = 0;
+    if (page === 1) {
+      searchState = null;
+      arxivContent.scrollTop = 0;
+      arxivResults.replaceChildren();
+      summarizeArxivFilters(filters);
+      showResults(true);
+    }
     arxivSay(page === 1 ? 'Searching arXiv…' : 'Loading more…');
     arxivGo.disabled = true;
     try {
-      const res = await TeXglassArxiv.search(query, { page });
+      const res = await TeXglassArxiv.search(query, { ...filters, page, source: provider });
       if (run !== searchRun) return;
-      if (page === 1 || !searchState || searchState.source !== 'arxiv' || searchState.query !== query) searchState = { source: 'arxiv', query, results: [] };
+      if (page === 1 || !searchState || searchState.source !== 'arxiv' || searchState.query !== query) searchState = { source: 'arxiv', query, filters, provider: res.source, results: [] };
       const seen = new Set(searchState.results.map((r) => r.id));
       searchState.results.push(...res.results.filter((r) => !seen.has(r.id)));
       Object.assign(searchState, { page, total: res.total, more: res.more });
@@ -4841,7 +4873,12 @@
       arxivSay('Type what to look for after gh (or github), e.g. gh thesis template, or gh owner/repo to open one.', true);
       return;
     }
-    if (page === 1) arxivContent.scrollTop = 0;
+    if (page === 1) {
+      searchState = null;
+      arxivResults.replaceChildren();
+      showResults(false);
+      arxivContent.scrollTop = 0;
+    }
     arxivSay(page === 1 ? 'Searching GitHub…' : 'Loading more…');
     arxivGo.disabled = true;
     try {
@@ -4866,7 +4903,7 @@
   }
 
   function showArxivDialog() {
-    if (!searchState && !arxivBusy && !ghBusy) arxivSay('Search arXiv, or type github and words to search GitHub. Included files, the bibliography and PNG or JPEG figures come along.');
+    if (!searchState && !arxivBusy && !ghBusy) arxivSay('Search arXiv by topic, or use Sort & filter for author and year.');
     openArxivDialog();
     updateArxivButton();
   }
@@ -4887,6 +4924,7 @@
       searchRun++; // a response for the cleared query must not cover the recents again
       searchState = null;
       arxivResults.replaceChildren();
+      summarizeArxivFilters({});
       showResults(false);
       arxivContent.scrollTop = 0;
       if (!arxivBusy && !ghBusy) {
@@ -4896,15 +4934,49 @@
     }
     updateArxivButton();
   });
+  function submitArxivSearch(fromFilters) {
+    const v = arxivInput.value.trim();
+    const filters = readArxivFilters();
+    if (v) {
+      const q = classifyQuery(v);
+      if (q.kind === 'arxiv-open') return importArxiv(v);
+      if (q.kind === 'gh-open') return importGitHub(q.value);
+      if (q.kind === 'gh-search') return searchGitHub(q.value, 1);
+    }
+    if (!v && !filters.author) {
+      arxivSay('Enter a topic, title or author name to search arXiv.');
+      arxivInput.focus();
+      return;
+    }
+    for (const [value, field] of [[filters.fromYear, arxivFromYear], [filters.toYear, arxivToYear]]) {
+      if (value && !/^\d{4}$/.test(value)) {
+        arxivSay('Enter a four-digit year, or leave it blank.', true);
+        arxivFilters.open = true;
+        field.focus();
+        return;
+      }
+    }
+    if (filters.fromYear && filters.toYear && filters.fromYear > filters.toYear) {
+      arxivSay('The From year must not be after the To year.', true);
+      arxivFilters.open = true;
+      arxivFromYear.focus();
+      return;
+    }
+    arxivFilters.open = false;
+    if (fromFilters) arxivFilters.querySelector('summary').focus({ preventScroll: true });
+    return searchArxiv(v, 1, filters);
+  }
+
+  $('arxiv-apply-filters').addEventListener('click', () => submitArxivSearch(true));
+  $('arxiv-reset-filters').addEventListener('click', () => {
+    arxivAuthor.value = arxivFromYear.value = arxivToYear.value = '';
+    arxivSort.value = 'relevance';
+    if (arxivInput.value.trim()) submitArxivSearch(true);
+    else arxivInput.dispatchEvent(new Event('input'));
+  });
   $('arxiv-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const v = arxivInput.value.trim();
-    if (!v) return;
-    const q = classifyQuery(v);
-    if (q.kind === 'arxiv-open') importArxiv(v);
-    else if (q.kind === 'gh-open') importGitHub(q.value);
-    else if (q.kind === 'gh-search') searchGitHub(q.value, 1);
-    else searchArxiv(v, 1);
+    submitArxivSearch(arxivFilters.contains(document.activeElement));
   });
 
   // Pasting an arXiv or GitHub link anywhere outside a text field opens it.
