@@ -389,12 +389,26 @@ test('desktop: a moved title leaves its slide, the Markdown notes opt-in stays w
     await page.keyboard.press('Enter');
     assert.equal(await show.isVisible(), false);
 
+    // Split at cursor with nothing to cut keeps the box being typed in
+    await panel.getByRole('button', { name: '+ Text box' }).click();
+    const typing = panel.getByLabel('Box text');
+    await typing.fill('Only one sentence here.');
+    await typing.press('End');
+    await panel.getByRole('button', { name: 'Split at cursor' }).click();
+    assert.match(await panel.getByRole('status').textContent(), /Nothing to split here/);
+    assert.ok(await typing.evaluate((el) => el === document.activeElement), 'focus stays in the box');
+    await page.keyboard.type(' And more.');
+    await panel.getByRole('button', { name: 'Done' }).click();
+    assert.equal(await typing.count(), 0, 'Done finishes typing');
+    assert.match(await stored(page), /Only one sentence here\. And more\./);
+
     // Split on a linked one-sentence pin changes nothing: the box stays linked
     await page.evaluate(() => window.TeXglassViewer.insight().addPins([['label:first', 'self']]));
     await page.waitForFunction(() => document.querySelector('.tg-sb [data-sb="add-source"]'));
     await panel.locator('[data-sb="add-source"]').first().evaluate((b) => b.click());
     const linked = stage.locator('.tg-sb-k-ref');
     await linked.waitFor();
+    await page.waitForTimeout(400); // the new box is fitted to its content after drawing
     const before = await stored(page);
     await linked.click();
     await panel.getByRole('button', { name: 'Split', exact: true }).click();

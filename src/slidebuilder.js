@@ -924,6 +924,11 @@
           t.text = ta.value;
           if (head) t.head = head.value;
           const parts = splitAt(ta.value, ta.selectionStart);
+          if (parts.length < 2) {
+            // nothing to cut here: keep typing in the same box
+            status('Nothing to split here: put the cursor between two sentences or paragraphs.');
+            return ta.focus();
+          }
           editing = null;
           return split(t, parts);
         }
