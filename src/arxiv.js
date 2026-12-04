@@ -342,10 +342,11 @@
       else if (IMAGE_TYPES[ext]) images[path] = new Blob([data], { type: IMAGE_TYPES[ext] });
     }
     // Use a browser-ready image if available. Otherwise draw EPS as SVG or
-    // pass supported embedded rasters to the viewer's PDF renderer.
+    // pass supported embedded rasters to the viewer's PDF renderer. MetaPost
+    // .mps files are PostScript too, often named without an extension in TeX.
     if (Eps) {
       for (const [path, data] of Object.entries(raw)) {
-        if (!/\.(eps|ps|epsi|epsf)$/i.test(path)) continue;
+        if (!/\.(eps|ps|epsi|epsf|mps)$/i.test(path)) continue;
         const stem = path.replace(/\.[^.]+$/, '');
         if (['.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp'].some((e) => images[stem + e])) continue;
         const source = latin1(data);
@@ -384,7 +385,7 @@
     const dirs = [''];
     const gp = /\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}/.exec(source || '');
     if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) dirs.push(m[1].replace(/\/?$/, '/'));
-    const exts = ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.eps', '.ps', '.pdf', '.epsi', '.epsf'];
+    const exts = ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.eps', '.ps', '.pdf', '.epsi', '.epsf', '.mps'];
     const folded = new Map();
     for (const path of Object.keys(urls)) {
       const key = path.toLowerCase();
@@ -397,7 +398,7 @@
         const path = normalize(d + clean);
         for (const e of exts) candidates.push(path + e);
         // .pdf/.eps figures are often uploaded as .png too; try swapping the extension.
-        const stem = path.replace(/\.(pdf|eps|ps|epsi|epsf)$/i, '');
+        const stem = path.replace(/\.(pdf|eps|ps|epsi|epsf|mps)$/i, '');
         if (stem !== path) for (const e of exts.slice(1)) candidates.push(stem + e);
       }
       for (const path of candidates) if (Object.hasOwn(urls, path) && urls[path]) return urls[path];

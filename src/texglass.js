@@ -579,6 +579,8 @@
     '\\pmqty': '\\begin{pmatrix}#1\\end{pmatrix}',
     '\\bmqty': '\\begin{bmatrix}#1\\end{bmatrix}',
     '\\vmqty': '\\begin{vmatrix}#1\\end{vmatrix}',
+    // Conventional asymptotic notation used by CS papers without a local definition.
+    '\\poly': '\\operatorname{poly}',
     '\\mathlarger': '{\\displaystyle #1}',
     '\\EuScript': '\\mathcal{#1}',
     '\\sc': '', // KaTeX has no small capitals
@@ -1874,6 +1876,18 @@
     return tex;
   }
 
+  // KaTeX can draw the natural width of TeX math glue, but cannot stretch a
+  // formula line. Convert the standard math-skip registers and omit stretch
+  // and shrink amounts, retaining the actual spacing between atoms.
+  function mathGlue(tex) {
+    if (!/\\(?:mskip|mkern|nonscript)\b/.test(tex)) return tex;
+    const widths = { thinmuskip: 3, medmuskip: 4, thickmuskip: 5 };
+    return tex
+      .replace(/(?<!\\)\\nonscript(?![A-Za-z@])\s*(?=\\m(?:skip|kern)(?![A-Za-z@]))/g, '')
+      .replace(/(?<!\\)(\\m(?:skip|kern))(?![A-Za-z@])\s*(?:([+-]?)\s*\\(thinmuskip|medmuskip|thickmuskip)(?![A-Za-z@])|([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*mu))(?:\s*(?:plus|minus)\s*[+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*mu){0,2}(?:\s*\\relax(?![A-Za-z@]))?/g,
+        (_, cmd, sign, register, literal) => cmd + (literal ? literal.replace(/\s/g, '') : (sign || '') + widths[register] + 'mu'));
+  }
+
   function plainTexMath(tex, display) {
     // Plain TeX's \aligned … \endaligned spelling for an AMS sub-display.
     tex = tex.replace(/(?<!\\)\\aligned(?![A-Za-z@])([\s\S]*?)(?<!\\)\\endaligned(?![A-Za-z@])/g, '\\begin{aligned}$1\\end{aligned}');
@@ -1886,6 +1900,7 @@
     tex = tex.replace(/(?<!\\)\\[hm]box\s*\{\s*\\eufm(?![A-Za-z@])\s*([^{}]*)\}/g, '\\mathfrak{$1}');
     // TeX accepts a decimal comma in dimensions; KaTeX expects a decimal point.
     tex = tex.replace(/(\\(?:mskip|mkern|[hv]skip|hspace|kern)\s*(?:\{\s*)?[+-]?\d+),(\d+\s*(?:mu|pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex))/g, '$1.$2');
+    tex = mathGlue(tex);
     // LaTeX accepts a braced delimiter argument; KaTeX expects a single token.
     tex = tex.replace(/(?<!\\)(\\(?:[bB]ig(?:g)?[lmr]?|left|middle|right)(?![A-Za-z@]))\s*\{\s*(\\(?:[A-Za-z@]+|[{}|])|[()[\]|./<>])\s*\}/g, '$1 $2 ');
     // Plain TeX moves an hbox by a size or a named length register. If the
@@ -2090,6 +2105,7 @@
       this.fnSymbols = [];
       this.warnings = [];
       this.macros = Object.create(null); // name (without backslash) -> {nargs, def, body}
+      this.glossary = Object.create(null); // label -> TeX name from \newglossaryentry
       this.params = new Map(); // \tgparam by name (scanParams); values set by sliders in options.params
       this.liveValues = options.params || null;
       this.inPicture = 0; // inside a TikZ picture, whose maths goes with the picture
@@ -2375,6 +2391,27 @@
         };
         // natbib's parenthetical and textual citation forms in a formula
         for (const name of ['citep', 'citet']) m['\\' + name] = m['\\cite'];
+        if (Object.keys(this.glossary).length) {
+          m['\\gls'] = (ctx) => {
+            optStar(ctx);
+            optBracket(ctx);
+            const key = group(ctx).trim();
+            const label = this.glossary[key];
+            if (label === undefined) {
+              const safe = key.replace(/([{}\\#$%&_^~])/g, '\\$1');
+              // Use the same red command marker as an undefined KaTeX
+              // macro so unresolved entries remain visible to the dashboard.
+              const missing = `\\textcolor{#cc0000}{\\text{\\textbackslash gls}}\\text{[unknown entry: ${safe}]}`;
+              return ctx.mode === 'text' ? '$' + missing + '$' : missing;
+            }
+            if (ctx.mode === 'text') return label;
+            // Don't force an explicitly mathematical name into a text box:
+            // keep its math style (for example in a subscript).
+            const at = /^\\ensuremath\s*\{/.exec(label);
+            if (at && readGroup(label, at[0].length - 1).end === label.length) return label;
+            return `\\text{${label}}`;
+          };
+        }
         // figures in a formula, also from a macro: drawn after KaTeX (see mathImage). These and
         // the references below come before the paper's macros, which may define them itself.
         m['\\includegraphics'] = (ctx) => {
@@ -3323,6 +3360,28 @@
           const opt = name === 'lstinline' ? readOpt(src, s.end) : null;
           const code = inlineCode(src, opt ? opt.end : s.end, name === 'lstinline');
           return res(`<code>${escapeHtml(code.content)}</code>`, code.end);
+        }
+        case 'newglossaryentry': {
+          if (this.macros[name]) break;
+          const key = readArg(src, i);
+          const fields = readArg(src, key.end);
+          for (const field of splitTop(fields.content, (s, pos) => s[pos] === ',' ? 1 : 0)) {
+            const found = /^\s*name\s*=\s*([\s\S]*)$/.exec(field);
+            if (!found) continue;
+            const value = found[1].trim();
+            this.glossary[key.content.trim()] = value[0] === '{' ? readGroup(value, 0).content : value;
+            this._katexMacros = null;
+            break;
+          }
+          return res('', fields.end);
+        }
+        case 'gls': case 'glsadd': {
+          if (this.macros[name]) break;
+          const end = readStar(src, i).end;
+          const key = readArg(src, readOpt(src, end)?.end || end);
+          const label = this.glossary[key.content.trim()];
+          if (label === undefined) break;
+          return res(name === 'gls' ? this.flow(label, true) : '', key.end);
         }
         case 'ensuremath': {
           const a = readArg(src, i);
@@ -5407,7 +5466,7 @@
       toc: second.toc,
       // Math definitions for the notation index (src/insight.js) and renderSnippets.
       defs: {
-        macros: second.macros, paired: second.paired, triple: second.triple,
+        macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary,
         taylorDiagrams: second.taylorDiagrams, diagramArrows: second.diagramArrows,
       },
       warnings,
@@ -5425,6 +5484,7 @@
     if (defs) {
       Object.assign(r.macros, defs.macros || {});
       Object.assign(r.paired, defs.paired || {});
+      Object.assign(r.glossary, defs.glossary || {});
       if (defs.triple) r.triple = defs.triple.slice();
       r.taylorDiagrams = defs.taylorDiagrams === true;
       if (defs.diagramArrows) r.diagramArrows = Object.assign(Object.create(null), defs.diagramArrows);
