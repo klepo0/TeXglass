@@ -136,6 +136,9 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   figure or reference. For arXiv papers, **Open original PDF** appears beside the
   warnings and in the Open dialog if an import fails. On a phone, use the **…**
   menu for both controls.
+- **Long papers**: the desktop scrollbar keeps its range while you drag it.
+  Release the thumb at the bottom to reach the end, even if newly drawn
+  content changes the paper's height.
 - **Wide formulas** scroll sideways inside their own line. The scrollbar stays
   hidden until you point at the formula; on a touch screen there is none, and
   a swipe scrolls it. From the keyboard, <kbd>Tab</kbd> reaches a wide formula

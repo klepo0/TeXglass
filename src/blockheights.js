@@ -1,263 +1,134 @@
-/* TeXglass: a scrollbar that stays under the pointer.
+/* Keep a long paper's native scrollbar steady while its thumb is held.
  *
- * The blocks of a long document skip layout while off screen (content-visibility: auto,
- * styles.css) and stand in at an estimated height until they are first drawn. Each one
- * drawn while scrolling then took its real height, so the page grew or shrank under a
- * dragged scrollbar and the thumb drifted away from the pointer.
+ * Offscreen blocks skip layout and stand in at an estimated height (styles.css).
+ * Remember heights as the browser naturally lays blocks out. Do not lay out the
+ * whole paper just to calculate those estimates. While the scrollbar is held,
+ * keep the paper's total height fixed. Releasing at the estimated end means
+ * "go to the end", even if drawing the last blocks changes the real height.
  *
- * So each block is measured once, in idle moments soon after it is added, and keeps that
- * height as its stand-in size (contain-intrinsic-size). A block drawn on screen records
- * its height as it changes (a figure that loads, formulas drawn late on phones). When the
- * column's width changes (window, side panel, text-width grips, zoom), the blocks are
- * measured again once the change is over. Nothing is measured while a mouse button is
- * held, so a scrollbar being dragged never sees the page change under it.
- *
- * Loads on its own in the web viewer (index.html), the VS Code preview
- * (vscode/extension.js) and the Overleaf panel (browser/src/overleaf.html).
+ * Shared by the web viewer, VS Code preview and Overleaf panel.
  */
 (function (global) {
   'use strict';
 
   const doc = global.document;
   if (!doc || global.TeXglassBlockHeights || !global.ResizeObserver) return;
-  const MEASURING = 'tg-measuring'; // styles.css: laid out as on screen, while measured
-  const SETTLE_MAX = 8; // blocks with diagrams laid out at a time: each one draws its diagrams
-  const BUDGET = 8; // ms of measuring per slice, where there is no requestIdleCallback
 
-  let preview = null;
-  const done = new WeakMap(); // block → the column (width, font) its stand-in height was measured in
-  const DIAGRAMS = '[data-cd], [data-tikz]';
-  const queue = new Set();
-  let width = ''; // the column's width and font, which the heights depend on
-  let down = 0; // mouse buttons held
-  let frozen = false; // the document's length held still while its scrollbar is dragged
-  const anchoring = !!(global.CSS && CSS.supports && CSS.supports('overflow-anchor', 'auto'));
+  const END_TOLERANCE = 2; // scrollTop can be fractional, scrollHeight cannot
+  const END_QUIET_FRAMES = 4;
+  const END_MAX_MS = 500;
+  let preview;
+  let held = null;
+  let endFrame = 0;
 
   const isBlock = (el) => el.nodeType === 1 && el.parentNode === preview && el.classList.contains('src-block');
-  /**
-   * Is `el` laid out now (on screen or near it), not skipped? Asked of its first child:
-   * checkVisibility only looks at the ancestors. (A hidden child says no, and the block
-   * is then measured instead, which is right either way.)
-   */
-  function drawn(el) {
-    const c = el.firstElementChild;
-    return !c || !c.checkVisibility || c.checkVisibility({ contentVisibilityAuto: true });
-  }
-  // Formulas put away on phones (app.js stripMath) are not their real height; such a
-  // block is measured when it is drawn on screen instead.
-  const lazy = (el) => !!el.querySelector('.tg-lazy');
-  const busy = () => down > 0 || (!!doc.body && /\b(side|text|tg-margin)-resizing\b/.test(doc.body.className));
+  const gap = (sc) => sc.scrollHeight - sc.clientHeight - sc.scrollTop;
 
-  /** The element that scrolls the document. */
   function scroller() {
-    for (let e = preview && preview.parentElement; e && e !== doc.body; e = e.parentElement) {
-      if (/auto|scroll/.test(getComputedStyle(e).overflowY)) return e;
+    for (let e = preview.parentElement; e && e !== doc.body; e = e.parentElement) {
+      if (/auto|scroll/.test(global.getComputedStyle(e).overflowY)) return e;
     }
     return doc.scrollingElement || doc.documentElement;
   }
 
-  /** The column's width and font: when one changes, so do the heights. */
-  function column() {
-    const cs = getComputedStyle(preview);
-    return [preview.clientWidth, cs.fontSize, cs.lineHeight, cs.fontFamily].join('|');
-  }
-
-  /**
-   * Keep `h` as the height `el` stands in at while skipped. Not `auto <h>`: a size the
-   * browser remembered would win over a height measured again for a new width.
-   */
-  function keep(el, h) {
-    el.style.containIntrinsicSize = `${Math.max(0, Math.round(h * 100) / 100)}px`;
-    done.set(el, width);
-  }
-
-  const sizes = new ResizeObserver((entries) => {
-    const w = preview && preview.clientWidth ? column() : width;
-    if (w !== width) {
-      width = w;
-      // the column changed width: every height is stale; the drawn ones record theirs below
-      for (const el of preview.children) if (isBlock(el)) queue.add(el);
-    }
+  const sizes = new global.ResizeObserver((entries) => {
     for (const en of entries) {
       const el = en.target;
-      if (!el.isConnected || el.parentNode !== preview) continue;
-      if (drawn(el)) {
-        const box = en.borderBoxSize && en.borderBoxSize[0];
-        if (!lazy(el)) { keep(el, box ? box.blockSize : el.getBoundingClientRect().height); queue.delete(el); }
-      } else if (done.get(el) !== width) queue.add(el);
+      if (!isBlock(el)) continue;
+      // Use the first child: checkVisibility considers skipped ancestors, not
+      // the block's own content-visibility. Lazy math is not its final height.
+      const child = el.firstElementChild;
+      if (child?.checkVisibility && !child.checkVisibility({ contentVisibilityAuto: true, checkVisibilityCSS: true })) continue;
+      if (el.querySelector('.tg-lazy')) continue;
+      const h = en.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height;
+      const size = `${Math.max(0, Math.round(h * 100) / 100)}px`;
+      if (el.style.containIntrinsicSize !== size) el.style.containIntrinsicSize = size;
     }
-    if (queue.size) later();
   });
-
-  let idle = 0;
-  const ric = global.requestIdleCallback ? (f) => global.requestIdleCallback(f, { timeout: 500 }) : (f) => global.setTimeout(() => f(null), 50);
-  function later() {
-    if (!idle) idle = ric(work);
-  }
-
-  let batch = 4; // blocks laid out together, grown while that stays quick
-  /** Measure queued blocks for a few milliseconds, then come back. */
-  function work(deadline) {
-    idle = 0;
-    if (!preview || !queue.size) return;
-    if (busy()) { idle = global.setTimeout(() => { idle = 0; later(); }, 200); return; }
-    const t0 = global.performance.now();
-    // The whole idle period when the browser has one, else (no requestIdleCallback, or it
-    // timed out on a busy page, with no time left) a few milliseconds: at least one batch
-    // either way, so the queue always moves.
-    const idleTime = deadline && deadline.timeRemaining && !deadline.didTimeout;
-    const end = idleTime ? () => deadline.timeRemaining() < 2 : () => global.performance.now() - t0 > BUDGET;
-    const sc = scroller();
-    const canSettle = !settleFrame; // blocks with diagrams already waiting get their two frames first
-    let first = true;
-    while (queue.size && (first || !end())) {
-      first = false;
-      // Blocks with diagrams count against the same batch, and at most a batch of them
-      // waits laid out at a time: a long run of them is spread over idle moments too.
-      const els = [];
-      let started = 0;
-      for (const el of queue) {
-        if (!el.isConnected || el.parentNode !== preview || done.get(el) === width || lazy(el) || settling.has(el)) { queue.delete(el); continue; }
-        if (el.querySelector(DIAGRAMS)) {
-          if (!canSettle || settling.size >= Math.min(batch, SETTLE_MAX)) continue; // its turn comes once those are measured
-          queue.delete(el);
-          // Diagrams fit themselves to their box a frame after they are laid out
-          // (src/diagrams.js): their blocks stay laid out until then, and are measured after.
-          settle(el, sc);
-          started++;
-        } else {
-          queue.delete(el);
-          els.push(el);
-        }
-        if (els.length + started >= batch) break;
-      }
-      if (!els.length) break; // only diagrams left, waiting their turn (settle comes back)
-      // all the writes, one layout for the reads, then the writes again
-      const top = anchoring ? 0 : sc.getBoundingClientRect().top;
-      const before = anchoring ? null : els.map((el) => el.getBoundingClientRect());
-      const t1 = global.performance.now();
-      els.forEach((el) => el.classList.add(MEASURING));
-      const hs = els.map((el) => el.getBoundingClientRect().height);
-      els.forEach((el, i) => { keep(el, hs[i]); el.classList.remove(MEASURING); });
-      if (!anchoring) compensate(sc, top, els, before, hs);
-      const dt = global.performance.now() - t1;
-      batch = dt < 2 ? Math.min(64, batch * 2) : dt > 6 ? Math.max(1, batch >> 1) : batch;
-    }
-    // blocks with diagrams being laid out call back once measured
-    if (queue.size && !settling.size) later();
-  }
-
-  /**
-   * Without scroll anchoring (Safari), a block above the screen that changed height would
-   * move the text being read: scroll by as much.
-   */
-  function compensate(sc, top, els, before, hs) {
-    let shift = 0;
-    els.forEach((el, i) => { if (before[i].bottom <= top + 1) shift += hs[i] - before[i].height; });
-    if (shift) sc.scrollTop += shift;
-  }
-
-  const settling = new Set(); // blocks with diagrams, laid out until their diagrams have fitted
-  let settleFrame = 0;
-  /** Lay out a block with diagrams now and measure it two frames later. */
-  function settle(el, sc) {
-    const top = anchoring ? 0 : sc.getBoundingClientRect().top;
-    const before = anchoring ? null : el.getBoundingClientRect();
-    el.classList.add(MEASURING);
-    settling.add(el);
-    el._tgBefore = { top, before };
-    if (settleFrame) return;
-    // the diagrams' ResizeObserver runs in the first frame, after its animation frames
-    settleFrame = global.requestAnimationFrame(() => {
-      settleFrame = global.requestAnimationFrame(() => {
-        settleFrame = 0;
-        const els = [...settling].filter((e) => e.isConnected);
-        const hs = els.map((e) => e.getBoundingClientRect().height);
-        els.forEach((e, i) => { keep(e, hs[i]); e.classList.remove(MEASURING); });
-        if (!anchoring) {
-          els.forEach((e, i) => { const b = e._tgBefore; if (b) compensate(sc, b.top, [e], [b.before], [hs[i]]); });
-        }
-        for (const e of settling) { settling.delete(e); delete e._tgBefore; }
-        if (queue.size) later();
-      });
-    });
-  }
-
-  /** Watch the blocks of the document; new ones are measured in idle moments. */
-  function watch(nodes) {
-    for (const n of nodes) {
-      if (!isBlock(n)) continue;
-      sizes.observe(n); // its first report queues it, or records it if it is on screen
-    }
-  }
 
   function start() {
     preview = doc.getElementById('preview');
     if (!preview) return;
-    width = column();
-    sizes.observe(preview);
+    const watch = (nodes) => { for (const n of nodes) if (isBlock(n)) sizes.observe(n); };
     watch(preview.children);
-    new MutationObserver((records) => {
+    new global.MutationObserver((records) => {
       for (const r of records) {
+        for (const n of r.removedNodes) if (n.nodeType === 1) sizes.unobserve(n);
         watch(r.addedNodes);
-        for (const n of r.removedNodes) if (n.nodeType === 1) { sizes.unobserve(n); queue.delete(n); }
       }
     }).observe(preview, { childList: true });
-    // A web font that arrives late changes every height.
-    if (doc.fonts && doc.fonts.addEventListener) {
-      doc.fonts.addEventListener('loadingdone', () => {
-        for (const el of preview.children) if (isBlock(el)) { done.delete(el); queue.add(el); }
-        later();
-      });
-    }
   }
 
-  /** Was the press `e` on the document's vertical scrollbar (or where an overlay one shows)? */
   function onScrollbar(e, sc) {
-    const page = sc === doc.scrollingElement || sc === doc.documentElement;
-    // a classic bar starts where the page's width ends; an overlay one is over its last pixels
-    if (page) return e.clientX >= Math.min(doc.documentElement.clientWidth, global.innerWidth - 16);
-    if (e.target !== sc) return false;
+    const root = sc === doc.scrollingElement || sc === doc.documentElement;
+    if (!root && e.target !== sc) return false;
     const r = sc.getBoundingClientRect();
-    const bar = Math.max(16, sc.offsetWidth - sc.clientWidth - sc.clientLeft * 2);
-    return e.clientX >= r.right - bar;
+    const edge = root ? global.innerWidth : r.right - sc.clientLeft;
+    const gutter = root ? global.innerWidth - doc.documentElement.clientWidth : sc.offsetWidth - sc.clientWidth - 2 * sc.clientLeft;
+    // With an overlay scrollbar there may be no gutter; the event still has
+    // to target the pane rather than a paper element.
+    if (!gutter && root && e.target !== sc && e.target !== doc.body) return false;
+    return e.clientX >= edge - (gutter || 16) && e.clientX <= edge;
   }
 
-  /**
-   * While the scrollbar is dragged, hold the document at its length: a block drawn for the
-   * first time before it was measured would otherwise change it under the thumb. What grows
-   * past the end is clipped until the release (styles.css, #preview.tg-frozen).
-   */
+  function cancelEnd() {
+    if (endFrame) global.cancelAnimationFrame(endFrame);
+    endFrame = 0;
+  }
+
+  function stayAtEnd(sc) {
+    const started = global.performance.now();
+    let lastMax = -1, quiet = 0;
+    const follow = () => {
+      endFrame = 0;
+      const max = sc.scrollHeight - sc.clientHeight;
+      if (gap(sc) > END_TOLERANCE) sc.scrollTop = max;
+      quiet = max === lastMax && gap(sc) <= END_TOLERANCE ? quiet + 1 : 0;
+      lastMax = max;
+      if (quiet < END_QUIET_FRAMES && global.performance.now() - started < END_MAX_MS) {
+        endFrame = global.requestAnimationFrame(follow);
+      }
+    };
+    follow();
+  }
+
   function freeze(e) {
-    if (!preview || frozen || !queue.size && !settling.size) return;
+    cancelEnd();
+    if (!preview || held || e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
     const sc = scroller();
-    if (!onScrollbar(e, sc)) return;
+    if (!onScrollbar(e, sc) || sc.scrollHeight <= sc.clientHeight) return;
     preview.style.setProperty('--tg-frozen-h', preview.getBoundingClientRect().height + 'px');
     preview.classList.add('tg-frozen');
-    frozen = true;
+    sc.classList.add('tg-scrollbar-held');
+    held = { sc, start: sc.scrollTop };
   }
-  function thaw() {
-    if (!frozen) return;
-    frozen = false;
+
+  function thaw(atRelease) {
+    if (!held) return;
+    const { sc, start } = held;
+    // A click that didn't move the pane should not initiate a bottom seek.
+    const end = atRelease && sc.scrollTop !== start && gap(sc) <= END_TOLERANCE;
+    held = null;
     preview.classList.remove('tg-frozen');
+    sc.classList.remove('tg-scrollbar-held');
     preview.style.removeProperty('--tg-frozen-h');
+    // Near the end, newly visible text and figures can still change the height
+    // in the next few frames. Stop at once if the reader starts another action.
+    if (end) stayAtEnd(sc);
   }
 
-  // A held button may be a scrollbar being dragged: nothing is measured meanwhile. In case
-  // a browser does not send the release after a scrollbar drag, a move with no button
-  // held counts as one too. (Not scrollend: that comes whenever a held thumb stops moving.)
-  global.addEventListener('pointerdown', (e) => { down++; freeze(e); }, true);
-  const up = () => { if (!down) return; down = 0; thaw(); if (queue.size) later(); };
-  global.addEventListener('pointerup', up, true);
-  global.addEventListener('pointercancel', up, true);
-  global.addEventListener('mousemove', (e) => { if (!e.buttons) up(); }, true);
-  global.addEventListener('blur', up);
+  global.addEventListener('pointerdown', freeze, true);
+  global.addEventListener('pointerup', () => thaw(true), true);
+  global.addEventListener('pointercancel', () => thaw(false), true);
+  // Some browsers consume the native scrollbar's pointerup. The next move
+  // with no button held is also evidence that the drag has ended.
+  global.addEventListener('mousemove', (e) => { if (!e.buttons) thaw(true); }, true);
+  for (const event of ['wheel', 'touchstart', 'keydown']) {
+    global.addEventListener(event, cancelEnd, { capture: true, passive: true });
+  }
+  global.addEventListener('blur', () => { cancelEnd(); thaw(false); });
 
-  global.TeXglassBlockHeights = {
-    /** Measure every block again (testing, or after a change this file cannot see). */
-    refresh() { if (!preview) return; for (const el of preview.children) if (isBlock(el)) { done.delete(el); queue.add(el); } later(); },
-    /** Blocks waiting to be measured, or being measured (blocks with diagrams). */
-    pending: () => queue.size + settling.size,
-  };
-  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start); else start();
+  global.TeXglassBlockHeights = true;
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start);
+  else start();
 })(typeof window !== 'undefined' ? window : globalThis);
