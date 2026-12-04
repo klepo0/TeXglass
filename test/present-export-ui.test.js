@@ -70,12 +70,16 @@ test('the whole-paper exports stay whole while reading a one-result pin set', { 
     };
     await page.locator('#more').tap();
     const group = page.getByRole('group', { name: 'Present & export' });
+    const formats = group.getByRole('menuitem', { name: 'Export as…' });
+    await formats.tap();
     const full = await download(group.getByRole('menuitem', { name: 'Full paper as EPUB' }));
     assert.match(epubText(full.bytes), /The selected example/);
     assert.match(epubText(full.bytes), /The separate example/);
     assert.doesNotMatch(epubText(full.bytes), /Important for revision/);
 
     await page.locator('#more').tap();
+    assert.equal(await formats.getAttribute('aria-expanded'), 'false');
+    await formats.tap();
     const html = await download(group.getByRole('menuitem', { name: 'Full paper as HTML', exact: true }));
     assert.match(html.bytes.toString(), /The selected example/);
     assert.match(html.bytes.toString(), /The separate example/);

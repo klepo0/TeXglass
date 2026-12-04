@@ -387,11 +387,11 @@ ${broken}
   }
 });
 
-test('Save, Export and Print sit in the "…" menu', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+test('the More menu scrolls on a short laptop screen and groups file formats under Export as', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
-    const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    const page = await browser.newPage({ viewport: { width: 1100, height: 405 } });
     await serve(page);
     await page.goto('http://texglass.test/index.html');
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
@@ -399,11 +399,27 @@ test('Save, Export and Print sit in the "…" menu', { skip: !chromium && 'Playw
 
     await page.click('#more');
     assert.equal(await page.getAttribute('#more', 'aria-expanded'), 'true');
-    for (const id of ['save', 'export', 'print']) assert.equal(await page.isVisible('#' + id), true, id + ' shows in the menu');
+    const menu = page.locator('#more-menu');
+    const bounds = await menu.boundingBox();
+    assert.ok(bounds.y + bounds.height <= 397, JSON.stringify(bounds));
+    for (const id of ['save', 'more-export-toggle', 'print']) assert.equal(await page.isVisible('#' + id), true, id + ' shows in the menu');
+    assert.equal(await page.isVisible('#export'), false, 'the format options start collapsed');
+    assert.ok(await menu.evaluate((el) => el.scrollHeight > el.clientHeight));
+    await page.mouse.move(bounds.x + 16, bounds.y + bounds.height / 2);
+    await page.mouse.wheel(0, 900);
+    await page.waitForFunction(() => {
+      const el = document.getElementById('more-menu');
+      return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+    });
+    const tour = await page.locator('#tour').boundingBox();
+    assert.ok(tour.y + tour.height < 405, JSON.stringify(tour));
+    assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), 0, 'scrolling stays inside More');
+    await page.setViewportSize({ width: 1100, height: 370 });
+    await page.waitForFunction(() => document.getElementById('more-menu').getBoundingClientRect().bottom <= 362);
 
     // Escape closes it and gives focus back; ArrowDown opens it on the first item.
     await page.keyboard.press('Escape');
-    // (focus is on the button after a click, so Escape from the menu needs focus inside it)
+    assert.equal(await page.isVisible('#more-menu'), false);
     await page.focus('#more');
     await page.keyboard.press('ArrowDown');
     // (the menu starts with Papers: OAI preprints, then Saved papers)
@@ -416,11 +432,24 @@ test('Save, Export and Print sit in the "…" menu', { skip: !chromium && 'Playw
 
     // A click outside closes it (below and right of the menu, which reaches about y=540).
     await page.click('#more');
-    await page.mouse.click(900, 700);
+    await page.mouse.click(1000, 300);
     assert.equal(await page.isVisible('#more-menu'), false);
 
-    // Choosing Export closes the menu and downloads the page.
+    // Keyboard navigation opens the format group and collapses it without closing More.
     await page.click('#more');
+    const exportToggle = page.locator('#more-export-toggle');
+    await exportToggle.focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await exportToggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'export');
+    assert.equal(await page.isVisible('#convert-tex'), false, 'Convert to .tex only applies to TeXmark');
+    assert.equal(await page.isVisible('#export-reader'), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'more-export-toggle');
+    assert.equal(await exportToggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.isVisible('#more-menu'), true);
+    await exportToggle.click();
+    assert.equal(await exportToggle.getAttribute('aria-expanded'), 'true');
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
     assert.match(download.suggestedFilename(), /\.html$/);
     assert.equal(await page.isVisible('#more-menu'), false);
