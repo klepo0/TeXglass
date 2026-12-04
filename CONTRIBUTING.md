@@ -143,10 +143,11 @@ verification to publish.
    Then delete the downloaded key file.
 
 Instead of a service account (if Google Cloud refuses to create a key, with
-`iam.disableServiceAccountKeyCreation`), an OAuth refresh token works:
+`iam.disableServiceAccountKeyCreation`, or the dashboard answers "Invalid
+service account email(s)"), an OAuth refresh token works:
 
-1. In the same project, **APIs & Services → OAuth consent screen**: user type
-   **External**, fill in the app name and your email, add yourself as a test
+1. In the same project, **APIs & Services → OAuth consent screen** (Google
+   Auth Platform): audience **External**, fill in the app name and your email, add yourself as a test
    user, then **Publish app** (Audience → Publish). While the app is in
    *Testing*, Google expires its refresh tokens after 7 days.
 2. **Credentials → Create credentials → OAuth client ID**, type **Web
@@ -160,7 +161,7 @@ Instead of a service account (if Google Cloud refuses to create a key, with
    tokens** and copy the refresh token.
 4. Add the secrets `CWS_PUBLISHER_ID`, `CWS_EXTENSION_ID`, `CWS_CLIENT_ID`,
    `CWS_CLIENT_SECRET` and `CWS_REFRESH_TOKEN`. When `CWS_SERVICE_ACCOUNT_KEY`
-   is set too, the workflow uses the service account.
+   is set too, the workflow uses the service account, so leave that one out.
 
 #### Firefox Add-ons
 
