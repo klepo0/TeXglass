@@ -1092,7 +1092,7 @@ can be bookmarked, saved offline, both or neither.
   tick and reads **Saved offline**; press it again to delete the offline copy.
   Saving offline does not bookmark the paper, and removing a bookmark keeps the
   offline copy.
-- **Your papers…** in the **…** menu lists both: your bookmarks and the papers
+- **My library…** in the **…** menu lists both: your bookmarks and the papers
   saved offline on this device. **All**, **Bookmarked** and **Offline here**
   switch between them, and the **Tags** row shows only the papers with the tag
   you press (press it again for all). Each paper shows its tags; **Add tags** or
@@ -1103,7 +1103,8 @@ can be bookmarked, saved offline, both or neither.
   or without a connection), else from arXiv or GitHub. A search box (titles and
   tags) appears once there are several.
 - The **Open** dialog lists your five most recently added or opened papers, with
-  **All your papers** for the rest.
+  **My library** for the full list. On phones, recent papers make way for
+  search results; clear the search to bring them back.
 - An arXiv paper you saved offline opens from its saved copy when you are
   offline or arXiv can't be reached, from Open, a `?arxiv=` link or a reload.
 - Signed in under **Sync notes with GitHub…**, your bookmarks and their tags
@@ -1128,7 +1129,7 @@ can be bookmarked, saved offline, both or neither.
 
 **The … menu**, in groups:
 
-- **Papers**: **OAI preprints…**, **Your papers…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
+- **Papers**: **OAI preprints…**, **My library…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
 - **Save**: save changes to the source (<kbd>Ctrl+S</kbd>) or convert a
   TeXmark file to ordinary LaTeX.
 - **Present & export**: open **Slide outlines…** or export the full paper
@@ -1440,7 +1441,7 @@ view you have on (**Read pinned items**, **What does this use?**).
 **Papers to read offline.** Before a trip, open each paper and tap **Save
 offline** at the top of the **…** menu (**Bookmark**, just above it, puts a
 paper on your synced list instead, with tags). The **Open** dialog (**Open** in the
-toolbar) lists the recent ones and **Your papers…** in the **…** menu lists
+toolbar) lists the recent ones and **My library…** in the **…** menu lists
 them all; **Offline here** shows only the ones that open with no connection,
 figures included (see [Bookmarks and saving papers for offline
 reading](#web-viewer)).

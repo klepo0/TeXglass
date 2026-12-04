@@ -1,7 +1,7 @@
 'use strict';
 // Bookmarks and offline copies in the web viewer (app.js + src/library.js):
 // "Save offline" keeps an arXiv paper with its figures on the device, it opens
-// from "Your papers…" and when arXiv can't be reached; "Bookmark" (separate)
+// from "My library…" and when arXiv can't be reached; "Bookmark" (separate)
 // puts it on a list, with tags, that follows the reader to another device
 // through the notes gist. arXiv and
 // api.github.com are played by fakes. Skipped where Playwright is not installed.
@@ -152,7 +152,7 @@ test('saving papers for offline reading, opening them offline, and the list on a
     assert.deepEqual(inGist.notes[0].anchor.tags, ['to read', 'heat']);
     assert.ok(!gistText().includes('Kept offline'), 'the paper itself stays on the device');
 
-    // Your papers…: one paper, bookmarked and offline, with its size and tags.
+    // My library…: one paper, bookmarked and offline, with its size and tags.
     await page.click('#more');
     await page.click('#library-open');
     await page.waitForSelector('#library-list .library-item');
@@ -283,7 +283,7 @@ test('the Open dialog lists at most 5 saved papers, the most recently saved or o
     await page.waitForFunction(() => document.querySelectorAll('#library-recent-list .library-recent-open').length === 5);
     const titles = await page.$$eval('#library-recent-list .library-recent-title', (els) => els.map((e) => e.textContent));
     assert.deepEqual(titles, ['Paper 2', 'Paper 7', 'Paper 6', 'Paper 5', 'Paper 4']);
-    assert.equal(await page.textContent('#arxiv-library'), 'All your papers (7)');
+    assert.equal(await page.textContent('#arxiv-library'), 'My library');
     // one opens from there
     await page.click('#library-recent-list .library-recent-open[data-key="tex:p5.tex"]');
     await page.waitForFunction(() => /Paper 5/.test(document.getElementById('preview').textContent));
@@ -292,7 +292,7 @@ test('the Open dialog lists at most 5 saved papers, the most recently saved or o
     // and now comes first
     await page.click('#open');
     await page.waitForFunction(() => document.querySelector('#library-recent-list .library-recent-open').dataset.key === 'tex:p5.tex');
-    // "All saved papers" opens the full list
+    // "My library" opens the full list
     await page.click('#arxiv-library');
     await page.waitForFunction(() => document.getElementById('library-dialog').open);
     await page.waitForFunction(() => document.querySelectorAll('#library-list .library-item').length === 7);
