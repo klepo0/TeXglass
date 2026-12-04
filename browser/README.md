@@ -1,8 +1,25 @@
 # TeXglass for arXiv
 
-A browser extension (Manifest V3) for Chrome, Edge and Firefox that opens
-arXiv papers in TeXglass (also from alphaXiv, HAL and ResearchGate), which
-renders their LaTeX source as a readable page: math, numbered theorems and equations, working references.
+**Open arXiv papers as readable, linked LaTeX.** See rendered math,
+numbered theorems and clickable references, or preview an Overleaf project
+beside its editor. The extension works with Firefox, Chrome and Edge.
+
+[Install for Firefox](https://addons.mozilla.org/en-US/firefox/addon/texglass/) ·
+[Chrome or Edge setup](#chrome-or-edge) ·
+[Take the short tour](https://klepo0.github.io/TeXglass/?tour)
+
+## Get started
+
+1. Open an arXiv abstract, PDF or HTML page and choose **View in TeXglass**,
+   or click the TeXglass toolbar button.
+2. Tap or hover over a theorem reference to preview it. Select
+   **What does this use?** by a theorem heading to follow its dependencies.
+3. To find a paper instead, click the extension toolbar button from another
+   site. In **Open**, enter a topic or title, or use **Sort & filter** for
+   author and publication year. Leave the main search box blank to search
+   by author alone. Open **My library** to get back to saved papers.
+
+## What the extension adds
 
 - **Toolbar button**: on an arXiv page (`arxiv.org/abs/…`, `/pdf/…` or
   `/html/…`) it opens that paper. Anywhere else it opens the viewer with its
@@ -119,7 +136,9 @@ The add-on is available for Firefox on desktop and Android.
 ### Chrome or Edge
 
 Download `texglass-arxiv-chrome-<version>.zip` from the
-[latest release](https://github.com/klepo0/TeXglass/releases/latest).
+[GitHub Releases](https://github.com/klepo0/TeXglass/releases). Choose the
+newest release titled **TeXglass for arXiv**; VS Code releases are listed
+there too.
 
 1. Unzip `texglass-arxiv-chrome-<version>.zip` to a folder you will keep (the
    browser loads it from there each time it starts).

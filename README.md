@@ -56,7 +56,7 @@
 | **[Web viewer](https://klepo0.github.io/TeXglass/)** | Open the link. Search arXiv, paste an arXiv or GitHub link (or type `gh owner/repo`), or open a `.tex` file, folder, `.zip` or `.tar.gz`. | Reading papers in any browser |
 | **[VS Code extension](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)** | `ext install klepo1.texglass`, open a `.tex` file, press **Ctrl+K V**. Also on [Open VSX](https://open-vsx.org/extension/klepo1/texglass). | Writing LaTeX with a live preview |
 | **[Home Screen app](docs/GUIDE.md#on-phones-and-tablets)** | On a phone or tablet, open the [web viewer](https://klepo0.github.io/TeXglass/), then Share → **Add to Home Screen** (iPhone, iPad) or **Install TeXglass as an app** in the **…** menu (Android). | Reading on the go, offline too |
-| **[arXiv browser extension](browser/README.md)** | **Firefox (desktop and Android):** [Install from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/). **Chrome and Edge:** download the Chrome zip from the [latest release](https://github.com/klepo0/TeXglass/releases/latest) and follow the [install steps](browser/README.md#chrome-or-edge). | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
+| **[arXiv browser extension](browser/README.md)** | **Firefox (desktop and Android):** [Install from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/). **Chrome and Edge:** follow the [browser release install steps](https://github.com/klepo0/TeXglass/blob/main/browser/README.md#chrome-or-edge). | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
 | **[npm package](https://www.npmjs.com/package/texglass)** | Run `npx texglass paper.tex -o paper.html` to create a standalone HTML page, or `npm install texglass` to use the library. | Command-line conversion and JavaScript projects |
 
 ### Find a paper
@@ -69,6 +69,28 @@
   `Terence Tao`, and choose **Apply filters**. Leave the main search box blank
   for an author-only search, or add a topic to narrow it down. The same panel
   lets you set a publication-year range and sort the full result list.
+
+### Use the npm package
+
+With Node.js 18 or later, convert a local LaTeX file without installing TeX:
+
+```sh
+npx texglass paper.tex -o paper.html
+npx texglass paper.tex --reader -o paper-reader.html
+npx texglass paper.tex --epub -o paper.epub
+```
+
+Open the HTML in your browser. The default HTML includes the math fonts;
+keep referenced figure files at their relative paths when sharing it.
+`--reader` adds reference previews, Contents, Map and Notation.
+Run `npx texglass --help` for all options.
+
+For JavaScript projects, `npm install texglass` exposes
+`require('texglass').render(source, options)`. It returns an HTML fragment
+plus the document title, labels and table of contents. Supply a
+`renderMath(tex, displayMode, macros)` callback (for example, using KaTeX)
+in Node.js. See the [command-line guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#command-line)
+for export details.
 
 ## Try it on real papers
 

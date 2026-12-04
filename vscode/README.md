@@ -1,28 +1,24 @@
 # TeXglass Preview for VS Code
 
-**Read LaTeX like a paper, not like code.** A live preview of your `.tex`
-file beside the editor, the way VS Code previews Markdown: math rendered with
-[KaTeX](https://katex.org), theorems, equations and sections numbered the way
-LaTeX numbers them, and every `\ref`, `\eqref` and `\cref` a link you can
-hover. It updates as you type, without saving, and needs no TeX installation.
-
-Then the part a PDF can't do: **What does this use?** lights up everything a
-theorem rests on, a **dependency map** shows how the results fit together,
-**notation on hover** tells you where a symbol was defined, and **citation
-previews** show the cited paper's abstract. Highlight and write notes in the
-margin without touching your `.tex` file.
-
-![The TeXglass preview beside a .tex file: numbered theorems and equations, scrolled to the same place as the editor](https://raw.githubusercontent.com/klepo0/TeXglass/main/docs/images/vscode-dark.png)
+**Preview LaTeX as you type.** TeXglass shows rendered math, numbered
+theorems and equations, and clickable references beside your editor. The
+built-in preview doesn't need a TeX installation.
 
 ## Get started
 
-1. Install the extension (search for **TeXglass** in the Extensions view, or
-   `ext install klepo1.texglass`).
-2. Open a `.tex` file and press **Ctrl+K V** (Cmd+K V on a Mac), or click the
-   preview icon in the editor's title bar.
+1. Install **TeXglass Preview** from the Extensions view, or run
+   `ext install klepo1.texglass` in Quick Open.
+2. Open a `.tex` file and press **Ctrl+K V** (**Cmd+K V** on a Mac), or click
+   the preview icon in the editor title bar.
+3. Hover a reference to peek at its theorem. Select **What does this use?**
+   beside a theorem heading to see the results it depends on, or open
+   **Map** to see how the paper fits together.
 
-The [full guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#vs-code-extension)
-lists every feature, command, setting and shortcut.
+![The live TeXglass preview beside a .tex file, scrolled to the same place as the editor](https://raw.githubusercontent.com/klepo0/TeXglass/main/docs/images/vscode-dark.png)
+
+No `.tex` file handy? [Take the short tour in your browser](https://klepo0.github.io/TeXglass/?tour).
+The [VS Code guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#vs-code-extension)
+lists all commands, settings and shortcuts.
 
 ## Writing with the preview
 
