@@ -26,7 +26,7 @@
 
 <p align="center">
   <a href="https://klepo0.github.io/TeXglass/?gh=https://github.com/jimjamzola/RH-Alpoge-Reconstruction/blob/main/manuscript/main.tex"><b>▶ Try it now</b></a>: <i>The Alpöge Proof of the Riemann Hypothesis</i> by Jimmie Adriazola, a 287-page reconstruction of the proof by Levent Alpöge and Claude, opened from GitHub in the web viewer, or <a href="https://klepo0.github.io/TeXglass/?gh=https://github.com/jimjamzola/RH-Alpoge-Reconstruction/blob/main/manuscript/main.tex&amp;view=1eyJtIjoicCIsInAiOltbImxhYmVsOnJlbTpzdGVwYW5vdiIsInVzZXMiXV19">a slice of the paper</a>, whatever matters most, in a chosen style, and share your slice with others, or print or export it as a handout.<br>
-  <b>More long papers:</b> <a href="https://klepo0.github.io/TeXglass/?arxiv=math%2F0605667"><i>Notes on Perelman’s Papers</i></a> (216 pages) and <a href="https://klepo0.github.io/TeXglass/?arxiv=math%2F0607607"><i>Ricci Flow and the Poincaré Conjecture</i></a> (493 pages).<br>
+  <b>More long papers:</b> <a href="https://klepo0.github.io/TeXglass/?arxiv=math%2F0605667"><i>Notes on Perelman’s Papers</i></a> by Bruce Kleiner and John Lott (216 pages) and <a href="https://klepo0.github.io/TeXglass/?arxiv=math%2F0607607"><i>Ricci Flow and the Poincaré Conjecture</i></a> by John W. Morgan and Gang Tian (493 pages).<br>
   <a href="https://klepo0.github.io/TeXglass/?tour"><b>▶ Take the tour</b></a>: a short paper with notes on what to try, from hover previews to the dependency map.
 </p>
 

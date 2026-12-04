@@ -7,8 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-let chromium = null;
-try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
+let chromium, webkit;
+try { ({ chromium, webkit } = require('playwright')); } catch (e) { /* not installed */ }
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
@@ -76,3 +76,117 @@ test('typing words in the arXiv dialog searches, and a result opens the paper', 
     await browser.close();
   }
 });
+
+for (const [name, engine] of [['Chromium', chromium], ['WebKit', webkit]]) {
+  test(name + ': phone search results stay tappable with five recent papers and a short visual viewport',
+    { skip: !engine && 'Playwright is not installed' }, async (t) => {
+    let browser;
+    try { browser = await engine.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+      const errors = [], requests = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      // A phone keyboard reduces the visual viewport, not necessarily the
+      // layout viewport. Keep width and layout height while emulating that.
+      await page.addInitScript(() => {
+        const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0 });
+        Object.defineProperty(window, 'visualViewport', { value: viewport });
+        window.shrinkForKeyboard = () => {
+          Object.assign(viewport, { height: 358, offsetTop: 42 });
+          viewport.dispatchEvent(new Event('resize'));
+        };
+      });
+      await page.route('http://texglass.test/**', (route) => {
+        const file = path.join(ROOT, new URL(route.request().url()).pathname.slice(1) || 'index.html');
+        if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({ status: 404, body: '' });
+        return route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] || 'application/octet-stream' });
+      });
+      await page.route(/api\.(openalex|semanticscholar)\.org/, (route) => route.fulfill({ status: 503, body: '' }));
+      let letLateReplyGo;
+      const lateReply = new Promise((resolve) => { letLateReplyGo = resolve; });
+      await page.route('https://api.datacite.org/**', async (route) => {
+        const url = new URL(route.request().url());
+        const batch = Number(url.searchParams.get('page[number]')) || 1;
+        requests.push(batch);
+        if (url.searchParams.get('query') === 'late reply') await lateReply;
+        const records = Array.from({ length: batch === 1 ? 25 : 5 }, (_, i) => {
+          const n = (batch - 1) * 25 + i + 1;
+          const id = '2401.' + String(n).padStart(5, '0');
+          return {
+            id: '10.48550/arxiv.' + id,
+            attributes: {
+              doi: '10.48550/arxiv.' + id,
+              identifiers: [{ identifier: id, identifierType: 'arXiv' }],
+              titles: [{ title: 'Matching paper ' + n }],
+              creators: [{ name: 'Lovelace, Ada' }],
+              publicationYear: 2024,
+              descriptions: [{ description: 'A readable abstract about $L^2$ estimates. '.repeat(4), descriptionType: 'Abstract' }],
+            },
+          };
+        });
+        await route.fulfill({ json: { meta: { total: 30 }, data: records }, headers: { 'access-control-allow-origin': '*' } });
+      });
+      await page.route('https://arxiv.org/src/**', (route) => route.fulfill({
+        headers: { 'access-control-allow-origin': '*' }, contentType: 'application/gzip',
+        body: zlib.gzipSync(Buffer.from('\\documentclass{article}\\begin{document}\\section{Opened from the phone results}Hello.\\end{document}')),
+      }));
+      await page.goto('http://texglass.test/index.html');
+      await page.locator('#preview h2').first().waitFor();
+      await page.evaluate(async () => {
+        const db = await TeXglassLibrary.open();
+        for (let i = 1; i <= 5; i++) {
+          await db.put({ key: 'tex:recent' + i + '.tex', title: 'Recent paper ' + i, name: 'recent' + i + '.tex',
+            source: '\\section{Saved}', images: {}, saved: new Date(Date.UTC(2026, 10, i)).toISOString() });
+        }
+      });
+      await page.locator('#open').tap();
+      const input = page.locator('#arxiv-input');
+      const recents = page.locator('#library-recent');
+      const results = page.locator('#arxiv-results');
+      const body = page.locator('#arxiv-content');
+      const search = page.getByRole('button', { name: 'Search', exact: true });
+      const recentItems = recents.locator('.library-recent-open');
+      await recentItems.last().waitFor();
+      assert.equal(await recentItems.count(), 5);
+      await page.evaluate(() => window.shrinkForKeyboard());
+      await input.fill('path signatures');
+      await search.tap();
+      await results.locator('.preprint-open').first().waitFor();
+      assert.equal(await recents.isVisible(), false, 'the phone prioritizes results instead of overlapping them with recents');
+      const bounds = await page.locator('#arxiv-dialog').boundingBox();
+      assert.ok(bounds.y >= 42 && bounds.y + bounds.height <= 400, JSON.stringify(bounds));
+      const sizes = await body.evaluate((el) => [el.clientHeight, el.scrollHeight, ...['arxiv-dialog','arxiv-form','arxiv-input','arxiv-message','arxiv-results','arxiv-go'].map((id) => [id,document.getElementById(id).getBoundingClientRect().height,document.getElementById(id).getBoundingClientRect().top])]);
+      assert.ok(sizes[0] >= 80 && sizes[1] > sizes[0], JSON.stringify(sizes));
+      assert.ok(await search.isVisible());
+      const myLibrary = page.getByRole('button', { name: 'My library', exact: true });
+      assert.ok(await myLibrary.isVisible());
+      await results.getByRole('button', { name: 'Show more' }).tap();
+      await results.getByText('Matching paper 30', { exact: true }).waitFor({ state: 'attached' });
+      assert.deepEqual(requests, [1, 2]);
+      assert.ok(await body.evaluate((el) => el.scrollTop > 0), 'paginating does not reset the scroll position');
+      await input.fill('');
+      await recentItems.first().waitFor();
+      assert.equal(await results.isVisible(), false);
+      // Clearing while a search is pending must not let the old response cover recents.
+      await input.fill('late reply');
+      const lateRequest = page.waitForRequest((r) => r.url().includes('query=late%20reply'));
+      await search.tap();
+      await lateRequest;
+      await input.fill('');
+      const lateResponse = page.waitForResponse((r) => r.url().includes('query=late%20reply'));
+      letLateReplyGo();
+      await (await lateResponse).finished();
+      assert.ok(await recents.isVisible());
+      assert.equal(await results.isVisible(), false);
+      await myLibrary.tap();
+      await page.getByRole('dialog', { name: 'My library', exact: true }).waitFor();
+      await page.locator('#library-close').tap();
+      await page.locator('#open').tap();
+      await input.fill('path signatures');
+      await search.tap();
+      await results.locator('.preprint-open').last().tap();
+      await page.locator('#preview').getByRole('heading', { name: /Opened from the phone results/ }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+  });
+}

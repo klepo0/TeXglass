@@ -310,11 +310,32 @@ body {
   cursor: grab;
 }
 .gh-link { font-size: 13px; color: var(--accent); white-space: nowrap; }
-/* arXiv search results in the arXiv dialog */
-.arxiv-dialog.has-results { width: min(760px, calc(100vw - 32px)); }
-.arxiv-dialog.has-results[open] { display: flex; flex-direction: column; max-height: calc(100vh - 64px); }
-.arxiv-dialog.has-results form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.arxiv-dialog .arxiv-results { padding: 0; margin: 4px 0 12px; max-height: 60vh; }
+/* Give Open one scrolling body, not competing flex items for results and
+   recents. Keep the search box and actions outside that scrolling area. */
+#arxiv-dialog[open] { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+#arxiv-dialog.has-results { width: min(760px, calc(100vw - 32px)); }
+#arxiv-form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#arxiv-form > :not(.arxiv-content) { flex: none; }
+.arxiv-open-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+.arxiv-open-head h2 { margin: 0; }
+.arxiv-open-head .link-button { flex: none; font-size: 13px; }
+.arxiv-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+#arxiv-dialog .arxiv-results { padding: 0; margin: 4px 0 12px; overflow: visible; }
+#arxiv-dialog .arxiv-actions { margin-top: 8px; }
+.arxiv-label-short { display: none; }
+@media (max-width: 760px) {
+  #arxiv-dialog[open] {
+    inset: calc(var(--tg-open-top, 0px) + 12px) 0 auto;
+    margin: 0 auto;
+    padding: 12px 14px;
+    max-height: calc(var(--tg-open-height, 100dvh) - 24px);
+  }
+  #arxiv-dialog input { font-size: 16px; } /* don't zoom the form when iOS focuses it */
+  #arxiv-dialog.has-results :is(.arxiv-open-tools, .arxiv-label-full) { display: none; }
+  #arxiv-dialog.has-results .arxiv-label-short { display: inline; }
+  .arxiv-open-head { margin-bottom: 6px; }
+  .arxiv-open-head .link-button, #arxiv-dialog .arxiv-actions button { min-height: 40px; }
+}
 .arxiv-results .preprint { margin: 0; border-top: 1px solid var(--rule); border-radius: 0; padding: 8px; }
 .arxiv-results .preprint:first-child { border-top: 0; }
 .arxiv-result-meta { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }

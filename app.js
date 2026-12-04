@@ -2597,7 +2597,7 @@
   // "Save offline" keeps the open paper whole on this device (IndexedDB): source,
   // figures and where it came from; it opens with no connection, and an arXiv
   // paper asked for offline (or when arXiv can't be reached) opens from that copy.
-  // "Your papers…" lists both; a paper can be bookmarked, saved offline, or both.
+  // "My library…" lists both; a paper can be bookmarked, saved offline, or both.
   const Library = window.TeXglassLibrary;
   const LIBRARY_LIST = 'texglass:library';
   const BOOKMARKS_MIGRATED = 'texglass:bookmarks-migrated';
@@ -2955,7 +2955,7 @@
     return notesSyncing;
   }
 
-  // The "Your papers" dialog: bookmarks and offline copies.
+  // The "My library" dialog: bookmarks and offline copies.
   const libraryDialog = $('library-dialog');
   let libraryFilter = '';
   let libraryKind = 'all'; // all | bookmarks | offline
@@ -3026,7 +3026,6 @@
       li.appendChild(b);
       ol.appendChild(li);
     }
-    $('arxiv-library').textContent = rows.length > recent.length ? `All your papers (${rows.length})` : 'All your papers';
     box.hidden = !rows.length;
   }
 
@@ -3241,6 +3240,7 @@
     });
     window.addEventListener('resize', () => { if (!bookmarkPop.hidden) placeBookmarkPop(); });
     $('library-open').addEventListener('click', () => { setMenu(false); showLibrary(); });
+    $('arxiv-library').hidden = false;
     $('arxiv-library').addEventListener('click', showLibrary);
     $('library-close').addEventListener('click', () => libraryDialog.close());
     libraryDialog.addEventListener('click', (e) => { if (e.target === libraryDialog) libraryDialog.close(); });
@@ -4417,6 +4417,7 @@
   const arxivOriginalPdf = $('arxiv-original-pdf');
   const arxivGo = $('arxiv-go');
   const arxivResults = $('arxiv-results');
+  const arxivContent = $('arxiv-content');
   let arxivBusy = false;
   let ghBusy = false; // opening from GitHub, in the same dialog
 
@@ -4660,12 +4661,27 @@
     });
   } else if ($('compare-open')) $('compare-open').hidden = true;
 
+  const openViewport = window.visualViewport;
+  function sizeOpenDialog() {
+    if (!openViewport) return;
+    arxivDialog.style.setProperty('--tg-open-height', openViewport.height + 'px');
+    arxivDialog.style.setProperty('--tg-open-top', Math.max(0, openViewport.offsetTop) + 'px');
+  }
+  arxivDialog.addEventListener('close', () => {
+    if (arxivDialog.open) return;
+    openViewport?.removeEventListener('resize', sizeOpenDialog);
+    openViewport?.removeEventListener('scroll', sizeOpenDialog);
+  });
+
   function openArxivDialog(value) {
     if (value != null) arxivInput.value = value;
     if (Library && NotesSync) renderRecentSaved();
     if (!arxivDialog.open) {
       if (arxivDialog.showModal) arxivDialog.showModal();
       else arxivDialog.setAttribute('open', '');
+      sizeOpenDialog();
+      openViewport?.addEventListener('resize', sizeOpenDialog);
+      openViewport?.addEventListener('scroll', sizeOpenDialog);
     }
     arxivInput.focus();
     arxivInput.select();
@@ -4747,6 +4763,7 @@
 
   function renderSearch() {
     const st = searchState;
+    const scroll = st.page > 1 ? arxivContent.scrollTop : 0;
     arxivResults.textContent = '';
     const frag = document.createDocumentFragment();
     for (const r of st.results) {
@@ -4785,12 +4802,13 @@
     }
     arxivResults.appendChild(frag);
     showResults(st.results.length > 0);
+    arxivContent.scrollTop = scroll;
   }
 
   async function searchArxiv(query, page) {
     const run = ++searchRun;
     page = page || 1;
-    if (page === 1) arxivResults.scrollTop = 0;
+    if (page === 1) arxivContent.scrollTop = 0;
     arxivSay(page === 1 ? 'Searching arXiv…' : 'Loading more…');
     arxivGo.disabled = true;
     try {
@@ -4803,7 +4821,7 @@
       renderSearch();
       const n = searchState.total;
       arxivSay(searchState.results.length
-        ? `${n.toLocaleString()} paper${n === 1 ? '' : 's'} on arXiv. Click one to open its LaTeX source.`
+        ? `${n.toLocaleString()} paper${n === 1 ? '' : 's'} on arXiv.`
         : 'No arXiv papers match that search.', !searchState.results.length);
     } catch (e) {
       if (run !== searchRun) return;
@@ -4823,7 +4841,7 @@
       arxivSay('Type what to look for after gh (or github), e.g. gh thesis template, or gh owner/repo to open one.', true);
       return;
     }
-    if (page === 1) arxivResults.scrollTop = 0;
+    if (page === 1) arxivContent.scrollTop = 0;
     arxivSay(page === 1 ? 'Searching GitHub…' : 'Loading more…');
     arxivGo.disabled = true;
     try {
@@ -4865,6 +4883,17 @@
   $('arxiv-cancel').addEventListener('click', () => arxivDialog.close());
   arxivInput.addEventListener('input', () => {
     setPdfLink(arxivOriginalPdf, null);
+    if (!arxivInput.value.trim()) {
+      searchRun++; // a response for the cleared query must not cover the recents again
+      searchState = null;
+      arxivResults.replaceChildren();
+      showResults(false);
+      arxivContent.scrollTop = 0;
+      if (!arxivBusy && !ghBusy) {
+        arxivSay('');
+        arxivGo.disabled = false;
+      }
+    }
     updateArxivButton();
   });
   $('arxiv-form').addEventListener('submit', (e) => {

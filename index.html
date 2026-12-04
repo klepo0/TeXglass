@@ -90,7 +90,7 @@
         <div id="more-compact" class="more-compact" hidden></div>
         <div class="more-head" role="presentation">Papers</div>
         <button id="preprints" type="button" role="menuitem" title="Browse OpenAI's mathematical preprints on GitHub and open one">OAI preprints…</button>
-        <button id="library-open" type="button" role="menuitem" title="Your bookmarked papers, with their tags, and the papers saved on this device for offline reading">Your papers…</button>
+        <button id="library-open" type="button" role="menuitem" title="Your bookmarked papers, with their tags, and the papers saved on this device for offline reading">My library…</button>
         <button id="compare-open" type="button" role="menuitem" title="Compare two versions of this paper (arXiv v1 and v2, or another .tex file): changed, new and removed theorems, proofs, equations and text are marked">Compare versions…</button>
         <div class="more-sep" role="separator"></div>
         <div class="more-head" role="presentation">Save</div>
@@ -190,19 +190,29 @@
 
   <dialog id="arxiv-dialog" class="arxiv-dialog" aria-labelledby="arxiv-title">
     <form id="arxiv-form" method="dialog">
-      <h2 id="arxiv-title">Open a document</h2>
-      <label for="arxiv-input">Search arXiv, or start with <code>gh</code> (or <code>github</code>) to search GitHub. Paste an arXiv id or a GitHub link, or type <code>gh owner/repo</code>, to open it.</label>
+      <div class="arxiv-open-head">
+        <h2 id="arxiv-title">Open a document</h2>
+        <button type="button" id="arxiv-library" class="link-button" aria-haspopup="dialog" aria-controls="library-dialog" hidden>My library</button>
+      </div>
+      <label for="arxiv-input">
+        <span class="arxiv-label-full">Search arXiv, or start with <code>gh</code> (or <code>github</code>) to search GitHub. Paste an arXiv id or a GitHub link, or type <code>gh owner/repo</code>, to open it.</span>
+        <span class="arxiv-label-short">Search arXiv or use <code>gh</code> for GitHub.</span>
+      </label>
       <input id="arxiv-input" type="search" autocomplete="off" spellcheck="false" placeholder="rough paths signature, gh thesis template, gh owner/repo, 2301.00001">
       <p id="arxiv-message" class="arxiv-message" role="status"></p>
-      <a id="arxiv-original-pdf" class="arxiv-original-pdf" target="_blank" rel="noopener" hidden>Open original PDF</a>
-      <ol id="arxiv-results" class="preprints-list arxiv-results" hidden></ol>
-      <p class="local-hint"><button type="button" id="arxiv-my-github" class="link-button" aria-haspopup="dialog" aria-controls="github-browser-dialog">Browse my GitHub repositories</button></p>
-      <div id="library-recent" class="library-recent" hidden>
-        <div class="library-recent-head"><span>Your papers</span><button type="button" id="arxiv-library" class="link-button">All your papers</button></div>
-        <ol id="library-recent-list" class="library-recent-list"></ol>
+      <div id="arxiv-content" class="arxiv-content">
+        <a id="arxiv-original-pdf" class="arxiv-original-pdf" target="_blank" rel="noopener" hidden>Open original PDF</a>
+        <ol id="arxiv-results" class="preprints-list arxiv-results" hidden></ol>
+        <div class="arxiv-open-tools">
+          <p class="local-hint"><button type="button" id="arxiv-my-github" class="link-button" aria-haspopup="dialog" aria-controls="github-browser-dialog">Browse my GitHub repositories</button></p>
+          <div id="library-recent" class="library-recent" hidden>
+            <div class="library-recent-head">Recently opened or saved</div>
+            <ol id="library-recent-list" class="library-recent-list"></ol>
+          </div>
+          <p class="local-hint">Or open a document on this computer: <button type="button" id="arxiv-local-file" class="link-button">a .tex file</button>, <button type="button" id="arxiv-local-folder" class="link-button">its folder</button>, or <button type="button" id="arxiv-local-archive" class="link-button">a .zip or .tar.gz</button> of it, with its <code>\input</code> files and figures.</p>
+          <p class="bookmarklet-hint">Drag <a id="bookmarklet" class="bookmarklet" href="#" title="Drag me to your bookmarks bar">Open in TeXglass</a> to your bookmarks bar. Click it on any GitHub page to open that file here.</p>
+        </div>
       </div>
-      <p class="local-hint">Or open a document on this computer: <button type="button" id="arxiv-local-file" class="link-button">a .tex file</button>, <button type="button" id="arxiv-local-folder" class="link-button">its folder</button>, or <button type="button" id="arxiv-local-archive" class="link-button">a .zip or .tar.gz</button> of it, with its <code>\input</code> files and figures.</p>
-      <p class="bookmarklet-hint">Drag <a id="bookmarklet" class="bookmarklet" href="#" title="Drag me to your bookmarks bar">Open in TeXglass</a> to your bookmarks bar. Click it on any GitHub page to open that file here.</p>
       <div class="arxiv-actions">
         <button type="button" id="arxiv-cancel">Cancel</button>
         <button type="submit" id="arxiv-go" class="primary">Search</button>
@@ -317,7 +327,7 @@
 
   <dialog id="library-dialog" class="arxiv-dialog preprints-dialog library-dialog" aria-labelledby="library-title">
     <div class="preprints-head">
-      <h2 id="library-title">Your papers</h2>
+      <h2 id="library-title">My library</h2>
       <button type="button" id="library-close" class="preprints-close" aria-label="Close">×</button>
     </div>
     <p class="library-intro">Your bookmarks with their tags, and the papers saved offline on this device. Use <strong>Bookmark</strong> and <strong>Save offline</strong> in the toolbar (on a phone, in the <strong>…</strong> menu).</p>
@@ -328,7 +338,7 @@
     </div>
     <div class="library-tagbar" id="library-tagbar" role="group" aria-label="Filter by tag" hidden></div>
     <div class="preprints-filters" id="library-filters" hidden>
-      <input id="library-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search your papers and tags" aria-label="Search your papers and tags">
+      <input id="library-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search library and tags" aria-label="Search library and tags">
     </div>
     <p id="library-message" class="arxiv-message" role="status"></p>
     <ol id="library-list" class="preprints-list library-list"></ol>
