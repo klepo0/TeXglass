@@ -95,8 +95,74 @@ The workflow raises the version in `browser/package.json`, runs the tests,
 builds the Chrome and Firefox zips, then pushes a `Browser extension: release
 X.Y.Z` commit to `main` with the `browser-vX.Y.Z` tag, creates the GitHub
 release *TeXglass for arXiv X.Y.Z* with both zips (not marked as the latest
-release, which stays the VS Code extension's) and sends the Firefox build to
-Firefox Add-ons (when its key is set).
+release, which stays the VS Code extension's) and sends the Chrome build to
+the Chrome Web Store and the Firefox build to Firefox Add-ons (each when its
+secrets are set).
+
+Fallback from a clone: change the version in `browser/package.json` in its own
+commit on `main`, then `git tag browser-vX.Y.Z && git push origin
+browser-vX.Y.Z`.
+
+#### Chrome Web Store
+
+Each release goes to the Chrome Web Store as a new version of the existing
+item, submitted for Google's review; it goes live when Google approves it
+(the workflow doesn't wait). `browser/chrome-web-store.js` does this with the
+Chrome Web Store API v2. The API can't create an item, so the first version
+is uploaded by hand in the Developer Dashboard; after that the workflow takes
+over. Without the secrets below the step is skipped. If a version is still in
+review when a release runs, the upload can be refused; wait for the review or
+cancel it in the dashboard, then re-run the workflow (a re-run whose version
+the store already has counts as done).
+
+Everything here is free: the Chrome Web Store API needs a Google Cloud
+project but no billing account. Your Google account needs 2-step
+verification to publish.
+
+1. **IDs.** In the [Developer Dashboard](https://chrome.google.com/webstore/devconsole),
+   open **Publisher → Settings** and copy the **Publisher ID**. Open the
+   extension's item, **Package** tab, and copy its 32-letter **item ID** (the
+   same ID is at the end of the store page's URL).
+2. **Google Cloud project.** At <https://console.cloud.google.com>, signed in
+   with a personal Google account (a university or company account may block
+   the key in step 3), create a project, say `texglass-release`. Do not add a
+   billing account. Open **APIs & Services → Library**, search for
+   **Chrome Web Store API** and press **Enable**.
+3. **Service account.** Open **IAM & Admin → Service accounts → Create service
+   account**, name it, say `chrome-web-store`, and finish without giving it any
+   roles. Open it, **Keys → Add key → Create new key → JSON**; a `.json` file
+   downloads. Copy the service account's email (`…@….iam.gserviceaccount.com`).
+4. **Let it publish.** Back in the Developer Dashboard, open **Account**, add
+   that email as the service account and save. (One per publisher.)
+5. **Secrets.** In the repository, **Settings → Secrets and variables →
+   Actions → New repository secret**, add:
+   - `CWS_PUBLISHER_ID`: the Publisher ID from step 1;
+   - `CWS_EXTENSION_ID`: the item ID from step 1;
+   - `CWS_SERVICE_ACCOUNT_KEY`: the whole contents of the `.json` key file.
+
+   Then delete the downloaded key file.
+
+Instead of a service account (if Google Cloud refuses to create a key, with
+`iam.disableServiceAccountKeyCreation`), an OAuth refresh token works:
+
+1. In the same project, **APIs & Services → OAuth consent screen**: user type
+   **External**, fill in the app name and your email, add yourself as a test
+   user, then **Publish app** (Audience → Publish). While the app is in
+   *Testing*, Google expires its refresh tokens after 7 days.
+2. **Credentials → Create credentials → OAuth client ID**, type **Web
+   application**, with `https://developers.google.com/oauthplayground` as an
+   authorized redirect URI. Copy the client ID and secret.
+3. In the [OAuth Playground](https://developers.google.com/oauthplayground),
+   open the gear, tick **Use your own OAuth credentials** and paste them; in
+   *Input your own scopes* enter `https://www.googleapis.com/auth/chromewebstore`,
+   press **Authorize APIs**, sign in with the account that owns the item (skip
+   past the "unverified app" warning), then **Exchange authorization code for
+   tokens** and copy the refresh token.
+4. Add the secrets `CWS_PUBLISHER_ID`, `CWS_EXTENSION_ID`, `CWS_CLIENT_ID`,
+   `CWS_CLIENT_SECRET` and `CWS_REFRESH_TOKEN`. When `CWS_SERVICE_ACCOUNT_KEY`
+   is set too, the workflow uses the service account.
+
+#### Firefox Add-ons
 
 Firefox Add-ons (addons.mozilla.org) gets each release as a new listed
 version of the add-on `texglass-arxiv@klepo0.github.io` (the ID in
@@ -110,10 +176,6 @@ secrets, and skips this step without them:
 2. In the repository, open **Settings → Secrets and variables → Actions → New
    repository secret** and add `AMO_JWT_ISSUER` (the "JWT issuer", like
    `user:12345:67`) and `AMO_JWT_SECRET` (the "JWT secret").
-
-Fallback from a clone: change the version in `browser/package.json` in its own
-commit on `main`, then `git tag browser-vX.Y.Z && git push origin
-browser-vX.Y.Z`.
 
 ### Pushing to protected `main`
 
