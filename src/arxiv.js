@@ -551,7 +551,7 @@
       results.push({
         id,
         title: ((a.titles || [])[0] || {}).title || id,
-        authors: (a.creators || []).map(dataCiteName).filter((n) => /[a-z]/i.test(n)),
+        authors: (a.creators || []).map(dataCiteName).filter((n) => /\p{L}/u.test(n)),
         year: a.publicationYear || null,
         abstract: abs ? String(abs.description || '').replace(/\s+/g, ' ').trim() : '',
       });
@@ -559,12 +559,43 @@
     return { total: (json.meta && json.meta.total) || results.length, results };
   }
 
+  // arXiv's DOI records often lack a Published date. Use DataCite's
+  // actual indexing date only with the explicit "Recently indexed" label.
+  const SEARCH_SORTS = { relevance: 'relevance', title: 'title', reverseTitle: '-title', indexed: '-created' };
+
+  // DataCite supports fielded search before pagination. Keep author input
+  // literal and allow both "Given Family" and DataCite's "Family, Given".
+  function searchCriteria(query, options) {
+    const opts = options || {};
+    const topic = String(query || '').trim();
+    const author = String(opts.author || '').trim();
+    const sort = Object.hasOwn(SEARCH_SORTS, opts.sort) ? opts.sort : 'relevance';
+    const year = (value) => /^\d{4}$/.test(String(value)) ? String(value) : '';
+    const from = year(opts.fromYear);
+    const to = year(opts.toYear);
+    const terms = topic ? [topic] : [];
+    if (author) {
+      const comma = author.indexOf(',');
+      const parts = author.split(/\s+/);
+      const alternate = comma >= 0
+        ? [author.slice(comma + 1).trim(), author.slice(0, comma).trim()].join(' ')
+        : parts.length > 1 ? parts.at(-1) + ', ' + parts.slice(0, -1).join(' ') : author;
+      const variants = [...new Set([author, alternate])].map((name) => '"' + name.replace(/[\\"]/g, '\\$&') + '"');
+      terms.push('creators.name:(' + variants.join(' OR ') + ')');
+    }
+    if (from || to) terms.push('publicationYear:[' + (from || '*') + ' TO ' + (to || '*') + ']');
+    if (topic && terms.length > 1) terms[0] = '(' + topic + ')';
+    return { topic, author, query: terms.join(' AND '), sort, refined: !!(author || from || to || sort !== 'relevance') };
+  }
+
   /** The request URLs for one page of a search, in the order they are tried. */
-  function searchUrls(query, page) {
-    const q = encodeURIComponent(String(query).trim());
+  function searchUrls(query, page, options) {
+    const c = searchCriteria(query, options);
+    const q = encodeURIComponent(c.topic);
+    const dataCiteQuery = encodeURIComponent(c.query);
     const p = Math.max(1, page | 0);
     return {
-      datacite: `https://api.datacite.org/dois?query=${q}&client-id=arxiv.content&sort=relevance` +
+      datacite: `https://api.datacite.org/dois?query=${dataCiteQuery}&client-id=arxiv.content&disable-facets=true&sort=${SEARCH_SORTS[c.sort]}` +
         `&page%5Bsize%5D=${SEARCH_PAGE}&page%5Bnumber%5D=${p}` +
         '&fields%5Bdois%5D=doi,titles,creators,publicationYear,descriptions,identifiers',
       openalex: `https://api.openalex.org/works?search=${q}&filter=locations.source.id:${OPENALEX_ARXIV}` +
@@ -585,9 +616,12 @@
     const opts = options || {};
     const doFetch = opts.fetch || fetch;
     const page = Math.max(1, opts.page | 0);
-    if (!String(query || '').trim()) return { total: 0, results: [], source: null, page, more: false };
-    const urls = searchUrls(query, page);
-    const sources = opts.source ? [opts.source] : ['datacite', 'openalex', 'semanticscholar'];
+    const criteria = searchCriteria(query, opts);
+    if (!criteria.topic && !criteria.author) return { total: 0, results: [], source: null, page, more: false };
+    const urls = searchUrls(query, page, opts);
+    // Don't silently drop a user's author/year filter or change the ordering
+    // when moving to another index. Default searches still have fallbacks.
+    const sources = criteria.refined ? ['datacite'] : opts.source ? [opts.source] : ['datacite', 'openalex', 'semanticscholar'];
     const names = { datacite: 'DataCite', openalex: 'OpenAlex', semanticscholar: 'Semantic Scholar' };
     const parse = { datacite: fromDataCite, openalex: fromOpenAlex, semanticscholar: fromSemanticScholar };
     let lastError = null;

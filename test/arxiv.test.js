@@ -150,7 +150,7 @@ test('search asks DataCite first for arXiv DOIs', async () => {
       doi: '10.48550/arxiv.2301.00001',
       identifiers: [{ identifier: '2301.00001', identifierType: 'arXiv' }],
       titles: [{ title: 'Rough paths' }],
-      creators: [{ name: 'Lyons, Terry', givenName: 'Terry', familyName: 'Lyons' }, { name: 'Gubinelli, Massimiliano' }, { name: ':' }, { name: 'NVIDIA' }],
+      creators: [{ name: 'Lyons, Terry', givenName: 'Terry', familyName: 'Lyons' }, { name: 'Gubinelli, Massimiliano' }, { name: ':' }, { name: 'NVIDIA' }, { name: '山田太郎' }],
       publicationYear: 2023,
       descriptions: [{ description: 'Other', descriptionType: 'Other' }, { description: 'We  study\n paths.', descriptionType: 'Abstract' }],
     } },
@@ -163,7 +163,7 @@ test('search asks DataCite first for arXiv DOIs', async () => {
   assert.match(f.calls[0], /client-id=arxiv\.content/);
   assert.match(f.calls[0], /sort=relevance/);
   assert.deepEqual(res.results.map((r) => r.id), ['2301.00001', 'math/0211159']);
-  assert.deepEqual(res.results[0].authors, ['Terry Lyons', 'Massimiliano Gubinelli', 'NVIDIA']);
+  assert.deepEqual(res.results[0].authors, ['Terry Lyons', 'Massimiliano Gubinelli', 'NVIDIA', '山田太郎']);
   assert.equal(res.results[0].abstract, 'We study paths.');
   assert.equal(res.results[0].year, 2023);
   assert.equal(res.more, false);
@@ -323,4 +323,24 @@ test('imageResolver uses a unique case-insensitive match only after exact matche
   assert.equal(resolve('legacy'), 'blob:eps');
   assert.equal(resolve('"legacy.epsf"'), 'blob:eps');
   assert.equal(resolve("legacy'.epsf"), 'blob:eps');
+});
+
+test('author and year filters are sent before pagination, with the requested sort', async () => {
+  const f = fakeFetch([['https://api.datacite.org/', { body: { meta: { total: 0 }, data: [] } }]]);
+  await A.search('Riemann hypothesis', { author: 'Terence Tao', fromYear: '2015', toYear: '2025', sort: 'title', page: 2, fetch: f });
+  const url = new URL(f.calls[0]);
+  assert.equal(f.calls.length, 1);
+  assert.equal(url.searchParams.get('query'),
+    '(Riemann hypothesis) AND creators.name:("Terence Tao" OR "Tao, Terence") AND publicationYear:[2015 TO 2025]');
+  assert.equal(url.searchParams.get('sort'), 'title');
+  assert.equal(url.searchParams.get('page[number]'), '2');
+});
+
+test('author-only search works in surname-first order; filtered requests do not silently broaden', async () => {
+  const f = fakeFetch([['https://api.datacite.org/', { status: 503, body: {} }], ['https://api.openalex.org/', { body: openAlexPage }]]);
+  await assert.rejects(A.search('', { author: 'Noether, Emmy', toYear: 2020, sort: 'indexed', fetch: f }), /DataCite/);
+  assert.equal(f.calls.length, 1);
+  const url = new URL(f.calls[0]);
+  assert.equal(url.searchParams.get('query'), 'creators.name:("Noether, Emmy" OR "Emmy Noether") AND publicationYear:[* TO 2020]');
+  assert.equal(url.searchParams.get('sort'), '-created');
 });

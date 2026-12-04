@@ -999,11 +999,15 @@ install; after the first visit it opens and renders offline.
 **Opening a document**
 
 - **Open** (the folder button, <kbd>Ctrl+K</kbd>) is one dialog for everything:
-  - type words, a title or an author to **search arXiv** (through
-    [DataCite](https://datacite.org), which holds every arXiv DOI, with
-    OpenAlex and Semantic Scholar as fallbacks, since arXiv's own search can't
-    be called from a web page), or paste an arXiv id or link; the source, the authors' own `.sty` files, the bibliography and
-    figures (including `.eps` and `.pdf`) come along;
+  - type a topic or title to **search arXiv** (put quotes around an exact
+    phrase, such as `"Riemann hypothesis"`). Open **Sort & filter** to sort the
+    full result list by relevance, title or when it was indexed, limit it by year, or
+    enter an **Author name** such as `Terence Tao`. Leave the main search box
+    blank to search by author alone. **Clear filters** restores the default
+    search. Refined searches use [DataCite](https://datacite.org); ordinary
+    searches can also fall back to OpenAlex and Semantic Scholar.
+  - paste an arXiv id or link to open the source, including the authors' own
+    `.sty` files, bibliography and figures (including `.eps` and `.pdf`);
   - type `gh` (or `github`) and words to **search GitHub** for repositories
     with LaTeX, or paste a link to a public file, folder or repository;
     `gh owner/repo` or `gh:owner/repo` opens that repository directly. For a folder or repository TeXglass finds the

@@ -195,13 +195,42 @@
         <button type="button" id="arxiv-library" class="link-button" aria-haspopup="dialog" aria-controls="library-dialog" hidden>My library</button>
       </div>
       <label for="arxiv-input">
-        <span class="arxiv-label-full">Search arXiv, or start with <code>gh</code> (or <code>github</code>) to search GitHub. Paste an arXiv id or a GitHub link, or type <code>gh owner/repo</code>, to open it.</span>
+        <span class="arxiv-label-full">Search arXiv by title or topic, or start with <code>gh</code> (or <code>github</code>) to search GitHub. Paste an arXiv id or a GitHub link, or type <code>gh owner/repo</code>, to open it.</span>
         <span class="arxiv-label-short">Search arXiv or use <code>gh</code> for GitHub.</span>
       </label>
-      <input id="arxiv-input" type="search" autocomplete="off" spellcheck="false" placeholder="rough paths signature, gh thesis template, gh owner/repo, 2301.00001">
+      <input id="arxiv-input" type="search" autocomplete="off" spellcheck="false" placeholder="e.g. Riemann hypothesis or 2301.00001">
       <p id="arxiv-message" class="arxiv-message" role="status"></p>
       <div id="arxiv-content" class="arxiv-content">
         <a id="arxiv-original-pdf" class="arxiv-original-pdf" target="_blank" rel="noopener" hidden>Open original PDF</a>
+        <details id="arxiv-filters" class="arxiv-filters">
+          <summary>Sort &amp; filter <span id="arxiv-filter-summary"></span></summary>
+          <div class="arxiv-filter-fields">
+            <label for="arxiv-author">Author name
+              <input id="arxiv-author" type="text" autocomplete="off" maxlength="150" placeholder="e.g. Terence Tao" aria-describedby="arxiv-author-tip">
+            </label>
+            <p id="arxiv-author-tip">Add a topic above, or leave it blank to search by author alone.</p>
+            <div class="arxiv-filter-row">
+              <label for="arxiv-sort">Sort by
+                <select id="arxiv-sort">
+                  <option value="relevance">Relevance</option>
+                  <option value="title">Title A–Z</option>
+                  <option value="reverseTitle">Title Z–A</option>
+                  <option value="indexed">Recently indexed</option>
+                </select>
+              </label>
+              <label for="arxiv-year-from">From year
+                <input id="arxiv-year-from" type="text" inputmode="numeric" maxlength="4" placeholder="Any">
+              </label>
+              <label for="arxiv-year-to">To year
+                <input id="arxiv-year-to" type="text" inputmode="numeric" maxlength="4" placeholder="Any">
+              </label>
+            </div>
+            <div class="arxiv-filter-actions">
+              <button type="button" id="arxiv-reset-filters" class="link-button">Clear filters</button>
+              <button type="button" id="arxiv-apply-filters">Apply filters</button>
+            </div>
+          </div>
+        </details>
         <ol id="arxiv-results" class="preprints-list arxiv-results" hidden></ol>
         <div class="arxiv-open-tools">
           <p class="local-hint"><button type="button" id="arxiv-my-github" class="link-button" aria-haspopup="dialog" aria-controls="github-browser-dialog">Browse my GitHub repositories</button></p>

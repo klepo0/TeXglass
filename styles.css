@@ -322,6 +322,27 @@ body {
 .arxiv-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 #arxiv-dialog .arxiv-results { padding: 0; margin: 4px 0 12px; overflow: visible; }
 #arxiv-dialog .arxiv-actions { margin-top: 8px; }
+.arxiv-filters { margin: 0 0 6px; border-bottom: 1px solid var(--rule); }
+.arxiv-filters summary { cursor: pointer; padding: 8px 2px; font-size: 13px; }
+#arxiv-filter-summary { color: var(--muted); overflow-wrap: anywhere; }
+.arxiv-filter-fields { padding: 4px 2px 8px; }
+.arxiv-filter-fields label { margin-bottom: 0; }
+.arxiv-filter-fields :is(input, select) { margin-top: 3px; }
+.arxiv-filter-fields p { color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
+.arxiv-filter-row { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 8px; }
+.arxiv-filter-row label { min-width: 0; }
+.arxiv-filter-row select {
+  width: 100%; min-width: 0; height: 35px;
+  border: 1px solid var(--rule); border-radius: 5px; background: var(--paper);
+  color: var(--ink); font: inherit; font-size: 16px; padding: 3px 4px;
+}
+.arxiv-filter-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 8px; }
+.arxiv-filter-actions button { min-height: 34px; }
+@media (max-width: 600px) {
+  .arxiv-filters summary { min-height: 40px; display: list-item; padding-block: 10px; }
+  .arxiv-filter-actions button { min-height: 40px; }
+}
+
 .arxiv-label-short { display: none; }
 @media (max-width: 760px) {
   #arxiv-dialog[open] {

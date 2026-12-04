@@ -78,13 +78,13 @@ test('typing words in the arXiv dialog searches, and a result opens the paper', 
 });
 
 for (const [name, engine] of [['Chromium', chromium], ['WebKit', webkit]]) {
-  test(name + ': phone search results stay tappable with five recent papers and a short visual viewport',
+  test(name + ': phone search and filters work with five recent papers and a short visual viewport',
     { skip: !engine && 'Playwright is not installed' }, async (t) => {
     let browser;
     try { browser = await engine.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
     try {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-      const errors = [], requests = [];
+      const errors = [], requests = [], criteria = [];
       page.on('pageerror', (e) => errors.push(e.message));
       // A phone keyboard reduces the visual viewport, not necessarily the
       // layout viewport. Keep width and layout height while emulating that.
@@ -108,6 +108,7 @@ for (const [name, engine] of [['Chromium', chromium], ['WebKit', webkit]]) {
         const url = new URL(route.request().url());
         const batch = Number(url.searchParams.get('page[number]')) || 1;
         requests.push(batch);
+        criteria.push([url.searchParams.get('query'), url.searchParams.get('sort'), batch]);
         if (url.searchParams.get('query') === 'late reply') await lateReply;
         const records = Array.from({ length: batch === 1 ? 25 : 5 }, (_, i) => {
           const n = (batch - 1) * 25 + i + 1;
@@ -182,8 +183,43 @@ for (const [name, engine] of [['Chromium', chromium], ['WebKit', webkit]]) {
       await page.getByRole('dialog', { name: 'My library', exact: true }).waitFor();
       await page.locator('#library-close').tap();
       await page.locator('#open').tap();
+      const summary = page.locator('#arxiv-filters summary');
+      const author = page.getByLabel('Author name');
+      const apply = page.getByRole('button', { name: 'Apply filters', exact: true });
+      await input.fill('Riemann hypothesis');
+      await summary.tap();
+      await author.fill('Ada Lovelace');
+      await page.getByLabel('From year').fill('2025');
+      await page.getByLabel('To year').fill('2023');
+      await apply.tap();
+      assert.match(await page.locator('#arxiv-message').textContent(), /From year must not be after/);
+      assert.equal(await page.locator('#arxiv-year-from').evaluate((e) => e === document.activeElement), true);
+      await page.getByLabel('From year').fill('2020');
+      await page.getByLabel('To year').fill('2025');
+      await page.getByLabel('Sort by').selectOption('title');
+      await apply.tap();
+      const filtered = '(Riemann hypothesis) AND creators.name:("Ada Lovelace" OR "Lovelace, Ada") AND publicationYear:[2020 TO 2025]';
+      await results.locator('.preprint-open').first().waitFor();
+      assert.deepEqual(criteria.at(-1), [filtered, 'title', 1]);
+      assert.match(await summary.textContent(), /Ada Lovelace.*2020.*2025.*Title A–Z/);
+      assert.equal(await author.isVisible(), false);
+      await results.getByRole('button', { name: 'Show more' }).tap();
+      await results.getByText('Matching paper 30', { exact: true }).waitFor({ state: 'attached' });
+      assert.deepEqual(criteria.at(-1), [filtered, 'title', 2]);
+
+      await input.fill('');
+      await summary.tap();
+      await apply.tap();
+      await results.locator('.preprint-open').first().waitFor();
+      assert.deepEqual(criteria.at(-1), ['creators.name:("Ada Lovelace" OR "Lovelace, Ada") AND publicationYear:[2020 TO 2025]', 'title', 1]);
+
+      await input.fill('gh latex');
+      assert.equal(await summary.isVisible(), false, 'arXiv-only controls do not appear for GitHub');
       await input.fill('path signatures');
-      await search.tap();
+      await summary.tap();
+      await page.getByRole('button', { name: 'Clear filters', exact: true }).tap();
+      await results.locator('.preprint-open').first().waitFor();
+      assert.deepEqual(criteria.at(-1), ['path signatures', 'relevance', 1]);
       await results.locator('.preprint-open').last().tap();
       await page.locator('#preview').getByRole('heading', { name: /Opened from the phone results/ }).waitFor();
       assert.deepEqual(errors, []);
