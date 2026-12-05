@@ -613,3 +613,33 @@ test('on a phone: sideways swipes do not move the paper or toolbar; a wide equat
     await browser.close();
   }
 });
+
+test('the mobile toolbar is opaque and clears the system safe area on phone and iPad', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    for (const name of ['iPhone 13', 'iPad Mini']) {
+      const { ctx, page, errors } = await open(browser, playwright.devices[name]);
+      const toolbar = page.locator('.toolbar');
+      const paint = () => toolbar.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return [s.backdropFilter, s.backgroundColor, parseFloat(s.paddingTop), parseFloat(s.paddingLeft), parseFloat(s.paddingRight)];
+      });
+      const normal = await paint();
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 34, left: 19, right: 21, bottom: 0 } });
+      const [filter, color, top, left, right] = await paint();
+      assert.deepEqual([top, left, right], [normal[2] + 34, normal[3] + 19, normal[4] + 21], name + ' adds safe-area space without losing its usual padding');
+      assert.equal(filter, 'none', name + ' has no toolbar blur layer');
+      assert.match(color, /^rgb\(/, name + ' uses an opaque surface');
+      const button = await page.locator('#more').boundingBox();
+      assert.ok(button.y >= 34 && button.x >= 19 && button.x + button.width <= await page.evaluate(() => innerWidth - 21));
+      await page.tap('#more');
+      assert.ok(await page.locator('#more-menu').isVisible(), 'More still opens below the toolbar');
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
