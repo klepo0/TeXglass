@@ -1499,6 +1499,13 @@ plainer there; try a short paper first.
 
 The web viewer adapts to a phone or a tablet. Nothing needs switching on.
 
+**Use the whole screen for reading.** Tap **… → Full-screen reading** to
+hide the toolbar and give the paper the available width and height. Tap
+**Exit full screen** to bring the toolbar back. This keeps your text size:
+pinching the paper still only zooms the text. On iPhone Safari, the browser
+bars can remain in a tab; open TeXglass from your Home Screen to read without
+them.
+
 **Install it like an app.** On an iPhone or iPad, open the site in Safari, tap
 Share, then **Add to Home Screen**. On Android, or in Chrome or Edge, choose
 **Install TeXglass as an app** in the **…** menu when it appears there. Opened

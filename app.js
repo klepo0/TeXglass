@@ -1957,6 +1957,55 @@
   // operators, as inline maths does (the stylesheet, .tg-reflow), instead of
   // scrolling sideways. Ones that cannot break (a matrix, an alignment) still scroll.
   const coarse = window.matchMedia('(pointer: coarse)');
+  // Screen fit and text zoom are independent. Use browser fullscreen when
+  // available; otherwise use the space the browser gives the reader.
+  const fitScreen = $('fit-screen'), fitExit = $('fit-screen-exit');
+  if (fitScreen && fitExit) {
+    const root = document.documentElement;
+    let fitting = false, native = false;
+    const updateFitAction = () => { fitScreen.hidden = !(narrow.matches || coarse.matches); };
+    narrow.addEventListener('change', updateFitAction);
+    coarse.addEventListener('change', updateFitAction);
+    updateFitAction();
+    function leaveFit(exitNative = true) {
+      if (!fitting) return;
+      const wasNative = native || document.fullscreenElement === root;
+      fitting = native = false;
+      document.body.classList.remove('tg-fit-screen');
+      fitExit.hidden = true;
+      moreBtn.focus({ preventScroll: true });
+      if (exitNative && wasNative && document.fullscreenElement === root) {
+        document.exitFullscreen?.()?.catch(() => {});
+      }
+    }
+    fitScreen.addEventListener('click', () => {
+      if (fitting) return;
+      setMenu(false);
+      if (narrow.matches && tocWanted) { tocWanted = false; showToc(); }
+      fitting = true;
+      document.body.classList.add('tg-fit-screen');
+      fitExit.hidden = false;
+      fitExit.focus({ preventScroll: true });
+      if (!inFrame && document.fullscreenEnabled && !document.fullscreenElement) {
+        root.requestFullscreen?.()?.catch(() => {}); // iPhone Safari uses the in-page mode
+      }
+    });
+    fitExit.addEventListener('click', () => leaveFit());
+    window.TeXglassTouch?.tap?.(fitScreen, fitExit);
+    document.addEventListener('fullscreenchange', () => {
+      if (!fitting) return;
+      if (document.fullscreenElement === root) native = true;
+      else if (native) leaveFit(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && fitting &&
+          !document.querySelector('dialog[open], .tg-sb-show:not([hidden])')) {
+        e.preventDefault();
+        leaveFit();
+      }
+    });
+  }
+
   function reflowMath() {
     const on = narrow.matches || coarse.matches; // a phone, or a tablet: scrolling a formula sideways is awkward there
     preview.querySelectorAll('.math-display').forEach((el) => {

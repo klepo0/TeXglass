@@ -71,7 +71,7 @@
   <script defer src="app.js"></script>
   <script defer src="src/stats.js"></script>
 </head>
-<body>
+<body class="tg-viewer">
   <header class="toolbar">
     <div class="brand">T<sub>e</sub>Xglass</div>
     <a id="support-bar" class="support-link" href="https://buymeacoffee.com/texglass" target="_blank" rel="noopener" title="TeXglass is free. If it helps you, you can buy its maker a coffee (Buy Me a Coffee)" aria-label="Support TeXglass (Buy Me a Coffee)"><span aria-hidden="true">☕</span><span class="tb-label">Support</span></a>
@@ -89,6 +89,7 @@
       <div id="more-menu" class="more-menu" role="menu" aria-labelledby="more" hidden>
         <!-- On a phone the toolbar keeps a few large buttons; the rest move up here (app.js, compact toolbar). -->
         <div id="more-compact" class="more-compact" hidden></div>
+        <button id="fit-screen" type="button" role="menuitem" title="Give the paper the full screen without changing its text size" hidden>Full-screen reading</button>
         <div class="more-head" role="presentation">Papers</div>
         <button id="preprints" type="button" role="menuitem" title="Browse OpenAI's mathematical preprints on GitHub and open one">OAI preprints…</button>
         <button id="library-open" type="button" role="menuitem" title="Your bookmarked papers, with their tags, and the papers saved on this device for offline reading">My library…</button>
@@ -161,6 +162,7 @@
       <span class="tb-label">Dark theme</span>
     </button>
   </header>
+  <button id="fit-screen-exit" type="button" hidden>Exit full screen</button>
   <div id="folder-hint" class="folder-hint" role="status" hidden>
     <span id="folder-hint-text"></span>
     <button id="folder-hint-open" type="button" class="primary"></button>

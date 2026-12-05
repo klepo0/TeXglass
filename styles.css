@@ -172,6 +172,40 @@ body {
   flex-direction: column;
 }
 
+/* Match the space currently available above the phone's browser controls.
+   Scope to the web viewer; exported papers and editor previews share this CSS. */
+@media screen {
+  body.tg-viewer { height: 100%; height: 100dvh; }
+  body.tg-fit-screen > :is(.toolbar, .folder-hint, .text-resizer),
+  body.tg-fit-screen :is(.toc-pane, .side-resizer),
+  body.tg-fit-screen.toc-open .panes::after { display: none !important; }
+  body.tg-fit-screen #preview {
+    box-sizing: border-box;
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+  body.tg-fit-screen #preview,
+  body.tg-fit-screen #preview.tg-with-margin,
+  body.tg-fit-screen #preview.tg-with-margin.tg-margin-collapsed { max-width: none; }
+  #fit-screen-exit {
+    position: fixed;
+    z-index: 20;
+    left: max(10px, env(safe-area-inset-left));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    min-height: 44px;
+    padding: 6px 12px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 14px system-ui, sans-serif;
+    cursor: pointer;
+  }
+  #fit-screen-exit[hidden] { display: none; }
+}
+
 /* --- toolbar ------------------------------------------------------------- */
 
 .toolbar {
@@ -487,7 +521,7 @@ img.graphic { max-width: 100%; height: auto; }
 .folder-hint button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; white-space: nowrap; }
 .folder-hint button[hidden] { display: none; }
 .folder-hint .folder-hint-close { background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; }
-@media print { .folder-hint { display: none !important; } }
+@media print { .folder-hint, #fit-screen-exit { display: none !important; } }
 
 /* Browse OpenAI's math preprints */
 .preprints-dialog {
@@ -3182,6 +3216,8 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 
   /* the text takes the whole width: a little room left for the margin's button */
   #preview { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  body.tg-viewer #preview,
+  body.tg-viewer #preview.tg-with-margin:is(.tg-margin-collapsed, .tg-margin-overlay) { max-width: none; }
   #preview.tg-with-margin.tg-margin-overlay { max-width: calc(760px * var(--zoom, 1)); padding-right: max(30px, env(safe-area-inset-right)); }
   :root[data-look="notes"] #preview.document.tg-with-margin.tg-margin-overlay { padding-right: 34px; }
   .tg-margin-toggle { min-width: 24px; height: 26px; border-radius: 13px; }

@@ -553,3 +553,51 @@ test('first visit and pinch zoom also work in WebKit with the iPhone layout', { 
   try { browser = await playwright.webkit.launch(); } catch (e) { t.skip('no WebKit: ' + e.message.split('\n')[0]); return; }
   try { await verifyPhoneZoom(browser); } finally { await browser.close(); }
 });
+
+test('full-screen reading fills the phone without changing the separate text zoom', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { page, errors } = await open(browser, playwright.devices['iPhone 13']);
+    // iPhone Safari does not offer document fullscreen. Exercise that fallback
+    // even in Chromium, where Fullscreen API support depends on the environment.
+    await page.evaluate(() => Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false }));
+    await page.tap('#more');
+    await page.tap('#zoom-out');
+    await page.tap('#zoom-out');
+    await page.tap('#zoom-out');
+    await page.tap('#zoom-out');
+    await page.tap('#zoom-out');
+    assert.equal(await page.locator('#zoom-level').textContent(), '50%');
+    const pane = page.locator('#preview-pane');
+    const before = await pane.boundingBox();
+    assert.equal(await page.evaluate(() => document.querySelector('#preview').offsetWidth), 390,
+      'even small text fills the phone instead of leaving desktop-width gutters');
+    await page.tap('#fit-screen');
+    await page.locator('#fit-screen-exit').waitFor();
+    const full = await pane.boundingBox();
+    assert.ok(full.height >= before.height + 44, 'the paper gets the toolbar space');
+    const dimensions = await page.evaluate(() => ({
+      viewport: [innerWidth, innerHeight],
+      extent: [document.body.offsetWidth, document.body.offsetHeight],
+      pane: document.querySelector('#preview-pane').getBoundingClientRect().bottom,
+      size: localStorage.getItem('texglass:zoom'),
+    }));
+    assert.deepEqual(dimensions.extent, dimensions.viewport);
+    assert.equal(dimensions.pane, dimensions.viewport[1]);
+    assert.equal(dimensions.size, '0.5');
+    assert.equal(await page.locator('.toolbar').isHidden(), true);
+    await page.setViewportSize({ width: 844, height: 390 });
+    assert.equal(await page.evaluate(() => document.querySelector('#preview').offsetWidth), 844,
+      'rotating in full-screen reading fits the new width');
+    assert.equal(await page.locator('#fit-screen-exit').isVisible(), true);
+    await page.tap('#fit-screen-exit');
+    assert.equal(await page.locator('#fit-screen-exit').isHidden(), true);
+    assert.equal(await page.locator('#more').isVisible(), true);
+    assert.equal(await page.locator('#zoom-level').textContent(), '50%');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'more');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
