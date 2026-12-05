@@ -85,8 +85,10 @@ if (typeof self !== 'undefined' && self.registration) {
 }
 
 /**
- * The network's answer, or the cached copy when the network fails, does not
- * answer within NETWORK_WAIT, or the device is offline. A request that gave up
+ * The network's answer, or the cached copy when the network fails, answers
+ * "try again later" (503…), does not deliver the whole file within
+ * NETWORK_WAIT (no answer, or headers and then a stalled body), or the device
+ * is offline. A request that gave up
  * is cancelled, so it does not hold one of the few connections the browser
  * keeps per site, and for the next NETWORK_QUIET the cache answers straight
  * away, so a page and its worker do not wait NETWORK_WAIT once per file.
@@ -94,6 +96,8 @@ if (typeof self !== 'undefined' && self.registration) {
  */
 const NETWORK_QUIET = 30000;
 let quietUntil = 0;
+// answers that mean "try again later": with a cached copy, that copy is used
+const RETRY_STATUS = (status) => status === 408 || status === 425 || status === 429 || status >= 500;
 
 function networkFirst(req, wait = NETWORK_WAIT) {
   const navigate = req.mode === 'navigate';
@@ -105,7 +109,18 @@ function networkFirst(req, wait = NETWORK_WAIT) {
     return cached().then((hit) => hit || fetch(req).then((res) => keep(req, res)).catch(() => Response.error()));
   }
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const net = fetch(req, ctrl ? { signal: ctrl.signal } : undefined).then((res) => keep(req, res));
+  const hitAtStart = cached();
+  const net = fetch(req, ctrl ? { signal: ctrl.signal } : undefined).then(async (res) => {
+    const hit = await hitAtStart;
+    if (!hit) return keep(req, res); // nothing to fall back on: pass it on as it comes in
+    // a server that is down for a moment (503…): the cached copy is better
+    if (RETRY_STATUS(res.status)) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok || res.status === 204 || res.status === 205) return res;
+    // The headers came, but the body may still stall: only a whole body beats the cache.
+    keep(req, res);
+    const body = await res.blob();
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  });
   return new Promise((resolve) => {
     let done = false;
     const answer = (res) => { if (!done && res) { done = true; resolve(res); } };
@@ -126,7 +141,7 @@ function networkFirst(req, wait = NETWORK_WAIT) {
 function keep(req, res) {
   if (res && res.ok && res.type === 'basic') {
     const copy = res.clone();
-    caches.open(CACHE).then((c) => c.put(req, copy));
+    caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {}); // a cut-off body is not kept
   }
   return res;
 }
