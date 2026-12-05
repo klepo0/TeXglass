@@ -256,8 +256,10 @@
   <dialog id="github-browser-dialog" class="arxiv-dialog" aria-labelledby="github-browser-title">
     <h2 id="github-browser-title" tabindex="-1">My GitHub repositories</h2>
     <form id="github-connect-form" method="dialog">
-      <label for="github-repo-token">Fine-grained GitHub token. <a href="https://github.com/settings/personal-access-tokens/new?name=TeXglass&amp;description=Read%20TeX%20sources%20in%20TeXglass&amp;contents=read" target="_blank" rel="noopener noreferrer">Create a token</a> with <strong>Contents: read</strong>. Under <strong>Repository access</strong> choose <strong>All repositories</strong> or <strong>Only select repositories</strong>; GitHub’s default, <em>Public repositories</em>, cannot see private ones. TeXglass keeps it until you reload or close this tab.</label>
+      <label for="github-repo-token">Fine-grained GitHub token. <a href="https://github.com/settings/personal-access-tokens/new?name=TeXglass&amp;description=Read%20TeX%20sources%20in%20TeXglass&amp;contents=read&amp;metadata=read&amp;expires_in=180" target="_blank" rel="noopener noreferrer">Create a token</a>: the link fills in read-only <strong>Contents</strong> and <strong>Metadata</strong> and a 180-day expiry; leave the other permissions on <em>No access</em>. Under <strong>Repository access</strong> choose <strong>All repositories</strong> or <strong>Only select repositories</strong>; GitHub’s default, <em>Public repositories</em>, cannot see private ones. TeXglass keeps it until you reload or close this tab, unless you tick Remember.</label>
       <input id="github-repo-token" type="password" autocomplete="off" spellcheck="false" required>
+      <label class="github-remember"><input type="checkbox" id="github-remember"> Remember on this device</label>
+      <p id="github-remember-about" class="github-remember-about">Keeps the token in this browser for up to 6 months, or until GitHub stops accepting it or you disconnect; then TeXglass asks for a new one. It is stored unencrypted: anyone using this browser profile, or a malicious script on this site, could read it. Tick it only on your own device, and keep the token read-only.</p>
       <div class="arxiv-actions">
         <button id="github-connect" type="submit" class="primary">Connect</button>
       </div>
@@ -269,6 +271,7 @@
         <p id="github-repo-count" role="status"></p>
         <ul id="github-repo-list" class="preprints-list" aria-label="Repositories"></ul>
         <p id="github-repo-hint">Private repository missing? Check which owner and repositories your token can access.</p>
+        <p id="github-remembered" hidden></p>
         <p id="github-repo-public-only" class="warn" hidden>This token sees only public repositories. On GitHub, open <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">your fine-grained tokens</a>, edit this one, set <strong>Repository access</strong> to <strong>All repositories</strong> or <strong>Only select repositories</strong> (pick your private ones) with <strong>Contents: read</strong>, save, then disconnect and connect again.</p>
       </div>
       <div id="github-repo-detail" class="github-picker-view" hidden>

@@ -1081,7 +1081,10 @@ install; after the first visit it opens and renders offline.
     usual names (`main.tex`, `paper/main.tex`, …) instead;
   - choose **Browse my GitHub repositories** to open a TeX file from a private
     repository. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
-    with **Contents: read**, and under **Repository access** choose **All
+    with **Contents: read** (the dialog's **Create a token** link fills in
+    read-only Contents and Metadata and a 180-day expiry; GitHub still lets
+    you change them, so leave every other permission on *No access*), and
+    under **Repository access** choose **All
     repositories** or **Only select repositories** (GitHub's default,
     *Public repositories*, cannot see private ones; TeXglass says so when a
     token lists only public repositories, and you can edit the token on
@@ -1098,7 +1101,13 @@ install; after the first visit it opens and renders offline.
     before it. If GitHub stops accepting the token (it expired, say), public
     links still open without it. TeXglass fetches
     the project directly from GitHub and keeps the token and private source
-    in the current tab. Private papers keep the reading tools (contents,
+    in the current tab. Tick **Remember on this device** before connecting to
+    keep the token in this browser's storage instead, so it reconnects after
+    a reload: it stays until GitHub stops accepting it, you disconnect, or
+    6 months have passed, and then TeXglass asks for a new one (the dialog
+    shows the date). The saved token is not encrypted, so anyone using that
+    browser profile, or a malicious script on the TeXglass site, could read
+    it; tick it only on your own device and keep the token read-only. Private papers keep the reading tools (contents,
     notation, map, pins for the tab), but nothing about them is stored or
     passed on: no automatic restore, no Share link, no Bookmark or Save
     offline, and no highlights, notes or askAI, which belong to the notes

@@ -112,8 +112,9 @@
         redirect: 'error',
         signal,
       });
-      // e.auth: the token itself was refused (expired, revoked, not allowed here)
-      const refused = (msg) => Object.assign(new Error(msg), { auth: true });
+      // e.auth: the token itself was refused (expired, revoked, not allowed here);
+      // e.status 401: GitHub no longer accepts it at all (expired or revoked)
+      const refused = (msg) => Object.assign(new Error(msg), { auth: true, status: res.status });
       if (res.status === 401) throw refused('GitHub could not authenticate this token. Reconnect with a valid token.');
       if (res.status === 403 || res.status === 429) {
         if (res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub’s rate limit was reached. Try again later.');

@@ -5181,6 +5181,7 @@
       } catch (e) {
         if (!e.auth) throw e;
         tokenError = e;
+        if (e.status === 401) forgetGitHubToken(); // expired or revoked: asked for again
       }
       if (viaToken) {
         if (arxivDialog.open) arxivDialog.close();
@@ -5251,6 +5252,48 @@
   let githubRequest = null;
   let retryGitHub = null;
 
+  // "Remember on this device": the token in localStorage with the time it was
+  // saved. It is used until GitHub refuses it (expired or revoked) or for at
+  // most GITHUB_REMEMBER_MONTHS, then forgotten so the reader makes a new one.
+  // Disconnect forgets it too.
+  const GITHUB_TOKEN_KEY = 'texglass:github-token';
+  const GITHUB_REMEMBER_MONTHS = 6;
+  const githubRememberBox = $('github-remember');
+  let githubSavedAt = 0; // when the token in use was remembered; 0: this tab only
+  let githubForgotten = ''; // why a remembered token was dropped, said when the dialog opens
+
+  function githubRememberUntil(savedAt) {
+    const until = new Date(savedAt);
+    until.setMonth(until.getMonth() + GITHUB_REMEMBER_MONTHS);
+    return until;
+  }
+
+  /** The remembered token: { token, savedAt }, or null (none, unreadable or too old). */
+  function rememberedGitHubToken(now = Date.now()) {
+    const raw = store.get(GITHUB_TOKEN_KEY);
+    if (!raw) return null;
+    let saved = null;
+    try { saved = JSON.parse(raw); } catch (e) { /* unreadable: forget it */ }
+    const ok = saved && typeof saved.token === 'string' && Number.isFinite(saved.savedAt) && saved.savedAt <= now;
+    if (ok && now < githubRememberUntil(saved.savedAt).getTime()) return saved;
+    store.remove(GITHUB_TOKEN_KEY);
+    if (ok) githubForgotten = `TeXglass forgot the token you saved ${GITHUB_REMEMBER_MONTHS} months ago. Create a new token and connect again.`;
+    return null;
+  }
+
+  function forgetGitHubToken() {
+    store.remove(GITHUB_TOKEN_KEY);
+    githubSavedAt = 0;
+  }
+
+  function showGitHubRemembered() {
+    const line = $('github-remembered');
+    line.hidden = !githubSavedAt;
+    line.textContent = githubSavedAt
+      ? 'Token remembered on this device until ' + githubRememberUntil(githubSavedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) + '. Disconnect forgets it.'
+      : '';
+  }
+
   function githubBrowserSay(message, warn = false) {
     githubMessage.textContent = message;
     githubMessage.classList.toggle('warn', warn);
@@ -5269,6 +5312,11 @@
       await task(request.signal);
     } catch (e) {
       if (request.signal.aborted) return;
+      if (e.status === 401 && githubSession) {
+        // the token in use stopped working (expired, revoked): ask for a new one
+        disconnectGitHub('GitHub no longer accepts this token: it may have expired or been revoked. Create a new token and connect again.');
+        return;
+      }
       githubBrowserSay(e instanceof TypeError ? 'Could not reach GitHub. Check your connection.' : e.message, true);
       githubRetry.hidden = !retry;
     } finally {
@@ -5362,16 +5410,46 @@
     sizeGitHubDialog();
     openViewport?.addEventListener('resize', sizeGitHubDialog);
     openViewport?.addEventListener('scroll', sizeGitHubDialog);
-    if (githubSession) (githubRepo ? githubRepoChange : repoListFocus()).focus({ preventScroll: true });
+    if (githubSession && !githubRepos.length) {
+      loadGitHubRepos(githubSession);
+    } else if (githubSession) {
+      (githubRepo ? githubRepoChange : repoListFocus()).focus({ preventScroll: true });
+    } else if (githubForgotten) {
+      githubBrowserSay(githubForgotten, true);
+      githubForgotten = '';
+    }
   });
   githubConnectForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const token = githubTokenInput.value;
     githubTokenInput.value = '';
-    browseGitHub('Loading repositories…', async (signal) => {
-      const session = TeXglassGitHub.connect(token);
+    let session;
+    try {
+      session = TeXglassGitHub.connect(token);
+    } catch (err) {
+      githubBrowserSay(err.message, true);
+      return;
+    }
+    loadGitHubRepos(session, { token, remember: githubRememberBox.checked });
+  });
+
+  /**
+   * List session's repositories and show them. With token (a newly typed one),
+   * it replaces any remembered token: saved if remember, otherwise forgotten,
+   * once GitHub has accepted it.
+   */
+  function loadGitHubRepos(session, { token = null, remember = false } = {}) {
+    return browseGitHub('Loading repositories…', async (signal) => {
       const repos = await session.repositories(signal);
       signal.throwIfAborted();
+      if (token != null) {
+        forgetGitHubToken();
+        if (remember) {
+          githubSavedAt = Date.now();
+          store.set(GITHUB_TOKEN_KEY, JSON.stringify({ token: token.trim(), savedAt: githubSavedAt }));
+        }
+        githubRememberBox.checked = false;
+      }
       githubSession = session;
       githubRepos = repos;
       githubRepo = null;
@@ -5384,11 +5462,12 @@
       githubRepoPicker.hidden = false;
       githubRepoDetail.hidden = true;
       renderGitHubRepos();
+      showGitHubRemembered();
       githubBrowserSay('');
     }).then(() => {
       if (githubBrowser.open) (githubSession ? repoListFocus() : githubTokenInput).focus({ preventScroll: true });
     });
-  });
+  }
 
   // With a mouse, start in the filter; on touch screens focus the heading so
   // the keyboard stays down until the reader taps the filter.
@@ -5468,8 +5547,13 @@
     pickGitHubBranch(githubRepo, githubBranches[githubBranchSelect.value]));
   githubFolderUp.addEventListener('click', () => openGitHubFolder(githubFolders.slice(0, -1)));
   githubRetry.addEventListener('click', () => { if (retryGitHub) retryGitHub(); });
-  githubDisconnect.addEventListener('click', () => {
+  githubDisconnect.addEventListener('click', () => disconnectGitHub('Disconnected from GitHub.'));
+
+  /** Drop the token (the remembered one too) and go back to the connect form. */
+  function disconnectGitHub(message, warn = message !== 'Disconnected from GitHub.') {
     githubRequest?.abort();
+    forgetGitHubToken();
+    showGitHubRemembered();
     githubSession = null;
     githubRepos = [];
     githubBranches = [];
@@ -5485,12 +5569,27 @@
     showGitHubBrowser(false);
     githubRetry.hidden = true;
     retryGitHub = null;
-    githubBrowserSay('Disconnected from GitHub.');
+    githubBrowserSay(message, warn);
     // back to what was open before the private paper (it is still in storage,
     // which private papers never write to), or the welcome page
     if (opened.gh?.private) reopenStored();
-    githubTokenInput.focus();
-  });
+    if (githubBrowser.open) githubTokenInput.focus();
+  }
+
+  // A token remembered on this device connects again on load (no request yet:
+  // the repository list loads when the dialog opens, links use it at once).
+  {
+    const saved = rememberedGitHubToken();
+    if (saved && window.TeXglassGitHub) {
+      try {
+        githubSession = TeXglassGitHub.connect(saved.token);
+        githubSavedAt = saved.savedAt;
+        showGitHubBrowser(true);
+      } catch (e) {
+        forgetGitHubToken();
+      }
+    }
+  }
   $('github-browser-close').addEventListener('click', () => githubBrowser.close());
   githubBrowser.addEventListener('close', () => {
     if (githubBrowser.open) return;

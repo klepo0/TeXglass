@@ -173,6 +173,85 @@ test('a token GitHub no longer accepts does not block public links', { skip: !ch
   }
 });
 
+test('Remember on this device keeps the token until GitHub refuses it, Disconnect or 6 months', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 844 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    await serve(page);
+    const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
+    const token = 'github_pat_mock_remembered';
+    let expired = false;
+    await page.route('https://api.github.com/**', (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      if (expired || req.headers().authorization !== 'Bearer ' + token) return route.fulfill({ status: 401, headers });
+      return route.fulfill({ json: [{ full_name: 'ada/notes', private: true, default_branch: 'main' }], headers });
+    });
+    const saved = () => page.evaluate(() => localStorage.getItem('texglass:github-token'));
+    const openBrowser = async () => {
+      if (await page.locator('#github-browser-dialog').evaluate((dialog) => dialog.open)) await page.click('#github-browser-close');
+      await page.click('#open');
+      await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    };
+    const connect = async (remember) => {
+      await openBrowser();
+      await page.locator('#github-repo-token').fill(token);
+      if (remember) await page.locator('#github-remember').check();
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
+    };
+    await page.goto('http://texglass.test/index.html');
+    // the Create a token link asks GitHub for read-only access and an expiry
+    const create = new URL(await page.locator('#github-connect-form a', { hasText: 'Create a token' }).getAttribute('href'));
+    assert.equal(create.searchParams.get('contents'), 'read');
+    assert.equal(create.searchParams.get('metadata'), 'read');
+    assert.equal(create.searchParams.get('expires_in'), '180');
+    // unticked: nothing kept
+    await connect(false);
+    assert.equal(await saved(), null);
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    // ticked: kept, and connected again after a reload
+    await connect(true);
+    const record = JSON.parse(await saved());
+    assert.equal(record.token, token);
+    assert.ok(Date.now() - record.savedAt < 60000);
+    await page.locator('#github-remembered').getByText(/remembered on this device until/).waitFor();
+    assert.equal(await page.locator('#github-remember').isChecked(), false, 'the box is unticked for the next token');
+    await page.reload();
+    await openBrowser();
+    await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
+    assert.equal(await page.locator('#github-connect-form').isHidden(), true);
+    // Disconnect forgets it
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    assert.equal(await saved(), null);
+    // GitHub no longer accepting it: asked for again, and forgotten
+    await connect(true);
+    await page.reload();
+    expired = true;
+    await openBrowser();
+    await page.locator('#github-browser-message').getByText(/no longer accepts this token/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(await saved(), null);
+    // 6 months after saving: forgotten without asking GitHub
+    expired = false;
+    await page.evaluate((tok) => {
+      const old = new Date();
+      old.setMonth(old.getMonth() - 6);
+      old.setDate(old.getDate() - 1);
+      localStorage.setItem('texglass:github-token', JSON.stringify({ token: tok, savedAt: old.getTime() }));
+    }, token);
+    await page.reload();
+    await openBrowser();
+    await page.locator('#github-browser-message').getByText(/forgot the token you saved 6 months ago/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(await saved(), null);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('one Open button; "github <words>" searches GitHub and a result opens', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
