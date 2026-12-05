@@ -65,10 +65,9 @@
   and select **Import**.
 - **Looking for a topic or title?** Type it in **Open** and select **Search**.
   Put quotes around an exact phrase, such as `"Riemann hypothesis"`.
-- **Looking for an author?** Open **Sort & filter**, enter a name such as
-  `Terence Tao`, and choose **Apply filters**. Leave the main search box blank
-  for an author-only search, or add a topic to narrow it down. The same panel
-  lets you set a publication-year range and sort the full result list.
+- **Looking for an author or year?** Type `a=Terence Tao y=2025-2026` in
+  **Open**, optionally after a topic. Edit or clear these filters in
+  **Sort & filter**, where you can also sort the full result list.
 
 ### Use the npm package
 

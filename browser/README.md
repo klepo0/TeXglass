@@ -15,9 +15,10 @@ beside its editor. The extension works with Firefox, Chrome and Edge.
 2. Tap or hover over a theorem reference to preview it. Select
    **What does this use?** by a theorem heading to follow its dependencies.
 3. To find a paper instead, click the extension toolbar button from another
-   site. In **Open**, enter a topic or title, or use **Sort & filter** for
-   author and publication year. Leave the main search box blank to search
-   by author alone. Open **My library** to get back to saved papers.
+   site. In **Open**, enter a topic or title, or type
+   `a=Terence Tao y=2025-2026` to filter by author and publication year.
+   You can edit these in **Sort & filter**. Open **My library** to get back
+   to saved papers.
 
 ## What the extension adds
 
