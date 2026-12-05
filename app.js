@@ -5082,7 +5082,7 @@
       searchRun++; // a response for the cleared query must not cover the recents again
       searchState = null;
       arxivResults.replaceChildren();
-      summarizeArxivFilters({});
+      summarizeArxivFilters(readArxivFilters());
       showResults(false);
       arxivContent.scrollTop = 0;
       if (!arxivBusy && !ghBusy) {
@@ -5106,7 +5106,12 @@
       arxivInput.focus();
       return;
     }
-    const filters = { ...readArxivFilters(), ...shortcut.filters };
+    const hasShortcuts = shortcut.query !== v;
+    // A shortcut query specifies its own author and years; keep only the sort
+    // preference from the previous search. Ordinary queries use the panel.
+    const filters = hasShortcuts
+      ? { sort: arxivSort.value, author: '', fromYear: '', toYear: '', ...shortcut.filters }
+      : readArxivFilters();
     if (!shortcut.query && !filters.author && !filters.fromYear && !filters.toYear) {
       arxivSay('Enter a topic, title, author or year to search arXiv.');
       arxivInput.focus();
@@ -5126,7 +5131,7 @@
       arxivFromYear.focus();
       return;
     }
-    if (shortcut.query !== v) {
+    if (hasShortcuts) {
       // Put shortcuts in the same fields as manual filters, so the summary,
       // editing and Clear filters all use the same state.
       arxivInput.value = shortcut.query;

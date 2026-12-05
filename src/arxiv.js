@@ -559,8 +559,6 @@
     return { total: (json.meta && json.meta.total) || results.length, results };
   }
 
-  // arXiv's DOI records often lack a Published date. Use DataCite's
-  // actual indexing date only with the explicit "Recently indexed" label.
   /**
    * In Open, an optional topic comes first, then a=Name and/or y=YYYY-YYYY.
    * Shortcut markers inside a quoted topic or author's name are literal.
@@ -593,6 +591,8 @@
     return { query, filters };
   }
 
+  // arXiv's DOI records often lack a Published date. Use DataCite's
+  // actual indexing date only with the explicit "Recently indexed" label.
   const SEARCH_SORTS = { relevance: 'relevance', title: 'title', reverseTitle: '-title', indexed: '-created' };
 
   // DataCite supports fielded search before pagination. Keep author input

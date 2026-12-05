@@ -1070,8 +1070,8 @@ install; after the first visit it opens and renders offline.
     `Riemann hypothesis a=Terence Tao y=2025-2026` directly in **Open**.
     Put the topic first and add either or both shortcuts. With no topic,
     `a=Terence Tao`, `y=2025` or `y=2025-2026` work on their own.
-    The shortcuts fill the matching **Sort & filter** fields; **Clear filters**
-    restores the default search. Refined searches use [DataCite](https://datacite.org); ordinary
+    A shortcut search replaces any previous author and year filters, but keeps
+    the sort order. **Clear filters** restores the default search. Refined searches use [DataCite](https://datacite.org); ordinary
     searches can also fall back to OpenAlex and Semantic Scholar.
   - paste an arXiv id or link to open the source, including the authors' own
     `.sty` files, bibliography and figures (including `.eps` and `.pdf`);
