@@ -235,3 +235,31 @@ test('an older cached notes-sync.js does not sync at all (it would not know the 
     await browser.close();
   }
 });
+
+test('extension writes nothing readable while the first encrypted account lookup is pending', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const S = require('../src/notes-sync.js');
+    const lock = await S.deriveLock(PASS);
+    const gists = new Map([['remote-vault', { id: 'remote-vault', public: false, files: {
+      [S.encryptedName(S.GIST_FILE)]: { content: await S.seal(lock, S.toStore({}), S.GIST_FILE) },
+    } }]]);
+    const phone = await device(browser, gists, { extension: true });
+    let release;
+    const blocked = new Promise((resolve) => { release = resolve; });
+    await phone.context().route('https://api.github.com/gists?**', async (route) => {
+      await blocked;
+      return route.fallback();
+    });
+    try {
+      await phone.evaluate(() => localStorage.setItem('texglass:gist-token', 'tok'));
+      await highlight(phone, 'renormalisation');
+      await phone.waitForTimeout(3000);
+      assert.equal(await phone.evaluate(() => localStorage.getItem('texglass:gist-locked')), null, 'cloud mode not known yet');
+      assert.doesNotMatch(JSON.stringify(await phone.evaluate(() => window.__syncItems)), /renormalisation/);
+    } finally { release(); }
+    await phone.waitForFunction(() => localStorage.getItem('texglass:gist-locked') === 'needed');
+    assert.doesNotMatch(everything(gists), /renormalisation/);
+  } finally { await browser.close(); }
+});

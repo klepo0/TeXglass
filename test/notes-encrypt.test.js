@@ -381,3 +381,102 @@ test('turning encryption off keeps private papers encrypted in an archive, and t
   await other.encrypt(await S.deriveLock('different one'), { passphrase: 'different one' });
   assert.ok(gh2.only().files[S.ARCHIVE_FILE]);
 });
+
+test('a device with the previous passphrase follows rotations before unlocking or writing', async () => {
+  const gh = fakeGitHub('t');
+  const first = S.gist('t', { fetch: gh.fetch });
+  await first.sync('arxiv:1', rec('arxiv:1', ['initial']));
+  const oldLock = await S.deriveLock('first long passphrase');
+  await first.encrypt(oldLock);
+  const oldId = first.id();
+  const stale = S.gist('t', { fetch: gh.fetch, gistId: oldId, lock: oldLock });
+  await stale.read();
+  const reset = S.gist('t', { fetch: gh.fetch, gistId: oldId });
+  await reset.encrypt(await S.deriveLock('second long passphrase'), { discard: true });
+  const oldRevision = gh.gists.get(oldId).history[0].version;
+  await assert.rejects(stale.sync('arxiv:1', rec('arxiv:1', ['new edit'])), (e) => e.locked === 'changed');
+  assert.equal(gh.gists.get(oldId).history[0].version, oldRevision);
+  const fresh = S.gist('t', { fetch: gh.fetch, gistId: oldId });
+  await assert.rejects(fresh.unlock('first long passphrase'), (e) => e.locked === 'wrong');
+  await fresh.unlock('second long passphrase');
+  assert.equal(fresh.id(), reset.id());
+  assert.equal((await fresh.sync('arxiv:1', rec('arxiv:1', ['new edit']))).notes[0].id, 'new edit');
+});
+
+test('turning encryption on and off with a second passphrase does not overwrite the first archive', async () => {
+  const gh = fakeGitHub('t');
+  const vault = S.gist('t', { fetch: gh.fetch });
+  const a = 'first archive passphrase', b = 'second archive passphrase';
+  const first = 'private:github:owner/repo/a.tex', second = 'private:github:owner/repo/b.tex';
+  await vault.encrypt(await S.deriveLock(a), { passphrase: a });
+  await vault.sync(first, rec(first, ['first private note']));
+  await vault.decrypt();
+  await vault.encrypt(await S.deriveLock(b), { passphrase: b });
+  await vault.sync(second, rec(second, ['second private note']));
+  await vault.decrypt();
+  const active = gh.gists.get(vault.id());
+  assert.ok(active.files[S.ARCHIVE_FILE] && active.files['texglass-archive.1.encrypted.json']);
+  const newDevice = S.gist('t', { fetch: gh.fetch });
+  await newDevice.encrypt(await S.deriveLock(a), { passphrase: a });
+  assert.equal((await newDevice.read())[first].notes[0].id, 'first private note');
+  await newDevice.decrypt();
+  await newDevice.encrypt(await S.deriveLock(b), { passphrase: b });
+  assert.equal((await newDevice.read())[second].notes[0].id, 'second private note');
+  for (const g of gh.gists.values()) assert.doesNotMatch(everything(g), /first private note|second private note/);
+});
+
+test('partitioned bookmarks and collections never put private metadata in the legacy record', () => {
+  const priv = 'private:github:owner/repo/a.tex';
+  const pub = 'arxiv:1234.5678';
+  const r = { notes: [
+    { id: priv, anchor: { title: 'private bookmark' } },
+    { id: 'saved|' + priv, anchor: { paper: priv, excerpt: 'private snippet' } },
+    { id: pub, anchor: { title: 'public bookmark' } },
+  ], deleted: { ['deleted|' + priv]: '2026-12-05', ['deleted|' + pub]: '2026-12-05' } };
+  const legacy = S.withoutPrivate({ list: r }).list;
+  const hidden = S.privateList(r);
+  assert.doesNotMatch(JSON.stringify(legacy), /private/);
+  assert.equal(legacy.notes.length, 1);
+  assert.equal(hidden.notes.length, 2);
+  assert.equal(Object.keys(hidden.deleted).length, 1);
+});
+
+test('a source edit during staging leaves the original gist active and unchanged by migration', async () => {
+  const gh = fakeGitHub('t');
+  const laptop = S.gist('t', { fetch: gh.fetch });
+  const key = 'arxiv:1';
+  await laptop.sync(key, rec(key, ['old']));
+  const old = laptop.id();
+  gh.hooks.afterGet = (g) => {
+    if (g.id === old || !g.files['texglass-pending.json']) return;
+    delete gh.hooks.afterGet;
+    gh.edit(old, S.GIST_FILE, S.toStore({ [key]: rec(key, ['a late edit']) }));
+  };
+  await assert.rejects(laptop.encrypt(await S.deriveLock('long passphrase')), /source gist changed/);
+  assert.equal(gh.gists.size, 1);
+  assert.match(everything(gh.gists.get(old)), /a late edit/);
+  assert.equal(gh.gists.get(old).files['texglass-moved.json'], undefined);
+  const fresh = S.gist('t', { fetch: gh.fetch });
+  assert.equal((await fresh.read())[key].notes[0].id, 'a late edit');
+});
+
+test('a staged replacement is discoverable after the source moves even if marker cleanup fails', async () => {
+  const gh = fakeGitHub('t');
+  const laptop = S.gist('t', { fetch: async (url, init) => {
+    const body = init?.body ? JSON.parse(init.body) : {};
+    if (init?.method === 'PATCH' && body.files?.['texglass-pending.json'] === null) {
+      return { ok: false, status: 503 };
+    }
+    return gh.fetch(url, init);
+  } });
+  const key = 'arxiv:1';
+  await laptop.sync(key, rec(key, ['old']));
+  const old = laptop.id();
+  await laptop.encrypt(await S.deriveLock('long passphrase'));
+  assert.ok(gh.gists.get(laptop.id()).files['texglass-pending.json']);
+  assert.ok(gh.gists.get(old).files['texglass-moved.json']);
+  const fresh = S.gist('t', { fetch: gh.fetch });
+  await fresh.unlock('long passphrase');
+  assert.equal(fresh.id(), laptop.id());
+  assert.equal((await fresh.read())[key].notes[0].id, 'old');
+});

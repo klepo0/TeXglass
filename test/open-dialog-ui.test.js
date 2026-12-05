@@ -14,8 +14,41 @@ const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 const CORS = { 'access-control-allow-origin': '*' };
 
+// The remembered GitHub token's record in IndexedDB (texglass-keys/keys/github-token),
+// changed first when edit is given: { olderThan6Months: true } or { otherKey: true }
+// (no functions passed in: the page's CSP forbids eval).
+function githubRecord(page, edit = null) {
+  return page.evaluate((edit) => new Promise((resolve, reject) => {
+    const open = indexedDB.open('texglass-keys', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('keys');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = async () => {
+      const db = open.result;
+      const get = () => new Promise((done) => { db.transaction('keys').objectStore('keys').get('github-token').onsuccess = (e) => done(e.target.result); });
+      let record = await get();
+      if (record && edit) {
+        if (edit.otherKey) record.key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+        if (edit.olderThan6Months) {
+          const old = new Date();
+          old.setMonth(old.getMonth() - 6);
+          old.setDate(old.getDate() - 1);
+          record.savedAt = old.getTime();
+        }
+        await new Promise((done) => { const tx = db.transaction('keys', 'readwrite'); tx.objectStore('keys').put(record, 'github-token'); tx.oncomplete = done; });
+      }
+      db.close();
+      resolve(record ? {
+        id: record.id, savedAt: record.savedAt, fields: Object.keys(record).sort().join(','),
+        dataIsBuffer: record.data instanceof ArrayBuffer, extractable: record.key.extractable,
+        text: new TextDecoder().decode(record.data),
+      } : null);
+    };
+  }), edit);
+}
+
 async function serve(page) {
-  await page.route('http://texglass.test/**', (route) => {
+  // https too: Remember on this device needs a secure context (WebCrypto)
+  await page.route(/^https?:\/\/texglass\.test\//, (route) => {
     const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
     const file = path.join(ROOT, p);
     if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
@@ -122,6 +155,36 @@ test('browse a private repository and open an included chapter from a pinned com
     assert.equal(publicRaw, 0);
     const persisted = await page.evaluate(() => JSON.stringify(localStorage));
     for (const secret of [token, 'private-notes', 'A private paragraph.']) assert.ok(!persisted.includes(secret));
+    // A stable tab reads the old bookmark key and offline database directly.
+    // Save through the current UI, then inspect exactly what that older tab sees.
+    await page.evaluate(() => document.querySelector('#bookmark').click());
+    await page.evaluate(() => document.querySelector('#save-offline').click());
+    await page.waitForFunction(() => document.querySelector('#save-offline').getAttribute('aria-pressed') === 'true');
+    const copies = await page.evaluate(async () => {
+      const lib = window.TeXglassLibrary;
+      return {
+        publicList: localStorage.getItem('texglass:library'),
+        privateList: localStorage.getItem('texglass:library:private'),
+        publicPapers: await (await lib.open()).all(),
+        privatePapers: await (await lib.openPrivate()).all(),
+      };
+    });
+    assert.doesNotMatch(JSON.stringify([copies.publicList, copies.publicPapers]), /ada\/private-notes|A private paragraph/);
+    assert.match(copies.privateList, /ada\/private-notes/);
+    assert.match(JSON.stringify(copies.privatePapers), /A private paragraph/);
+    await page.evaluate(() => {
+      const text = [...document.querySelectorAll('#preview p')].find((el) => el.textContent.includes('A private paragraph.'));
+      const r = document.createRange();
+      r.selectNodeContents(text);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      text.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    await page.locator('.tg-hlbar .tg-swatch[data-color="green"]').click();
+    const storedNotes = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /^texglass:(private-)?notes:/.test(k))));
+    assert.equal(Object.keys(storedNotes).filter((key) => key.startsWith('texglass:notes:private:')).length, 0);
+    assert.match(JSON.stringify(storedNotes), /texglass:private-notes:private:.*A private paragraph/);
+
     await page.click('#open');
     await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
     await page.getByRole('button', { name: 'Disconnect' }).click();
@@ -162,16 +225,319 @@ test('a token GitHub no longer accepts does not block public links', { skip: !ch
     await page.locator('#github-repo-list').waitFor();
     await page.click('#github-browser-close');
     expired = true;
-    await page.click('#open');
-    await page.fill('#arxiv-input', 'https://github.com/someone/public/blob/main/paper.tex');
-    await page.click('#arxiv-go');
-    await page.locator('#preview').getByText('A public paragraph.').waitFor();
     // when the public route fails as well, the token's own error is the one shown
     publicFile = false;
     await page.click('#open');
     await page.fill('#arxiv-input', 'https://github.com/someone/public/blob/main/other.tex');
     await page.click('#arxiv-go');
     await page.locator('#arxiv-message').getByText('Reconnect with a valid token').waitFor();
+    // the refused token is dropped; public links open without it
+    publicFile = true;
+    await page.fill('#arxiv-input', 'https://github.com/someone/public/blob/main/paper.tex');
+    await page.click('#arxiv-go');
+    await page.locator('#preview').getByText('A public paragraph.').waitFor();
+    await page.click('#open');
+    await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    await page.locator('#github-connect-form').waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Remember on this device keeps the token until GitHub refuses it, Disconnect or 6 months', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 844 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    await serve(page);
+    const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
+    const token = 'github_pat_mock_remembered';
+    let expired = false;
+    await page.route('https://api.github.com/**', (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      if (expired || req.headers().authorization !== 'Bearer ' + token) return route.fulfill({ status: 401, headers });
+      return route.fulfill({ json: [{ full_name: 'ada/notes', private: true, default_branch: 'main' }], headers });
+    });
+    const saved = () => githubRecord(page);
+    const openBrowser = async () => {
+      if (await page.locator('#github-browser-dialog').evaluate((dialog) => dialog.open)) await page.click('#github-browser-close');
+      await page.click('#open');
+      await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    };
+    const connect = async (remember) => {
+      await openBrowser();
+      await page.locator('#github-repo-token').fill(token);
+      if (remember) await page.locator('#github-remember').check();
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
+    };
+    await page.goto('https://texglass.test/index.html');
+    // the Create a token link asks GitHub for read-only access and an expiry
+    const create = new URL(await page.locator('#github-connect-form a', { hasText: 'Create a token' }).getAttribute('href'));
+    assert.equal(create.searchParams.get('contents'), 'read');
+    assert.equal(create.searchParams.get('metadata'), 'read');
+    assert.equal(create.searchParams.get('expires_in'), '180');
+    // unticked: nothing kept
+    await connect(false);
+    assert.equal(await saved(), null);
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    // ticked: kept, and connected again after a reload
+    await connect(true);
+    const record = await saved();
+    assert.equal(record.fields, 'data,id,iv,key,savedAt', 'key and ciphertext in one record');
+    assert.ok(record.dataIsBuffer && !record.text.includes(token), 'only ciphertext is stored');
+    assert.equal(record.extractable, false);
+    assert.ok(Date.now() - record.savedAt < 60000);
+    assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes(token));
+    await page.locator('#github-remembered').getByText(/remembered on this device until/).waitFor();
+    assert.equal(await page.locator('#github-remember').isChecked(), false, 'the box is unticked for the next token');
+    await page.reload();
+    await openBrowser();
+    await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
+    assert.equal(await page.locator('#github-connect-form').isHidden(), true);
+    // Disconnect forgets it
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    assert.equal(await saved(), null);
+    // GitHub no longer accepting it: asked for again, and forgotten
+    await connect(true);
+    await page.reload();
+    expired = true;
+    await openBrowser();
+    await page.locator('#github-browser-message').getByText(/no longer accepts this token/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(await saved(), null);
+    // a key that does not fit the ciphertext: forgotten, asked for again
+    expired = false;
+    await connect(true);
+    await githubRecord(page, { otherKey: true });
+    await page.reload();
+    await openBrowser();
+    await page.locator('#github-browser-message').getByText(/could not read the token saved on this device/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(await saved(), null);
+    // 6 months after saving: forgotten without asking GitHub
+    await connect(true);
+    await githubRecord(page, { olderThan6Months: true });
+    await page.reload();
+    await openBrowser();
+    await page.locator('#github-browser-message').getByText(/forgot the token you saved 6 months ago/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(await saved(), null);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a remembered token saved at a month end is kept to the last day of the target month', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 844 }, serviceWorkers: 'block', locale: 'en-GB', timezoneId: 'Europe/London' });
+    await serve(page);
+    const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
+    const token = 'github_pat_mock_month_end';
+    let withToken = 0;
+    await page.route('https://api.github.com/**', (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      if (req.headers().authorization) withToken++;
+      if (req.headers().authorization !== 'Bearer ' + token) return route.fulfill({ status: 401, headers });
+      return route.fulfill({ json: [{ full_name: 'ada/notes', private: true, default_branch: 'main' }], headers });
+    });
+    // saved at noon on 31 August 2026 (London): remembered until 28 February 2027, not 3 March
+    await page.clock.setSystemTime(new Date('2026-08-31T12:00:00+01:00'));
+    await page.goto('https://texglass.test/index.html');
+    await page.click('#open');
+    await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    await page.locator('#github-repo-token').fill(token);
+    await page.locator('#github-remember').check();
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.locator('#github-remembered').getByText('until 28 February 2027').waitFor();
+    await page.click('#github-browser-close');
+    // still used on 28 February just before noon, forgotten once noon passes
+    await page.clock.setSystemTime(new Date('2027-02-28T11:00:00Z'));
+    await page.reload();
+    await page.click('#open');
+    await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
+    await page.click('#github-browser-close');
+    await page.clock.setSystemTime(new Date('2027-02-28T13:00:00Z'));
+    const before = withToken;
+    await page.click('#open');
+    await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    await page.locator('#github-browser-message').getByText(/forgot the token you saved 6 months ago/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(withToken, before);
+    assert.equal(await githubRecord(page), null);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a remembered token stops in an open tab: 6 months pass, GitHub refuses it, storage fails', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 844 }, serviceWorkers: 'block' });
+    await serve(page);
+    const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
+    const token = 'github_pat_mock_open_tab';
+    let expired = false;
+    let withToken = 0;
+    await page.route('https://api.github.com/**', (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      if (req.headers().authorization) withToken++;
+      if (expired || req.headers().authorization !== 'Bearer ' + token) return route.fulfill({ status: 401, headers });
+      if (new URL(req.url()).pathname === '/user/repos') return route.fulfill({ json: [{ full_name: 'ada/notes', private: true, default_branch: 'main' }], headers });
+      return route.fulfill({ status: 404, headers });
+    });
+    await page.route('https://raw.githubusercontent.com/**', (route) => route.fulfill({ body: '\\section{Open to all}Public ' + route.request().url().split('/').pop(), headers: CORS }));
+    const saved = () => githubRecord(page);
+    const openBrowser = async () => {
+      if (await page.locator('#github-browser-dialog').evaluate((dialog) => dialog.open)) await page.click('#github-browser-close');
+      await page.click('#open');
+      await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    };
+    const connect = async () => {
+      await openBrowser();
+      await page.locator('#github-repo-token').fill(token);
+      await page.locator('#github-remember').check();
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
+      await page.click('#github-browser-close');
+    };
+    const openLink = async (name) => {
+      await page.click('#open');
+      await page.fill('#arxiv-input', 'https://github.com/someone/public/blob/main/' + name);
+      await page.click('#arxiv-go');
+      await page.locator('#preview').getByText('Public ' + name).waitFor();
+    };
+    await page.goto('https://texglass.test/index.html');
+
+    // 6 months pass without a reload: the token is not sent again and is forgotten
+    await connect();
+    await page.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 7 * 31 * 24 * 3600 * 1000;
+    });
+    const before = withToken;
+    await openLink('one.tex');
+    assert.equal(withToken, before, 'no request carried the token after its date');
+    assert.equal(await saved(), null);
+    await openBrowser();
+    await page.locator('#github-browser-message').getByText(/forgot the token you saved 6 months ago/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+
+    // GitHub refuses it on a link: the public copy opens, the session is dropped
+    await page.reload();
+    await connect();
+    expired = true;
+    await openLink('two.tex');
+    assert.equal(await saved(), null);
+    await openBrowser();
+    await page.locator('#github-browser-message').getByText(/no longer accepts your token/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(await page.locator('#github-repo-browser').isHidden(), true);
+
+    // the record cannot be written (storage full): said, and kept for this tab only
+    expired = false;
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (key === 'github-token') throw new DOMException('full', 'QuotaExceededError');
+        return put.call(this, value, key);
+      };
+    });
+    await openBrowser();
+    await page.locator('#github-repo-token').fill(token);
+    await page.locator('#github-remember').check();
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.locator('#github-browser-message').getByText(/keeps it in this tab only/).waitFor();
+    assert.equal(await page.locator('#github-remembered').isHidden(), true);
+    assert.equal(await saved(), null);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a stale tab cleans up only its own remembered token; older HTML connects for the tab only', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 844 }, serviceWorkers: 'block' });
+    const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
+    const valid = new Set(['github_pat_mock_old', 'github_pat_mock_new']);
+    let oldHtml = null;
+    const setUp = async () => {
+      const page = await context.newPage();
+      await serve(page);
+      await page.route('https://texglass.test/index.html', (route) => (oldHtml
+        ? route.fulfill({ body: oldHtml, contentType: 'text/html' }) : route.fallback()));
+      await page.route('https://api.github.com/**', (route) => {
+        const req = route.request();
+        if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        const auth = (req.headers().authorization || '').replace('Bearer ', '');
+        if (!valid.has(auth)) return route.fulfill({ status: 401, headers });
+        if (new URL(req.url()).pathname === '/user/repos') return route.fulfill({ json: [{ full_name: 'ada/notes', private: true, default_branch: 'main' }], headers });
+        return route.fulfill({ status: 404, headers });
+      });
+      await page.route('https://raw.githubusercontent.com/**', (route) => route.fulfill({ body: '\\section{Open to all}Public ' + route.request().url().split('/').pop(), headers: CORS }));
+      await page.goto('https://texglass.test/index.html');
+      return page;
+    };
+    const openBrowser = async (page) => {
+      if (await page.locator('#github-browser-dialog').evaluate((dialog) => dialog.open)) await page.click('#github-browser-close');
+      await page.click('#open');
+      await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    };
+    const connect = async (page, token, remember) => {
+      await openBrowser(page);
+      await page.locator('#github-repo-token').fill(token);
+      if (remember) await page.locator('#github-remember').check();
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
+      await page.click('#github-browser-close');
+    };
+
+    const a = await setUp();
+    await connect(a, 'github_pat_mock_old', true);
+    const b = await setUp();
+    await openBrowser(b);
+    await b.locator('#github-repo-list').getByText('ada/notes').waitFor(); // restored the old token
+    await b.getByRole('button', { name: 'Disconnect' }).click();
+    assert.equal(await githubRecord(b), null, 'Disconnect forgets what is remembered');
+    await connect(b, 'github_pat_mock_new', true);
+    const newer = await githubRecord(b);
+    // GitHub now refuses the old token, still used in tab A
+    valid.delete('github_pat_mock_old');
+    await a.click('#open');
+    await a.fill('#arxiv-input', 'https://github.com/someone/public/blob/main/a.tex');
+    await a.click('#arxiv-go');
+    await a.locator('#preview').getByText('Public a.tex').waitFor();
+    await openBrowser(a);
+    await a.locator('#github-connect-form').waitFor();
+    assert.equal((await githubRecord(a))?.id, newer.id, 'tab B’s newer token is kept');
+    // tab B still reconnects with it after a reload
+    await b.reload();
+    await openBrowser(b);
+    await b.locator('#github-repo-list').getByText('ada/notes').waitFor();
+    await b.close();
+
+    // an older cached index.html without the Remember controls: Connect works for the tab
+    oldHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
+      .replace(/<label class="github-remember">[\s\S]*?<\/p>\n/, '')
+      .replace(/<p id="github-remembered" hidden><\/p>\n/, '');
+    assert.ok(!oldHtml.includes('github-remember'));
+    const c = await setUp();
+    const errors = [];
+    c.on('pageerror', (e) => errors.push(e.message));
+    await connect(c, 'github_pat_mock_new', false);
+    assert.equal(await c.locator('#github-remember').count(), 0);
+    assert.equal((await githubRecord(c))?.id, newer.id, 'older HTML leaves the remembered token alone');
+    assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }

@@ -970,8 +970,9 @@ Overleaf panel).
     encrypts them under a new passphrase and throws the old copy away.
   - **Turn encryption off** puts the notes back in plain text, and your other
     devices follow. Papers from private repositories stay on the device that
-    turned it off, and in the gist only in an encrypted archive, which comes
-    back when you encrypt again with the same passphrase.
+    turned it off, and in the gist only in encrypted archives. An archive comes back when
+    you encrypt again with its original passphrase. Changing passphrases
+    does not overwrite older archives.
   - **Old plain copies**: an older TeXglass does not see the encrypted gist,
     so it goes on writing to the old gist, or makes a plain one of its own.
     Up-to-date devices take those notes in on each sync, and the dialog (VS
@@ -980,11 +981,13 @@ Overleaf panel).
     every device: until then GitHub keeps your notes readable in those gists
     and their history. Notes written to them while they are being deleted are
     taken in first.
-  - While encryption is on (or a device waits for the passphrase), the
-    browser extension's browser sync and VS Code's Settings Sync no longer
-    carry your notes, so there is no second, readable copy; the browser sync's
-    copies are removed. A copy Settings Sync made before stays in your Settings
-    Sync data until you reset it there.
+  - Once you connect GitHub notes sync on a device, updated versions stop
+    writing notes to browser sync or VS Code Settings Sync on that device,
+    even before the device knows whether the gist is encrypted. Existing
+    browser sync notes are taken in and removed after encrypted sync
+    connects. A copy VS Code Settings Sync made before stays in your Settings
+    Sync data until you reset it there. Update all devices before relying
+    on encryption.
   - Papers from [private GitHub repositories](#web-viewer) sync only
     while encryption is on.
 - **Without GitHub**: the browser extension also syncs with your browser's own
@@ -1103,9 +1106,12 @@ install; after the first visit it opens and renders offline.
   - type a topic or title to **search arXiv** (put quotes around an exact
     phrase, such as `"Riemann hypothesis"`). Open **Sort & filter** to sort the
     full result list by relevance, title or when it was indexed, limit it by year, or
-    enter an **Author name** such as `Terence Tao`. Leave the main search box
-    blank to search by author alone. **Clear filters** restores the default
-    search. Refined searches use [DataCite](https://datacite.org); ordinary
+    enter an **Author name** such as `Terence Tao`. You can also type
+    `Riemann hypothesis a=Terence Tao y=2025-2026` directly in **Open**.
+    Put the topic first and add either or both shortcuts. With no topic,
+    `a=Terence Tao`, `y=2025` or `y=2025-2026` work on their own.
+    A shortcut search replaces any previous author and year filters, but keeps
+    the sort order. **Clear filters** restores the default search. Refined searches use [DataCite](https://datacite.org); ordinary
     searches can also fall back to OpenAlex and Semantic Scholar.
   - paste an arXiv id or link to open the source, including the authors' own
     `.sty` files, bibliography and figures (including `.eps` and `.pdf`);
@@ -1118,7 +1124,10 @@ install; after the first visit it opens and renders offline.
     usual names (`main.tex`, `paper/main.tex`, …) instead;
   - choose **Browse my GitHub repositories** to open a TeX file from a private
     repository. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
-    with **Contents: read**, and under **Repository access** choose **All
+    with **Contents: read** (the dialog's **Create a token** link fills in
+    read-only Contents and Metadata and a 180-day expiry; GitHub still lets
+    you change them, so leave every other permission on *No access*), and
+    under **Repository access** choose **All
     repositories** or **Only select repositories** (GitHub's default,
     *Public repositories*, cannot see private ones; TeXglass says so when a
     token lists only public repositories, and you can edit the token on
@@ -1135,13 +1144,18 @@ install; after the first visit it opens and renders offline.
     before it. If GitHub stops accepting the token (it expired, say), public
     links still open without it. TeXglass fetches
     the project directly from GitHub and keeps the token and private source
-    in the current tab. Private papers keep the reading tools, and you can
-    highlight, take notes, pin, **Bookmark** and **Save offline** on this
-    device. These stay on the device unless your synced notes are
-    [encrypted](#your-own-highlights-and-notes): then they sync like any other
-    paper's, and GitHub sees only scrambled data. Nothing else passes them
-    on: no automatic restore, no Share link and no askAI. The browser's own
-    sync (browser extension) never carries them;
+    in the current tab. Tick **Remember on this device** before connecting to
+    keep the token in this browser's storage instead, so it reconnects after
+    a reload. It stays until GitHub stops accepting it, you disconnect, or
+    six months pass, even in an open tab. The token is encrypted in the
+    browser's storage, but someone with access to that profile or a malicious
+    script on the site could still get it. Use this only on your own device
+    with a read-only token. Clearing the site's data forgets it.
+    Private papers keep the reading tools: highlight, take notes, pin,
+    **Bookmark** and **Save offline**. Notes and bookmarks stay on the device
+    unless your GitHub sync is [encrypted](#your-own-highlights-and-notes).
+    The source and figures never sync. There's no automatic restore, Share
+    link, or askAI for private papers;
   - or pick from this computer: **a .tex file**, **its folder**, or **a .zip
     or .tar.gz** of it (also `.tar`, `.tgz`, or a single gzipped `.tex`, such
     as arXiv's source download or Overleaf's *Download as source*). An archive

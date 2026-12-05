@@ -178,13 +178,28 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 16px;
+  --toolbar-pad-y: 8px;
+  --toolbar-pad-x: 16px;
+  padding: calc(var(--toolbar-pad-y) + env(safe-area-inset-top, 0px))
+    calc(var(--toolbar-pad-x) + env(safe-area-inset-right, 0px))
+    var(--toolbar-pad-y)
+    calc(var(--toolbar-pad-x) + env(safe-area-inset-left, 0px));
   border-bottom: 1px solid var(--rule);
   background: var(--toolbar);
   backdrop-filter: blur(6px);
   flex-wrap: wrap;
   position: relative;
   z-index: 25; /* above the panes, so that the "…" menu opens over the document */
+}
+
+/* Keep mobile controls on a solid surface instead of a blur layer next to
+   the system bar. Include tablets and Home Screen apps at desktop widths. */
+@media screen and (max-width: 760px), screen and (any-pointer: coarse), screen and (display-mode: standalone) {
+  .toolbar {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .brand {
@@ -434,7 +449,12 @@ body {
   margin-bottom: 8px;
   overflow-wrap: anywhere;
 }
-#github-browser-dialog select, #github-connect-form input { margin-bottom: 10px; }
+#github-browser-dialog select, #github-connect-form input:not([type=checkbox]) { margin-bottom: 10px; }
+#github-connect-form .github-remember { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); margin: 0 0 2px; }
+#github-connect-form .github-remember input { margin: 0; }
+.github-remember-about, #github-remembered { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+#github-remember-about { margin-left: 22px; }
+#github-remembered[hidden] { display: none; }
 @media (max-width: 760px) {
   #github-browser-dialog[open] {
     inset: calc(var(--tg-open-top, 0px) + 12px) 0 auto;
@@ -446,7 +466,7 @@ body {
   #github-browser-dialog .arxiv-actions button, #github-repo-change { min-height: 40px; }
 }
 @media (max-width: 760px) and (max-height: 430px) {
-  #github-repo-hint { display: none; }
+  #github-repo-hint, #github-remembered { display: none; }
 }
 .github-folder-nav:not([hidden]) {
   display: flex;
@@ -3177,7 +3197,8 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
   .toolbar {
     flex-wrap: nowrap;
     gap: 6px;
-    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+    --toolbar-pad-y: 6px;
+    --toolbar-pad-x: 10px;
   }
   .brand { display: none; }
   .support-link { display: none; }

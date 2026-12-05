@@ -2161,8 +2161,13 @@
   // The service worker serves each file from the cache when the network fails, so an
   // older src/notes-sync.js can meet this app.js. It would not know encrypted gists,
   // so GitHub sync waits until both are current (a reload when online).
-  const notesSyncCurrent = !!(NotesSync && typeof NotesSync.canEncrypt === 'function' && typeof NotesSync.withoutPrivate === 'function');
+  const notesSyncCurrent = !!(NotesSync && typeof NotesSync.canEncrypt === 'function' && typeof NotesSync.withoutPrivate === 'function' && typeof NotesSync.privateList === 'function');
   const NOTES = 'texglass:notes:';
+  const PRIVATE_NOTES = 'texglass:private-notes:';
+  // Do not store a vault id in the key legacy pages read before every write.
+  const GIST_ID = 'texglass:notes-gist-v2';
+  const notesStorageKey = (key) => (NotesSync.isPrivateKey?.(key) ? PRIVATE_NOTES : NOTES) + key;
+  const useBrowserCloud = () => !store.get('texglass:gist-token') && !encryptedSync();
   const extApi = (() => {
     try {
       const api = (typeof browser !== 'undefined' && browser) || (typeof chrome !== 'undefined' && chrome) || null;
@@ -2178,14 +2183,14 @@
 
   function readNotes(key) {
     try {
-      const r = JSON.parse(store.get(NOTES + key) || 'null');
+      const r = JSON.parse(store.get(notesStorageKey(key)) || 'null');
       if (r && Array.isArray(r.notes)) return Object.assign(NotesSync.empty(key), r, { paper: key });
     } catch (e) { /* not a record */ }
     return null;
   }
   function writeNotes(key, record) {
-    if (NotesSync.isEmpty(record)) store.remove(NOTES + key);
-    else store.set(NOTES + key, JSON.stringify(record));
+    if (NotesSync.isEmpty(record)) store.remove(notesStorageKey(key));
+    else store.set(notesStorageKey(key), JSON.stringify(record));
   }
   /** Every paper with notes in this browser: { key: record }. */
   function allNotes() {
@@ -2193,9 +2198,11 @@
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith(NOTES)) {
-          const r = readNotes(k.slice(NOTES.length));
-          if (r) out[k.slice(NOTES.length)] = r;
+        const prefix = k?.startsWith(PRIVATE_NOTES) ? PRIVATE_NOTES : (k?.startsWith(NOTES) ? NOTES : null);
+        if (prefix) {
+          const key = k.slice(prefix.length);
+          const r = readNotes(key);
+          if (r) out[key] = r;
         }
       }
     } catch (e) { /* storage unavailable */ }
@@ -2270,14 +2277,14 @@
   async function extSync(key, record) {
     // not while the gist is encrypted (or waiting for the passphrase): the browser's
     // own sync would keep a second, readable copy
-    if (!extApi || encryptedSync()) return record;
+    if (!extApi || !useBrowserCloud() || NotesSync.isPrivateKey?.(key)) return record;
     const item = 'notes:' + key;
     try {
       const got = (await extApi.storage.sync.get(item))[item];
       const merged = NotesSync.merge(record, got ? Object.assign({}, got, { paper: key }) : null);
       const slim = { notes: merged.notes, deleted: merged.deleted, progress: merged.progress, map: merged.map };
       if (!got || !NotesSync.equal(merged, Object.assign(NotesSync.empty(key), got))) {
-        if (JSON.stringify(slim).length + item.length < EXT_ITEM_MAX) await extApi.storage.sync.set({ [item]: slim });
+        if (useBrowserCloud() && JSON.stringify(slim).length + item.length < EXT_ITEM_MAX) await extApi.storage.sync.set({ [item]: slim });
       }
       return merged;
     } catch (e) {
@@ -2286,13 +2293,13 @@
   }
   if (extApi && extApi.storage.onChanged) {
     extApi.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'sync' || !paper) return;
+      if (area !== 'sync' || !paper || !useBrowserCloud()) return;
       const c = changes['notes:' + paper.key];
       if (c && c.newValue) takeNotes(Object.assign(NotesSync.empty(paper.key), c.newValue));
     });
   }
   window.addEventListener('storage', (e) => {
-    if (paper && e.key === NOTES + paper.key) takeNotes(readNotes(paper.key));
+    if (paper && e.key === notesStorageKey(paper.key)) takeNotes(readNotes(paper.key));
   });
 
   let staleSaid = false;
@@ -2350,13 +2357,13 @@
     await notesLockReady;
     const l = lock === undefined ? notesLock : lock;
     const sweep = !!l && !swept;
-    const g = NotesSync.gist(gistToken(), { gistId: store.get('texglass:gist-id') || null, lock: l, sweep, verify: !verified });
+    const g = NotesSync.gist(gistToken(), { gistId: store.get(GIST_ID) || null, lock: l, sweep, verify: !verified });
     g.sweeping = sweep;
     return g;
   }
   /** After talking to the gist: remember where it is and whether it is encrypted. */
   function gistDone(g) {
-    if (g.id()) store.set('texglass:gist-id', g.id());
+    if (g.id()) store.set(GIST_ID, g.id());
     if (g.turnedOff() && notesLock) keepNotesLock(null); // the reader turned encryption off elsewhere
     store.set('texglass:gist-encrypted', g.encrypted() ? '1' : '');
     store.set('texglass:gist-locked', '');
@@ -2735,14 +2742,14 @@
       if (action === 'unlock') {
         const g = await gistClient(null);
         const lock = await g.unlock(pass);
-        if (g.id()) store.set('texglass:gist-id', g.id());
+        if (g.id()) store.set(GIST_ID, g.id());
         await keepNotesLock(lock);
         return lock ? 'Unlocked. This device keeps the key, so you won’t be asked again here.' : 'Your synced notes are not encrypted any more: nothing to unlock.';
       }
       const lock = await NotesSync.deriveLock(pass);
       const g = await gistClient(null);
       const r = await g.encrypt(lock, { discard: action === 'restart', passphrase: pass });
-      store.set('texglass:gist-id', g.id());
+      store.set(GIST_ID, g.id());
       await keepNotesLock(lock);
       store.set('texglass:gist-encrypted', '1');
       store.set('texglass:gist-strays', String(g.strays().length));
@@ -2806,7 +2813,7 @@
       // a new token may be another account: slide decks wait for a new tick
       if (fresh !== had) store.remove('texglass:sync-decks');
       store.set('texglass:gist-token', fresh);
-      store.remove('texglass:gist-id');
+      store.remove(GIST_ID);
       store.set('texglass:gist-error', '');
       $('notes-sync-message').textContent = 'Signing in and syncing…';
       $('notes-sync-go').disabled = true;
@@ -2924,7 +2931,7 @@
     $('notes-sync-signout').addEventListener('click', () => {
       store.remove('texglass:gist-token');
       store.remove('texglass:sync-decks');
-      store.remove('texglass:gist-id');
+      store.remove(GIST_ID);
       store.remove('texglass:gist-error');
       store.remove('texglass:gist-synced');
       store.remove('texglass:gist-encrypted');
@@ -2971,7 +2978,37 @@
   const Library = window.TeXglassLibrary;
   const LIBRARY_LIST = 'texglass:library';
   const BOOKMARKS_MIGRATED = 'texglass:bookmarks-migrated';
+  // The stable viewer migrates offline papers into its syncable bookmark list.
+  // Keep private source in a different database, not visible to an older tab.
   const libraryDb = Library ? Library.open().catch(() => null) : Promise.resolve(null);
+  const privateLibraryDb = Library?.openPrivate ? Library.openPrivate().catch(() => null) : Promise.resolve(null);
+  const dbForPaper = (key) => NotesSync.isPrivateKey?.(key) ? privateLibraryDb : libraryDb;
+  async function offlinePapers() {
+    const all = await Promise.all([libraryDb, privateLibraryDb].map(async (pending) => {
+      const db = await pending;
+      return db ? db.all().catch(() => []) : [];
+    }));
+    return all.flat();
+  }
+  // Older pages read the stable keys and upload the complete lists. Only put
+  // public entries there; combine with private entries in the current viewer.
+  function readStudyList(key, emptyList) {
+    const read = (storageKey) => {
+      try {
+        const r = JSON.parse(store.get(storageKey) || 'null');
+        if (r && Array.isArray(r.notes)) return Object.assign(emptyList(), r);
+      } catch (e) { /* not a list */ }
+      return emptyList();
+    };
+    const shared = read(key);
+    if (!notesSyncCurrent) return shared;
+    return Object.assign(emptyList(), NotesSync.merge(shared, read(key + ':private')));
+  }
+  function writeStudyList(key, list) {
+    if (!notesSyncCurrent) { store.set(key, JSON.stringify(list)); return; }
+    store.set(key + ':private', JSON.stringify(NotesSync.privateList(list)));
+    store.set(key, JSON.stringify(NotesSync.withoutPrivate({ list }).list));
+  }
   const libraryHere = new Set(); // keys of the papers saved offline on this device
   let librarySyncing = false;
   let libraryAgain = false; // a sync was asked for while one was running
@@ -2979,16 +3016,8 @@
   function libraryKeyOf(arxivId) {
     return NotesSync ? NotesSync.paperKey({ arxiv: arxivId }) : null;
   }
-  function readLibraryList() {
-    try {
-      const r = JSON.parse(store.get(LIBRARY_LIST) || 'null');
-      if (r && Array.isArray(r.notes)) return Object.assign(Library.emptyList(), r);
-    } catch (e) { /* not a list */ }
-    return Library.emptyList();
-  }
-  function writeLibraryList(list) {
-    store.set(LIBRARY_LIST, JSON.stringify(list));
-  }
+  function readLibraryList() { return readStudyList(LIBRARY_LIST, Library.emptyList); }
+  function writeLibraryList(list) { writeStudyList(LIBRARY_LIST, list); }
   const isBookmarked = (key) => !!(Library && key && Library.has(readLibraryList(), key));
   // a bookmark changed here: show it, and send it to the gist a moment later
   let bookmarksTimer = 0;
@@ -3047,8 +3076,9 @@
 
   /** Save the open paper offline on this device, or remove its offline copy. The bookmark list is left alone. */
   async function saveForOffline() {
-    const db = await libraryDb;
-    if (!db || !paper) {
+    const current = paper;
+    const db = current && await dbForPaper(current.key);
+    if (!db || !paper || paper !== current) {
       flashStatus('This browser cannot keep papers for offline reading here (a private window?)');
       return;
     }
@@ -3234,7 +3264,7 @@
   async function openSavedKey(key, opts) {
     const o = opts || {};
     if (!key) return false;
-    const db = await libraryDb;
+    const db = await dbForPaper(key);
     const rec = db && await db.get(key).catch(() => null);
     if (!rec || (o.source != null && rec.source !== o.source)) return false;
     await openSaved(rec, o.quiet);
@@ -3246,16 +3276,10 @@
   const Collections = window.TeXglassCollections;
   const COLLECTIONS = 'texglass:collections';
   let pinsPanel = null; // the side panel's Pins tab, filled again after a sync
-  function readCollections() {
-    try {
-      const r = JSON.parse(store.get(COLLECTIONS) || 'null');
-      if (r && Array.isArray(r.notes)) return Object.assign(Collections.emptyList(), r);
-    } catch (e) { /* not a list */ }
-    return Collections.emptyList();
-  }
+  function readCollections() { return readStudyList(COLLECTIONS, Collections.emptyList); }
   let collectionsTimer = 0;
   function writeCollections(list, synced) {
-    store.set(COLLECTIONS, JSON.stringify(list));
+    writeStudyList(COLLECTIONS, list);
     if (synced) return;
     clearTimeout(collectionsTimer);
     collectionsTimer = setTimeout(syncLibrary, 2500);
@@ -3371,8 +3395,7 @@
    * row each, most recently added first. `here`: the offline records on this device.
    */
   async function libraryRows() {
-    const db = await libraryDb;
-    const here = db ? await db.all().catch(() => []) : [];
+    const here = await offlinePapers();
     libraryHere.clear();
     for (const r of here) libraryHere.add(r.key);
     const byKey = new Map();
@@ -3592,7 +3615,7 @@
   }
 
   async function removeOffline(key) {
-    const db = await libraryDb;
+    const db = await dbForPaper(key);
     if (db) await db.remove(key).catch(() => {});
     libraryHere.delete(key);
     await renderLibrary();
@@ -3634,8 +3657,7 @@
     libraryDialog.addEventListener('click', (e) => { if (e.target === libraryDialog) libraryDialog.close(); });
     $('library-search').addEventListener('input', (e) => { libraryFilter = e.target.value; renderLibrary(); });
     for (const b of $('library-kinds').querySelectorAll('button')) b.addEventListener('click', () => { libraryKind = b.dataset.kind; renderLibrary(); });
-    libraryDb.then(async (db) => {
-      const all = db ? await db.all() : [];
+    offlinePapers().then(async (all) => {
       for (const r of all) libraryHere.add(r.key);
       // once: papers saved offline before bookmarks existed become bookmarks too
       if (!store.get(BOOKMARKS_MIGRATED)) {
@@ -5349,7 +5371,7 @@
   }
 
   function showArxivDialog() {
-    if (!searchState && !arxivBusy && !ghBusy) arxivSay('Search arXiv by topic, or use Sort & filter for author and year.');
+    if (!searchState && !arxivBusy && !ghBusy) arxivSay('Search arXiv by topic, or try a=Terence Tao y=2025-2026.');
     openArxivDialog();
     updateArxivButton();
   }
@@ -5370,7 +5392,7 @@
       searchRun++; // a response for the cleared query must not cover the recents again
       searchState = null;
       arxivResults.replaceChildren();
-      summarizeArxivFilters({});
+      summarizeArxivFilters(readArxivFilters());
       showResults(false);
       arxivContent.scrollTop = 0;
       if (!arxivBusy && !ghBusy) {
@@ -5382,15 +5404,26 @@
   });
   function submitArxivSearch(fromFilters) {
     const v = arxivInput.value.trim();
-    const filters = readArxivFilters();
     if (v) {
       const q = classifyQuery(v);
       if (q.kind === 'arxiv-open') return importArxiv(v);
       if (q.kind === 'gh-open') return importGitHub(q.value);
       if (q.kind === 'gh-search') return searchGitHub(q.value, 1);
     }
-    if (!v && !filters.author) {
-      arxivSay('Enter a topic, title or author name to search arXiv.');
+    const shortcut = TeXglassArxiv.parseSearchShortcuts?.(v) || { query: v, filters: {} };
+    if (shortcut.error) {
+      arxivSay(shortcut.error, true);
+      arxivInput.focus();
+      return;
+    }
+    const hasShortcuts = shortcut.query !== v;
+    // A shortcut query specifies its own author and years; keep only the sort
+    // preference from the previous search. Ordinary queries use the panel.
+    const filters = hasShortcuts
+      ? { sort: arxivSort.value, author: '', fromYear: '', toYear: '', ...shortcut.filters }
+      : readArxivFilters();
+    if (!shortcut.query && !filters.author && !filters.fromYear && !filters.toYear) {
+      arxivSay('Enter a topic, title, author or year to search arXiv.');
       arxivInput.focus();
       return;
     }
@@ -5408,15 +5441,25 @@
       arxivFromYear.focus();
       return;
     }
+    if (hasShortcuts) {
+      // Put shortcuts in the same fields as manual filters, so the summary,
+      // editing and Clear filters all use the same state.
+      arxivInput.value = shortcut.query;
+      arxivAuthor.value = filters.author;
+      arxivFromYear.value = filters.fromYear;
+      arxivToYear.value = filters.toYear;
+    }
     arxivFilters.open = false;
     if (fromFilters) arxivFilters.querySelector('summary').focus({ preventScroll: true });
-    return searchArxiv(v, 1, filters);
+    return searchArxiv(shortcut.query, 1, filters);
   }
 
   $('arxiv-apply-filters').addEventListener('click', () => submitArxivSearch(true));
   $('arxiv-reset-filters').addEventListener('click', () => {
     arxivAuthor.value = arxivFromYear.value = arxivToYear.value = '';
     arxivSort.value = 'relevance';
+    const shortcut = TeXglassArxiv.parseSearchShortcuts?.(arxivInput.value);
+    if (shortcut && shortcut.query !== arxivInput.value.trim()) arxivInput.value = shortcut.query;
     if (arxivInput.value.trim()) submitArxivSearch(true);
     else arxivInput.dispatchEvent(new Event('input'));
   });
@@ -5444,6 +5487,7 @@
   const ghSay = arxivSay;
 
   let githubSession = null; // a token's session, from Browse my GitHub repositories (below)
+  let githubRestoring = null; // while a token remembered on this device is decrypted on load
 
   async function importGitHub(input) {
     if (ghBusy || !window.TeXglassGitHub) return false;
@@ -5457,6 +5501,8 @@
     ghSay('Downloading from GitHub…');
     showStatus('Opening from GitHub…');
     try {
+      if (githubRestoring) await githubRestoring;
+      githubPastDeadline(); // a remembered token's 6 months may run out in an open tab
       // Connected with a token (Browse my GitHub repositories): links and
       // owner/repo open through it, so private repositories open here too.
       // A repository the token cannot see is tried without it, as before.
@@ -5469,6 +5515,11 @@
       } catch (e) {
         if (!e.auth) throw e;
         tokenError = e;
+        if (e.status === 401) {
+          // expired or revoked: drop it, so Browse my GitHub repositories asks again
+          dropGitHubSession();
+          githubForgotten = 'GitHub no longer accepts your token: it may have expired or been revoked. Create a new token and connect again.';
+        }
       }
       if (viaToken) {
         if (arxivDialog.open) arxivDialog.close();
@@ -5539,6 +5590,140 @@
   let githubRequest = null;
   let retryGitHub = null;
 
+  // "Remember on this device": one IndexedDB record holds the token,
+  // encrypted, with its key and the time it was saved. It is used until GitHub
+  // refuses it (expired or revoked) or for at most GITHUB_REMEMBER_MONTHS, then
+  // forgotten so the reader makes a new one. Disconnect forgets it too.
+  // The key is a non-extractable AES-GCM CryptoKey: pages get no API to read
+  // its bytes, but it lives in the same browser profile as the ciphertext, and
+  // a script running in this page could still ask the browser to decrypt, so
+  // this is not a defence against XSS or a copied profile (the CSP limits where
+  // such a script could send it).
+  // Key and ciphertext are written and removed in one transaction, and each
+  // record has an id: a tab cleaning up its own token (refused, past its date)
+  // removes only that record, never a newer one another tab has saved since.
+  const GITHUB_KEY_DB = 'texglass-keys';
+  const GITHUB_KEY_ID = 'github-token';
+  const GITHUB_REMEMBER_MONTHS = 6;
+  // These controls may be missing when a cached older index.html runs this
+  // script: then the token is kept for the tab only.
+  const githubRememberBox = $('github-remember');
+  let githubSavedAt = 0; // when the token in use was remembered; 0: this tab only
+  let githubSavedId = ''; // the id of that remembered record
+  let githubForgotten = ''; // why a remembered token was dropped, said when the dialog opens
+  store.remove('texglass:github-token'); // where dev builds kept it before
+
+  /** savedAt plus GITHUB_REMEMBER_MONTHS, the day clamped to the target month (31 Aug → 28 Feb). */
+  function githubRememberUntil(savedAt) {
+    const until = new Date(savedAt);
+    const day = until.getDate();
+    until.setDate(1);
+    until.setMonth(until.getMonth() + GITHUB_REMEMBER_MONTHS);
+    const last = new Date(until.getFullYear(), until.getMonth() + 1, 0).getDate();
+    until.setDate(Math.min(day, last));
+    return until;
+  }
+
+  const canStoreGitHub = !!(window.crypto?.subtle && window.indexedDB);
+  const canRememberGitHub = canStoreGitHub && !!githubRememberBox;
+  if (!canRememberGitHub) {
+    // not a secure context (plain http), storage turned off, or older HTML: session only
+    const label = githubRememberBox?.closest('label');
+    if (label) label.hidden = true;
+    const about = $('github-remember-about');
+    if (about) about.hidden = true;
+  }
+
+  /** Run fn(objectStore) in one transaction of the key database; resolves to fn's last request's result. */
+  function githubKeyStore(mode, fn) {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open(GITHUB_KEY_DB, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('keys');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        let tx;
+        try { tx = db.transaction('keys', mode); } catch (e) { db.close(); reject(e); return; }
+        let result;
+        try {
+          fn(tx.objectStore('keys'), (value) => { result = value; });
+        } catch (e) {
+          try { tx.abort(); } catch (_) { /* already finished */ }
+          db.close();
+          reject(e);
+          return;
+        }
+        tx.oncomplete = () => { db.close(); resolve(result); };
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('IndexedDB transaction failed')); };
+      };
+    });
+  }
+
+  /** Encrypt token with a new key and save both in one record; resolves to { id, savedAt }. */
+  async function rememberGitHubToken(token) {
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(token));
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    const savedAt = Date.now();
+    await githubKeyStore('readwrite', (keys) => keys.put({ id, savedAt, key, iv, data }, GITHUB_KEY_ID));
+    return { id, savedAt };
+  }
+
+  /**
+   * The remembered token: { token, id, savedAt }, or null. A record past its
+   * date, or one that cannot be decrypted, is removed (if still that record).
+   */
+  async function rememberedGitHubToken(now = Date.now()) {
+    const saved = await githubKeyStore('readonly', (keys, done) => { keys.get(GITHUB_KEY_ID).onsuccess = (e) => done(e.target.result); });
+    if (!saved) return null;
+    if (!Number.isFinite(saved.savedAt) || saved.savedAt > now || now >= githubRememberUntil(saved.savedAt).getTime()) {
+      await removeGitHubRecord(saved.id);
+      if (Number.isFinite(saved.savedAt)) githubForgotten = `TeXglass forgot the token you saved ${GITHUB_REMEMBER_MONTHS} months ago. Create a new token and connect again.`;
+      return null;
+    }
+    try {
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: saved.iv }, saved.key, saved.data);
+      return { token: new TextDecoder().decode(plain), id: saved.id, savedAt: saved.savedAt };
+    } catch (e) {
+      await removeGitHubRecord(saved.id);
+      githubForgotten = 'TeXglass could not read the token saved on this device, so it forgot it. Connect again.';
+      return null;
+    }
+  }
+
+  /** Remove the remembered record: only if its id is id, or any with id null. */
+  function removeGitHubRecord(id) {
+    if (!canStoreGitHub) return Promise.resolve();
+    return githubKeyStore('readwrite', (keys) => {
+      keys.get(GITHUB_KEY_ID).onsuccess = (e) => {
+        const saved = e.target.result;
+        if (saved && (id == null || saved.id === id)) keys.delete(GITHUB_KEY_ID);
+      };
+    }).catch(() => {});
+  }
+
+  /**
+   * Stop using a remembered token in this tab. Its own record is removed;
+   * everything: true (Disconnect) removes whatever is remembered.
+   */
+  function forgetGitHubToken({ everything = false } = {}) {
+    const id = githubSavedId;
+    githubSavedAt = 0;
+    githubSavedId = '';
+    if (everything) return removeGitHubRecord(null);
+    return id ? removeGitHubRecord(id) : Promise.resolve();
+  }
+
+  function showGitHubRemembered() {
+    const line = $('github-remembered');
+    if (!line) return;
+    line.hidden = !githubSavedAt;
+    line.textContent = githubSavedAt
+      ? 'Token remembered on this device until ' + githubRememberUntil(githubSavedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) + '. Disconnect forgets it.'
+      : '';
+  }
+
   function githubBrowserSay(message, warn = false) {
     githubMessage.textContent = message;
     githubMessage.classList.toggle('warn', warn);
@@ -5546,6 +5731,12 @@
 
   async function browseGitHub(message, task, retry = null) {
     if (githubRequest) return;
+    if (githubPastDeadline()) {
+      githubBrowserSay(githubForgotten, true);
+      githubForgotten = '';
+      if (githubBrowser.open) githubTokenInput.focus();
+      return;
+    }
     const request = new AbortController();
     githubRequest = request;
     githubRepoBrowser.inert = true;
@@ -5557,6 +5748,11 @@
       await task(request.signal);
     } catch (e) {
       if (request.signal.aborted) return;
+      if (e.status === 401 && githubSession) {
+        // the token in use stopped working (expired, revoked): ask for a new one
+        disconnectGitHub('GitHub no longer accepts this token: it may have expired or been revoked. Create a new token and connect again.');
+        return;
+      }
       githubBrowserSay(e instanceof TypeError ? 'Could not reach GitHub. Check your connection.' : e.message, true);
       githubRetry.hidden = !retry;
     } finally {
@@ -5650,16 +5846,58 @@
     sizeGitHubDialog();
     openViewport?.addEventListener('resize', sizeGitHubDialog);
     openViewport?.addEventListener('scroll', sizeGitHubDialog);
-    if (githubSession) (githubRepo ? githubRepoChange : repoListFocus()).focus({ preventScroll: true });
+    Promise.resolve(githubRestoring).then(() => {
+      if (!githubBrowser.open) return;
+      githubPastDeadline();
+      if (githubSession && !githubRepos.length) {
+        loadGitHubRepos(githubSession);
+      } else if (githubSession) {
+        (githubRepo ? githubRepoChange : repoListFocus()).focus({ preventScroll: true });
+      } else if (githubForgotten) {
+        githubBrowserSay(githubForgotten, true);
+        githubForgotten = '';
+      }
+    });
   });
   githubConnectForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const token = githubTokenInput.value;
     githubTokenInput.value = '';
-    browseGitHub('Loading repositories…', async (signal) => {
-      const session = TeXglassGitHub.connect(token);
+    let session;
+    try {
+      session = TeXglassGitHub.connect(token);
+    } catch (err) {
+      githubBrowserSay(err.message, true);
+      return;
+    }
+    loadGitHubRepos(session, { token, remember: !!githubRememberBox?.checked });
+  });
+
+  /**
+   * List session's repositories and show them. With token (a newly typed one),
+   * it replaces any remembered token: saved if remember, otherwise forgotten,
+   * once GitHub has accepted it.
+   */
+  function loadGitHubRepos(session, { token = null, remember = false } = {}) {
+    return browseGitHub('Loading repositories…', async (signal) => {
       const repos = await session.repositories(signal);
       signal.throwIfAborted();
+      let notRemembered = false;
+      if (token != null) {
+        forgetGitHubToken(); // this tab's earlier remembered token, if any
+        if (remember && canRememberGitHub) {
+          // one record with the new key and ciphertext replaces any older one;
+          // remembered only once that transaction has completed
+          try {
+            const saved = await rememberGitHubToken(token.trim());
+            githubSavedAt = saved.savedAt;
+            githubSavedId = saved.id;
+          } catch (err) {
+            notRemembered = true; // no IndexedDB (private window, full disk): this tab only
+          }
+        }
+        if (githubRememberBox) githubRememberBox.checked = false;
+      }
       githubSession = session;
       githubRepos = repos;
       githubRepo = null;
@@ -5672,11 +5910,12 @@
       githubRepoPicker.hidden = false;
       githubRepoDetail.hidden = true;
       renderGitHubRepos();
-      githubBrowserSay('');
+      showGitHubRemembered();
+      githubBrowserSay(notRemembered ? 'This browser could not store the token, so TeXglass keeps it in this tab only.' : '', notRemembered);
     }).then(() => {
       if (githubBrowser.open) (githubSession ? repoListFocus() : githubTokenInput).focus({ preventScroll: true });
     });
-  });
+  }
 
   // With a mouse, start in the filter; on touch screens focus the heading so
   // the keyboard stays down until the reader taps the filter.
@@ -5756,8 +5995,35 @@
     pickGitHubBranch(githubRepo, githubBranches[githubBranchSelect.value]));
   githubFolderUp.addEventListener('click', () => openGitHubFolder(githubFolders.slice(0, -1)));
   githubRetry.addEventListener('click', () => { if (retryGitHub) retryGitHub(); });
-  githubDisconnect.addEventListener('click', () => {
+  githubDisconnect.addEventListener('click', () => disconnectGitHub('Disconnected from GitHub.', false, { everything: true }));
+
+  /** Drop the token (the remembered one too) and go back to the connect form. */
+  function disconnectGitHub(message, warn = true, forget = {}) {
+    dropGitHubSession(forget);
+    githubBrowserSay(message, warn);
+    // back to what was open before the private paper (it is still in storage,
+    // which private papers never write to), or the welcome page
+    if (opened.gh?.private) reopenStored();
+    if (githubBrowser.open) githubTokenInput.focus();
+  }
+
+  /**
+   * True (and the session dropped) when the remembered token in use has
+   * reached its GITHUB_REMEMBER_MONTHS: checked before each use, not only on
+   * load, so a tab left open past the date stops sending it.
+   */
+  function githubPastDeadline(now = Date.now()) {
+    if (!githubSession || !githubSavedAt || now < githubRememberUntil(githubSavedAt).getTime()) return false;
+    dropGitHubSession();
+    githubForgotten = `TeXglass forgot the token you saved ${GITHUB_REMEMBER_MONTHS} months ago. Create a new token and connect again.`;
+    return true;
+  }
+
+  /** Forget the token (its remembered record too) and reset the picker to the connect form. */
+  function dropGitHubSession(forget = {}) {
     githubRequest?.abort();
+    forgetGitHubToken(forget);
+    showGitHubRemembered();
     githubSession = null;
     githubRepos = [];
     githubBranches = [];
@@ -5773,12 +6039,25 @@
     showGitHubBrowser(false);
     githubRetry.hidden = true;
     retryGitHub = null;
-    githubBrowserSay('Disconnected from GitHub.');
-    // back to what was open before the private paper (it is still in storage,
-    // which private papers never write to), or the welcome page
-    if (opened.gh?.private) reopenStored();
-    githubTokenInput.focus();
-  });
+  }
+
+  // A token remembered on this device connects again on load (no request yet:
+  // the repository list loads when the dialog opens, links use it at once).
+  // A key that is gone or does not fit (site data partly cleared) forgets it.
+  if (canRememberGitHub && window.TeXglassGitHub) {
+    githubRestoring = rememberedGitHubToken().then((saved) => {
+      if (!saved || githubSession) return; // none, or connected with a new token meanwhile
+      try {
+        githubSession = TeXglassGitHub.connect(saved.token);
+      } catch (e) {
+        removeGitHubRecord(saved.id);
+        return;
+      }
+      githubSavedAt = saved.savedAt;
+      githubSavedId = saved.id;
+      showGitHubBrowser(true);
+    }).catch(() => { /* storage unavailable: session only */ }).finally(() => { githubRestoring = null; });
+  }
   $('github-browser-close').addEventListener('click', () => githubBrowser.close());
   githubBrowser.addEventListener('close', () => {
     if (githubBrowser.open) return;

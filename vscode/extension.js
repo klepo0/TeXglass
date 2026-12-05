@@ -348,7 +348,7 @@ let gistVerified = false;
  */
 function settingsSyncNotes(context) {
   if (!context.globalState.setKeysForSync) return;
-  context.globalState.setKeysForSync(context.globalState.get('texglass.gistEncrypted', false) ? [] : [NOTES_STATE]);
+  context.globalState.setKeysForSync((context.globalState.get('texglass.gistSync', false) || context.globalState.get('texglass.gistEncrypted', false)) ? [] : [NOTES_STATE]);
 }
 
 /** After talking to the gist: where it is, whether it is encrypted, and the key if encryption was turned off. */
@@ -2337,6 +2337,7 @@ function activate(context) {
       if (!g) return;
       const was = context.globalState.get('texglass.gistSync', false);
       await context.globalState.update('texglass.gistSync', true);
+      settingsSyncNotes(context);
       try {
         const local = {};
         for (const [k, r] of Object.entries(notesStore(context))) local[k] = Object.assign({ paper: k }, r);

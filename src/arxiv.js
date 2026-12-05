@@ -559,6 +559,38 @@
     return { total: (json.meta && json.meta.total) || results.length, results };
   }
 
+  /**
+   * In Open, an optional topic comes first, then a=Name and/or y=YYYY-YYYY.
+   * Shortcut markers inside a quoted topic or author's name are literal.
+   * Return filters separately so the viewer can keep its regular controls in sync.
+   */
+  function parseSearchShortcuts(input) {
+    const value = String(input || '').trim();
+    const tokens = Array.from(value.matchAll(/"[^"]*"|“[^”]*”|(?:^|\s)([ay])=/gi)).filter((m) => m[1]);
+    const query = tokens.length ? value.slice(0, tokens[0].index).trim() : value;
+    const filters = {};
+    for (const [i, token] of tokens.entries()) {
+      const text = value.slice(token.index + token[0].length, tokens[i + 1]?.index).trim();
+      if (token[1].toLowerCase() === 'a') {
+        if (filters.author) return { query, error: 'Use a= once per search.' };
+        const quoted = /^(?:"([^"]*)"|“([^”]*)”)$/.exec(text);
+        const author = (quoted ? quoted[1] ?? quoted[2] : text).trim();
+        if (!author || author.length > 150 || (!quoted && /^["“]/.test(text))) {
+          return { query, error: 'Enter a name after a=, for example a=Terence Tao.' };
+        }
+        filters.author = author;
+      } else {
+        if (filters.fromYear) return { query, error: 'Use y= once per search.' };
+        const years = /^(\d{4})(?:\s*[-–—]\s*(\d{4}))?$/.exec(text);
+        if (!years) return { query, error: 'Use y=2025 for one year or y=2025-2026 for a range.' };
+        filters.fromYear = years[1];
+        filters.toYear = years[2] || years[1];
+        if (filters.fromYear > filters.toYear) return { query, error: 'Put the earlier year first, for example y=2025-2026.' };
+      }
+    }
+    return { query, filters };
+  }
+
   // arXiv's DOI records often lack a Published date. Use DataCite's
   // actual indexing date only with the explicit "Recently indexed" label.
   const SEARCH_SORTS = { relevance: 'relevance', title: 'title', reverseTitle: '-title', indexed: '-created' };
@@ -607,7 +639,7 @@
   }
 
   /**
-   * Search arXiv papers by keywords, title or author.
+   * Search arXiv papers by keywords, title, author or year.
    * Resolves to { total, results: [{ id, title, authors, year, abstract }], source, page, more }.
    * DataCite and OpenAlex are asked for arXiv records only; Semantic Scholar results are
    * kept when they have an arXiv id. A source that fails, or finds nothing, passes to the next.
@@ -617,7 +649,7 @@
     const doFetch = opts.fetch || fetch;
     const page = Math.max(1, opts.page | 0);
     const criteria = searchCriteria(query, opts);
-    if (!criteria.topic && !criteria.author) return { total: 0, results: [], source: null, page, more: false };
+    if (!criteria.query) return { total: 0, results: [], source: null, page, more: false };
     const urls = searchUrls(query, page, opts);
     // Don't silently drop a user's author/year filter or change the ordering
     // when moving to another index. Default searches still have fallbacks.
@@ -644,5 +676,5 @@
     throw lastError || new Error('Search failed.');
   }
 
-  return { parseId, baseId, versionOf, versions, versionsFromDataCite, untar, pickMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, abstractFromIndex, latin1 };
+  return { parseId, baseId, versionOf, versions, versionsFromDataCite, untar, pickMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, parseSearchShortcuts, abstractFromIndex, latin1 };
 });
