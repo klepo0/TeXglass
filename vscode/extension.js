@@ -328,13 +328,18 @@ async function notesGist(context, ask, lock) {
   const session = await gistSession(ask);
   if (!session) return null;
   const l = lock === undefined ? await notesLock(context) : lock;
-  return NotesSync.gist(session.accessToken, {
+  const sweep = !!l && !gistSwept; // plain gists with notes (old ones), taken in once a session
+  const g = NotesSync.gist(session.accessToken, {
     gistId: context.globalState.get('texglass.gistId', null),
     lock: l,
-    sweep: !!l && !gistSwept, // plain gists of older TeXglass versions, once a session
+    sweep,
+    verify: !gistVerified, // the remembered gist is still where notes go, checked once a session
   });
+  g.sweeping = sweep;
+  return g;
 }
 let gistSwept = false;
+let gistVerified = false;
 
 /**
  * VS Code's Settings Sync carries the notes (global state) to the reader's other
@@ -351,7 +356,12 @@ async function gistDone(context, g) {
   if (g.id()) await context.globalState.update('texglass.gistId', g.id());
   if (g.turnedOff()) await keepNotesLock(context, null);
   await context.globalState.update('texglass.gistEncrypted', g.encrypted());
-  if (g.encrypted()) gistSwept = true;
+  gistVerified = true;
+  if (g.encrypted() && g.sweeping) {
+    gistSwept = true;
+    await context.globalState.update('texglass.gistStrays', g.strays().length);
+  }
+  if (!g.encrypted()) await context.globalState.update('texglass.gistStrays', 0);
   settingsSyncNotes(context);
 }
 
@@ -448,7 +458,9 @@ async function notesEncryption(context, want) {
     const items = state === 'plain'
       ? [{ label: '$(lock) Encrypt with a passphrase…', detail: 'GitHub, and anyone who gets your token, then sees only scrambled data. You type the passphrase once on each device.', id: 'encrypt' }]
       : state === 'on'
-        ? [{ label: '$(unlock) Turn encryption off', detail: 'Your notes go back to the gist in plain text.', id: 'off' },
+        ? [
+          ...(context.globalState.get('texglass.gistStrays', 0) ? [{ label: `$(trash) Delete the old plain copies (${context.globalState.get('texglass.gistStrays', 0)})…`, detail: 'Older gists still hold your notes in plain text. Do this once TeXglass is updated on every device.', id: 'strays' }] : []),
+          { label: '$(unlock) Turn encryption off', detail: 'Your notes go back to the gist in plain text.', id: 'off' },
           { label: '$(trash) Forget the key on this machine', detail: 'Syncing pauses here until you enter the passphrase again.', id: 'forget' }]
         : [{ label: '$(key) Enter the passphrase…', detail: 'Your synced notes are encrypted. This machine keeps a key, so you are asked once.', id: 'unlock' },
           { label: '$(warning) Lost it? Start again with a new passphrase…', detail: 'The encrypted copy on GitHub is thrown away; notes on this machine are kept and synced again.', id: 'restart' }];
@@ -459,6 +471,22 @@ async function notesEncryption(context, want) {
   if (action === 'forget') {
     await keepNotesLock(context, null);
     vscode.window.showInformationMessage('TeXglass forgot the key on this machine. Enter the passphrase again to go on syncing here.');
+    return;
+  }
+  if (action === 'strays') {
+    const yes = await vscode.window.showWarningMessage('Delete the old plain copies of your notes on GitHub?', {
+      modal: true,
+      detail: 'Their notes are taken into the encrypted gist first. A device that still runs an older TeXglass would start a new plain copy, so update TeXglass everywhere first.',
+    }, 'Delete');
+    if (yes !== 'Delete') return;
+    try {
+      const g = await notesGist(context, false);
+      const n = await g.removeStrays();
+      await context.globalState.update('texglass.gistStrays', g.strays().length);
+      vscode.window.showInformationMessage(`TeXglass deleted ${n} old cop${n === 1 ? 'y' : 'ies'} of your notes.` + (g.strays().length ? ' Some were written to meanwhile and are kept; try again later.' : ''));
+    } catch (e) {
+      vscode.window.showWarningMessage(`TeXglass could not delete them: ${e.message || e}`);
+    }
     return;
   }
   if (action === 'off') {
@@ -485,7 +513,7 @@ async function notesEncryption(context, want) {
     ignoreFocusOut: true,
     title: fresh ? 'TeXglass: a passphrase for your synced notes' : 'TeXglass: the passphrase of your synced notes',
     prompt: fresh
-      ? 'At least 8 characters. If you lose it, the copy on GitHub cannot be recovered (the notes on each device stay). Your notes move to a new private gist and the old one, whose history holds them in plain text, is deleted.'
+      ? 'At least 8 characters. If you lose it, the copy on GitHub cannot be recovered (the notes on each device stay). Your notes move to a new private gist; the old plain one can be deleted later.'
       : 'Entered once: this machine keeps a key in VS Code\'s secret storage, never the passphrase.',
     validateInput: (v) => (fresh && v.length < 8 ? 'Use at least 8 characters.' : null),
   });
@@ -499,11 +527,12 @@ async function notesEncryption(context, want) {
         return lock ? 'Unlocked: your encrypted notes sync on this machine.' : 'Your synced notes are not encrypted any more.';
       }
       const lock = await NotesSync.deriveLock(pass, null, true);
-      const r = await g.encrypt(lock, { discard: action === 'restart', passphrase: pass });
+      await g.encrypt(lock, { discard: action === 'restart', passphrase: pass });
       await keepNotesLock(context, lock);
       await gistDone(context, g);
-      return 'Encrypted. ' + (r.removed ? 'The old gist, whose history held your notes in plain text, was deleted. ' : 'The old gist holds other files, so it was kept with TeXglass\'s files taken out. ') +
-        'Enter the same passphrase once on your other devices.';
+      await context.globalState.update('texglass.gistStrays', g.strays().length);
+      gistSwept = true;
+      return 'Encrypted. Enter the same passphrase once on your other devices. The old plain gist is kept until every device runs this version; then delete it with this command.';
     });
     lockedAsked = false;
     vscode.window.showInformationMessage('TeXglass: ' + said);

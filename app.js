@@ -2344,11 +2344,15 @@
     } catch (e) { /* storage off: kept for this visit only */ }
   }
 
-  let swept = false; // plain gists of older TeXglass versions looked for, once a visit (NotesSync sweep)
+  let swept = false; // plain gists with notes looked for (and taken in), once a visit (NotesSync sweep)
+  let verified = false; // the remembered gist checked to be where notes go, once a visit
   async function gistClient(lock) {
     await notesLockReady;
     const l = lock === undefined ? notesLock : lock;
-    return NotesSync.gist(gistToken(), { gistId: store.get('texglass:gist-id') || null, lock: l, sweep: !!l && !swept });
+    const sweep = !!l && !swept;
+    const g = NotesSync.gist(gistToken(), { gistId: store.get('texglass:gist-id') || null, lock: l, sweep, verify: !verified });
+    g.sweeping = sweep;
+    return g;
   }
   /** After talking to the gist: remember where it is and whether it is encrypted. */
   function gistDone(g) {
@@ -2356,7 +2360,11 @@
     if (g.turnedOff() && notesLock) keepNotesLock(null); // the reader turned encryption off elsewhere
     store.set('texglass:gist-encrypted', g.encrypted() ? '1' : '');
     store.set('texglass:gist-locked', '');
-    if (g.encrypted()) { swept = true; dropExtCopies(); }
+    verified = true;
+    if (g.encrypted()) {
+      if (g.sweeping) { swept = true; store.set('texglass:gist-strays', String(g.strays().length)); }
+      dropExtCopies();
+    } else store.remove('texglass:gist-strays');
   }
   /**
    * Once notes sync encrypted, the copies in the browser's own sync (extension)
@@ -2691,7 +2699,7 @@
         ? 'Your synced notes are now encrypted with another passphrase (it was changed on another device). Enter it once here.'
         : 'Your synced notes are end-to-end encrypted. Enter your passphrase once on this device: it keeps a key, never the passphrase, so you are not asked again here.';
     } else if (passAction === 'encrypt') {
-      about.textContent = 'Choose a passphrase (at least 8 characters). You type it once on each device. If you lose it, the copy on GitHub cannot be recovered; the notes on each device stay. Your notes move to a new private gist and the old one, whose history holds them in plain text, is deleted. Update TeXglass on your other devices first: older versions cannot see an encrypted gist.';
+      about.textContent = 'Choose a passphrase (at least 8 characters). You type it once on each device. If you lose it, the copy on GitHub cannot be recovered; the notes on each device stay. Your notes move to a new private gist; the old one, whose history holds them in plain text, can be deleted once every device runs this version of TeXglass.';
     } else if (encrypted) {
       about.textContent = 'End-to-end encrypted: GitHub, and anyone who gets your token, sees only scrambled data. This device keeps the key, so there is nothing to type here. Bookmarks and notes of papers from private repositories sync too.';
     } else {
@@ -2704,6 +2712,15 @@
     $('notes-sync-encrypt').hidden = !!passAction || encrypted || !!locked;
     $('notes-sync-lost').hidden = passAction !== 'unlock';
     $('notes-sync-decrypt').hidden = !encrypted || !!passAction;
+    const strays = encrypted ? Number(store.get('texglass:gist-strays')) || 0 : 0;
+    const strayBtn = $('notes-sync-strays');
+    if (strayBtn) {
+      strayBtn.hidden = !strays || !!passAction;
+      strayBtn.textContent = `Delete the old plain copies (${strays})…`;
+    }
+    if (strays && !passAction) {
+      about.textContent += ` ${strays === 1 ? 'An older gist still holds' : strays + ' older gists still hold'} your notes in plain text (with their history). They are kept, and taken in on each sync, while a device with an older TeXglass may write there. Once TeXglass is updated on every device, delete them.`;
+    }
     if (passAction) $('notes-sync-go').textContent = passAction === 'unlock' ? 'Unlock' : passAction === 'restart' ? 'Start again' : 'Encrypt';
     $('notes-sync-cancel').hidden = !passAction;
   }
@@ -2728,12 +2745,11 @@
       store.set('texglass:gist-id', g.id());
       await keepNotesLock(lock);
       store.set('texglass:gist-encrypted', '1');
+      store.set('texglass:gist-strays', String(g.strays().length));
+      swept = true;
       dropExtCopies();
       return (action === 'restart' ? 'Started again, encrypted with the new passphrase.' : 'Encrypted.') +
-        (r.removed
-          ? ' The old gist, whose history held your notes in plain text, was deleted.'
-          : ' The old gist holds other files, so it was kept with TeXglass’s files taken out; its history on GitHub may still show older notes.') +
-        ' Enter the same passphrase once on your other devices.';
+        ' Enter the same passphrase once on your other devices. The old gist is kept for now, so nothing an older TeXglass writes there is lost; once every device is updated, delete it here.';
     };
     job = notesSyncing.then(run, run);
     notesSyncing = job.catch(() => {});
@@ -2826,6 +2842,33 @@
       $('notes-sync-message').textContent = '';
       $('notes-sync-pass').focus();
     });
+    let strayConfirm = false;
+    $('notes-sync-strays')?.addEventListener('click', async () => {
+      if (!strayConfirm) {
+        strayConfirm = true;
+        $('notes-sync-strays').textContent = 'Yes, every device is updated: delete them';
+        $('notes-sync-message').textContent = 'A device that still runs an older TeXglass would start a new plain copy.';
+        return;
+      }
+      strayConfirm = false;
+      $('notes-sync-strays').disabled = true;
+      $('notes-sync-message').textContent = 'Taking in and deleting the old copies…';
+      const run = async () => {
+        const g = await gistClient();
+        const n = await g.removeStrays();
+        store.set('texglass:gist-strays', String(g.strays().length));
+        return n;
+      };
+      const job = notesSyncing.then(run, run);
+      notesSyncing = job.catch(() => {});
+      let msg;
+      try {
+        const n = await job;
+        msg = `Deleted ${n} old cop${n === 1 ? 'y' : 'ies'}.` + (Number(store.get('texglass:gist-strays')) ? ' Some were written to meanwhile and are kept; try again later.' : '');
+      } catch (e) { msg = 'Could not delete them: ' + e.message; }
+      $('notes-sync-strays').disabled = false;
+      renderSyncDialog(msg);
+    });
     $('notes-sync-decrypt')?.addEventListener('click', async () => {
       $('notes-sync-decrypt').disabled = true;
       $('notes-sync-message').textContent = 'Turning encryption off…';
@@ -2886,6 +2929,7 @@
       store.remove('texglass:gist-synced');
       store.remove('texglass:gist-encrypted');
       store.remove('texglass:gist-locked');
+      store.remove('texglass:gist-strays');
       keepNotesLock(null); // the key goes with the sign-in
       syncDialog.close();
       updateSyncMenu();

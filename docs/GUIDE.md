@@ -959,9 +959,9 @@ Overleaf panel).
   - Turn it on: web viewer and browser extension, **Sync notes with GitHub…**
     → **Encrypt with a passphrase…**; VS Code, **TeXglass: Encrypt Synced
     Highlights and Notes…** (also in the status bar item's menu). GitHub keeps
-    every earlier version of a gist, so your notes move to a new private gist
-    and the old one is deleted (if the old gist holds files of your own, it is
-    kept with TeXglass's files taken out).
+    every earlier version of a gist, so your notes move to a new private gist.
+    The old one stays for now, marked as moved, so that nothing a device with
+    an older TeXglass still writes there is lost.
   - Your other devices say *your synced notes are encrypted* and ask for the
     passphrase in the same dialog (VS Code: a notice with **Enter
     Passphrase…**). Until then they keep their notes and send nothing.
@@ -972,10 +972,14 @@ Overleaf panel).
     devices follow. Papers from private repositories stay on the device that
     turned it off, and in the gist only in an encrypted archive, which comes
     back when you encrypt again with the same passphrase.
-  - **Update TeXglass on every device first.** An older version does not
-    see the encrypted gist: it makes a plain gist of its own for its new
-    notes, which the next up-to-date device takes in and deletes, but GitHub
-    has had that plain copy meanwhile.
+  - **Old plain copies**: an older TeXglass does not see the encrypted gist,
+    so it goes on writing to the old gist, or makes a plain one of its own.
+    Up-to-date devices take those notes in on each sync, and the dialog (VS
+    Code: the same command) says how many plain copies there are, with
+    **Delete the old plain copies…**. Use it once TeXglass is updated on
+    every device: until then GitHub keeps your notes readable in those gists
+    and their history. Notes written to them while they are being deleted are
+    taken in first.
   - While encryption is on (or a device waits for the passphrase), the
     browser extension's browser sync and VS Code's Settings Sync no longer
     carry your notes, so there is no second, readable copy; the browser sync's

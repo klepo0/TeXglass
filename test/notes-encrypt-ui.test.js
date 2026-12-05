@@ -136,9 +136,19 @@ test('encrypt the notes gist with a passphrase; another device unlocks it once',
     await laptop.fill('#notes-sync-pass', PASS);
     await laptop.click('#notes-sync-go');
     await laptop.waitForFunction(() => /^Encrypted\./.test(document.getElementById('notes-sync-message').textContent), null, { timeout: 20000 });
-    assert.match(await laptop.textContent('#notes-sync-message'), /old gist.*was deleted/);
+    assert.match(await laptop.textContent('#notes-sync-message'), /old gist is kept/);
+    assert.ok(gists.get(oldId).files['texglass-moved.json']);
+    const vaultOf = () => [...gists.values()].find((g) => g.files['texglass-notes.encrypted.json']);
+    assert.doesNotMatch(Object.values(vaultOf().files).map((f) => f.content).join(''), /main difficulty|bounds\.tex/);
+    // the old plain copy goes when the reader says every device is updated (asked twice)
+    assert.match(await laptop.textContent('#notes-sync-lock-about'), /older gist still holds/);
+    await laptop.click('#notes-sync-strays');
+    assert.match(await laptop.textContent('#notes-sync-strays'), /every device is updated/);
+    await laptop.click('#notes-sync-strays');
+    await laptop.waitForFunction(() => /^Deleted 1 old copy/.test(document.getElementById('notes-sync-message').textContent));
     assert.equal(gists.has(oldId), false);
     assert.equal(gists.size, 1);
+    assert.equal(await laptop.isVisible('#notes-sync-strays'), false);
     assert.doesNotMatch(everything(gists), /main difficulty|bounds\.tex/);
     assert.match(await laptop.textContent('#notes-sync-state'), /encrypted/);
     // the browser's own sync keeps no readable copy any more, also of notes made from now on

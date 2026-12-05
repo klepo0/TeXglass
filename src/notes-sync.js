@@ -570,6 +570,8 @@
   const encryptedName = (file) => String(file || GIST_FILE).replace(/\.json$/, '') + '.encrypted.json';
   /** Where turning encryption off keeps, encrypted, everything the gist held (private papers included). */
   const ARCHIVE_FILE = 'texglass-archive.encrypted.json';
+  /** Left in the plain gist the notes moved out of when encryption was turned on: it is no longer where notes go. */
+  const MOVED_FILE = 'texglass-moved.json';
 
   function webcrypto() {
     const g = typeof globalThis !== 'undefined' ? globalThis : self;
@@ -686,8 +688,10 @@
    * (a GitHub token allowed to use gists). opts.fetch replaces fetch (tests);
    * opts.gistId: the gist found before, to skip looking for it; opts.lock: the
    * key to the reader's encrypted notes kept on this device (deriveLock), if any;
-   * opts.sweep: while encrypted, look for plain notes gists that an older
-   * TeXglass made, take their notes in and delete them (once per sync session).
+   * opts.sweep: while encrypted, look for plain notes gists (the old one, or one
+   * an older TeXglass made) and take their notes in (once per sync session);
+   * opts.verify: before writing in plain text to the remembered gist, check that
+   * the notes have not moved to an encrypted gist (once per sync session).
    *
    * Whether the gist is encrypted is the gist's own state, read on every read:
    * a device without the lock gets an error with locked 'needed' (or 'changed'
@@ -705,6 +709,8 @@
     let mode = null; // 'encrypted' or 'plain', once read
     let off = false; // the reader turned encryption off (read with the lock)
     let swept = !o.sweep;
+    let verified = !o.verify; // a remembered gist id was checked to still be where notes go
+    let strays = []; // plain gists with TeXglass notes beside the encrypted one (taken in, kept until removeStrays)
     const mustWrite = new Set(); // files whose stored form is out of date (plain text in an encrypted gist)
     const plainThere = new Set(); // plain files the encrypted gist holds (removed on the next write)
 
@@ -739,7 +745,8 @@
 
     const ENC_NOTES = encryptedName(GIST_FILE);
     const FILES = [GIST_FILE, SLIDES_FILE];
-    const ours = (name) => name === ARCHIVE_FILE || FILES.some((f) => name === f || name === encryptedName(f));
+    const ours = (name) => name === ARCHIVE_FILE || name === MOVED_FILE || FILES.some((f) => name === f || name === encryptedName(f));
+    const isStray = (g) => !!(g && g.files && !g.files[ENC_NOTES] && FILES.some((f) => g.files[f]));
 
     /** The files a new gist starts with. An encrypted one has no plain file: an older TeXglass does not find it. */
     async function firstFiles() {
@@ -765,7 +772,9 @@
     async function find() {
       if (id) return id;
       const all = await listAll();
-      const hit = all.find((g) => g.files && g.files[ENC_NOTES]) || all.find((g) => g.files && g.files[GIST_FILE]);
+      const live = all.filter((g) => g.files && !g.files[MOVED_FILE]);
+      const hit = live.find((g) => g.files[ENC_NOTES]) || live.find((g) => g.files[GIST_FILE]);
+      if (!hit && all.some((g) => g.files && g.files[MOVED_FILE])) throw movedError();
       if (hit) return (id = hit.id);
       const made = await call('POST', '/gists', { description: GIST_DESCRIPTION, public: false, files: await firstFiles() });
       return (id = made.id);
@@ -874,11 +883,36 @@
       }
     }
 
+    const movedError = () => new Error('Your notes moved to an encrypted gist that TeXglass cannot find now, so nothing was written. Try again later.');
+
+    /**
+     * Before anything is written in plain text to a remembered gist: is it still
+     * where notes go? Another device may have moved them into an encrypted gist.
+     * Resolves to the gist to use (maybe another one); throws rather than write
+     * where it cannot tell.
+     */
+    async function verify(g) {
+      verified = true;
+      const moved = !!(g.files && g.files[MOVED_FILE]);
+      const others = (await listAll()).filter((x) => x.id !== g.id && x.files && x.files[ENC_NOTES] && !x.files[MOVED_FILE]);
+      for (const x of others) {
+        const full = await call('GET', '/gists/' + x.id);
+        const env = envelopeOf(await fileText(full, ENC_NOTES));
+        if (env && !env.off) { id = x.id; return full; }
+      }
+      if (moved) throw movedError();
+      return g;
+    }
+
     /** Every paper in the gist (or in another file of it): { key: record }. */
     async function read(file) {
-      const g = await fetchGist();
-      isPublic = typeof g.public === 'boolean' ? g.public : null;
+      let g = await fetchGist();
       mode = await modeOf(g);
+      if (mode === 'plain' && (!verified || (g.files && g.files[MOVED_FILE]))) {
+        g = await verify(g);
+        mode = await modeOf(g);
+      }
+      isPublic = typeof g.public === 'boolean' ? g.public : null;
       seen = versionOf(g);
       mustWrite.delete(file || GIST_FILE);
       plainThere.delete(file || GIST_FILE);
@@ -924,27 +958,58 @@
       return false;
     }
 
+    /** Take a plain gist's notes into the encrypted one, through the same merge as any sync. Resolves to the version taken in. */
+    async function importStray(sid) {
+      const full = await call('GET', '/gists/' + sid);
+      for (const f of FILES) {
+        if (!full.files || !full.files[f]) continue;
+        const theirs = await plainPapers(full, f, true);
+        if (Object.keys(theirs).length) await sync(null, theirs, { file: f });
+      }
+      return versionOf(full);
+    }
+
     /**
-     * While encrypted: plain notes gists an older TeXglass made (it cannot see
-     * the encrypted one, so it makes its own) are taken into the encrypted
-     * gist and deleted. Resolves to how many were.
+     * While encrypted: plain gists with TeXglass notes (the one the notes moved
+     * out of, or one an older TeXglass made because it cannot see the encrypted
+     * gist) are taken into the encrypted gist. They are left as they are, since
+     * an older device may still write to them: strays() lists them, and
+     * removeStrays() deletes them when the reader says so.
      */
     async function sweep() {
       swept = true;
-      const strays = (await listAll()).filter((g) => g.id !== id && g.files && !g.files[ENC_NOTES] && FILES.some((f) => g.files[f]));
+      strays = (await listAll()).filter((g) => g.id !== id && isStray(g)).map((g) => g.id);
+      for (const sid of strays) await importStray(sid);
+      return strays.length;
+    }
+
+    /**
+     * Delete the plain gists (or, where they hold other files, TeXglass's files
+     * in them), once the reader updated TeXglass on every device. Each is taken
+     * in once more first, and deleted only if nothing was written to it in the
+     * meantime (otherwise taken in again, up to three times). Resolves to how
+     * many were removed.
+     */
+    async function removeStrays() {
+      await read();
+      if (mode !== 'encrypted') throw new Error('Your synced notes are not encrypted.');
+      swept = true;
+      strays = (await listAll()).filter((g) => g.id !== id && isStray(g)).map((g) => g.id);
       let n = 0;
-      for (const s of strays) {
-        const full = await call('GET', '/gists/' + s.id);
-        for (const f of FILES) {
-          if (!full.files || !full.files[f]) continue;
-          const theirs = await plainPapers(full, f, true);
-          let all = await read(f);
-          for (const [k, r] of Object.entries(theirs)) all[k] = merge(all[k], Object.assign({}, r, { paper: k }));
-          await write(all, f);
+      const left = [];
+      for (const sid of strays) {
+        let done = false;
+        for (let round = 0; round < 3 && !done; round++) {
+          const v = await importStray(sid);
+          const now = await call('GET', '/gists/' + sid);
+          if (versionOf(now) !== v) continue; // written meanwhile: take that in too
+          await removeOurs(sid, now.files);
+          done = true;
         }
-        await removeOurs(s.id, full.files);
-        n++;
+        if (done) n++;
+        else left.push(sid);
       }
+      strays = left;
       return n;
     }
 
@@ -1041,15 +1106,16 @@
     /**
      * Turn encryption on with a new lock. The gist's history on GitHub still
      * holds every earlier version in plain text, so the notes move into a new
-     * gist, encrypted, and the old gist is deleted (unless it holds files that
-     * are not TeXglass's: then only TeXglass's files are taken out of it).
+     * gist, encrypted. The old gist is kept (marked as moved) so that nothing an
+     * older device still writes there is lost; it is taken in on each sync and
+     * deleted by removeStrays() when the reader says so.
      * Nothing is removed unless every file of the old gist was read and the new
      * gist was read back and opens to the same papers.
      * opts.discard: the gist is encrypted with a passphrase the reader lost:
      * start again without what is in it (this device's own notes are synced in
      * afterwards). opts.passphrase: the new passphrase, to open the archive left
      * when encryption was turned off (its private papers come back when it is the same).
-     * Resolves to { removed }: whether the old gist was deleted.
+     * Resolves to { kept }: the old gist's id.
      */
     async function encrypt(newLock, opts) {
       const op = opts || {};
@@ -1094,15 +1160,19 @@
       lock = newLock;
       mode = 'encrypted';
       off = false;
-      swept = false; // older devices' plain gists are taken in on the next sync
       mustWrite.clear();
       plainThere.clear();
       seen = versionOf(made);
-      let removed = false;
+      // The old gist stays as it is, so nothing an older device writes there is
+      // lost: it is taken in on every sync, and deleted with removeStrays() once
+      // the reader updated TeXglass everywhere. A marker tells up-to-date devices
+      // that it is no longer where notes go.
       try {
-        removed = await removeOurs(oldId, old0);
-      } catch (e) { /* the new gist is found first anyway; removed says what happened */ }
-      return { removed };
+        await call('PATCH', '/gists/' + oldId, { files: { [MOVED_FILE]: { content: JSON.stringify({ about: 'TeXglass notes moved to an encrypted gist. Update TeXglass and enter your passphrase; then delete this gist from TeXglass.', texglass: 'moved', version: 1 }, null, 1) + '\n' } } });
+      } catch (e) { /* up-to-date devices still find the encrypted gist first when they look */ }
+      strays = isStray(old) ? [oldId] : [];
+      swept = true;
+      return { kept: oldId };
     }
 
     /**
@@ -1138,7 +1208,9 @@
     }
 
     return {
-      find, read, write, sync, unlock, encrypt, decrypt,
+      find, read, write, sync, unlock, encrypt, decrypt, removeStrays,
+      /** Plain gists with notes beside the encrypted one (after a sync that looked): their ids. */
+      strays: () => strays.slice(),
       id: () => id,
       isPublic: () => isPublic,
       /** Whether the gist was read (or written) encrypted. */
