@@ -613,3 +613,55 @@ test('on a phone: sideways swipes do not move the paper or toolbar; a wide equat
     await browser.close();
   }
 });
+
+test('phone Notation keeps the drawer fixed and lets wide notation scroll locally', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const command = 'VeryLongNotationCommandName'.repeat(3);
+    const source = DOC.replace('\\begin{document}', '\\newcommand{\\' + command +
+      '}{\\underbrace{' + 'abcdefghij'.repeat(14) + '}_{\\text{one term}}}\n\\begin{document}')
+      .replace('We study', 'We use $\\' + command + '$. Let $Q_t := \\underbrace{' +
+        'abcdefghij'.repeat(14) + '}_{\\text{one term}}$ be the long expression. We study');
+    for (const width of [320, 390]) {
+      const { ctx, page, errors } = await open(browser, {
+        ...playwright.devices['iPhone 13'], viewport: { width, height: 535 },
+      }, false, source);
+      await page.tap('#toc-toggle');
+      await page.tap('[data-side-tab="notation"]');
+      const drawer = page.locator('#toc-pane[data-tab="notation"]');
+      const row = drawer.locator('.insight-table tr').first();
+      await row.waitFor();
+      const formula = row.locator('.insight-sym');
+      assert.ok(await formula.locator('.katex').count(), 'the real macro sample is rendered');
+      await page.evaluate(() => document.fonts.ready);
+      const offsets = () => drawer.evaluate((el) => [
+        el.scrollLeft, window.scrollX, el.querySelector('.toc-pane-head').getBoundingClientRect().left,
+      ]);
+      const before = await offsets();
+      assert.equal(await drawer.evaluate((el) => el.scrollWidth - el.clientWidth), 0, 'notation does not widen the drawer');
+      const cdp = await ctx.newCDPSession(page);
+      const swipe = async (x, y, dx, dy) => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (let i = 1; i <= 8; i++) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 8, y: y + dy * i / 8 }] });
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.waitForTimeout(220);
+      };
+      const f = await formula.boundingBox();
+      assert.ok(await formula.evaluate((el) => el.scrollWidth > el.clientWidth + 50), 'wide macro can be read locally');
+      await swipe(Math.round(f.x + f.width - 15), Math.round(f.y + f.height / 2), -100, 0);
+      assert.ok(await formula.evaluate((el) => el.scrollLeft > 20), 'native swipe scrolls the formula');
+      assert.deepEqual(await offsets(), before, 'the column and its tabs stay put');
+      const box = await drawer.boundingBox();
+      await swipe(Math.round(box.width * 0.55), 470, 0, -240);
+      assert.ok(await drawer.evaluate((el) => el.scrollTop > 20), 'vertical scrolling still works');
+      assert.deepEqual(await offsets(), before);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

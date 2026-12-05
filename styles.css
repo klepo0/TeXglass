@@ -1301,6 +1301,63 @@ body.text-resizing #preview { transition: none; }
 .insight-symbols li > .insight-sym { font-size: 17px; }
 .insight-sym-src { overflow-x: auto; font-size: 15px; }
 .insight-sym-src .math-display { margin: 0; text-align: left; }
+/* On phones keep the Notation scroller vertical. An intrinsic-width table
+   or an unbroken formula otherwise widens the whole drawer (including its tabs).
+   Give samples their own scroll area and let prose and locations wrap. */
+@media (max-width: 760px) {
+  :is(.toc-pane[data-tab="notation"], .insight-dialog:not(.insight-dialog-map) .insight-body) {
+    overflow-x: hidden;
+  }
+  :is(.toc-pane[data-tab="notation"] .side-insight, .insight-dialog:not(.insight-dialog-map) .insight-body) {
+    overflow-wrap: anywhere;
+  }
+  :is(.insight-table, .insight-table tbody) {
+    display: block;
+  }
+  :is(.insight-table tr, .insight-symbols li):where(:not([hidden])) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 8px;
+    padding: 6px 4px;
+    border-top: 1px solid var(--rule);
+  }
+  .insight-table td {
+    padding: 0;
+    border-top: 0;
+  }
+  .insight-sym-cell {
+    min-width: 0;
+    text-align: left;
+  }
+  :is(.insight-def, .insight-first, .insight-row-end) {
+    grid-column: 1 / -1;
+  }
+  .insight-def { max-width: none; }
+  .insight-chip {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :is(.insight-first, .insight-row-end) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 2px 8px;
+  }
+  :is(.insight-first a, .insight-symbols a) {
+    white-space: normal;
+  }
+  :is(.insight-sym-cell, .insight-symbols li) > .insight-sym {
+    display: block;
+    overflow-x: auto;
+  }
+  :is(.insight-sym, .insight-sym-src, .insight-sym-src .math-display) {
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
+  }
+}
 .insight-body [hidden] { display: none; }
 .insight-empty, .insight-lead { color: var(--muted); max-width: 70ch; }
 .dep-wrap { overflow: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); max-height: 60%; }
