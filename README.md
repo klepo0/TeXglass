@@ -45,7 +45,8 @@
   home-screen app that works offline.
 - **Your notes go with you.** Highlights, margin notes, reading progress and
   your bookmarks (with your tags) sync through your own GitHub gist, and slide decks too if you tick that, with no
-  TeXglass server. Sign in once; after that it syncs automatically.
+  TeXglass server. Sign in once; after that it syncs automatically. Add a passphrase to
+  encrypt it end to end, so GitHub sees only scrambled data.
 - **Works offline and stays private.** Save papers for a train or a plane and
   read them with no connection. Your files never leave your browser or editor.
 
@@ -141,7 +142,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Bookmark** papers and tag them (synced), and **Save offline** to keep a paper on your device; find both under **My library**, filtered by tag.
 - **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Read pinned items**, **What does this use?**).
 - **Show me around**: a short first-run tour of the controls, on phones too, replayable from Settings or the **…** menu.
-- **Sync** notes automatically through a private GitHub gist (sign in once), your browser's sync or VS Code Settings Sync.
+- **Sync** notes automatically through a private GitHub gist (sign in once, optionally end-to-end encrypted with a passphrase), your browser's sync or VS Code Settings Sync.
 
 ### Write
 

@@ -1,0 +1,316 @@
+'use strict';
+// End-to-end encryption of the notes gist (src/notes-sync.js): the gist holds
+// only ciphertext, devices without the passphrase are told so and write
+// nothing, older clients cannot overwrite it, and papers from private
+// repositories reach the gist only while it is encrypted. The gist is played
+// by a fake api.github.com; no request leaves the machine.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const S = require('../src/notes-sync.js');
+
+const note = (id, extra) => Object.assign({ id, anchor: { quote: id, prefix: '', suffix: '' }, created: '2026-01-01T00:00:00.000Z' }, extra);
+const at = (iso) => new Date(iso);
+const rec = (key, ids, iso) => S.track(S.empty(key), ids.map((i) => note(i)), at(iso || '2026-02-01T00:00:00Z'));
+
+function fakeGitHub(token) {
+  const gists = new Map();
+  let n = 0;
+  const calls = [];
+  const reply = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+  async function fetch(url, init) {
+    const method = (init && init.method) || 'GET';
+    calls.push(method + ' ' + url.replace('https://api.github.com', ''));
+    if (init.headers.Authorization !== 'Bearer ' + token) return reply(401, {});
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (u.pathname === '/gists' && method === 'GET') return reply(200, [...gists.values()].map((g) => ({ id: g.id, files: Object.fromEntries(Object.keys(g.files).map((f) => [f, {}])) })));
+    if (u.pathname === '/gists' && method === 'POST') {
+      assert.equal(body.public, false);
+      const g = { id: 'g' + ++n, public: false, files: {} };
+      for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
+      gists.set(g.id, g);
+      return reply(201, g);
+    }
+    const m = /^\/gists\/(\w+)$/.exec(u.pathname);
+    const g = m && gists.get(m[1]);
+    if (!g) return reply(404, {});
+    if (method === 'GET') return reply(200, g);
+    if (method === 'DELETE') { gists.delete(g.id); return reply(204, null); }
+    if (method === 'PATCH') {
+      for (const [f, v] of Object.entries(body.files)) {
+        if (v === null) delete g.files[f];
+        else g.files[f] = { content: v.content };
+      }
+      return reply(200, g);
+    }
+    return reply(405, {});
+  }
+  const only = () => [...gists.values()][0];
+  return { fetch, gists, calls, only };
+}
+
+const everything = (g) => Object.values(g.files).map((f) => f.content).join('\n');
+
+test('a lock from a passphrase: same salt, same key; can be exported and imported (VS Code)', async () => {
+  const a = await S.deriveLock('correct horse', null, true);
+  assert.equal(a.iterations, S.KDF_ITERATIONS);
+  const b = await S.deriveLock('correct horse', { salt: a.salt, iterations: a.iterations }, true);
+  const env = S.envelopeOf(await S.seal(a, 'hello', 'texglass-notes.json'));
+  assert.equal(await S.unseal(b, env, 'texglass-notes.json'), 'hello');
+  // the file name is bound in: an envelope cannot stand in for another file
+  await assert.rejects(S.unseal(b, env, 'texglass-slides.json'), (e) => e.locked === 'wrong');
+  const c = await S.deriveLock('wrong horse', { salt: a.salt }, false);
+  await assert.rejects(S.unseal(c, env, 'texglass-notes.json'), (e) => e.locked === 'wrong');
+  const back = await S.importLock(await S.exportLock(a));
+  assert.equal(await S.unseal(back, env, 'texglass-notes.json'), 'hello');
+  // a tampered file cannot weaken the key
+  await assert.rejects(S.deriveLock('x', { salt: a.salt, iterations: 1000 }), /unsafe/);
+});
+
+test('turning encryption on moves the notes into a new encrypted gist and deletes the plain one', async () => {
+  const gh = fakeGitHub('t');
+  const laptop = S.gist('t', { fetch: gh.fetch });
+  await laptop.sync('arxiv:1', rec('arxiv:1', ['secret-note']));
+  const oldId = laptop.id();
+  assert.match(everything(gh.only()), /secret-note/);
+
+  const lock = await S.deriveLock('pass phrase');
+  const r = await laptop.encrypt(lock);
+  assert.equal(r.removed, true);
+  assert.equal(gh.gists.has(oldId), false, 'the old gist, whose history holds plain text, is gone');
+  const g = gh.only();
+  assert.notEqual(g.id, oldId);
+  assert.doesNotMatch(everything(g), /secret-note|arxiv:1/);
+  assert.ok(g.files['texglass-notes.encrypted.json']);
+  // no plain file at all: an older TeXglass does not find this gist
+  assert.equal(g.files['texglass-notes.json'], undefined);
+  assert.equal(laptop.encrypted(), true);
+  // and syncing goes on, encrypted
+  const out = await laptop.sync('arxiv:1', rec('arxiv:1', ['another'], '2026-02-02T00:00:00Z'));
+  assert.deepEqual(out.notes.map((x) => x.id).sort(), ['another', 'secret-note']);
+  assert.doesNotMatch(everything(gh.only()), /secret-note|another/);
+});
+
+test('another device without the passphrase is told, writes nothing, and opens it with the passphrase', async () => {
+  const gh = fakeGitHub('t');
+  const laptop = S.gist('t', { fetch: gh.fetch });
+  await laptop.sync('arxiv:1', rec('arxiv:1', ['a']));
+  await laptop.encrypt(await S.deriveLock('pass phrase'));
+
+  const phone = S.gist('t', { fetch: gh.fetch });
+  const patches = gh.calls.filter((c) => c.startsWith('PATCH')).length;
+  await assert.rejects(phone.sync('arxiv:1', rec('arxiv:1', ['b'])), (e) => e.locked === 'needed');
+  assert.equal(gh.calls.filter((c) => c.startsWith('PATCH')).length, patches, 'nothing written');
+  await assert.rejects(phone.unlock('wrong'), (e) => e.locked === 'wrong');
+  const lock = await phone.unlock('pass phrase');
+  assert.ok(lock && lock.key);
+  const out = await phone.sync('arxiv:1', rec('arxiv:1', ['b'], '2026-02-02T00:00:00Z'));
+  assert.deepEqual(out.notes.map((x) => x.id).sort(), ['a', 'b']);
+
+  // a third device remembers the lock (as a browser keeps the key in IndexedDB)
+  const tablet = S.gist('t', { fetch: gh.fetch, lock });
+  assert.deepEqual(Object.keys(await tablet.read()), ['arxiv:1']);
+});
+
+test('plain text found in an encrypted gist is taken in and removed', async () => {
+  const gh = fakeGitHub('t');
+  const lock = await S.deriveLock('pass phrase');
+  const laptop = S.gist('t', { fetch: gh.fetch, lock });
+  await laptop.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const g = gh.only();
+  assert.deepEqual(Object.keys(g.files), ['texglass-notes.encrypted.json']);
+  g.files['texglass-notes.json'] = { content: S.toStore({ 'arxiv:2': rec('arxiv:2', ['by-hand']) }) };
+  await laptop.sync(null, {});
+  const read = await S.gist('t', { fetch: gh.fetch, lock }).read();
+  assert.deepEqual(Object.keys(read).sort(), ['arxiv:1', 'arxiv:2']);
+  assert.equal(gh.only().files['texglass-notes.json'], undefined, 'plain copy removed');
+});
+
+test('private papers go to the gist only while it is encrypted', async () => {
+  const key = S.paperKey({ github: 'me/thesis/main.tex', private: true });
+  assert.equal(key, 'private:github:me/thesis/main.tex');
+  assert.ok(S.isPaperKey(key) && S.isPrivateKey(key));
+  const bookmarks = { paper: 'library', title: '', notes: [
+    { id: key, kind: 'saved', anchor: { title: 'Thesis' }, created: '2026-01-01T00:00:00Z' },
+    { id: 'arxiv:1', kind: 'saved', anchor: { title: 'Public' }, created: '2026-01-01T00:00:00Z' },
+  ], deleted: { 'private:github:me/old/main.tex': '2026-01-01T00:00:00Z' } };
+  const collected = { paper: 'collections', notes: [{ id: 'c|' + key + '|thm:1', kind: 'collect', anchor: { paper: key, key: 'thm:1' }, created: '2026-01-01T00:00:00Z' }], deleted: {} };
+
+  const gh = fakeGitHub('t');
+  const plain = S.gist('t', { fetch: gh.fetch });
+  const out = await plain.sync(null, { [key]: rec(key, ['p']), library: bookmarks, collections: collected });
+  // kept locally (what sync returns), never sent
+  assert.ok(out[key] && out.library.notes.length === 2);
+  assert.doesNotMatch(everything(gh.only()), /thesis|Thesis/);
+  assert.match(everything(gh.only()), /Public/);
+
+  await plain.encrypt(await S.deriveLock('pass phrase'));
+  await plain.sync(null, { [key]: rec(key, ['p']), library: bookmarks });
+  const back = await plain.read();
+  assert.ok(back[key]);
+  assert.equal(back.library.notes.length, 2);
+
+  // turning encryption off leaves private papers out of the plain file again
+  await plain.decrypt();
+  assert.doesNotMatch(everything(gh.only()), /thesis|Thesis/);
+  assert.match(everything(gh.only()), /Public/);
+});
+
+test('turning encryption off reaches devices that hold the key; a forged marker does not', async () => {
+  const gh = fakeGitHub('t');
+  const lock = await S.deriveLock('pass phrase');
+  const laptop = S.gist('t', { fetch: gh.fetch, lock });
+  await laptop.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const phone = S.gist('t', { fetch: gh.fetch, lock });
+  await phone.read();
+  assert.equal(phone.encrypted(), true);
+
+  await laptop.decrypt();
+  assert.match(gh.only().files['texglass-notes.json'].content, /"a"/);
+  await phone.read();
+  assert.equal(phone.encrypted(), false);
+  assert.equal(phone.turnedOff(), true, 'the phone should forget its key');
+  // a device without a key just syncs in plain text
+  const fresh = S.gist('t', { fetch: gh.fetch });
+  assert.deepEqual(Object.keys(await fresh.read()), ['arxiv:1']);
+
+  // someone with only the token deletes the encrypted file or forges "off": a device with the key keeps encrypting
+  const gh2 = fakeGitHub('t');
+  const dev = S.gist('t', { fetch: gh2.fetch, lock });
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const g = gh2.only();
+  delete g.files['texglass-notes.encrypted.json'];
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a', 'b'], '2026-02-03T00:00:00Z'));
+  assert.ok(g.files['texglass-notes.encrypted.json'], 'encrypted again');
+  assert.doesNotMatch(everything(g), /"b"/);
+  const other = await S.deriveLock('attacker');
+  g.files['texglass-notes.encrypted.json'] = { content: await S.seal(other, '{"off":true}', 'texglass-notes.json', true) };
+  await assert.rejects(dev.read(), (e) => e.locked === 'changed');
+});
+
+test('a lost passphrase: start again from this device, discarding what cannot be opened', async () => {
+  const gh = fakeGitHub('t');
+  await S.gist('t', { fetch: gh.fetch, lock: await S.deriveLock('forgotten') }).sync('arxiv:1', rec('arxiv:1', ['a']));
+  const dev = S.gist('t', { fetch: gh.fetch });
+  const fresh = await S.deriveLock('new one');
+  await assert.rejects(dev.encrypt(fresh), (e) => e.locked === 'needed');
+  await dev.encrypt(fresh, { discard: true });
+  assert.equal(gh.gists.size, 1);
+  const out = await dev.sync('arxiv:2', rec('arxiv:2', ['mine']));
+  assert.deepEqual(out.notes.map((x) => x.id), ['mine']);
+  assert.deepEqual(Object.keys(await dev.read()), ['arxiv:2']);
+});
+
+test('slide decks are encrypted too', async () => {
+  const gh = fakeGitHub('t');
+  const lock = await S.deriveLock('pass phrase');
+  const g = S.gist('t', { fetch: gh.fetch, lock });
+  const decks = { paper: 'slides', title: 'Slide decks', notes: [{ id: 'd1', kind: 'deck', anchor: { paper: 'arxiv:1', deck: { id: 'd1', title: 'Talk' } }, created: '2026-01-01T00:00:00Z' }], deleted: {} };
+  await g.sync('slides', decks, { file: S.SLIDES_FILE, privateOnly: true });
+  const files = gh.only().files;
+  assert.ok(files['texglass-slides.encrypted.json']);
+  assert.doesNotMatch(everything(gh.only()), /Talk/);
+  const back = await S.gist('t', { fetch: gh.fetch, lock }).read(S.SLIDES_FILE);
+  assert.equal(back.slides.notes[0].anchor.deck.title, 'Talk');
+});
+
+test('a plain gist is not written again and again for private papers it must not hold', async () => {
+  const gh = fakeGitHub('t');
+  const g = S.gist('t', { fetch: gh.fetch });
+  const key = 'private:github:me/thesis/main.tex';
+  const bookmarks = { paper: 'library', title: '', notes: [{ id: key, kind: 'saved', anchor: { title: 'Thesis' }, created: '2026-01-01T00:00:00Z' }], deleted: {} };
+  await g.sync(null, { 'arxiv:1': rec('arxiv:1', ['a']), library: bookmarks });
+  const patches = () => gh.calls.filter((c) => c.startsWith('PATCH')).length;
+  const before = patches();
+  await g.sync(key, rec(key, ['p']));
+  await g.sync('library', bookmarks);
+  assert.equal(patches(), before);
+});
+
+// The client of the base branch (before encryption), to check mixed versions.
+function baseClient() {
+  try {
+    const src = require('child_process').execFileSync('git', ['show', 'origin/main:src/notes-sync.js'], { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    if (/deriveLock/.test(src)) return null; // main has this change already
+    const m = { exports: {} };
+    new Function('module', 'exports', 'self', src)(m, m.exports, undefined);
+    return m.exports;
+  } catch (e) {
+    return null;
+  }
+}
+
+test('an older TeXglass never writes into the encrypted gist; its own plain gist is taken in and deleted', async (t) => {
+  const Old = baseClient();
+  if (!Old) { t.skip('base client not available'); return; }
+  const gh = fakeGitHub('t');
+  // both devices sync in plain text first
+  const phone = Old.gist('t', { fetch: gh.fetch });
+  await phone.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const oldPhoneId = phone.id();
+  const laptop = S.gist('t', { fetch: gh.fetch });
+  await laptop.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const lock = await S.deriveLock('pass phrase');
+  await laptop.encrypt(lock);
+  const vault = laptop.id();
+  const vaultBefore = JSON.stringify(gh.gists.get(vault).files);
+
+  // the old phone, with the old gist id remembered, makes its routine edit
+  const phone2 = Old.gist('t', { fetch: gh.fetch, gistId: oldPhoneId });
+  await phone2.sync('arxiv:1', rec('arxiv:1', ['a', 'old-edit'], '2026-03-01T00:00:00Z'));
+  assert.notEqual(phone2.id(), vault, 'it did not find the encrypted gist');
+  assert.equal(JSON.stringify(gh.gists.get(vault).files), vaultBefore, 'the encrypted gist was not touched');
+
+  // the next sync of a current device takes that in and deletes it
+  const tablet = S.gist('t', { fetch: gh.fetch, lock, sweep: true });
+  const got = await tablet.sync('arxiv:1', rec('arxiv:1', ['a']));
+  assert.deepEqual(got.notes.map((x) => x.id).sort(), ['a', 'old-edit']);
+  assert.deepEqual([...gh.gists.keys()], [vault]);
+  assert.doesNotMatch(everything(gh.only()), /old-edit/);
+});
+
+test('turning encryption on stops when a file of the old gist cannot be read', async () => {
+  const gh = fakeGitHub('t');
+  const g = S.gist('t', { fetch: gh.fetch });
+  await g.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const oldId = g.id();
+  // GitHub sends big files truncated, to fetch from raw_url; that fails once
+  const file = gh.only().files['texglass-notes.json'];
+  file.truncated = true;
+  file.raw_url = 'https://gist.githubusercontent.com/raw/x';
+  const failing = async (url, init) => (url.startsWith('https://gist.githubusercontent.com/')
+    ? { ok: false, status: 503, text: async () => '' }
+    : gh.fetch(url, init));
+  const dev = S.gist('t', { fetch: failing, gistId: oldId });
+  await assert.rejects(dev.encrypt(await S.deriveLock('pass phrase')), /Could not read texglass-notes\.json/);
+  assert.deepEqual([...gh.gists.keys()], [oldId], 'the old gist is kept, no new one');
+});
+
+test('turning encryption off keeps private papers encrypted in an archive, and they come back', async () => {
+  const gh = fakeGitHub('t');
+  const lock = await S.deriveLock('pass phrase');
+  const key = 'private:github:me/thesis/main.tex';
+  // the laptop has a private paper's notes in the encrypted gist
+  await S.gist('t', { fetch: gh.fetch, lock }).sync(key, rec(key, ['secret']));
+  // the phone, which never opened that paper, turns encryption off
+  const phone = S.gist('t', { fetch: gh.fetch, lock });
+  const keptOff = await phone.decrypt();
+  assert.ok(keptOff.papers[key], 'handed to the phone to keep');
+  const g = gh.only();
+  assert.doesNotMatch(g.files['texglass-notes.json'].content, /thesis|secret/);
+  assert.ok(g.files[S.ARCHIVE_FILE]);
+  assert.doesNotMatch(everything(g), /thesis|secret/);
+  // on again from another device with the same passphrase: the private paper is back
+  const fresh = await S.deriveLock('pass phrase');
+  const tablet = S.gist('t', { fetch: gh.fetch });
+  await tablet.encrypt(fresh, { passphrase: 'pass phrase' });
+  const back = await tablet.read();
+  assert.deepEqual(back[key].notes.map((x) => x.id), ['secret']);
+  // with another passphrase the archive is carried over unopened
+  const gh2 = fakeGitHub('t');
+  await S.gist('t', { fetch: gh2.fetch, lock }).sync(key, rec(key, ['secret']));
+  await S.gist('t', { fetch: gh2.fetch, lock }).decrypt();
+  const other = S.gist('t', { fetch: gh2.fetch });
+  await other.encrypt(await S.deriveLock('different one'), { passphrase: 'different one' });
+  assert.ok(gh2.only().files[S.ARCHIVE_FILE]);
+});

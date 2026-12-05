@@ -107,7 +107,8 @@ lists all commands, settings and shortcuts.
 - **On every machine**: sync them through a private gist on your own GitHub
   account (sign in once, then it syncs automatically), or with VS Code's
   Settings Sync. The TeXglass web viewer and browser extension read the same
-  notes.
+  notes. **TeXglass: Encrypt Synced Highlights and Notes…** encrypts the gist
+  end to end with a passphrase you type once per machine.
 
 ## Looks
 
