@@ -178,13 +178,28 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 16px;
+  --toolbar-pad-y: 8px;
+  --toolbar-pad-x: 16px;
+  padding: calc(var(--toolbar-pad-y) + env(safe-area-inset-top, 0px))
+    calc(var(--toolbar-pad-x) + env(safe-area-inset-right, 0px))
+    var(--toolbar-pad-y)
+    calc(var(--toolbar-pad-x) + env(safe-area-inset-left, 0px));
   border-bottom: 1px solid var(--rule);
   background: var(--toolbar);
   backdrop-filter: blur(6px);
   flex-wrap: wrap;
   position: relative;
   z-index: 25; /* above the panes, so that the "…" menu opens over the document */
+}
+
+/* Keep mobile controls on a solid surface instead of a blur layer next to
+   the system bar. Include tablets and Home Screen apps at desktop widths. */
+@media screen and (max-width: 760px), screen and (any-pointer: coarse), screen and (display-mode: standalone) {
+  .toolbar {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .brand {
@@ -3170,7 +3185,8 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
   .toolbar {
     flex-wrap: nowrap;
     gap: 6px;
-    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+    --toolbar-pad-y: 6px;
+    --toolbar-pad-x: 10px;
   }
   .brand { display: none; }
   .support-link { display: none; }
