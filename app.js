@@ -18,7 +18,7 @@
       save: (list) => notesChanged(list),
       // text pinned from the selection bar shows in the toolbar's Pinned list
       // the pins changed: the pin list and the Pins tab follow (through insight), and Read pinned items
-      onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); } catch (e) { /* not set up yet */ } },
+      onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); if (slides) slides.update(); } catch (e) { /* not set up yet */ } },
       renderNote: window.TeXglassOutline?.mathHtml
         ? (text) => TeXglassOutline.mathHtml(text, renderNoteMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
         : undefined,
@@ -80,6 +80,7 @@
   let insight = null; // notation on hover, notation index, dependency map (src/insight.js)
   let progress = null; // reading progress on the results (src/progress.js)
   let steps = null; // stepping through a proof (src/steps.js)
+  let slides = null; // the slide builder beside the paper (src/slidebuilder.js)
   let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
   let picker = null; // "Show pinned results" (src/pick.js)
   let pinsButton = null; // the toolbar's pin: everything pinned (src/pins.js)
@@ -314,6 +315,7 @@
     if (picker) picker.refresh(); // the same selection, on the new page
     if (progress) progress.refresh(); // status markers, once the browser is idle
     if (steps) steps.refresh(); // "Step through" buttons; a proof being stepped through carries on
+    if (slides) slides.update(); // linked pins and notes on the slides follow the new render
     if (params) params.refresh(); // sliders by what uses a \tgparam; moved values stay
     if (cites) cites.decorate(preview); // "Open in TeXglass" on bibliography entries on arXiv
     if (comparing) markChanges(blocks, source); // comparing two versions: what changed since the older one
@@ -2469,6 +2471,7 @@
     }
     if (window.TeXglassLibrary) delete papers[TeXglassLibrary.LIST_KEY]; // the saved-papers list in a gist's file
     if (window.TeXglassCollections) delete papers[TeXglassCollections.LIST_KEY]; // and the collections
+    if (window.TeXglassOutline) delete papers[TeXglassOutline.store.SYNC_KEY]; // and the slide decks
     const keys = Object.keys(papers);
     // One paper's file goes on the open paper (its notes find their text again);
     // a file of many papers (the gist's) fills in each of them.
@@ -2528,6 +2531,13 @@
       ? syncStateLine() + '. Notes and bookmarks sync on their own; click for details or to sign out'
       : 'Keep your highlights and notes in step on all your devices, through a private gist on your GitHub account. Sign in once; after that it is automatic';
   }
+  /**
+   * Whether slide decks sync too: off until the reader ticks it in the sync
+   * dialog. The tick is for the token it was given under: signing out, or in
+   * with another token (another GitHub account, perhaps), turns it off again.
+   */
+  const decksTag = () => (gistToken() && NotesSync ? 'on:' + NotesSync.hash(gistToken()) : '');
+  function syncDecksOn() { const tag = decksTag(); return !!tag && store.get('texglass:sync-decks') === tag; }
   function renderSyncDialog(note) {
     const on = !!gistToken();
     const err = store.get('texglass:gist-error');
@@ -2548,6 +2558,14 @@
     $('notes-sync-cancel').hidden = on;
     $('notes-sync-go').textContent = on ? 'Done' : 'Sign in';
     $('notes-sync-message').textContent = note || '';
+    const decksBox = $('notes-sync-decks');
+    if (decksBox) {
+      // only once signed in: the tick belongs to that account's gist
+      for (const el of syncDialog.querySelectorAll('.notes-sync-decks, .notes-sync-decks-about')) el.hidden = !on;
+      decksBox.checked = syncDecksOn();
+      const derr = on && syncDecksOn() ? store.get('texglass:decks-sync-error') : '';
+      $('notes-sync-decks-error').textContent = derr ? 'Slide decks did not sync: ' + derr : '';
+    }
   }
   function showSyncDialog() {
     if (!syncDialog) return;
@@ -2572,6 +2590,8 @@
         return;
       }
       const had = gistToken();
+      // a new token may be another account: slide decks wait for a new tick
+      if (fresh !== had) store.remove('texglass:sync-decks');
       store.set('texglass:gist-token', fresh);
       store.remove('texglass:gist-id');
       store.set('texglass:gist-error', '');
@@ -2592,6 +2612,17 @@
       flashStatus('Signed in to GitHub: notes now sync automatically');
     });
     $('notes-sync-cancel').addEventListener('click', () => syncDialog.close());
+    $('notes-sync-decks')?.addEventListener('change', (e) => {
+      store.set('texglass:sync-decks', e.target.checked ? decksTag() : '');
+      store.set('texglass:decks-sync-error', '');
+      if (!e.target.checked || !gistToken()) return;
+      // check the gist first: if decks cannot go there (it is public, say), the tick is taken back
+      $('notes-sync-message').textContent = 'Checking your gist…';
+      syncLibrary().then(() => {
+        if (store.get('texglass:decks-sync-error')) store.set('texglass:sync-decks', '');
+        renderSyncDialog();
+      });
+    });
     $('notes-sync-replace').addEventListener('click', () => {
       $('notes-sync-token-box').hidden = false;
       $('notes-sync-replace').hidden = true;
@@ -2607,6 +2638,7 @@
     });
     $('notes-sync-signout').addEventListener('click', () => {
       store.remove('texglass:gist-token');
+      store.remove('texglass:sync-decks');
       store.remove('texglass:gist-id');
       store.remove('texglass:gist-error');
       store.remove('texglass:gist-synced');
@@ -2987,6 +3019,25 @@
         if (Collections) {
           const mc = await g.sync(Collections.LIST_KEY, readCollections());
           if (mc) { writeCollections(Object.assign(Collections.emptyList(), mc), true); if (pinsPanel) pinsPanel.refresh(); }
+        }
+        // slide decks of every paper, one more record (src/outline.js store.list),
+        // only when the reader turned that on, and only into a private gist
+        const decks = window.TeXglassOutline && TeXglassOutline.store;
+        if (decks && syncDecksOn()) {
+          const sentDecks = JSON.stringify(decks.list(window));
+          try {
+            const md = await g.sync(decks.SYNC_KEY, JSON.parse(sentDecks), { privateOnly: true, file: NotesSync.SLIDES_FILE });
+            if (md) {
+              // decks saved or deleted here while the request was out win over its older answer
+              const nowDecks = decks.list(window);
+              const changed = decks.apply(window, NotesSync.merge(nowDecks, md));
+              if (changed.length && slides) slides.reload(changed);
+              if (JSON.stringify(nowDecks) !== sentDecks) libraryAgain = true;
+            }
+            store.set('texglass:decks-sync-error', '');
+          } catch (e) {
+            store.set('texglass:decks-sync-error', e.message);
+          }
         }
         store.set('texglass:gist-synced', new Date().toISOString());
         updateLibraryButton();
@@ -3933,7 +3984,7 @@
       locked: store.get('texglass:map-locked') === '1',
       onLock: (on) => store.set('texglass:map-locked', on ? '1' : ''),
       showPinned: () => { if (picker) picker.show(); },
-      onPinsChange: () => { if (picker) picker.pinsChanged(); },
+      onPinsChange: () => { if (picker) picker.pinsChanged(); if (slides) slides.update(); },
     })
     : null;
   // Show pinned results: pin results and numbered equations, see (and print) only
@@ -4056,28 +4107,85 @@
     setItems: outlineSetItems,
     sources: outlineSources,
     paperFont: () => getComputedStyle(preview).fontFamily,
-    renderMath(tex, displayMode) {
-      try {
-        return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
-      } catch (e) {
-        // Reuse the paper's preamble for commands defined there, just as notes do.
-        const source = latexOf(doc);
-        const at = source.indexOf('\\begin{document}');
-        if (at < 0) throw e;
-        return TeXglass.renderLive(source.slice(0, at + '\\begin{document}'.length), { tex, display: displayMode });
-      }
-    },
-    download(content, name) {
-      const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
-      const a = document.createElement('a');
-      a.href = url; a.download = name; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    },
+    renderMath: (tex, displayMode) => outlineMath(tex, displayMode),
+    download: (content, name) => outlineDownload(content, name),
+    // a reading note added from All my notes: the slide builder shows it on its slide
+    afterLink: (deck, index, back) => { if (slides) slides.open(null, deck, index, back); },
+  });
+  function outlineMath(tex, displayMode) {
+    try {
+      return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
+    } catch (e) {
+      // Reuse the paper's preamble for commands defined there, just as notes do.
+      const source = latexOf(doc);
+      const at = source.indexOf('\\begin{document}');
+      if (at < 0) throw e;
+      return TeXglass.renderLive(source.slice(0, at + '\\begin{document}'.length), { tex, display: displayMode });
+    }
+  }
+  function outlineDownload(content, name) {
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  // The slide builder (src/slidebuilder.js): a panel beside the paper where the
+  // outline drafts are laid out as slides. Blocks of the paper drag onto a slide
+  // as text with their maths in TeX; pins and notes stay linked.
+  function slideBlock(el) {
+    if (!el || !preview.contains(el)) return null;
+    const thm = el.closest('.theorem');
+    if (thm && !el.closest('.math-display')) {
+      const head = thm.querySelector('.thm-head');
+      return { head: head ? head.textContent.replace(/\s+/g, ' ').replace(/\.\s*$/, '').trim() : '', text: outlineExcerpt(thm), style: 'block', wide: true };
+    }
+    const proof = el.closest('.proof');
+    if (proof && !el.closest('.math-display') && el === proof) return { head: 'Proof', text: outlineExcerptText(proof), style: 'block', wide: true };
+    if (/^H[2-4]$/.test(el.tagName)) {
+      const title = el.cloneNode(true);
+      title.querySelector('.secnum')?.remove();
+      return { head: '', text: outlineExcerptText(title), style: 'plain' };
+    }
+    const text = outlineExcerptText(el);
+    return text ? { head: '', text, style: 'plain', wide: text.length > 160 } : null;
+  }
+  function slideExcerpt(range) {
+    const mathAt = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.math[data-tex]');
+    const r = range.cloneRange();
+    const first = mathAt(r.startContainer), last = mathAt(r.endContainer);
+    if (first) r.setStartBefore(first);
+    if (last) r.setEndAfter(last);
+    return outlineExcerptText(r.cloneContents());
+  }
+  slides = outline && window.TeXglassSlideBuilder && TeXglassSlideBuilder.attach({
+    document,
+    container: $('panes'),
+    root: preview,
+    paper: () => paper && { key: paper.key, title: paperTitle(), localOnly: !!opened.gh?.private },
+    setItems: outlineSetItems,
+    sources: outlineSources,
+    paperFont: () => getComputedStyle(preview).fontFamily,
+    renderMath: (tex, display) => outlineMath(tex, display),
+    download: (content, name) => outlineDownload(content, name),
+    block: slideBlock,
+    excerpt: slideExcerpt,
+  });
+  // a deck saved here goes to the notes gist a moment later, like collections (when deck sync is on)
+  let decksTimer = 0;
+  if (slides && TeXglassOutline.store.onChange) TeXglassOutline.store.onChange(() => {
+    if (!syncDecksOn()) return;
+    clearTimeout(decksTimer);
+    decksTimer = setTimeout(syncLibrary, 2500);
   });
   function openOutline(set, from, restore) {
     if (!outline) return;
     setMenu(false);
     hidePopover();
+    if (slides) {
+      closeOutlineDrawer(); // on a phone the side panel covers the builder's sheet
+      if (!slides.open(set, null, 0, { el: from, restore })) flashStatus('Open a paper before making slides.');
+      return;
+    }
     if (!outline.open(set, from, restore)) flashStatus('Open a paper before starting a slide outline.');
   }
   if (outline && $('outline-open')) {

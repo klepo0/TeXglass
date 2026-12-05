@@ -69,6 +69,149 @@
     return html + literal(src.slice(at));
   }
 
+  /**
+   * The drafts of each paper, shared by the outline dialog and the slide
+   * builder (src/slidebuilder.js): in this browser, or only for this session
+   * for a private paper.
+   */
+  const sessions = new Map();
+  // papers whose latest drafts are only in this tab, because saving them failed
+  const dirty = new Set();
+  const PREFIX = 'texglass:slide-outlines:';
+  const GONE = 'texglass:slide-outlines-deleted';
+  const storeKey = (paper) => PREFIX + paper.key;
+  const tryGet = (win, k) => { try { return win.localStorage.getItem(k); } catch (e) { return null; } };
+  const parse = (text, fallback) => { try { return JSON.parse(text || 'null') || fallback; } catch (e) { return fallback; } };
+  const validDecks = (value) => Array.isArray(value) ? value.filter((d) => d && d.id && Array.isArray(d.slides) && d.slides.length) : [];
+  /** A deck without its 'updated' stamp, for comparing contents. */
+  const bare = (d) => { const c = Object.assign({}, d); delete c.updated; return JSON.stringify(c); };
+  const SYNC_KEY = 'slides';
+  const KEEP_DELETED = 180 * 864e5;
+  const listeners = new Set();
+  const store = {
+    failed: false,
+    /** The gist record key for slide decks (see src/notes-sync.js). */
+    SYNC_KEY,
+    unsaved(paper) { return dirty.has(paper.key); },
+    read(win, paper) {
+      if (paper.localOnly || dirty.has(paper.key)) return sessions.get(paper.key) || [];
+      try {
+        return validDecks(JSON.parse(win.localStorage.getItem(storeKey(paper)) || '[]'));
+      } catch (e) { return sessions.get(paper.key) || []; }
+    },
+    /**
+     * Keep a paper's decks. Each deck is stamped 'updated' when it changed and a
+     * deleted deck is remembered (for 180 days), so that other devices can be
+     * brought up to date through the notes gist.
+     *
+     * With change = { save: [ids], remove: [ids] } only those decks are written
+     * or deleted, on top of what is stored now: decks that came in from another
+     * device since `drafts` was read are kept as they are. Without it, `drafts`
+     * is the whole list.
+     */
+    write(win, paper, drafts, now, change) {
+      if (paper.localOnly) { sessions.set(paper.key, drafts); return true; }
+      const t = (now || new Date()).toISOString();
+      const stored = validDecks(parse(tryGet(win, storeKey(paper)), []));
+      let list = drafts;
+      if (change) {
+        const base = dirty.has(paper.key) ? (sessions.get(paper.key) || stored) : stored;
+        const mine = new Map(drafts.map((d) => [d.id, d]));
+        const save = new Set(change.save || []), remove = new Set(change.remove || []);
+        list = base.filter((d) => !remove.has(d.id)).map((d) => (save.has(d.id) && mine.has(d.id) ? mine.get(d.id) : d));
+        for (const id of save) if (mine.has(id) && !remove.has(id) && !list.some((d) => d.id === id)) list.push(mine.get(id));
+      }
+      sessions.set(paper.key, list);
+      try {
+        const before = new Map(stored.map((d) => [d.id, d]));
+        const gone = parse(win.localStorage.getItem(GONE), {});
+        for (const d of list) {
+          const old = before.get(d.id);
+          before.delete(d.id);
+          d.updated = old && old.updated && bare(old) === bare(d) ? old.updated : t;
+          delete gone[d.id];
+        }
+        for (const id of before.keys()) gone[id] = { paper: paper.key, t };
+        win.localStorage.setItem(storeKey(paper), JSON.stringify(list));
+        win.localStorage.setItem(GONE, JSON.stringify(gone));
+        store.failed = false; dirty.delete(paper.key);
+      } catch (e) { store.failed = true; dirty.add(paper.key); }
+      if (!store.failed) for (const f of listeners) f(paper.key);
+      return !store.failed;
+    },
+    /** Be told (with the paper's key) when decks are saved here. */
+    onChange(f) { listeners.add(f); return () => listeners.delete(f); },
+    /**
+     * Every deck in this browser as one notes-gist record: its "notes" are the
+     * decks, { id, kind: 'deck', anchor: { paper, deck }, updated }, so that it
+     * merges like notes do (the later edit of a deck wins; a deck deleted on one
+     * device goes everywhere).
+     */
+    list(win, now) {
+      const notes = [];
+      const deleted = {};
+      const ls = win.localStorage;
+      for (let i = 0; i < ls.length; i++) {
+        const k = ls.key(i);
+        if (!k || !k.startsWith(PREFIX)) continue;
+        const paper = k.slice(PREFIX.length);
+        if (dirty.has(paper)) continue;
+        for (const d of validDecks(parse(ls.getItem(k), []))) {
+          const deck = Object.assign({}, d);
+          delete deck.updated;
+          notes.push({ id: d.id, kind: 'deck', anchor: { paper, deck }, created: d.updated || '', updated: d.updated || '' });
+        }
+      }
+      const cut = (now || new Date()).getTime() - KEEP_DELETED;
+      for (const [id, g] of Object.entries(parse(ls.getItem(GONE), {}))) {
+        if (g && g.t && Date.parse(g.t) > cut) deleted[id] = g.t;
+      }
+      return { paper: SYNC_KEY, title: 'Slide decks', notes, deleted, progress: {} };
+    },
+    /**
+     * Take in a merged record (from store.list and the gist): decks new or
+     * changed elsewhere are added or replaced, deleted ones removed. Returns
+     * the keys of the papers whose decks changed.
+     */
+    apply(win, record) {
+      const ls = win.localStorage;
+      const theirs = new Map();
+      for (const n of (record && record.notes) || []) {
+        const a = n && n.kind === 'deck' && n.anchor;
+        if (!a || typeof a.paper !== 'string' || !a.deck || a.deck.id !== n.id || !validDecks([a.deck]).length) continue;
+        if (!theirs.has(a.paper)) theirs.set(a.paper, new Map());
+        theirs.get(a.paper).set(n.id, Object.assign({}, a.deck, { updated: n.updated || '' }));
+      }
+      const deleted = (record && record.deleted) || {};
+      const papers = new Set(theirs.keys());
+      for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(PREFIX)) papers.add(k.slice(PREFIX.length)); }
+      const changed = [];
+      const gone = parse(ls.getItem(GONE), {});
+      for (const id of Object.keys(gone)) if (!deleted[id]) delete gone[id];
+      for (const key of papers) {
+        if (dirty.has(key)) continue;
+        const mine = validDecks(parse(ls.getItem(PREFIX + key), []));
+        const in_ = theirs.get(key) || new Map();
+        const out = [];
+        for (const d of mine) {
+          if (deleted[d.id] && !in_.has(d.id)) { gone[d.id] = { paper: key, t: deleted[d.id] }; continue; }
+          const t = in_.get(d.id);
+          out.push(t && (Date.parse(t.updated) || 0) > (Date.parse(d.updated) || 0) ? t : d);
+          in_.delete(d.id);
+        }
+        for (const d of in_.values()) out.push(d);
+        if (JSON.stringify(out) === JSON.stringify(mine)) continue;
+        try {
+          if (out.length) ls.setItem(PREFIX + key, JSON.stringify(out)); else ls.removeItem(PREFIX + key);
+          sessions.set(key, out);
+          changed.push(key);
+        } catch (e) { /* kept as it was: the next sync tries again */ }
+      }
+      try { ls.setItem(GONE, JSON.stringify(gone)); } catch (e) { /* not kept */ }
+      return changed;
+    },
+  };
+
   function attach(o) {
     const doc = o.document;
     const win = doc.defaultView;
@@ -78,32 +221,19 @@
     doc.body.append(dialog);
     let paper, drafts, selected, index, cached, opener, restoreFocus, storageError, exportSpeaker = false;
     let editorScroll = 0, linkingNote = null;
-    const sessions = new Map();
-    const key = () => 'texglass:slide-outlines:' + paper.key;
     const deck = () => drafts.find((d) => d.id === selected);
     const slide = () => deck().slides[index];
     const newId = () => win.crypto.randomUUID ? win.crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
     function save() {
       if (!paper) return;
-      sessions.set(paper.key, drafts);
-      if (!paper.localOnly) {
-        try { win.localStorage.setItem(key(), JSON.stringify(drafts)); storageError = false; }
-        catch (e) { storageError = true; }
-      }
+      storageError = !store.write(win, paper, drafts);
       const status = dialog.querySelector('[data-outline-status]');
       if (status) status.textContent = storageError ? 'Could not save in this browser. Download your outline to keep it.' : '';
     }
-    function read() {
-      if (sessions.has(paper.key)) return sessions.get(paper.key);
-      if (paper.localOnly) return [];
-      try {
-        const value = JSON.parse(win.localStorage.getItem(key()) || '[]');
-        return Array.isArray(value) ? value.filter((d) => d && d.id && Array.isArray(d.slides) && d.slides.length) : [];
-      } catch (e) { return []; }
-    }
+    const read = () => store.read(win, paper);
     function create(set) {
       const initial = set ? o.setItems(set) : [];
-      const d = { id: newId(), set: set || '', title: set || 'Untitled outline', slides: initial.map((x) => ({
+      const d = { id: newId(), set: set || '', title: set || 'Untitled deck', slides: initial.map((x) => ({
         ...blank(), refs: [{ id: x.id, place: 'slide' }, ...(x.memo ? [{ id: x.id, place: 'speaker', memo: true }] : [])],
       })) };
       if (!d.slides.length) d.slides.push(blank());
@@ -195,15 +325,15 @@
     }
     function renderNoteLink(focus) {
       const note = resolve(linkingNote), d = deck();
-      const target = d ? '<label>Outline<select data-outline-draft aria-label="Outline">' + drafts.map((x) =>
+      const target = d ? '<label>Deck<select data-outline-draft aria-label="Deck">' + drafts.map((x) =>
         '<option value="' + esc(x.id) + '"' + (x.id === selected ? ' selected' : '') + '>' +
-        esc(line(x.title) || 'Untitled outline') + '</option>').join('') + '</select></label>' +
+        esc(line(x.title) || 'Untitled deck') + '</option>').join('') + '</select></label>' +
         '<label>Slide<select data-outline-target aria-label="Slide">' + d.slides.map((s, i) => {
           const ref = s.refs.find((r) => r.place === 'slide');
           const title = line(s.title) || (ref && resolve(ref.id)?.title) || 'Untitled slide';
           return '<option value="' + i + '"' + (i === index ? ' selected' : '') + '>' + (i + 1) + '. ' + esc(title) + '</option>';
         }).join('') + '</select></label>' :
-        '<p>No outlines for this paper yet.</p>' + button('new-to-link', 'New blank outline');
+        '<p>No slide decks for this paper yet.</p>' + button('new-to-link', 'New deck');
       dialog.classList.add('tg-outline-link');
       dialog.innerHTML = '<header><h2 id="tg-outline-heading">Add reading note</h2>' + button('close', 'Cancel') + '</header>' +
         '<section class="tg-outline-editor">' +
@@ -226,6 +356,14 @@
       linkingNote = null;
       dialog.classList.remove('tg-outline-link');
       save();
+      if (o.afterLink) {
+        // the slide builder takes over, on the slide the note went to
+        const at = { deck: selected, index }, back = { el: opener, restore: restoreFocus };
+        opener = restoreFocus = null;
+        dialog.close();
+        o.afterLink(at.deck, at.index, back);
+        return;
+      }
       render('[data-outline-act="present"]');
       notify(place === 'slide' ? 'Reading note added to the slide.' : 'Reading note added to speaker notes.');
     }
@@ -436,5 +574,5 @@
     }
     return { open, openNote };
   }
-  return { attach, markdown, mathHtml };
+  return { attach, markdown, mathHtml, store };
 });

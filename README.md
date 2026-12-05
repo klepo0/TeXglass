@@ -44,7 +44,7 @@
   that open on a tap, notes written with Apple Pencil or a stylus, and a
   home-screen app that works offline.
 - **Your notes go with you.** Highlights, margin notes, reading progress and
-  your bookmarks (with your tags) sync through your own GitHub gist, with no
+  your bookmarks (with your tags) sync through your own GitHub gist, and slide decks too if you tick that, with no
   TeXglass server. Sign in once; after that it syncs automatically.
 - **Works offline and stays private.** Save papers for a train or a plane and
   read them with no connection. Your files never leave your browser or editor.
@@ -123,6 +123,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Search by structure**: every result that uses a lemma, an assumption or an equation, and not another ("Theorem 1 but not Assumption A").
 - **Hypothesis checker**: a cited lemma's hypotheses split out, each with a box to tick.
 - **Step through a proof** one sentence, equation or list item at a time, like a slide reveal.
+- **Make slides** beside the paper: drag paragraphs, theorems, formulas, pins and notes onto 16:9 slides, type your own text and maths, move, resize and split boxes, then present full screen with speaker notes or print to PDF.
 - **Notation on hover** and a **notation index** of the paper's macros and defined symbols.
 - **Reading progress** per result and section, with **What should I read next?**
 - **Compare versions**: arXiv v1 against v2 (or any two drafts), with changed, new and removed theorems, proofs, equations and text marked, matched by label rather than by line.

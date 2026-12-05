@@ -54,6 +54,7 @@
   <script defer src="src/pick.js"></script>
   <script defer src="src/pins.js"></script>
   <script defer src="src/outline.js"></script>
+  <script defer src="src/slidebuilder.js"></script>
   <script defer src="src/progress.js"></script>
   <script defer src="src/steps.js"></script>
   <script defer src="src/params.js"></script>
@@ -98,7 +99,7 @@
         <div class="more-sep" role="separator"></div>
         <div class="more-head" id="more-present-heading" role="presentation">Present &amp; export</div>
         <div role="group" aria-labelledby="more-present-heading">
-          <button id="outline-open" type="button" role="menuitem" hidden>Slide outlines…</button>
+          <button id="outline-open" type="button" role="menuitem" title="Make slides beside the paper: drag in paragraphs, theorems, formulas, pins and notes, arrange the boxes, then present" hidden>Slides…</button>
           <button id="print" type="button" role="menuitem" title="Print the entire paper or save it as a PDF, even while reading a pin set">Print full paper / PDF</button>
           <button id="more-export-toggle" type="button" role="menuitem" aria-expanded="false" aria-controls="more-export-options">Export as…<span class="more-chevron" aria-hidden="true">▸</span></button>
           <div id="more-export-options" class="more-export-options" role="group" aria-labelledby="more-export-toggle" hidden>
@@ -290,6 +291,9 @@
         <p class="local-note notes-sync-advice">Give it an expiry date, such as 90 days, rather than <em>No expiration</em>: when it runs out, TeXglass asks you to sign in again. The token can read and change all your gists, so on a shared computer, sign out when you are done.</p>
         <input id="notes-sync-token" type="password" autocomplete="off" spellcheck="false">
       </div>
+      <label class="notes-sync-decks"><input type="checkbox" id="notes-sync-decks"> Also sync my slide decks</label>
+      <p class="local-note notes-sync-decks-about">Off unless you tick it. Each deck goes to the same private gist whole: its slides, your own text, passages copied from the paper (also from files on this computer) and your speaker notes. Decks for private GitHub papers never sync, and decks are not sent to a gist that is public.</p>
+      <p id="notes-sync-decks-error" class="arxiv-message" role="status"></p>
       <p id="notes-sync-message" class="arxiv-message" role="status"></p>
       <div class="arxiv-actions">
         <button type="button" id="notes-sync-signout" hidden>Sign out</button>

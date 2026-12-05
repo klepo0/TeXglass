@@ -56,6 +56,8 @@
 
   const VERSION = 1;
   const GIST_FILE = 'texglass-notes.json';
+  /** Slide decks: a file of their own in the same gist (see sync's opts.file). */
+  const SLIDES_FILE = 'texglass-slides.json';
   const GIST_DESCRIPTION = 'TeXglass notes (highlights and notes made in TeXglass; private)';
   const API = 'https://api.github.com';
   const KEEP_DELETED_DAYS = 180; // how long a deletion is remembered, so it reaches every device
@@ -570,17 +572,10 @@
       return (id = made.id);
     }
 
-    /** Every paper in the gist: { key: record }. */
-    async function read() {
-      let g;
-      try {
-        g = await call('GET', '/gists/' + (await find()));
-      } catch (e) {
-        if (e.status !== 404 || !id) throw e;
-        id = null; // deleted on GitHub: look again (or make a new one)
-        g = await call('GET', '/gists/' + (await find()));
-      }
-      const f = g.files && g.files[GIST_FILE];
+    let isPublic = null;
+    /** The papers in a gist (or one of its past versions) as GitHub answered it. */
+    async function papersOf(g, file) {
+      const f = g && g.files && g.files[file || GIST_FILE];
       if (!f) return {};
       let text = f.content || '';
       if (f.truncated && f.raw_url) {
@@ -593,19 +588,59 @@
         return {};
       }
     }
+    const versionOf = (g) => (g && Array.isArray(g.history) && g.history[0] && g.history[0].version) || null;
+    // the version of the gist the last read() saw: a write checks nobody wrote in between
+    let seen = null;
 
-    /** Replace the gist's file with these papers. */
-    async function write(papers) {
-      await call('PATCH', '/gists/' + (await find()), { files: { [GIST_FILE]: { content: toStore(papers) } } });
+    /** Every paper in the gist (or in another file of it): { key: record }. */
+    async function read(file) {
+      let g;
+      try {
+        g = await call('GET', '/gists/' + (await find()));
+      } catch (e) {
+        if (e.status !== 404 || !id) throw e;
+        id = null; // deleted on GitHub: look again (or make a new one)
+        g = await call('GET', '/gists/' + (await find()));
+      }
+      isPublic = typeof g.public === 'boolean' ? g.public : null;
+      seen = versionOf(g);
+      return papersOf(g, file);
+    }
+
+    /**
+     * Replace the gist's file with these papers. Resolves to the versions
+     * another device wrote between the last read and this write (whose changes
+     * this write replaced), newest first: [] when there were none, null when
+     * that cannot be told.
+     */
+    async function write(papers, file) {
+      // only this file: the gist's other files stay as they are
+      const g = await call('PATCH', '/gists/' + (await find()), { files: { [file || GIST_FILE]: { content: toStore(papers) } } });
+      const history = (g && Array.isArray(g.history) ? g.history : []).map((h) => h && h.version);
+      const was = seen;
+      seen = history[0] || null;
+      if (!was || !history.length) return [];
+      const at = history.indexOf(was);
+      return at < 0 ? null : history.slice(1, at);
     }
 
     /**
      * Merge `local` (one paper's record, or { key: record } when `key` is null)
      * with the gist and write back what changed. Resolves to the merged
-     * record(s), to keep locally.
+     * record(s), to keep locally. With opts.privateOnly, a gist that GitHub
+     * says is public is neither read into nor written to (it throws).
+     * opts.file keeps these records in another file of the same gist (slide
+     * decks do, so that clients which rewrite texglass-notes.json whole, older
+     * ones included, never drop them).
+     *
+     * Two devices can read the same version and both write: GitHub keeps the
+     * second. So after writing, the versions written in between are read and
+     * merged in, and the result written again, until no one wrote in between.
      */
-    async function sync(key, local) {
-      const all = await read();
+    async function sync(key, local, opts) {
+      const file = (opts && opts.file) || GIST_FILE;
+      let all = await read(file);
+      if (opts && opts.privateOnly && isPublic !== false) throw new Error('The notes gist is not private, so slide decks are not synced to it.');
       const mine = key == null ? local || {} : { [key]: local };
       let changed = false;
       const out = {};
@@ -614,12 +649,32 @@
         if (!equal(merged, all[k] || empty())) changed = true;
         all[k] = out[k] = merged;
       }
-      if (changed) await write(all);
+      for (let round = 0; changed && round < 5; round++) {
+        let between = await write(all, file);
+        if (between && !between.length) break;
+        let theirs = [];
+        if (between) {
+          for (const v of between) theirs.push(await papersOf(await call('GET', '/gists/' + (await find()) + '/' + v), file));
+        } else {
+          // the version read is no longer in the history GitHub shows: merge the latest instead
+          const latest = await read(file);
+          theirs = [latest];
+        }
+        changed = false;
+        for (const other of theirs) {
+          for (const [k, r] of Object.entries(other)) {
+            const merged = merge(all[k], Object.assign({}, r, { paper: k }));
+            if (!equal(merged, all[k] || empty())) changed = true;
+            all[k] = merged;
+            if (k in out) out[k] = merged;
+          }
+        }
+      }
       return key == null ? out : out[key];
     }
 
-    return { find, read, write, sync, id: () => id };
+    return { find, read, write, sync, id: () => id, isPublic: () => isPublic };
   }
 
-  return { VERSION, GIST_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
+  return { VERSION, GIST_FILE, SLIDES_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
 });
