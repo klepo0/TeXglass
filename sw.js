@@ -4,7 +4,11 @@
  * vendor/katex) are kept in the browser's cache.
  *
  * The viewer's files are fetched from the network first, so a new version of
- * the site shows up on the next visit; the cache is only the fallback. KaTeX
+ * the site shows up on the next visit; the cache is only the fallback. A
+ * network that never answers (a phone in airplane mode with Wi-Fi left on, a
+ * plane or hotel Wi-Fi behind a sign-in page, a dead mobile signal) must not
+ * hold the page: with no answer within NETWORK_WAIT, or when the device says
+ * it is offline, the cached copy is used. KaTeX
  * never changes for a given version, so it comes from the cache first (and so
  * does pdf.js, which is cached the first time a paper with PDF figures needs it).
  * Requests to other sites (arXiv, GitHub) are left alone.
@@ -12,6 +16,9 @@
 'use strict';
 
 const CACHE = 'texglass-v1';
+
+// How long a file the cache has waits for the network before the cached copy is used.
+const NETWORK_WAIT = 3000;
 
 const KATEX_FONTS = [
   'AMS-Regular', 'Caligraphic-Bold', 'Caligraphic-Regular', 'Fraktur-Bold', 'Fraktur-Regular',
@@ -45,7 +52,7 @@ const PRECACHE = [
     'margin', 'pick', 'pins', 'outline', 'slidebuilder', 'notes-sync', 'params', 'pdf', 'popover', 'progress', 'reader', 'steps', 'render-worker', 'scroll', 'share', 'stats', 'texfallback', 'texglass', 'textwidth', 'tikz', 'touch', 'widemath', 'zoom'].map((f) => `src/${f}.js`),
 ];
 
-if (typeof module === 'object' && module.exports) module.exports = { CACHE, PRECACHE };
+if (typeof module === 'object' && module.exports) module.exports = { CACHE, PRECACHE, NETWORK_WAIT, networkFirst };
 
 if (typeof self !== 'undefined' && self.registration) {
   self.addEventListener('install', (event) => {
@@ -73,14 +80,45 @@ if (typeof self !== 'undefined' && self.registration) {
       return;
     }
 
-    event.respondWith(
-      fetch(req)
-        .then((res) => keep(req, res))
-        .catch(() =>
-          caches.match(req, { ignoreSearch: req.mode === 'navigate' })
-            .then((hit) => hit || (req.mode === 'navigate' ? caches.match('index.html') : undefined))
-            .then((hit) => hit || Response.error())
-        )
+    event.respondWith(networkFirst(req));
+  });
+}
+
+/**
+ * The network's answer, or the cached copy when the network fails, does not
+ * answer within NETWORK_WAIT, or the device is offline. A request that gave up
+ * is cancelled, so it does not hold one of the few connections the browser
+ * keeps per site, and for the next NETWORK_QUIET the cache answers straight
+ * away, so a page and its worker do not wait NETWORK_WAIT once per file.
+ * With nothing cached, it waits for the network as long as that takes.
+ */
+const NETWORK_QUIET = 30000;
+let quietUntil = 0;
+
+function networkFirst(req, wait = NETWORK_WAIT) {
+  const navigate = req.mode === 'navigate';
+  const cached = () => caches.match(req, { ignoreSearch: navigate })
+    .then((hit) => hit || (navigate ? caches.match('index.html') : undefined))
+    .catch(() => undefined);
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (offline || Date.now() < quietUntil) {
+    return cached().then((hit) => hit || fetch(req).then((res) => keep(req, res)).catch(() => Response.error()));
+  }
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const net = fetch(req, ctrl ? { signal: ctrl.signal } : undefined).then((res) => keep(req, res));
+  return new Promise((resolve) => {
+    let done = false;
+    const answer = (res) => { if (!done && res) { done = true; resolve(res); } };
+    const giveUp = () => cached().then((hit) => {
+      if (!hit || done) return;
+      quietUntil = Date.now() + NETWORK_QUIET;
+      if (ctrl) ctrl.abort();
+      answer(hit);
+    });
+    const timer = setTimeout(giveUp, wait);
+    net.then(
+      (res) => { clearTimeout(timer); quietUntil = 0; answer(res); },
+      () => { clearTimeout(timer); cached().then((hit) => answer(hit || Response.error())); }
     );
   });
 }

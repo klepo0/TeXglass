@@ -1621,7 +1621,10 @@ text still works as usual.
 
 - The VS Code extension and the command line work fully offline. The web
   viewer works offline after the first visit (arXiv, GitHub, citation lookups
-  and OAI preprints need a connection). Cited theorems and citation details
+  and OAI preprints need a connection). With a connection that doesn't answer
+  (airplane mode with Wi-Fi on, a plane or hotel Wi-Fi waiting for you to sign
+  in), it waits about 3 seconds and then opens from what it keeps on the
+  device. Cited theorems and citation details
   already seen are kept, and so are papers you **Save offline** (in the
   browser's own storage on this device).
 - Your files and the papers you open never leave your browser or editor.
