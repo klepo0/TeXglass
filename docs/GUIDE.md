@@ -1574,7 +1574,8 @@ preview instead.
 
 **Sideways swipes.** The paper and toolbar stay in place horizontally.
 Swipe inside an oversized equation, table, diagram, or code block to scroll
-it without moving the rest of the paper. Pinching the paper still changes text size.
+it without moving the rest of the paper. Pinching the paper changes text size;
+pinching the toolbar or another control does not zoom the whole viewer.
 
 **Formulas fit the screen.** On a phone or tablet, a display formula too wide
 for the screen breaks after its relations and operators (`=`, `≤`, `+`) and

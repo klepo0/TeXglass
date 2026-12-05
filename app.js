@@ -714,6 +714,7 @@
   // Ctrl/Cmd +, − and 0, or the toolbar buttons, scale the document and leave
   // the toolbar as it is. The level is remembered; printing is always at 100%.
   const zoomLevel = $('zoom-level');
+  if (!inFrame) window.TeXglassZoom?.lockTouchViewport?.(document);
   const zoom = window.TeXglassZoom
     ? TeXglassZoom.create({
       pane: previewPane,

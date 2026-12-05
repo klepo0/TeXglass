@@ -121,6 +121,28 @@
     return api;
   }
 
+  /**
+   * Keep direct-touch zoom inside the viewer. A gesture may start on a
+   * toolbar button or across two panes, outside the paper pinch handler.
+   * Do not stop propagation: the paper and map still handle their own zoom.
+   * The viewport meta remains permissive for browser/OS accessibility zoom.
+   */
+  function lockTouchViewport(doc) {
+    const prevent = (e) => { if (e.cancelable) e.preventDefault(); };
+    const multi = (e) => { if (e.touches.length > 1) prevent(e); };
+    const options = { capture: true, passive: false };
+    doc.addEventListener('touchstart', multi, options);
+    doc.addEventListener('touchmove', multi, options);
+    // WebKit can deliver a separate page-scale gesture, including in the Home Screen app.
+    // Do not affect Safari's desktop trackpad gestures.
+    const win = doc.defaultView;
+    const gesture = (e) => {
+      if (win.navigator.maxTouchPoints > 0 || win.matchMedia('(any-pointer: coarse)').matches) prevent(e);
+    };
+    doc.addEventListener('gesturestart', gesture, options);
+    doc.addEventListener('gesturechange', gesture, options);
+  }
+
   /** Two fingers zoom the paper, not the toolbar. Leave single-finger events native. */
   function pinch(pane, zoom, enabled) {
     const win = pane.ownerDocument.defaultView;
@@ -187,7 +209,7 @@
     return null;
   }
 
-  const api = { create, pinch, next, parse, label, keyStep, LEVELS, MIN, MAX };
+  const api = { create, pinch, lockTouchViewport, next, parse, label, keyStep, LEVELS, MIN, MAX };
   root.TeXglassZoom = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

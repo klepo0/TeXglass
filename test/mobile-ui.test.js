@@ -613,3 +613,47 @@ test('on a phone: sideways swipes do not move the paper or toolbar; a wide equat
     await browser.close();
   }
 });
+
+test('phone pinches zoom the paper, not the TeXglass toolbar or viewport', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, page, errors } = await open(browser, playwright.devices['iPhone 13']);
+    const cdp = await ctx.newCDPSession(page);
+    async function pinch(y1, y2) {
+      const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+      const pair = (d) => [{ id: 1, x: 195 - d, y: y1 }, { id: 2, x: 195 + d, y: y2 }];
+      await touch('touchStart', pair(40));
+      for (const d of [55, 70, 85, 100, 115]) await touch('touchMove', pair(d));
+      await touch('touchEnd', []);
+      await page.waitForTimeout(160);
+    }
+    const scale = () => page.evaluate(() => window.visualViewport.scale);
+    assert.equal(await scale(), 1);
+    // Exercise WebKit's separate gesture path as well as native Chromium touch input.
+    const webkitCanceled = await page.locator('.toolbar').evaluate((el) =>
+      ['gesturestart', 'gesturechange'].every((type) => !el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))));
+    assert.equal(webkitCanceled, true);
+    await pinch(28, 28);
+    assert.equal(await scale(), 1, 'pinching the toolbar cannot magnify the page');
+    assert.equal(await page.locator('#zoom-level').textContent(), '100%');
+    await pinch(28, 180);
+    assert.equal(await scale(), 1, 'a pinch spanning the toolbar and paper cannot magnify the page');
+    assert.equal(await page.locator('#zoom-level').textContent(), '100%');
+    await pinch(230, 230);
+    assert.equal(await scale(), 1, 'paper zoom does not magnify the shell');
+    const paperZoom = parseFloat(await page.locator('#zoom-level').textContent());
+    assert.ok(paperZoom > 150, 'pinching the paper still changes its own zoom');
+    await page.tap('#more');
+    const menu = await page.locator('#more-menu').boundingBox();
+    assert.ok(menu.height > 150);
+    await pinch(145, 155);
+    assert.equal(await scale(), 1, 'pinching the scrolling menu cannot magnify the page');
+    assert.equal(parseFloat(await page.locator('#zoom-level').textContent()), paperZoom);
+    const outer = await page.evaluate(() => [window.scrollX, document.documentElement.scrollWidth, innerWidth,
+      document.querySelector('.toolbar').getBoundingClientRect().left]);
+    assert.deepEqual(outer, [0, 390, 390, 0]);
+    assert.deepEqual(errors, []);
+    await cdp.detach();
+  } finally { await browser.close(); }
+});
