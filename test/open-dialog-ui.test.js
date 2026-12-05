@@ -81,6 +81,8 @@ test('browse a private repository and open an included chapter from a pinned com
     await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
     await page.locator('#github-repo-token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('button', { name: 'ada/private-notes (private)', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'github-repo-filter', 'with a mouse, the filter gets focus');
     await page.getByRole('button', { name: 'ada/private-notes (private)', exact: true }).click();
     await page.getByText('No TeX files or subfolders in this folder.').waitFor();
     await page.selectOption('#github-branch-select', { label: 'draft/review' });

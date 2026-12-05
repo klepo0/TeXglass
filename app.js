@@ -5362,7 +5362,7 @@
     sizeGitHubDialog();
     openViewport?.addEventListener('resize', sizeGitHubDialog);
     openViewport?.addEventListener('scroll', sizeGitHubDialog);
-    if (githubSession) (githubRepo ? githubRepoChange : $('github-browser-title')).focus({ preventScroll: true });
+    if (githubSession) (githubRepo ? githubRepoChange : repoListFocus()).focus({ preventScroll: true });
   });
   githubConnectForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -5382,9 +5382,13 @@
       renderGitHubRepos();
       githubBrowserSay('');
     }).then(() => {
-      if (githubBrowser.open) (githubSession ? $('github-browser-title') : githubTokenInput).focus({ preventScroll: true });
+      if (githubBrowser.open) (githubSession ? repoListFocus() : githubTokenInput).focus({ preventScroll: true });
     });
   });
+
+  // With a mouse, start in the filter; on touch screens focus the heading so
+  // the keyboard stays down until the reader taps the filter.
+  const repoListFocus = () => matchMedia('(pointer: fine)').matches ? githubRepoFilter : $('github-browser-title');
 
   function renderGitHubRepos() {
     const terms = githubRepoFilter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -5399,7 +5403,7 @@
       button.type = 'button';
       button.className = 'preprint-open';
       button.dataset.repoIndex = i;
-      button.textContent = repo.full_name + (isPrivateRepo(repo) ? ' (private)' : '');
+      button.textContent = repo.full_name + (repo.visibility === 'internal' ? ' (internal)' : repo.private ? ' (private)' : '');
       li.append(button);
       rows.append(li);
       count++;
@@ -5468,6 +5472,9 @@
     githubRepo = null;
     githubRepoFilter.value = '';
     githubRepoList.replaceChildren();
+    $('github-repo-count').textContent = '';
+    githubRepoPicker.hidden = false;
+    githubRepoDetail.hidden = true;
     githubBranchSelect.replaceChildren();
     githubBranchSelect.disabled = true;
     resetGitHubFolder();
