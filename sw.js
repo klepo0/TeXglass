@@ -124,7 +124,7 @@ function networkFirst(req, wait = NETWORK_WAIT) {
   return new Promise((resolve) => {
     let done = false;
     const answer = (res) => { if (!done && res) { done = true; resolve(res); } };
-    const giveUp = () => cached().then((hit) => {
+    const giveUp = () => hitAtStart.then((hit) => {
       if (!hit || done) return;
       quietUntil = Date.now() + NETWORK_QUIET;
       if (ctrl) ctrl.abort();
@@ -133,7 +133,7 @@ function networkFirst(req, wait = NETWORK_WAIT) {
     const timer = setTimeout(giveUp, wait);
     net.then(
       (res) => { clearTimeout(timer); quietUntil = 0; answer(res); },
-      () => { clearTimeout(timer); cached().then((hit) => answer(hit || Response.error())); }
+      () => { clearTimeout(timer); if (!done) hitAtStart.then((hit) => answer(hit || Response.error())); }
     );
   });
 }
