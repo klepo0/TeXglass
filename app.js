@@ -5177,6 +5177,7 @@
   const ghSay = arxivSay;
 
   let githubSession = null; // a token's session, from Browse my GitHub repositories (below)
+  let githubRestoring = null; // while a token remembered on this device is decrypted on load
 
   async function importGitHub(input) {
     if (ghBusy || !window.TeXglassGitHub) return false;
@@ -5190,6 +5191,8 @@
     ghSay('Downloading from GitHub…');
     showStatus('Opening from GitHub…');
     try {
+      if (githubRestoring) await githubRestoring;
+      githubPastDeadline(); // a remembered token's 6 months may run out in an open tab
       // Connected with a token (Browse my GitHub repositories): links and
       // owner/repo open through it, so private repositories open here too.
       // A repository the token cannot see is tried without it, as before.
@@ -5202,6 +5205,11 @@
       } catch (e) {
         if (!e.auth) throw e;
         tokenError = e;
+        if (e.status === 401) {
+          // expired or revoked: drop it, so Browse my GitHub repositories asks again
+          dropGitHubSession();
+          githubForgotten = 'GitHub no longer accepts your token: it may have expired or been revoked. Create a new token and connect again.';
+        }
       }
       if (viaToken) {
         if (arxivDialog.open) arxivDialog.close();
@@ -5272,6 +5280,140 @@
   let githubRequest = null;
   let retryGitHub = null;
 
+  // "Remember on this device": one IndexedDB record holds the token,
+  // encrypted, with its key and the time it was saved. It is used until GitHub
+  // refuses it (expired or revoked) or for at most GITHUB_REMEMBER_MONTHS, then
+  // forgotten so the reader makes a new one. Disconnect forgets it too.
+  // The key is a non-extractable AES-GCM CryptoKey: pages get no API to read
+  // its bytes, but it lives in the same browser profile as the ciphertext, and
+  // a script running in this page could still ask the browser to decrypt, so
+  // this is not a defence against XSS or a copied profile (the CSP limits where
+  // such a script could send it).
+  // Key and ciphertext are written and removed in one transaction, and each
+  // record has an id: a tab cleaning up its own token (refused, past its date)
+  // removes only that record, never a newer one another tab has saved since.
+  const GITHUB_KEY_DB = 'texglass-keys';
+  const GITHUB_KEY_ID = 'github-token';
+  const GITHUB_REMEMBER_MONTHS = 6;
+  // These controls may be missing when a cached older index.html runs this
+  // script: then the token is kept for the tab only.
+  const githubRememberBox = $('github-remember');
+  let githubSavedAt = 0; // when the token in use was remembered; 0: this tab only
+  let githubSavedId = ''; // the id of that remembered record
+  let githubForgotten = ''; // why a remembered token was dropped, said when the dialog opens
+  store.remove('texglass:github-token'); // where dev builds kept it before
+
+  /** savedAt plus GITHUB_REMEMBER_MONTHS, the day clamped to the target month (31 Aug → 28 Feb). */
+  function githubRememberUntil(savedAt) {
+    const until = new Date(savedAt);
+    const day = until.getDate();
+    until.setDate(1);
+    until.setMonth(until.getMonth() + GITHUB_REMEMBER_MONTHS);
+    const last = new Date(until.getFullYear(), until.getMonth() + 1, 0).getDate();
+    until.setDate(Math.min(day, last));
+    return until;
+  }
+
+  const canStoreGitHub = !!(window.crypto?.subtle && window.indexedDB);
+  const canRememberGitHub = canStoreGitHub && !!githubRememberBox;
+  if (!canRememberGitHub) {
+    // not a secure context (plain http), storage turned off, or older HTML: session only
+    const label = githubRememberBox?.closest('label');
+    if (label) label.hidden = true;
+    const about = $('github-remember-about');
+    if (about) about.hidden = true;
+  }
+
+  /** Run fn(objectStore) in one transaction of the key database; resolves to fn's last request's result. */
+  function githubKeyStore(mode, fn) {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open(GITHUB_KEY_DB, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('keys');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        let tx;
+        try { tx = db.transaction('keys', mode); } catch (e) { db.close(); reject(e); return; }
+        let result;
+        try {
+          fn(tx.objectStore('keys'), (value) => { result = value; });
+        } catch (e) {
+          try { tx.abort(); } catch (_) { /* already finished */ }
+          db.close();
+          reject(e);
+          return;
+        }
+        tx.oncomplete = () => { db.close(); resolve(result); };
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('IndexedDB transaction failed')); };
+      };
+    });
+  }
+
+  /** Encrypt token with a new key and save both in one record; resolves to { id, savedAt }. */
+  async function rememberGitHubToken(token) {
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(token));
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    const savedAt = Date.now();
+    await githubKeyStore('readwrite', (keys) => keys.put({ id, savedAt, key, iv, data }, GITHUB_KEY_ID));
+    return { id, savedAt };
+  }
+
+  /**
+   * The remembered token: { token, id, savedAt }, or null. A record past its
+   * date, or one that cannot be decrypted, is removed (if still that record).
+   */
+  async function rememberedGitHubToken(now = Date.now()) {
+    const saved = await githubKeyStore('readonly', (keys, done) => { keys.get(GITHUB_KEY_ID).onsuccess = (e) => done(e.target.result); });
+    if (!saved) return null;
+    if (!Number.isFinite(saved.savedAt) || saved.savedAt > now || now >= githubRememberUntil(saved.savedAt).getTime()) {
+      await removeGitHubRecord(saved.id);
+      if (Number.isFinite(saved.savedAt)) githubForgotten = `TeXglass forgot the token you saved ${GITHUB_REMEMBER_MONTHS} months ago. Create a new token and connect again.`;
+      return null;
+    }
+    try {
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: saved.iv }, saved.key, saved.data);
+      return { token: new TextDecoder().decode(plain), id: saved.id, savedAt: saved.savedAt };
+    } catch (e) {
+      await removeGitHubRecord(saved.id);
+      githubForgotten = 'TeXglass could not read the token saved on this device, so it forgot it. Connect again.';
+      return null;
+    }
+  }
+
+  /** Remove the remembered record: only if its id is id, or any with id null. */
+  function removeGitHubRecord(id) {
+    if (!canStoreGitHub) return Promise.resolve();
+    return githubKeyStore('readwrite', (keys) => {
+      keys.get(GITHUB_KEY_ID).onsuccess = (e) => {
+        const saved = e.target.result;
+        if (saved && (id == null || saved.id === id)) keys.delete(GITHUB_KEY_ID);
+      };
+    }).catch(() => {});
+  }
+
+  /**
+   * Stop using a remembered token in this tab. Its own record is removed;
+   * everything: true (Disconnect) removes whatever is remembered.
+   */
+  function forgetGitHubToken({ everything = false } = {}) {
+    const id = githubSavedId;
+    githubSavedAt = 0;
+    githubSavedId = '';
+    if (everything) return removeGitHubRecord(null);
+    return id ? removeGitHubRecord(id) : Promise.resolve();
+  }
+
+  function showGitHubRemembered() {
+    const line = $('github-remembered');
+    if (!line) return;
+    line.hidden = !githubSavedAt;
+    line.textContent = githubSavedAt
+      ? 'Token remembered on this device until ' + githubRememberUntil(githubSavedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) + '. Disconnect forgets it.'
+      : '';
+  }
+
   function githubBrowserSay(message, warn = false) {
     githubMessage.textContent = message;
     githubMessage.classList.toggle('warn', warn);
@@ -5279,6 +5421,12 @@
 
   async function browseGitHub(message, task, retry = null) {
     if (githubRequest) return;
+    if (githubPastDeadline()) {
+      githubBrowserSay(githubForgotten, true);
+      githubForgotten = '';
+      if (githubBrowser.open) githubTokenInput.focus();
+      return;
+    }
     const request = new AbortController();
     githubRequest = request;
     githubRepoBrowser.inert = true;
@@ -5290,6 +5438,11 @@
       await task(request.signal);
     } catch (e) {
       if (request.signal.aborted) return;
+      if (e.status === 401 && githubSession) {
+        // the token in use stopped working (expired, revoked): ask for a new one
+        disconnectGitHub('GitHub no longer accepts this token: it may have expired or been revoked. Create a new token and connect again.');
+        return;
+      }
       githubBrowserSay(e instanceof TypeError ? 'Could not reach GitHub. Check your connection.' : e.message, true);
       githubRetry.hidden = !retry;
     } finally {
@@ -5383,16 +5536,58 @@
     sizeGitHubDialog();
     openViewport?.addEventListener('resize', sizeGitHubDialog);
     openViewport?.addEventListener('scroll', sizeGitHubDialog);
-    if (githubSession) (githubRepo ? githubRepoChange : repoListFocus()).focus({ preventScroll: true });
+    Promise.resolve(githubRestoring).then(() => {
+      if (!githubBrowser.open) return;
+      githubPastDeadline();
+      if (githubSession && !githubRepos.length) {
+        loadGitHubRepos(githubSession);
+      } else if (githubSession) {
+        (githubRepo ? githubRepoChange : repoListFocus()).focus({ preventScroll: true });
+      } else if (githubForgotten) {
+        githubBrowserSay(githubForgotten, true);
+        githubForgotten = '';
+      }
+    });
   });
   githubConnectForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const token = githubTokenInput.value;
     githubTokenInput.value = '';
-    browseGitHub('Loading repositories…', async (signal) => {
-      const session = TeXglassGitHub.connect(token);
+    let session;
+    try {
+      session = TeXglassGitHub.connect(token);
+    } catch (err) {
+      githubBrowserSay(err.message, true);
+      return;
+    }
+    loadGitHubRepos(session, { token, remember: !!githubRememberBox?.checked });
+  });
+
+  /**
+   * List session's repositories and show them. With token (a newly typed one),
+   * it replaces any remembered token: saved if remember, otherwise forgotten,
+   * once GitHub has accepted it.
+   */
+  function loadGitHubRepos(session, { token = null, remember = false } = {}) {
+    return browseGitHub('Loading repositories…', async (signal) => {
       const repos = await session.repositories(signal);
       signal.throwIfAborted();
+      let notRemembered = false;
+      if (token != null) {
+        forgetGitHubToken(); // this tab's earlier remembered token, if any
+        if (remember && canRememberGitHub) {
+          // one record with the new key and ciphertext replaces any older one;
+          // remembered only once that transaction has completed
+          try {
+            const saved = await rememberGitHubToken(token.trim());
+            githubSavedAt = saved.savedAt;
+            githubSavedId = saved.id;
+          } catch (err) {
+            notRemembered = true; // no IndexedDB (private window, full disk): this tab only
+          }
+        }
+        if (githubRememberBox) githubRememberBox.checked = false;
+      }
       githubSession = session;
       githubRepos = repos;
       githubRepo = null;
@@ -5405,11 +5600,12 @@
       githubRepoPicker.hidden = false;
       githubRepoDetail.hidden = true;
       renderGitHubRepos();
-      githubBrowserSay('');
+      showGitHubRemembered();
+      githubBrowserSay(notRemembered ? 'This browser could not store the token, so TeXglass keeps it in this tab only.' : '', notRemembered);
     }).then(() => {
       if (githubBrowser.open) (githubSession ? repoListFocus() : githubTokenInput).focus({ preventScroll: true });
     });
-  });
+  }
 
   // With a mouse, start in the filter; on touch screens focus the heading so
   // the keyboard stays down until the reader taps the filter.
@@ -5489,8 +5685,35 @@
     pickGitHubBranch(githubRepo, githubBranches[githubBranchSelect.value]));
   githubFolderUp.addEventListener('click', () => openGitHubFolder(githubFolders.slice(0, -1)));
   githubRetry.addEventListener('click', () => { if (retryGitHub) retryGitHub(); });
-  githubDisconnect.addEventListener('click', () => {
+  githubDisconnect.addEventListener('click', () => disconnectGitHub('Disconnected from GitHub.', false, { everything: true }));
+
+  /** Drop the token (the remembered one too) and go back to the connect form. */
+  function disconnectGitHub(message, warn = true, forget = {}) {
+    dropGitHubSession(forget);
+    githubBrowserSay(message, warn);
+    // back to what was open before the private paper (it is still in storage,
+    // which private papers never write to), or the welcome page
+    if (opened.gh?.private) reopenStored();
+    if (githubBrowser.open) githubTokenInput.focus();
+  }
+
+  /**
+   * True (and the session dropped) when the remembered token in use has
+   * reached its GITHUB_REMEMBER_MONTHS: checked before each use, not only on
+   * load, so a tab left open past the date stops sending it.
+   */
+  function githubPastDeadline(now = Date.now()) {
+    if (!githubSession || !githubSavedAt || now < githubRememberUntil(githubSavedAt).getTime()) return false;
+    dropGitHubSession();
+    githubForgotten = `TeXglass forgot the token you saved ${GITHUB_REMEMBER_MONTHS} months ago. Create a new token and connect again.`;
+    return true;
+  }
+
+  /** Forget the token (its remembered record too) and reset the picker to the connect form. */
+  function dropGitHubSession(forget = {}) {
     githubRequest?.abort();
+    forgetGitHubToken(forget);
+    showGitHubRemembered();
     githubSession = null;
     githubRepos = [];
     githubBranches = [];
@@ -5506,12 +5729,25 @@
     showGitHubBrowser(false);
     githubRetry.hidden = true;
     retryGitHub = null;
-    githubBrowserSay('Disconnected from GitHub.');
-    // back to what was open before the private paper (it is still in storage,
-    // which private papers never write to), or the welcome page
-    if (opened.gh?.private) reopenStored();
-    githubTokenInput.focus();
-  });
+  }
+
+  // A token remembered on this device connects again on load (no request yet:
+  // the repository list loads when the dialog opens, links use it at once).
+  // A key that is gone or does not fit (site data partly cleared) forgets it.
+  if (canRememberGitHub && window.TeXglassGitHub) {
+    githubRestoring = rememberedGitHubToken().then((saved) => {
+      if (!saved || githubSession) return; // none, or connected with a new token meanwhile
+      try {
+        githubSession = TeXglassGitHub.connect(saved.token);
+      } catch (e) {
+        removeGitHubRecord(saved.id);
+        return;
+      }
+      githubSavedAt = saved.savedAt;
+      githubSavedId = saved.id;
+      showGitHubBrowser(true);
+    }).catch(() => { /* storage unavailable: session only */ }).finally(() => { githubRestoring = null; });
+  }
   $('github-browser-close').addEventListener('click', () => githubBrowser.close());
   githubBrowser.addEventListener('close', () => {
     if (githubBrowser.open) return;
