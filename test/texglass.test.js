@@ -142,6 +142,34 @@ const visible = (html) => html.replace(/<span class="katex-mathml">[\s\S]*?<\/ma
 const realMath = (src) => TeXglass.render(src, { renderMath: renderKaTeX });
 const handMath = (tex) => dropAnnotation(katex.renderToString(tex, Object.assign({ displayMode: false }, katexOpts)));
 
+test('declared math glue registers work through macros and keep their natural width', () => {
+  const { html, unknownCommands, defs } = realMath(String.raw`\newmuskip\uappskip
+\newmuskip\padding
+\padding=2.5mu plus 1mu minus 0.5mu
+\DeclareMathOperator{\OpApp}{\mkern\uappskip\underline{\mkern-\padding\mathsf{call}\mkern-\padding}\mkern\padding}
+\begin{document}$x\OpApp y$\end{document}`);
+  const expected = String.raw`x\operatorname{\mkern0mu\underline{\mkern-2.5mu\mathsf{call}\mkern-2.5mu}\mkern2.5mu}y`;
+  assert.doesNotMatch(html, /math-error/);
+  assert.ok(visible(html).includes(visible(handMath(expected))));
+  assert.ok(!unknownCommands.includes('\\newmuskip'));
+  const [snippet] = TeXglass.renderSnippets(JSON.parse(JSON.stringify(defs)), [String.raw`x\OpApp y`], { renderMath: renderKaTeX });
+  assert.equal(visible(snippet), visible(handMath(expected)));
+});
+
+test('a figure may pack rows with zero arraystretch without changing subsequent arrays', () => {
+  const array = String.raw`\begin{array}{c} x \\ y \end{array}`;
+  const src = String.raw`\renewcommand{\arraystretch}{1.5}
+\begin{document}\begin{figure}\renewcommand{\arraystretch}{0}$` + array +
+    String.raw`$\end{figure}Outside: $` + array + String.raw`$\end{document}`;
+  const { html } = realMath(src);
+  const compact = handMath(String.raw`\def\arraystretch{0.000001}` + array);
+  const outside = handMath(String.raw`\def\arraystretch{1.5}` + array);
+  assert.doesNotMatch(html, /math-error/);
+  assert.ok(html.includes(compact));
+  assert.ok(html.includes(outside));
+  assert.notEqual(compact, outside);
+});
+
 test('rules inside text boxes render without changing the surrounding math shifts', () => {
   const src = String.raw`\Gamma\mbox{$\,$\rule[2pt]{11pt}{0.2pt}$\triangleright\,$}\Gamma`;
   const expected = String.raw`\Gamma\text{$\,$$\rule[2pt]{11pt}{0.2pt}$$\triangleright\,$}\Gamma`;

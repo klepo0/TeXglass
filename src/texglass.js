@@ -2520,7 +2520,13 @@
           // the paper's environments inside it (\newcommand{\cs}[2]{\begin{stack}…}) written out too
           const body = plainTexMath(this.sizeDoubles(/\\begin/.test(mac.body) ? arraySpecs(this.mathEnvs(mac.body)) : mac.body).replace(/\}\s+(?=\{)/g, '}'), false);
           if (body !== mac.body) mac = Object.assign({}, mac, { body });
-          const own = mac.nargs || mac.delims || mac.body.includes('$') ? userMathMacro(mac) : mac.body;
+          // A zero array stretch is used to pack figure tables tightly. TeX
+          // allows this; KaTeX rejects exactly zero for every array. A tiny
+          // positive multiplier leaves the row sized by its contents.
+          const zeroStretch = name === 'arraystretch' && !mac.nargs && !mac.delims
+            && /^\s*\+?(?:0+(?:\.0*)?|\.0+)\s*$/.test(mac.body);
+          const own = zeroStretch ? '0.000001'
+            : mac.nargs || mac.delims || mac.body.includes('$') ? userMathMacro(mac) : mac.body;
           const low = isLowLevel(name, 0);
           if (low && name === 'infer' && this.macros['@infer']) m['\\infer'] = (ctx) => inferenceRule(ctx, false);
           else if (name === 'inferrule' && this.macros['mpr@inferrule']) m['\\inferrule'] = (ctx) => inferenceRule(ctx, true);
@@ -3464,6 +3470,16 @@
           }
           return res('', a.end);
         }
+        case 'newmuskip': {
+          const a = readArg(src, i);
+          const register = /^\\([A-Za-z@]+)$/.exec(a.content.trim());
+          if (!register) return res('', i);
+          // A new math glue register is 0mu until assigned. Expose its
+          // natural width to KaTeX's size parser, including from macros.
+          this.macros[register[1]] = { nargs: 0, def: null, body: '0mu', muskip: true };
+          this._katexMacros = null;
+          return res('', a.end);
+        }
         case 'newcommand': case 'renewcommand': case 'providecommand': case 'DeclareRobustCommand':
         case 'newcommandx': {
           const s = readStar(src, i);
@@ -3516,6 +3532,7 @@
           if (nm.content === '\\<' && /\\csname/.test(mac.body)) mac.body = '\\texglassTree{#1}';
           if (TG_COMMANDS.has(nm.content.replace(/^\\/, '')) || this.lockedDef(nm.content.replace(/^\\/, ''))) return res('', body.end);
           this.macros[nm.content.replace(/^\\/, '')] = mac;
+          if (nm.content === '\\arraystretch' && (name === 'gdef' || name === 'xdef')) this.arrayStretchGlobal = mac;
           this._katexMacros = null;
           return res('', body.end);
         }
@@ -3746,6 +3763,14 @@
         return res(`<span class="tg-value" data-tg-param="${escapeHtml(name)}">${this.flow(this.macros[name].body, true)}</span>`, i);
       }
 
+      if (this.macros[name]?.muskip) {
+        const length = /^\s*=?\s*([+-]?\s*(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*mu(?![A-Za-z@])/.exec(src.slice(i));
+        if (length) {
+          this.macros[name] = { ...this.macros[name], body: length[1].replace(/\s/g, '').replace(',', '.') + 'mu' };
+          this._katexMacros = null;
+          return res('', skipGlue(src, i));
+        }
+      }
       // User macros used in text.
       if (this.macros[name]) {
         const mac = this.macros[name];
@@ -4227,8 +4252,20 @@
           const prev = this.floatKind;
           this.floatKind = name.startsWith('table') ? 'table' : 'figure';
           const kind = this.floatKind;
-          const content = this.flow(body.replace(/^\s*\[[^\]]*\]/, ''), false);
-          this.floatKind = prev;
+          const stretch = this.macros.arraystretch;
+          const globalStretch = this.arrayStretchGlobal;
+          let content;
+          try {
+            content = this.flow(body.replace(/^\s*\[[^\]]*\]/, ''), false);
+          } finally {
+            const outside = this.arrayStretchGlobal === globalStretch ? stretch : this.arrayStretchGlobal;
+            if (this.macros.arraystretch !== outside) {
+              if (outside) this.macros.arraystretch = outside;
+              else delete this.macros.arraystretch;
+              this._katexMacros = null;
+            }
+            this.floatKind = prev;
+          }
           return `<figure class="float float-${kind}">${content}</figure>`;
         }
         case 'tabular': case 'tabular*': case 'tabularx': case 'array': case 'longtable':
