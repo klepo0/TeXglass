@@ -1030,9 +1030,77 @@
      */
     async function sweep() {
       swept = true;
-      strays = (await listAll()).filter((g) => g.id !== id && isStray(g)).map((g) => g.id);
+      strays = await findStrays();
       for (const sid of strays) await importStray(sid);
       return strays.length;
+    }
+
+    /**
+     * The gists other than the encrypted one where notes are readable: plain
+     * gists (the one the notes moved out of, one an older TeXglass made) and
+     * retired vaults, where encryption was turned off (plain files beside the
+     * sealed "off" marker) before it was turned on again elsewhere. A gist still
+     * pending (a vault being made) is never one.
+     */
+    async function findStrays() {
+      const out = [];
+      const candidates = (await listAll()).filter((g) => g.id !== id && g.files && !g.files[PENDING_FILE] && FILES.some((f) => g.files[f]));
+      for (const g of candidates) {
+        if (!g.files[ENC_NOTES]) { out.push(g.id); continue; }
+        const full = await call('GET', '/gists/' + g.id);
+        const env = envelopeOf(await fileText(full, ENC_NOTES));
+        if (env && env.off) out.push(g.id);
+      }
+      return out;
+    }
+
+    /**
+     * Before any source is removed, the encrypted gist must stand on its own: no
+     * longer pending (found only through its source's marker). Finishes that
+     * step if GitHub missed it; throws, removing nothing, when it cannot.
+     */
+    async function finalize() {
+      const v = await call('GET', '/gists/' + id);
+      if (!(v.files && v.files[PENDING_FILE])) return v;
+      if (!(await pendingConfirmed(v))) throw movedError();
+      try { await call('PATCH', '/gists/' + id, { files: { [PENDING_FILE]: null } }); } catch (e) { /* checked below */ }
+      const again = await call('GET', '/gists/' + id);
+      if (again.files && again.files[PENDING_FILE]) {
+        throw new Error('Your encrypted gist is not finished on GitHub yet, so nothing was deleted. Try again in a moment.');
+      }
+      return again;
+    }
+
+    /**
+     * Copy a source's encrypted archives (left when encryption was turned off,
+     * perhaps under another passphrase) into the encrypted gist, unchanged, and
+     * check they arrived. Throws when they did not: the source is then kept.
+     */
+    async function keepArchives(source) {
+      const names = Object.keys((source && source.files) || {}).filter(archiveName);
+      if (!names.length) return;
+      let vault = await call('GET', '/gists/' + id);
+      const taken = new Set(Object.keys(vault.files || {}));
+      const have = new Set();
+      for (const n of [...taken].filter(archiveName)) have.add(await fileText(vault, n));
+      const add = {};
+      let i = 1;
+      for (const n of names) {
+        const text = await fileText(source, n);
+        if (!envelopeOf(text)) throw new Error('Could not read ' + n + ' in an old gist, so it was kept.');
+        if (have.has(text)) continue;
+        let name;
+        do { name = 'texglass-archive.' + i++ + '.encrypted.json'; } while (taken.has(name));
+        taken.add(name);
+        have.add(text);
+        add[name] = { content: text };
+      }
+      if (!Object.keys(add).length) return;
+      await call('PATCH', '/gists/' + id, { files: add });
+      vault = await call('GET', '/gists/' + id);
+      for (const [name, f] of Object.entries(add)) {
+        if (await fileText(vault, name) !== f.content) throw new Error('An encrypted archive could not be copied, so its old gist was kept.');
+      }
     }
 
     /**
@@ -1045,8 +1113,9 @@
     async function removeStrays() {
       await read();
       if (mode !== 'encrypted') throw new Error('Your synced notes are not encrypted.');
+      await finalize();
       swept = true;
-      strays = (await listAll()).filter((g) => g.id !== id && isStray(g)).map((g) => g.id);
+      strays = await findStrays();
       let n = 0;
       const left = [];
       for (const sid of strays) {
@@ -1055,6 +1124,8 @@
           const v = await importStray(sid);
           const now = await call('GET', '/gists/' + sid);
           if (versionOf(now) !== v) continue; // written meanwhile: take that in too
+          await keepArchives(now);
+          await finalize(); // still standing on its own, right before the source goes
           await removeOurs(sid, now.files);
           done = true;
         }
@@ -1239,7 +1310,7 @@
       mustWrite.clear();
       plainThere.clear();
       seen = versionOf(made);
-      strays = isStray(old) ? [oldId] : [];
+      strays = FILES.some((f) => old0[f]) ? [oldId] : []; // readable there (plain, or a retired vault)
       swept = true;
       return { kept: oldId };
     }

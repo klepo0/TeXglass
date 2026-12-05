@@ -50,6 +50,7 @@ function fakeGitHub(token) {
       return copy;
     }
     if (method === 'DELETE') { gists.delete(g.id); return reply(204, null); }
+    if (method === 'PATCH' && hooks.failPatch && hooks.failPatch(g, body)) return reply(502, {});
     if (method === 'PATCH') {
       for (const [f, x] of Object.entries(body.files)) {
         if (x === null) delete g.files[f];
@@ -479,4 +480,57 @@ test('a staged replacement is discoverable after the source moves even if marker
   await fresh.unlock('long passphrase');
   assert.equal(fresh.id(), laptop.id());
   assert.equal((await fresh.read())[key].notes[0].id, 'old');
+});
+
+test('on, off and on again: the retired vault is cleaned up too, its archive kept', async () => {
+  const gh = fakeGitHub('t');
+  const key = 'private:github:me/thesis/main.tex';
+  const dev = S.gist('t', { fetch: gh.fetch });
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const first = await S.deriveLock('first passphrase');
+  await dev.encrypt(first);
+  await dev.sync(key, rec(key, ['secret']));
+  const retired = dev.id();
+  await dev.decrypt();
+  // readable notes written while it was off
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a', 'while-off'], '2026-03-01T00:00:00Z'));
+  const second = await S.deriveLock('second passphrase');
+  await dev.encrypt(second, { passphrase: 'second passphrase' });
+  const vault = dev.id();
+  assert.ok(dev.strays().includes(retired), 'the retired vault is listed');
+  const archive = gh.gists.get(retired).files[S.ARCHIVE_FILE].content;
+  const n = await dev.removeStrays();
+  assert.equal(n, 2, 'the first plain gist and the retired vault');
+  assert.deepEqual([...gh.gists.keys()], [vault]);
+  const v = gh.gists.get(vault);
+  assert.ok(Object.values(v.files).some((f) => f.content === archive), 'its archive (first passphrase) is kept, unchanged');
+  assert.doesNotMatch(everything(v), /while-off|thesis|secret/);
+  const back = await S.gist('t', { fetch: gh.fetch, lock: second }).read();
+  assert.deepEqual(back['arxiv:1'].notes.map((x) => x.id).sort(), ['a', 'while-off']);
+});
+
+test('cleanup waits until the encrypted gist no longer depends on its source', async () => {
+  const gh = fakeGitHub('t');
+  const dev = S.gist('t', { fetch: gh.fetch });
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const oldId = dev.id();
+  // GitHub fails the last step of encrypting: the new gist stays pending
+  gh.hooks.failPatch = (g, body) => body.files && body.files['texglass-pending.json'] === null;
+  const lock = await S.deriveLock('pass phrase');
+  await dev.encrypt(lock);
+  const vault = dev.id();
+  assert.ok(gh.gists.get(vault).files['texglass-pending.json']);
+  // still failing: nothing is deleted, and the error says to try again
+  await assert.rejects(dev.removeStrays(), /not finished/);
+  assert.ok(gh.gists.has(oldId));
+  const fresh = S.gist('t', { fetch: gh.fetch, lock });
+  assert.ok(await fresh.read(), 'a fresh client still finds the encrypted notes');
+  assert.equal(fresh.id(), vault);
+  // GitHub works again: the step is finished first, then the source goes
+  gh.hooks.failPatch = null;
+  assert.equal(await dev.removeStrays(), 1);
+  assert.equal(gh.gists.get(vault).files['texglass-pending.json'], undefined);
+  assert.deepEqual([...gh.gists.keys()], [vault]);
+  const again = S.gist('t', { fetch: gh.fetch, lock });
+  assert.deepEqual(Object.keys(await again.read()), ['arxiv:1']);
 });
