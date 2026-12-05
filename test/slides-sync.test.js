@@ -114,9 +114,10 @@ test('an answer from the gist that left before a local save or delete does not u
 function fakeGitHub() {
   const versions = [];
   const gist = { id: 'g1', public: false };
-  const put = (content) => { versions.unshift({ version: 'v' + (versions.length + 1), content }); };
-  put(JSON.stringify({ texglass: 1, papers: {} }));
-  const view = (v) => ({ id: gist.id, public: gist.public, history: versions.map((x) => ({ version: x.version })).slice(versions.indexOf(v)), files: { 'texglass-notes.json': { content: v.content } } });
+  const put = (files) => { versions.unshift({ version: 'v' + (versions.length + 1), files }); };
+  put({ 'texglass-notes.json': JSON.stringify({ texglass: 1, papers: {} }) });
+  const view = (v) => ({ id: gist.id, public: gist.public, history: versions.map((x) => ({ version: x.version })).slice(versions.indexOf(v)),
+    files: Object.fromEntries(Object.entries(v.files).map(([f, c]) => [f, { content: c }])) });
   let hold = null;
   const fetch = async (url, init) => {
     const u = new URL(url);
@@ -125,13 +126,20 @@ function fakeGitHub() {
     if (u.pathname === '/gists' && method === 'GET') return ok([{ id: gist.id, files: { 'texglass-notes.json': {} } }]);
     const [, , gid, ver] = u.pathname.split('/');
     if (gid !== gist.id) return { ok: false, status: 404, json: async () => ({}) };
-    if (method === 'PATCH') { put(JSON.parse(init.body).files['texglass-notes.json'].content); return ok(view(versions[0])); }
+    if (method === 'PATCH') {
+      // GitHub changes only the files named
+      const files = Object.assign({}, versions[0].files);
+      for (const [f, v] of Object.entries(JSON.parse(init.body).files)) files[f] = v.content;
+      put(files);
+      return ok(view(versions[0]));
+    }
     if (ver) return ok(view(versions.find((x) => x.version === ver)));
     const answer = view(versions[0]);
     if (hold) await hold;
     return ok(answer);
   };
-  return { fetch, holdGets(p) { hold = p; }, papers: () => JSON.parse(versions[0].content).papers };
+  const file = (f) => (versions[0].files[f] ? JSON.parse(versions[0].files[f]).papers : {});
+  return { fetch, holdGets(p) { hold = p; }, papers: () => file('texglass-slides.json'), notes: () => file('texglass-notes.json') };
 }
 
 test('two devices writing the gist at once both keep their decks', async () => {
@@ -144,8 +152,8 @@ test('two devices writing the gist at once both keep their decks', async () => {
   gh.holdGets(new Promise((r) => { release = r; }));
   const a = NotesSync.gist('tok', { fetch: gh.fetch });
   const b = NotesSync.gist('tok', { fetch: gh.fetch });
-  const ra = a.sync(store.SYNC_KEY, store.list(wa), { privateOnly: true });
-  const rb = b.sync(store.SYNC_KEY, store.list(wb), { privateOnly: true });
+  const ra = a.sync(store.SYNC_KEY, store.list(wa), { privateOnly: true, file: NotesSync.SLIDES_FILE });
+  const rb = b.sync(store.SYNC_KEY, store.list(wb), { privateOnly: true, file: NotesSync.SLIDES_FILE });
   await new Promise((r) => setTimeout(r, 20)); // both have asked for the same version
   gh.holdGets(null);
   release();
@@ -153,4 +161,28 @@ test('two devices writing the gist at once both keep their decks', async () => {
   const ids = (r) => r.notes.map((n) => n.id).sort();
   assert.deepEqual(ids(gh.papers().slides), ['A', 'B'], 'the gist keeps both decks');
   assert.deepEqual(ids(mb.notes.length > ma.notes.length ? mb : ma), ['A', 'B']);
+});
+
+test('an older client that rewrites the notes file from an old snapshot leaves slide decks alone', async () => {
+  const gh = fakeGitHub();
+  const { store, NotesSync } = fresh();
+  const w = fakeWin();
+  // an older client (one gist file, rewritten whole) reads first and is held
+  let release;
+  gh.holdGets(new Promise((r) => { release = r; }));
+  const old = NotesSync.gist('tok', { fetch: gh.fetch });
+  const stale = old.read();
+  await new Promise((r) => setTimeout(r, 10));
+  gh.holdGets(null);
+  // the new client syncs a deck and finishes
+  store.write(w, paper, [deck('A', 'Seminar talk')], new Date('2026-12-01T10:00:00Z'));
+  await NotesSync.gist('tok', { fetch: gh.fetch }).sync(store.SYNC_KEY, store.list(w), { privateOnly: true, file: NotesSync.SLIDES_FILE });
+  assert.deepEqual(gh.papers().slides.notes.map((n) => n.id), ['A']);
+  // the older client now saves a note from what it read before
+  release();
+  const all = await stale;
+  all['tex:made-up.tex#1'] = NotesSync.merge(null, { paper: 'tex:made-up.tex#1', title: '', notes: [{ id: 'n1', anchor: { quote: 'x' }, note: 'hi', updated: '2026-12-01T10:00:02.000Z' }], deleted: {}, progress: {} });
+  await gh.fetch('https://api.github.com/gists/g1', { method: 'PATCH', body: JSON.stringify({ files: { 'texglass-notes.json': { content: NotesSync.toStore(all) } } }) });
+  assert.ok(gh.notes()['tex:made-up.tex#1'], 'the note is there');
+  assert.deepEqual(gh.papers().slides.notes.map((n) => n.id), ['A'], 'and so is the deck');
 });

@@ -480,7 +480,7 @@ test('slide decks sync through the notes gist: made on one device, shown and del
   try {
     const gists = new Map();
     const device = (decksOn = true) => gistDevice(browser, gists, decksOn);
-    const inGist = () => { const g = [...gists.values()][0]; return g ? JSON.parse(g.files['texglass-notes.json'].content).papers.slides : null; };
+    const inGist = () => { const g = [...gists.values()][0]; const f = g && g.files['texglass-slides.json']; return f ? JSON.parse(f.content).papers.slides : null; };
     const until = async (f, what) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200)); assert.ok(f(), what); };
     const openBuilder = async (page) => {
       await page.click('#more');
@@ -549,7 +549,7 @@ test('slide decks are never sent to a public gist', { skip: !chromium && 'Playwr
       const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
       const u = new URL(req.url());
       if (u.pathname === '/gists' && req.method() === 'GET') return json(200, [gist]);
-      if (req.method() === 'PATCH') { const body = JSON.parse(req.postData()); patches.push(body.files['texglass-notes.json'].content); gist.files['texglass-notes.json'] = { content: body.files['texglass-notes.json'].content }; }
+      if (req.method() === 'PATCH') { const body = JSON.parse(req.postData()); for (const [f, v] of Object.entries(body.files)) { patches.push(v.content); gist.files[f] = { content: v.content }; } }
       return json(200, gist);
     });
     const page = await context.newPage();
@@ -564,7 +564,7 @@ test('slide decks are never sent to a public gist', { skip: !chromium && 'Playwr
     await page.waitForFunction(() => localStorage.getItem('texglass:decks-sync-error'), null, { timeout: 10000 });
     assert.match(await page.evaluate(() => localStorage.getItem('texglass:decks-sync-error')), /not private/);
     assert.ok(!patches.some((c) => c.includes('Kept off a public gist')));
-    assert.ok(!gist.files['texglass-notes.json'].content.includes('"slides"'));
+    assert.ok(!gist.files['texglass-slides.json'], 'no slides file in a public gist');
   } finally {
     await browser.close();
   }

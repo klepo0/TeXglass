@@ -3026,7 +3026,7 @@
         if (decks && syncDecksOn()) {
           const sentDecks = JSON.stringify(decks.list(window));
           try {
-            const md = await g.sync(decks.SYNC_KEY, JSON.parse(sentDecks), { privateOnly: true });
+            const md = await g.sync(decks.SYNC_KEY, JSON.parse(sentDecks), { privateOnly: true, file: NotesSync.SLIDES_FILE });
             if (md) {
               // decks saved or deleted here while the request was out win over its older answer
               const nowDecks = decks.list(window);
