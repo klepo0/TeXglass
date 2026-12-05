@@ -415,7 +415,9 @@ body {
   min-height: 44px;
   overflow-wrap: anywhere;
 }
-#github-repo-count, #github-repo-hint { font-size: 12px; color: var(--muted); margin: 6px 0; }
+#github-repo-count, #github-repo-hint, #github-repo-public-only { font-size: 12px; color: var(--muted); margin: 6px 0; }
+#github-repo-public-only { color: var(--warn); }
+#github-repo-public-only[hidden] { display: none; }
 .github-repo-current {
   display: flex;
   flex-wrap: wrap;
