@@ -98,14 +98,19 @@ test('browse a private repository and open an included chapter from a pinned com
     assert.equal(publicRaw, 0);
     assert.deepEqual(files.map(([path]) => path).sort(), ['drafts/chapter 1.tex', 'drafts/figure.png', 'drafts/paper.bbl', 'drafts/paper.tex']);
     assert.ok(files.every(([, commit, accept]) => commit === 'review-commit' && accept === 'application/vnd.github.raw+json'));
-    // nothing that keeps or passes on the paper: no share link, no bookmark, no offline copy
-    for (const id of ['share', 'bookmark', 'save-offline']) {
+    // nothing passes the paper on: no share link (askAI is hidden too)
+    assert.equal(await page.locator('#share').isDisabled(), true, 'share is off for a private paper');
+    assert.match(await page.locator('#share').getAttribute('title'), /private repository/);
+    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-private-paper')), true);
+    // but it can be bookmarked and saved on this device, and says its bookmark stays here
+    for (const id of ['bookmark', 'save-offline']) {
       const b = page.locator('#' + id);
       if (await b.count()) {
-        assert.equal(await b.isDisabled(), true, id + ' is off for a private paper');
-        assert.match(await b.getAttribute('title'), /private repository/);
+        assert.equal(await b.isDisabled(), false, id + ' works for a private paper');
+        assert.match(await b.getAttribute('title'), /private paper/);
       }
     }
+    assert.match(await page.locator('#bookmark').getAttribute('title'), /kept on this device only/);
     // while connected, a link typed in Open goes through the token too
     const fetched = files.length;
     await page.click('#open');
@@ -114,7 +119,6 @@ test('browse a private repository and open an included chapter from a pinned com
     await page.locator('#status').getByText('Opened drafts/paper.tex from ada/private-notes').waitFor();
     await page.locator('#preview').getByText('A private paragraph.').waitFor();
     assert.ok(files.length > fetched, 'the link was read through the token');
-    assert.equal(await page.locator('#bookmark').isDisabled(), true);
     assert.equal(publicRaw, 0);
     const persisted = await page.evaluate(() => JSON.stringify(localStorage));
     for (const secret of [token, 'private-notes', 'A private paragraph.']) assert.ok(!persisted.includes(secret));

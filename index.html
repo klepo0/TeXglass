@@ -304,8 +304,20 @@
         <input id="notes-sync-token" type="password" autocomplete="off" spellcheck="false">
       </div>
       <label class="notes-sync-decks"><input type="checkbox" id="notes-sync-decks"> Also sync my slide decks</label>
-      <p class="local-note notes-sync-decks-about">Off unless you tick it. Each deck goes to the same private gist whole: its slides, your own text, passages copied from the paper (also from files on this computer) and your speaker notes. Decks for private GitHub papers never sync, and decks are not sent to a gist that is public.</p>
+      <p class="local-note notes-sync-decks-about">Off unless you tick it. Each deck goes to the same private gist whole: its slides, your own text, passages copied from the paper (also from files on this computer) and your speaker notes. Decks for private GitHub papers never sync, and decks are not sent to a gist that is public. With encryption on, decks are encrypted too.</p>
       <p id="notes-sync-decks-error" class="arxiv-message" role="status"></p>
+      <div id="notes-sync-lock" class="notes-sync-lock" hidden>
+        <p id="notes-sync-lock-about" class="local-note"></p>
+        <div id="notes-sync-pass-box" class="notes-sync-pass-box" hidden>
+          <label for="notes-sync-pass" id="notes-sync-pass-label">Passphrase</label>
+          <input id="notes-sync-pass" type="password" autocomplete="new-password" spellcheck="false">
+        </div>
+        <div class="notes-sync-lock-actions">
+          <button type="button" id="notes-sync-encrypt" class="link-button">Encrypt with a passphrase…</button>
+          <button type="button" id="notes-sync-lost" class="link-button" hidden>Lost the passphrase? Start again</button>
+          <button type="button" id="notes-sync-decrypt" class="link-button" hidden>Turn encryption off</button>
+        </div>
+      </div>
       <p id="notes-sync-message" class="arxiv-message" role="status"></p>
       <div class="arxiv-actions">
         <button type="button" id="notes-sync-signout" hidden>Sign out</button>

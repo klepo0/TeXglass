@@ -1,0 +1,179 @@
+'use strict';
+// Encrypting the notes gist from the web viewer's sync dialog: one passphrase
+// field, the notes move to a new gist holding only ciphertext, another device
+// is asked for the passphrase once and then remembers a key (IndexedDB).
+// api.github.com is played by a fake. Served from https://texglass.test, since
+// WebCrypto needs a secure page. Skipped where Playwright is not installed.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+let chromium = null;
+try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
+const DOC = '\\documentclass{article}\n\\title{A Paper on Bounds}\n\\begin{document}\n\\maketitle\n\\section{Intro}\nThe main difficulty is renormalisation. We work on the torus.\n\\end{document}\n';
+const PASS = 'long enough passphrase';
+
+async function serve(context) {
+  await context.route('https://texglass.test/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+    const file = path.join(ROOT, p);
+    if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+  });
+}
+
+/** One gist account behind https://api.github.com, shared by every device of the test. */
+function fakeGist(gists, context, token) {
+  return context.route('https://api.github.com/**', (route) => {
+    const req = route.request();
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+    if (req.headers().authorization !== 'Bearer ' + token) return json(401, {});
+    const u = new URL(req.url());
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    if (u.pathname === '/gists' && req.method() === 'GET') return json(200, [...gists.values()]);
+    if (u.pathname === '/gists' && req.method() === 'POST') {
+      const g = { id: 'g' + (gists.n = (gists.n || 0) + 1), public: false, files: {} };
+      for (const [f, v] of Object.entries(body.files)) g.files[f] = { content: v.content };
+      gists.set(g.id, g);
+      return json(201, g);
+    }
+    const g = gists.get(u.pathname.split('/')[2]);
+    if (!g) return json(404, {});
+    if (req.method() === 'DELETE') { gists.delete(g.id); return route.fulfill({ status: 204, headers: cors, body: '' }); }
+    if (req.method() === 'PATCH') {
+      for (const [f, v] of Object.entries(body.files)) {
+        if (v === null) delete g.files[f];
+        else g.files[f] = { content: v.content };
+      }
+    }
+    return json(200, g);
+  });
+}
+
+async function device(browser, gists) {
+  const context = await browser.newContext();
+  await serve(context);
+  await fakeGist(gists, context, 'tok');
+  const page = await context.newPage();
+  await page.addInitScript((doc) => {
+    if (!localStorage.getItem('texglass:last')) {
+      localStorage.setItem('texglass:last', doc);
+      localStorage.setItem('texglass:last-name', 'bounds.tex');
+    }
+  }, DOC);
+  await page.goto('https://texglass.test/index.html');
+  await page.waitForSelector('#preview .section, #preview h2');
+  return page;
+}
+
+async function highlight(page, words) {
+  await page.evaluate((w) => {
+    const p = [...document.querySelectorAll('#preview p')].find((x) => x.textContent.includes(w));
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    let t;
+    while ((t = walker.nextNode()) && !t.data.includes(w));
+    const r = document.createRange();
+    r.setStart(t, t.data.indexOf(w));
+    r.setEnd(t, t.data.indexOf(w) + w.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+    p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+  }, words);
+  await page.waitForFunction(() => !document.querySelector('.tg-hlbar').hidden);
+  await page.click('.tg-hlbar .tg-swatch[data-color="green"]');
+}
+
+async function signIn(page) {
+  await page.click('#more');
+  await page.click('#notes-sync');
+  await page.fill('#notes-sync-token', 'tok');
+  await page.click('#notes-sync-go');
+  await page.waitForFunction(() => /Signed in/.test(document.getElementById('notes-sync-message').textContent));
+}
+
+const everything = (gists) => [...gists.values()].map((g) => Object.values(g.files).map((f) => f.content).join('\n')).join('\n');
+
+test('encrypt the notes gist with a passphrase; another device unlocks it once', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const laptop = await device(browser, gists);
+    await highlight(laptop, 'main difficulty');
+    await signIn(laptop);
+    assert.match(everything(gists), /main difficulty/);
+    const oldId = [...gists.keys()][0];
+
+    // one link, one field
+    assert.equal(await laptop.isVisible('#notes-sync-encrypt'), true);
+    assert.equal(await laptop.isVisible('#notes-sync-pass'), false);
+    await laptop.click('#notes-sync-encrypt');
+    assert.equal(await laptop.textContent('#notes-sync-go'), 'Encrypt');
+    assert.match(await laptop.textContent('#notes-sync-lock-about'), /cannot be recovered/);
+    await laptop.fill('#notes-sync-pass', 'short');
+    await laptop.click('#notes-sync-go');
+    await laptop.waitForFunction(() => /at least 8/.test(document.getElementById('notes-sync-message').textContent));
+    await laptop.fill('#notes-sync-pass', PASS);
+    await laptop.click('#notes-sync-go');
+    await laptop.waitForFunction(() => /^Encrypted\./.test(document.getElementById('notes-sync-message').textContent), null, { timeout: 20000 });
+    assert.match(await laptop.textContent('#notes-sync-message'), /old gist.*was deleted/);
+    assert.equal(gists.has(oldId), false);
+    assert.equal(gists.size, 1);
+    assert.doesNotMatch(everything(gists), /main difficulty|bounds\.tex/);
+    assert.match(await laptop.textContent('#notes-sync-state'), /encrypted/);
+    assert.equal(await laptop.isVisible('#notes-sync-decrypt'), true);
+    assert.equal(await laptop.textContent('#notes-sync-go'), 'Done');
+    // the passphrase is kept nowhere; the key is in IndexedDB, not readable out
+    const kept = await laptop.evaluate(() => JSON.stringify(localStorage));
+    assert.ok(!kept.includes(PASS));
+    assert.equal(await laptop.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open('texglass-keys', 1);
+      open.onsuccess = () => {
+        const req = open.result.transaction('keys').objectStore('keys').get('notes-key');
+        req.onsuccess = () => resolve(req.result.key instanceof CryptoKey && req.result.key.extractable === false);
+      };
+    })), true);
+
+    // the phone signs in: asked for the passphrase in the same dialog, once
+    const phone = await device(browser, gists);
+    await phone.click('#more');
+    await phone.click('#notes-sync');
+    await phone.fill('#notes-sync-token', 'tok');
+    await phone.click('#notes-sync-go');
+    await phone.waitForFunction(() => /encrypted: enter your passphrase/.test(document.getElementById('notes-sync-message').textContent));
+    assert.equal(await phone.textContent('#notes-sync-go'), 'Unlock');
+    assert.equal(await phone.isVisible('#notes-sync-lost'), true);
+    await phone.fill('#notes-sync-pass', 'not the passphrase');
+    await phone.click('#notes-sync-go');
+    await phone.waitForFunction(() => /does not open/.test(document.getElementById('notes-sync-message').textContent), null, { timeout: 20000 });
+    await phone.fill('#notes-sync-pass', PASS);
+    await phone.click('#notes-sync-go');
+    await phone.waitForFunction(() => /^Unlocked/.test(document.getElementById('notes-sync-message').textContent), null, { timeout: 20000 });
+    await phone.waitForFunction(() => CSS.highlights.get('tg-hl-green') && CSS.highlights.get('tg-hl-green').size === 1);
+    await phone.click('#notes-sync-go');
+
+    // after a reload nothing is asked: the key is remembered on this device
+    await phone.reload();
+    await phone.waitForSelector('#preview .section, #preview h2');
+    await phone.waitForFunction(() => localStorage.getItem('texglass:gist-encrypted') === '1' && !localStorage.getItem('texglass:gist-locked'));
+    await phone.click('#more');
+    await phone.click('#notes-sync');
+    assert.match(await phone.textContent('#notes-sync-state'), /Syncing automatically, encrypted/);
+
+    // turning encryption off puts the notes back in plain text, and the laptop follows
+    await phone.click('#notes-sync-decrypt');
+    await phone.waitForFunction(() => /Encryption is off/.test(document.getElementById('notes-sync-message').textContent));
+    assert.match(everything(gists), /main difficulty/);
+    await laptop.reload();
+    await laptop.waitForSelector('#preview .section, #preview h2');
+    await laptop.waitForFunction(() => localStorage.getItem('texglass:gist-synced') && localStorage.getItem('texglass:gist-encrypted') === '');
+  } finally {
+    await browser.close();
+  }
+});
