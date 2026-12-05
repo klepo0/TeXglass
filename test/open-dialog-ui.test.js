@@ -15,7 +15,8 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const CORS = { 'access-control-allow-origin': '*' };
 
 async function serve(page) {
-  await page.route('http://texglass.test/**', (route) => {
+  // https too: Remember on this device needs a secure context (WebCrypto)
+  await page.route(/^https?:\/\/texglass\.test\//, (route) => {
     const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
     const file = path.join(ROOT, p);
     if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
@@ -202,7 +203,7 @@ test('Remember on this device keeps the token until GitHub refuses it, Disconnec
       await page.getByRole('button', { name: 'Connect', exact: true }).click();
       await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
     };
-    await page.goto('http://texglass.test/index.html');
+    await page.goto('https://texglass.test/index.html');
     // the Create a token link asks GitHub for read-only access and an expiry
     const create = new URL(await page.locator('#github-connect-form a', { hasText: 'Create a token' }).getAttribute('href'));
     assert.equal(create.searchParams.get('contents'), 'read');
@@ -215,7 +216,9 @@ test('Remember on this device keeps the token until GitHub refuses it, Disconnec
     // ticked: kept, and connected again after a reload
     await connect(true);
     const record = JSON.parse(await saved());
-    assert.equal(record.token, token);
+    assert.ok(!(await saved()).includes(token), 'only ciphertext is stored');
+    assert.equal(record.token, undefined);
+    assert.ok(record.iv && record.data);
     assert.ok(Date.now() - record.savedAt < 60000);
     await page.locator('#github-remembered').getByText(/remembered on this device until/).waitFor();
     assert.equal(await page.locator('#github-remember').isChecked(), false, 'the box is unticked for the next token');
@@ -234,14 +237,24 @@ test('Remember on this device keeps the token until GitHub refuses it, Disconnec
     await page.locator('#github-browser-message').getByText(/no longer accepts this token/).waitFor();
     await page.locator('#github-connect-form').waitFor();
     assert.equal(await saved(), null);
-    // 6 months after saving: forgotten without asking GitHub
+    // the device key gone (site data partly cleared): forgotten, asked for again
     expired = false;
-    await page.evaluate((tok) => {
+    await connect(true);
+    await page.evaluate(() => new Promise((resolve) => { indexedDB.deleteDatabase('texglass-keys').onsuccess = resolve; }));
+    await page.reload();
+    await openBrowser();
+    await page.locator('#github-browser-message').getByText(/could not read the token saved on this device/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(await saved(), null);
+    // 6 months after saving: forgotten without asking GitHub
+    await connect(true);
+    await page.evaluate(() => {
+      const record = JSON.parse(localStorage.getItem('texglass:github-token'));
       const old = new Date();
       old.setMonth(old.getMonth() - 6);
       old.setDate(old.getDate() - 1);
-      localStorage.setItem('texglass:github-token', JSON.stringify({ token: tok, savedAt: old.getTime() }));
-    }, token);
+      localStorage.setItem('texglass:github-token', JSON.stringify({ ...record, savedAt: old.getTime() }));
+    });
     await page.reload();
     await openBrowser();
     await page.locator('#github-browser-message').getByText(/forgot the token you saved 6 months ago/).waitFor();

@@ -1105,9 +1105,12 @@ install; after the first visit it opens and renders offline.
     keep the token in this browser's storage instead, so it reconnects after
     a reload: it stays until GitHub stops accepting it, you disconnect, or
     6 months have passed, and then TeXglass asks for a new one (the dialog
-    shows the date). The saved token is not encrypted, so anyone using that
-    browser profile, or a malicious script on the TeXglass site, could read
-    it; tick it only on your own device and keep the token read-only. Private papers keep the reading tools (contents,
+    shows the date). The saved token is encrypted with a key the browser
+    keeps for TeXglass and never lets anything copy out, so a copied browser
+    profile, backup or storage dump holds only scrambled text; clearing the
+    site's data forgets it. A malicious script running on the TeXglass site
+    could still use it, so tick it only on your own device and keep the
+    token read-only. Private papers keep the reading tools (contents,
     notation, map, pins for the tab), but nothing about them is stored or
     passed on: no automatic restore, no Share link, no Bookmark or Save
     offline, and no highlights, notes or askAI, which belong to the notes
