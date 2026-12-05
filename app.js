@@ -4819,11 +4819,12 @@
   } else if ($('compare-open')) $('compare-open').hidden = true;
 
   const openViewport = window.visualViewport;
-  function sizeOpenDialog() {
+  function sizePickerDialog(dialog) {
     if (!openViewport) return;
-    arxivDialog.style.setProperty('--tg-open-height', openViewport.height + 'px');
-    arxivDialog.style.setProperty('--tg-open-top', Math.max(0, openViewport.offsetTop) + 'px');
+    dialog.style.setProperty('--tg-open-height', openViewport.height + 'px');
+    dialog.style.setProperty('--tg-open-top', Math.max(0, openViewport.offsetTop) + 'px');
   }
+  const sizeOpenDialog = () => sizePickerDialog(arxivDialog);
   arxivDialog.addEventListener('close', () => {
     if (arxivDialog.open) return;
     openViewport?.removeEventListener('resize', sizeOpenDialog);
@@ -5229,7 +5230,12 @@
   const githubConnectForm = $('github-connect-form');
   const githubTokenInput = $('github-repo-token');
   const githubRepoBrowser = $('github-repo-browser');
-  const githubRepoSelect = $('github-repo-select');
+  const githubRepoPicker = $('github-repo-picker');
+  const githubRepoDetail = $('github-repo-detail');
+  const githubRepoFilter = $('github-repo-filter');
+  const githubRepoList = $('github-repo-list');
+  const githubRepoChange = $('github-repo-change');
+  const sizeGitHubDialog = () => sizePickerDialog(githubBrowser);
   const githubBranchSelect = $('github-branch-select');
   const githubFiles = $('github-folder-files');
   const githubRetry = $('github-browser-retry');
@@ -5238,7 +5244,7 @@
   const githubFolderUp = $('github-folder-up');
   const githubMessage = $('github-browser-message');
   const isPrivateRepo = (repo) => repo.private !== false || repo.visibility === 'internal';
-  let githubRepos = [];
+  let githubRepos = [], githubRepo = null;
   let githubBranches = [];
   let githubSnapshot = null;
   let githubFolders = [];
@@ -5327,7 +5333,7 @@
   }
 
   function openGitHubFolder(folders) {
-    const repo = githubRepos[githubRepoSelect.value];
+    const repo = githubRepo;
     const open = () => browseGitHub('Loading folder…', async (signal) => {
       const data = await githubSession.folder(repo, folders[folders.length - 1].sha, signal);
       signal.throwIfAborted();
@@ -5337,7 +5343,7 @@
   }
 
   function openGitHubBrowserFile(entry) {
-    const repo = githubRepos[githubRepoSelect.value];
+    const repo = githubRepo;
     const path = [...githubFolders.slice(1).map((folder) => folder.path), entry.path].join('/');
     const open = () => browseGitHub('Opening TeX project…', async (signal) => {
       const file = await githubSession.open(repo, githubSnapshot, path, signal);
@@ -5353,6 +5359,10 @@
     if (arxivBusy || ghBusy) return;
     arxivDialog.close();
     githubBrowser.showModal();
+    sizeGitHubDialog();
+    openViewport?.addEventListener('resize', sizeGitHubDialog);
+    openViewport?.addEventListener('scroll', sizeGitHubDialog);
+    if (githubSession) (githubRepo ? githubRepoChange : $('github-browser-title')).focus({ preventScroll: true });
   });
   githubConnectForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -5364,15 +5374,66 @@
       signal.throwIfAborted();
       githubSession = session;
       githubRepos = repos;
-      githubRepoSelect.replaceChildren(new Option('Choose a repository', ''),
-        ...repos.map((repo, i) => new Option(repo.full_name + (repo.private ? ' (private)' : ''), i)));
+      githubRepo = null;
+      githubRepoFilter.value = '';
       showGitHubBrowser(true);
-      githubBrowserSay(repos.length ? '' : 'GitHub returned no repositories for this token.');
-    }).then(() => { if (githubBrowser.open) (githubSession ? githubRepoSelect : githubTokenInput).focus(); });
+      githubRepoPicker.hidden = false;
+      githubRepoDetail.hidden = true;
+      renderGitHubRepos();
+      githubBrowserSay('');
+    }).then(() => {
+      if (githubBrowser.open) (githubSession ? $('github-browser-title') : githubTokenInput).focus({ preventScroll: true });
+    });
   });
-  githubRepoSelect.addEventListener('change', async () => {
-    const repo = githubRepos[githubRepoSelect.value];
+
+  function renderGitHubRepos() {
+    const terms = githubRepoFilter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = document.createDocumentFragment();
+    let count = 0;
+    githubRepos.forEach((repo, i) => {
+      const name = repo.full_name.toLowerCase();
+      if (!terms.every((term) => name.includes(term))) return;
+      const li = document.createElement('li');
+      li.className = 'preprint';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'preprint-open';
+      button.dataset.repoIndex = i;
+      button.textContent = repo.full_name + (isPrivateRepo(repo) ? ' (private)' : '');
+      li.append(button);
+      rows.append(li);
+      count++;
+    });
+    githubRepoList.replaceChildren(rows);
+    githubRepoList.scrollTop = 0;
+    $('github-repo-count').textContent = count
+      ? (terms.length ? count + ' of ' + githubRepos.length : count) + (count === 1 && !terms.length ? ' repository' : ' repositories')
+      : terms.length ? 'No repositories match. Try a different name.' : 'GitHub returned no repositories for this token.';
+  }
+  githubRepoFilter.addEventListener('input', renderGitHubRepos);
+  githubRepoList.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-repo-index]');
+    if (button && !githubRequest) chooseGitHubRepo(githubRepos[Number(button.dataset.repoIndex)]);
+  });
+  githubRepoChange.addEventListener('click', () => {
+    const previous = githubRepos.indexOf(githubRepo);
+    githubRepo = null;
+    githubRepoDetail.hidden = true;
+    githubRepoPicker.hidden = false;
+    githubBrowserSay('');
+    const row = githubRepoList.querySelector('[data-repo-index="' + previous + '"]');
+    (row || $('github-browser-title')).focus();
+  });
+  async function chooseGitHubRepo(repo) {
+    if (!repo) return;
+    githubRepo = repo;
+    githubRepoPicker.hidden = true;
+    githubRepoDetail.hidden = false;
+    $('github-repo-name').textContent = repo.full_name;
+    // Blur the search field on phones; the keyboard should not cover the files.
+    $('github-browser-title').focus({ preventScroll: true });
     resetGitHubFolder();
+    githubBranches = [];
     githubBranchSelect.replaceChildren();
     githubBranchSelect.disabled = true;
     githubBrowserSay('');
@@ -5391,9 +5452,12 @@
       if (githubBrowser.open && branch) await pickGitHubBranch(repo, branch);
     };
     await list();
-  });
+    if (githubBrowser.open && githubRepo === repo && document.activeElement === $('github-browser-title')) {
+      githubRepoChange.focus({ preventScroll: true });
+    }
+  }
   githubBranchSelect.addEventListener('change', () =>
-    pickGitHubBranch(githubRepos[githubRepoSelect.value], githubBranches[githubBranchSelect.value]));
+    pickGitHubBranch(githubRepo, githubBranches[githubBranchSelect.value]));
   githubFolderUp.addEventListener('click', () => openGitHubFolder(githubFolders.slice(0, -1)));
   githubRetry.addEventListener('click', () => { if (retryGitHub) retryGitHub(); });
   githubDisconnect.addEventListener('click', () => {
@@ -5401,7 +5465,9 @@
     githubSession = null;
     githubRepos = [];
     githubBranches = [];
-    githubRepoSelect.replaceChildren();
+    githubRepo = null;
+    githubRepoFilter.value = '';
+    githubRepoList.replaceChildren();
     githubBranchSelect.replaceChildren();
     githubBranchSelect.disabled = true;
     resetGitHubFolder();
@@ -5417,6 +5483,8 @@
   $('github-browser-close').addEventListener('click', () => githubBrowser.close());
   githubBrowser.addEventListener('close', () => {
     if (githubBrowser.open) return;
+    openViewport?.removeEventListener('resize', sizeGitHubDialog);
+    openViewport?.removeEventListener('scroll', sizeGitHubDialog);
     if (githubRequest) {
       githubRequest.abort();
       githubRetry.hidden = !retryGitHub;

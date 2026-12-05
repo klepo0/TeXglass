@@ -254,7 +254,7 @@
   </dialog>
 
   <dialog id="github-browser-dialog" class="arxiv-dialog" aria-labelledby="github-browser-title">
-    <h2 id="github-browser-title">My GitHub repositories</h2>
+    <h2 id="github-browser-title" tabindex="-1">My GitHub repositories</h2>
     <form id="github-connect-form" method="dialog">
       <label for="github-repo-token">Fine-grained GitHub token. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a token</a> for the repositories you want to read with <strong>Contents: read</strong>. TeXglass keeps it until you reload or close this tab.</label>
       <input id="github-repo-token" type="password" autocomplete="off" spellcheck="false" required>
@@ -263,15 +263,26 @@
       </div>
     </form>
     <div id="github-repo-browser" hidden>
-      <label for="github-repo-select">Repository</label>
-      <select id="github-repo-select"></select>
-      <label for="github-branch-select">Branch</label>
-      <select id="github-branch-select" disabled></select>
-      <div id="github-folder-nav" class="github-folder-nav" hidden>
-        <button id="github-folder-up" type="button" class="link-button">Up a folder</button>
-        <span id="github-folder-path"></span>
+      <div id="github-repo-picker" class="github-picker-view">
+        <label for="github-repo-filter">Find a repository</label>
+        <input id="github-repo-filter" type="search" placeholder="Filter by owner or name" autocomplete="off" spellcheck="false" aria-controls="github-repo-list">
+        <p id="github-repo-count" role="status"></p>
+        <ul id="github-repo-list" class="preprints-list" aria-label="Repositories"></ul>
+        <p id="github-repo-hint">Private repository missing? Check which owner and repositories your token can access.</p>
       </div>
-      <ul id="github-folder-files" class="preprints-list arxiv-results"></ul>
+      <div id="github-repo-detail" class="github-picker-view" hidden>
+        <div class="github-repo-current">
+          <strong id="github-repo-name"></strong>
+          <button id="github-repo-change" type="button" class="link-button">Change repository</button>
+        </div>
+        <label for="github-branch-select">Branch</label>
+        <select id="github-branch-select" disabled></select>
+        <div id="github-folder-nav" class="github-folder-nav" hidden>
+          <button id="github-folder-up" type="button" class="link-button">Up a folder</button>
+          <span id="github-folder-path"></span>
+        </div>
+        <ul id="github-folder-files" class="preprints-list arxiv-results"></ul>
+      </div>
     </div>
     <p id="github-browser-message" class="arxiv-message" role="status"></p>
     <div class="arxiv-actions">
