@@ -2158,6 +2158,10 @@
   // sync in the browser extension, and through a private GitHub gist with the
   // reader's own token wherever they sign in. Copies are merged by note id.
   const NotesSync = window.TeXglassNotesSync;
+  // The service worker serves each file from the cache when the network fails, so an
+  // older src/notes-sync.js can meet this app.js. It would not know encrypted gists,
+  // so GitHub sync waits until both are current (a reload when online).
+  const notesSyncCurrent = !!(NotesSync && typeof NotesSync.canEncrypt === 'function' && typeof NotesSync.withoutPrivate === 'function');
   const NOTES = 'texglass:notes:';
   const extApi = (() => {
     try {
@@ -2217,7 +2221,8 @@
     clearTimeout(notesPushTimer);
     // a paper from a private repository has a key of its own ('private:github:…'):
     // its notes stay on this device and reach the gist only while it is encrypted
-    const key = NotesSync.paperKey({ github: ghPath, name, source, private: !!opened.gh?.private });
+    // (with a stale cached notes-sync.js that knows no private keys: none, as before)
+    const key = opened.gh?.private && !notesSyncCurrent ? null : NotesSync.paperKey({ github: ghPath, name, source, private: !!opened.gh?.private });
     if (key !== (paper?.key || null)) margin.resetNoteView?.();
     paper = key ? { key, record: readNotes(key) || NotesSync.empty(key, NotesSync.titleOf(source)) } : null;
     if (paper) showNotes();
@@ -2263,7 +2268,9 @@
 
   // The browser extension: the browser's own sync, one item per paper.
   async function extSync(key, record) {
-    if (!extApi) return record;
+    // not while the gist is encrypted (or waiting for the passphrase): the browser's
+    // own sync would keep a second, readable copy
+    if (!extApi || encryptedSync()) return record;
     const item = 'notes:' + key;
     try {
       const got = (await extApi.storage.sync.get(item))[item];
@@ -2288,7 +2295,17 @@
     if (paper && e.key === NOTES + paper.key) takeNotes(readNotes(paper.key));
   });
 
-  const gistToken = () => store.get('texglass:gist-token') || '';
+  let staleSaid = false;
+  const gistToken = () => {
+    const t = store.get('texglass:gist-token') || '';
+    if (t && !notesSyncCurrent) {
+      if (!staleSaid) { staleSaid = true; setTimeout(() => flashStatus('TeXglass was only partly updated: reload while online to sync your notes'), 0); }
+      return '';
+    }
+    return t;
+  };
+  /** Whether notes sync encrypted here, or wait for the passphrase: then nothing goes anywhere in plain text. */
+  const encryptedSync = () => !!(notesLock || store.get('texglass:gist-encrypted') || store.get('texglass:gist-locked'));
 
   // End-to-end encryption of the gist (src/notes-sync.js, opt-in in the sync
   // dialog): the key derived from the reader's passphrase is kept in this
@@ -2296,7 +2313,7 @@
   // passphrase is typed once per device and never stored. Same database and
   // store as the remembered GitHub token ('texglass-keys', 'keys').
   const NOTES_KEY_ID = 'notes-key';
-  const canEncryptNotes = !!(NotesSync && NotesSync.canEncrypt() && window.indexedDB);
+  const canEncryptNotes = !!(notesSyncCurrent && NotesSync.canEncrypt() && window.indexedDB);
   function notesKeyStore(mode, fn) {
     return new Promise((resolve, reject) => {
       const open = indexedDB.open('texglass-keys', 1);
@@ -2327,9 +2344,11 @@
     } catch (e) { /* storage off: kept for this visit only */ }
   }
 
+  let swept = false; // plain gists of older TeXglass versions looked for, once a visit (NotesSync sweep)
   async function gistClient(lock) {
     await notesLockReady;
-    return NotesSync.gist(gistToken(), { gistId: store.get('texglass:gist-id') || null, lock: lock === undefined ? notesLock : lock });
+    const l = lock === undefined ? notesLock : lock;
+    return NotesSync.gist(gistToken(), { gistId: store.get('texglass:gist-id') || null, lock: l, sweep: !!l && !swept });
   }
   /** After talking to the gist: remember where it is and whether it is encrypted. */
   function gistDone(g) {
@@ -2337,6 +2356,28 @@
     if (g.turnedOff() && notesLock) keepNotesLock(null); // the reader turned encryption off elsewhere
     store.set('texglass:gist-encrypted', g.encrypted() ? '1' : '');
     store.set('texglass:gist-locked', '');
+    if (g.encrypted()) { swept = true; dropExtCopies(); }
+  }
+  /**
+   * Once notes sync encrypted, the copies in the browser's own sync (extension)
+   * are taken into this browser and removed there.
+   */
+  let extDropped = false;
+  async function dropExtCopies() {
+    if (!extApi || extDropped) return;
+    extDropped = true;
+    try {
+      const items = await extApi.storage.sync.get(null);
+      const gone = [];
+      for (const [item, r] of Object.entries(items || {})) {
+        if (!item.startsWith('notes:') || !r) continue;
+        const k = item.slice(6);
+        if (paper && paper.key === k) takeNotes(Object.assign(NotesSync.empty(k), r));
+        else writeNotes(k, NotesSync.merge(readNotes(k) || NotesSync.empty(k), Object.assign({}, r, { paper: k })));
+        gone.push(item);
+      }
+      if (gone.length) await extApi.storage.sync.remove(gone);
+    } catch (e) { extDropped = false; }
   }
   let lockedSaid = false;
   /** A sync failed: keep why (and whether it needs the passphrase). */
@@ -2356,7 +2397,7 @@
       const key = paper && paper.key;
       let rec = paper && paper.record;
       // papers from private repositories stay out of the browser's own sync
-      if (key && !NotesSync.isPrivateKey(key)) rec = await extSync(key, rec);
+      if (key && !(NotesSync.isPrivateKey && NotesSync.isPrivateKey(key))) rec = await extSync(key, rec);
       if (gistToken() && navigator.onLine !== false) {
         try {
           const g = await gistClient();
@@ -2650,7 +2691,7 @@
         ? 'Your synced notes are now encrypted with another passphrase (it was changed on another device). Enter it once here.'
         : 'Your synced notes are end-to-end encrypted. Enter your passphrase once on this device: it keeps a key, never the passphrase, so you are not asked again here.';
     } else if (passAction === 'encrypt') {
-      about.textContent = 'Choose a passphrase (at least 8 characters). You type it once on each device. If you lose it, the copy on GitHub cannot be recovered; the notes on each device stay. Your notes move to a new private gist and the old one, whose history holds them in plain text, is deleted.';
+      about.textContent = 'Choose a passphrase (at least 8 characters). You type it once on each device. If you lose it, the copy on GitHub cannot be recovered; the notes on each device stay. Your notes move to a new private gist and the old one, whose history holds them in plain text, is deleted. Update TeXglass on your other devices first: older versions cannot see an encrypted gist.';
     } else if (encrypted) {
       about.textContent = 'End-to-end encrypted: GitHub, and anyone who gets your token, sees only scrambled data. This device keeps the key, so there is nothing to type here. Bookmarks and notes of papers from private repositories sync too.';
     } else {
@@ -2683,10 +2724,11 @@
       }
       const lock = await NotesSync.deriveLock(pass);
       const g = await gistClient(null);
-      const r = await g.encrypt(lock, { discard: action === 'restart' });
+      const r = await g.encrypt(lock, { discard: action === 'restart', passphrase: pass });
       store.set('texglass:gist-id', g.id());
       await keepNotesLock(lock);
       store.set('texglass:gist-encrypted', '1');
+      dropExtCopies();
       return (action === 'restart' ? 'Started again, encrypted with the new passphrase.' : 'Encrypted.') +
         (r.removed
           ? ' The old gist, whose history held your notes in plain text, was deleted.'
@@ -2789,13 +2831,24 @@
       $('notes-sync-message').textContent = 'Turning encryption off…';
       const run = async () => {
         const g = await gistClient();
-        await g.decrypt();
+        const kept = await g.decrypt();
+        // everything the gist held stays on this device, private papers too (it stays
+        // in the gist only in its encrypted archive)
+        for (const [k, r] of Object.entries(kept.papers || {})) {
+          const rr = Object.assign({}, r, { paper: k });
+          if (Library && k === Library.LIST_KEY) writeLibraryList(Object.assign(Library.emptyList(), NotesSync.merge(readLibraryList(), rr)));
+          else if (Collections && k === Collections.LIST_KEY) writeCollections(Object.assign(Collections.emptyList(), NotesSync.merge(readCollections(), rr)), true);
+          else if (NotesSync.isPaperKey(k)) {
+            if (paper && paper.key === k) takeNotes(rr);
+            else writeNotes(k, NotesSync.merge(readNotes(k) || NotesSync.empty(k), rr));
+          }
+        }
         await keepNotesLock(null);
         store.set('texglass:gist-encrypted', '');
       };
       const job = notesSyncing.then(run, run);
       notesSyncing = job.catch(() => {});
-      let msg = 'Encryption is off: notes sync in plain text again. Notes and bookmarks of papers from private repositories now stay on each device.';
+      let msg = 'Encryption is off: notes sync in plain text again. Papers from private repositories now stay on each device; the gist keeps them only in an encrypted archive, which comes back if you encrypt again with the same passphrase.';
       try { await job; } catch (e) { msg = 'Could not turn encryption off: ' + e.message; }
       $('notes-sync-decrypt').disabled = false;
       updateSyncMenu();

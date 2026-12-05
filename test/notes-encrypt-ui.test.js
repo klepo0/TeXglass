@@ -56,11 +56,24 @@ function fakeGist(gists, context, token) {
   });
 }
 
-async function device(browser, gists) {
+async function device(browser, gists, { extension = false, notesSync = null } = {}) {
   const context = await browser.newContext();
   await serve(context);
+  if (notesSync) await context.route('https://texglass.test/src/notes-sync.js', (route) => route.fulfill({ body: notesSync, contentType: 'text/javascript' }));
   await fakeGist(gists, context, 'tok');
   const page = await context.newPage();
+  if (extension) {
+    // the browser extension's own sync (chrome.storage.sync), played in the page
+    await page.addInitScript(() => {
+      const items = {};
+      window.__syncItems = items;
+      window.chrome = { runtime: { id: 'test' }, storage: { sync: {
+        get: async (k) => (k == null ? { ...items } : { [k]: items[k] }),
+        set: async (o) => { Object.assign(items, JSON.parse(JSON.stringify(o))); },
+        remove: async (ks) => { for (const k of [].concat(ks)) delete items[k]; },
+      }, onChanged: { addListener() {} } } };
+    });
+  }
   await page.addInitScript((doc) => {
     if (!localStorage.getItem('texglass:last')) {
       localStorage.setItem('texglass:last', doc);
@@ -104,8 +117,9 @@ test('encrypt the notes gist with a passphrase; another device unlocks it once',
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
     const gists = new Map();
-    const laptop = await device(browser, gists);
+    const laptop = await device(browser, gists, { extension: true });
     await highlight(laptop, 'main difficulty');
+    await laptop.waitForFunction(() => Object.keys(window.__syncItems).some((k) => k.startsWith('notes:')));
     await signIn(laptop);
     assert.match(everything(gists), /main difficulty/);
     const oldId = [...gists.keys()][0];
@@ -127,6 +141,14 @@ test('encrypt the notes gist with a passphrase; another device unlocks it once',
     assert.equal(gists.size, 1);
     assert.doesNotMatch(everything(gists), /main difficulty|bounds\.tex/);
     assert.match(await laptop.textContent('#notes-sync-state'), /encrypted/);
+    // the browser's own sync keeps no readable copy any more, also of notes made from now on
+    await laptop.waitForFunction(() => !Object.keys(window.__syncItems).some((k) => k.startsWith('notes:')));
+    await laptop.click('#notes-sync-go');
+    await highlight(laptop, 'the torus');
+    await laptop.waitForTimeout(3500);
+    assert.equal(JSON.stringify(await laptop.evaluate(() => window.__syncItems)).includes('torus'), false);
+    await laptop.click('#more');
+    await laptop.click('#notes-sync');
     assert.equal(await laptop.isVisible('#notes-sync-decrypt'), true);
     assert.equal(await laptop.textContent('#notes-sync-go'), 'Done');
     // the passphrase is kept nowhere; the key is in IndexedDB, not readable out
@@ -155,7 +177,7 @@ test('encrypt the notes gist with a passphrase; another device unlocks it once',
     await phone.fill('#notes-sync-pass', PASS);
     await phone.click('#notes-sync-go');
     await phone.waitForFunction(() => /^Unlocked/.test(document.getElementById('notes-sync-message').textContent), null, { timeout: 20000 });
-    await phone.waitForFunction(() => CSS.highlights.get('tg-hl-green') && CSS.highlights.get('tg-hl-green').size === 1);
+    await phone.waitForFunction(() => CSS.highlights.get('tg-hl-green') && CSS.highlights.get('tg-hl-green').size === 2);
     await phone.click('#notes-sync-go');
 
     // after a reload nothing is asked: the key is remembered on this device
@@ -173,6 +195,32 @@ test('encrypt the notes gist with a passphrase; another device unlocks it once',
     await laptop.reload();
     await laptop.waitForSelector('#preview .section, #preview h2');
     await laptop.waitForFunction(() => localStorage.getItem('texglass:gist-synced') && localStorage.getItem('texglass:gist-encrypted') === '');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('an older cached notes-sync.js does not sync at all (it would not know the encrypted gist)', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let old;
+  try {
+    old = require('child_process').execFileSync('git', ['show', 'origin/main:src/notes-sync.js'], { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch (e) { t.skip('base file not available'); return; }
+  if (/deriveLock/.test(old)) { t.skip('main has this change already'); return; }
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const page = await device(browser, gists, { notesSync: old });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.evaluate(() => { localStorage.setItem('texglass:gist-token', 'tok'); });
+    await page.reload();
+    await page.waitForSelector('#preview .section, #preview h2');
+    await highlight(page, 'main difficulty');
+    await page.locator('#status').getByText(/partly updated/).waitFor();
+    await page.waitForTimeout(3500);
+    assert.deepEqual(errors, []);
+    assert.equal(gists.size, 0, 'nothing sent');
   } finally {
     await browser.close();
   }

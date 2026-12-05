@@ -969,9 +969,18 @@ Overleaf panel).
     The notes on each device stay; **Lost the passphrase? Start again**
     encrypts them under a new passphrase and throws the old copy away.
   - **Turn encryption off** puts the notes back in plain text, and your other
-    devices follow. Older versions of TeXglass cannot read the encrypted
-    notes; anything they write is taken in, and cleared from plain text, the
-    next time an up-to-date device syncs.
+    devices follow. Papers from private repositories stay on the device that
+    turned it off, and in the gist only in an encrypted archive, which comes
+    back when you encrypt again with the same passphrase.
+  - **Update TeXglass on every device first.** An older version does not
+    see the encrypted gist: it makes a plain gist of its own for its new
+    notes, which the next up-to-date device takes in and deletes, but GitHub
+    has had that plain copy meanwhile.
+  - While encryption is on (or a device waits for the passphrase), the
+    browser extension's browser sync and VS Code's Settings Sync no longer
+    carry your notes, so there is no second, readable copy; the browser sync's
+    copies are removed. A copy Settings Sync made before stays in your Settings
+    Sync data until you reset it there.
   - Papers from [private GitHub repositories](#web-viewer) sync only
     while encryption is on.
 - **Without GitHub**: the browser extension also syncs with your browser's own
