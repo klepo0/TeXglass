@@ -68,7 +68,7 @@ test('the web app manifest names the viewer and its icons, and they are cached f
   }
 });
 
-async function open(browser, device, firstVisit = false) {
+async function open(browser, device, firstVisit = false, source = DOC) {
   const ctx = await browser.newContext({ ...device, serviceWorkers: 'block' });
   if (firstVisit) await ctx.addInitScript(() => localStorage.setItem('texglass:coach', 'seen'));
   await ctx.addInitScript((d) => {
@@ -76,7 +76,7 @@ async function open(browser, device, firstVisit = false) {
       localStorage.setItem('texglass:last', d);
       localStorage.setItem('texglass:last-name', 'heat.tex');
     }
-  }, DOC);
+  }, source);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -552,4 +552,64 @@ test('first visit and pinch zoom also work in WebKit with the iPhone layout', { 
   let browser;
   try { browser = await playwright.webkit.launch(); } catch (e) { t.skip('no WebKit: ' + e.message.split('\n')[0]); return; }
   try { await verifyPhoneZoom(browser); } finally { await browser.close(); }
+});
+
+test('on a phone: sideways swipes do not move the paper or toolbar; a wide equation scrolls locally', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const extra = '\n\nA long inline term: $\\underbrace{' + 'abcdefghij'.repeat(12) + '}_{\\text{one term}}$.\n\n' +
+      '\\[\\begin{matrix}' + Array(14).fill('12345').join(' & ') + '\\\\' + Array(14).fill('67890').join(' & ') + '\\end{matrix}\\]\n';
+    const source = DOC.replace('\\end{document}', extra + '\\end{document}');
+    const { ctx, page, errors } = await open(browser, playwright.devices['iPhone 13'], false, source);
+    const cdp = await ctx.newCDPSession(page);
+    const swipe = async (x, y, dx, dy) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 8; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 8, y: y + dy * i / 8 }] });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(220);
+    };
+    const offsets = () => page.evaluate(() => {
+      const pane = document.getElementById('preview-pane');
+      return [pane.scrollLeft, window.scrollX, document.querySelector('.toolbar').getBoundingClientRect().left,
+        document.getElementById('preview').getBoundingClientRect().left, pane.scrollTop];
+    });
+    // Swipe in the middle of normal prose, not in equation controls or in the
+    // edge-swipe areas reserved for opening the drawers.
+    const overflow = await page.locator('#preview').evaluate((article) => {
+      // Simulate an over-wide object from an imported document, which must
+      // never turn the whole reader into a horizontal scroll container.
+      const wide = document.createElement('div');
+      wide.id = 'wide-fixture';
+      wide.style.cssText = 'width: 950px; height: 1px; pointer-events: none';
+      article.prepend(wide);
+      const pane = document.getElementById('preview-pane');
+      return pane.scrollWidth - pane.clientWidth;
+    });
+    assert.ok(overflow > 100, 'there is a genuine horizontal overflow to contain');
+    const before = await offsets();
+    await swipe(290, 150, -165, 0);
+    assert.deepEqual((await offsets()).slice(0, 4), before.slice(0, 4), 'left swipe');
+    await swipe(90, 150, 155, 0);
+    assert.deepEqual((await offsets()).slice(0, 4), before.slice(0, 4), 'right swipe');
+    await swipe(170, 520, 0, -260);
+    assert.ok((await offsets())[4] > before[4] + 20, 'vertical reading scroll is still native');
+    await page.locator('#wide-fixture').evaluate((el) => el.remove());
+    const matrix = page.locator('#preview .math-display').last();
+    await matrix.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    assert.ok(await matrix.evaluate((el) => el.scrollWidth > el.clientWidth + 250), 'matrix is wider than its own box');
+    await page.waitForTimeout(400);
+    const rect = await matrix.boundingBox();
+    const anchored = await offsets();
+    await swipe(280, Math.round(rect.y + rect.height / 2), -140, 0);
+    assert.ok(await matrix.evaluate((el) => el.scrollLeft > 20), 'the matrix can still be read sideways');
+    assert.deepEqual((await offsets()).slice(0, 4), anchored.slice(0, 4), 'the page is not dragged with the matrix');
+    assert.equal(anchored[0], 0, 'jumping to the matrix did not pan the paper');
+    assert.deepEqual(errors, []);
+    await cdp.detach();
+  } finally {
+    await browser.close();
+  }
 });

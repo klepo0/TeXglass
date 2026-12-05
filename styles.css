@@ -3099,6 +3099,19 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 .toolbar .more-compact .render-actions button { width: auto; border: 1px solid var(--rule); }
 .more-compact .render-actions a:not([hidden]) { display: inline-flex; align-items: center; min-height: 44px; }
 
+/* Only the vertical reader should move on a phone. Keep the horizontal
+   scrollers inside individual equations, code, diagrams and tables. */
+@media screen and (max-width: 760px), screen and (pointer: coarse) {
+  html.tg-viewer { overscroll-behavior-x: none; }
+  .tg-viewer #preview-pane {
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+  .tg-viewer #preview :is(.math-display, .table-wrap, .tg-diagram, pre) {
+    overscroll-behavior-x: contain;
+  }
+}
+
 @media (max-width: 760px) {
   .toolbar {
     flex-wrap: nowrap;
@@ -3183,6 +3196,7 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
   /* the text takes the whole width: a little room left for the margin's button */
   #preview { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
   #preview.tg-with-margin.tg-margin-overlay { max-width: calc(760px * var(--zoom, 1)); padding-right: max(30px, env(safe-area-inset-right)); }
+  html.tg-viewer #preview, html.tg-viewer #preview.tg-with-margin:is(.tg-margin-overlay, .tg-margin-collapsed) { max-width: none; }
   :root[data-look="notes"] #preview.document.tg-with-margin.tg-margin-overlay { padding-right: 34px; }
   .tg-margin-toggle { min-width: 24px; height: 26px; border-radius: 13px; }
   .tg-margin-folded .tg-margin-toggle { left: -8px; }

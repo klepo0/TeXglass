@@ -1572,6 +1572,10 @@ preview instead.
 - Tap outside the sheet, swipe its handle down, or tap the handle to close it.
   A long preview scrolls inside the sheet.
 
+**Sideways swipes.** The paper and toolbar stay in place horizontally.
+Swipe inside an oversized equation, table, diagram, or code block to scroll
+it without moving the rest of the paper. Pinching the paper still changes text size.
+
 **Formulas fit the screen.** On a phone or tablet, a display formula too wide
 for the screen breaks after its relations and operators (`=`, `≤`, `+`) and
 continues on the next line, instead of scrolling sideways. Formulas that can't
