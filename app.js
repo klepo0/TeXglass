@@ -5376,6 +5376,10 @@
       githubRepos = repos;
       githubRepo = null;
       githubRepoFilter.value = '';
+      // GitHub's default token access, Public repositories, lists only public ones
+      const publicOnly = !repos.some(isPrivateRepo);
+      $('github-repo-public-only').hidden = !publicOnly;
+      $('github-repo-hint').hidden = publicOnly;
       showGitHubBrowser(true);
       githubRepoPicker.hidden = false;
       githubRepoDetail.hidden = true;

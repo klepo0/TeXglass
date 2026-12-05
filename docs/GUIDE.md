@@ -1081,8 +1081,11 @@ install; after the first visit it opens and renders offline.
     usual names (`main.tex`, `paper/main.tex`, …) instead;
   - choose **Browse my GitHub repositories** to open a TeX file from a private
     repository. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
-    for the repositories you want to read, with **Contents: read**. Connect
-    with the token, then scroll the repository list or filter it by owner or
+    with **Contents: read**, and under **Repository access** choose **All
+    repositories** or **Only select repositories** (GitHub's default,
+    *Public repositories*, cannot see private ones; TeXglass says so when a
+    token lists only public repositories, and you can edit the token on
+    GitHub and connect again). Connect with the token, then scroll the repository list or filter it by owner or
     name. Pick a repository, branch, folder and TeX file. Use **Change
     repository** to return to the list.
     While you are connected, `gh owner/repo` and GitHub links typed or pasted
