@@ -220,6 +220,32 @@ for (const [name, engine] of [['Chromium', chromium], ['WebKit', webkit]]) {
       await page.getByRole('button', { name: 'Clear filters', exact: true }).tap();
       await results.locator('.preprint-open').first().waitFor();
       assert.deepEqual(criteria.at(-1), ['path signatures', 'relevance', 1]);
+      // Main-box shortcuts use the same filters and stay applied on page 2.
+      await input.fill('Riemann hypothesis a= Ada Lovelace y=2025-2026');
+      await search.tap();
+      await results.locator('.preprint-open').first().waitFor();
+      const aliased = '(Riemann hypothesis) AND creators.name:("Ada Lovelace" OR "Lovelace, Ada") AND publicationYear:[2025 TO 2026]';
+      assert.deepEqual(criteria.at(-1), [aliased, 'relevance', 1]);
+      assert.equal(await input.inputValue(), 'Riemann hypothesis');
+      assert.match(await summary.textContent(), /Ada Lovelace.*2025.*2026/);
+      await results.getByRole('button', { name: 'Show more' }).tap();
+      await results.getByText('Matching paper 30', { exact: true }).waitFor({ state: 'attached' });
+      assert.deepEqual(criteria.at(-1), [aliased, 'relevance', 2]);
+      await summary.tap();
+      assert.equal(await author.inputValue(), 'Ada Lovelace');
+      await page.getByRole('button', { name: 'Clear filters', exact: true }).tap();
+      await results.locator('.preprint-open').first().waitFor();
+      assert.deepEqual(criteria.at(-1), ['Riemann hypothesis', 'relevance', 1]);
+
+      const beforeInvalid = requests.length;
+      await input.fill('y=2026-2025');
+      await search.tap();
+      assert.match(await page.locator('#arxiv-message').textContent(), /earlier year first/);
+      assert.equal(requests.length, beforeInvalid, 'invalid shortcut never sends a request');
+      await input.fill('y=2025-2026');
+      await search.tap();
+      await results.locator('.preprint-open').first().waitFor();
+      assert.deepEqual(criteria.at(-1), ['publicationYear:[2025 TO 2026]', 'relevance', 1]);
       await results.locator('.preprint-open').last().tap();
       await page.locator('#preview').getByRole('heading', { name: /Opened from the phone results/ }).waitFor();
       assert.deepEqual(errors, []);

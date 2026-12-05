@@ -1066,9 +1066,12 @@ install; after the first visit it opens and renders offline.
   - type a topic or title to **search arXiv** (put quotes around an exact
     phrase, such as `"Riemann hypothesis"`). Open **Sort & filter** to sort the
     full result list by relevance, title or when it was indexed, limit it by year, or
-    enter an **Author name** such as `Terence Tao`. Leave the main search box
-    blank to search by author alone. **Clear filters** restores the default
-    search. Refined searches use [DataCite](https://datacite.org); ordinary
+    enter an **Author name** such as `Terence Tao`. You can also type
+    `Riemann hypothesis a=Terence Tao y=2025-2026` directly in **Open**.
+    Put the topic first and add either or both shortcuts. With no topic,
+    `a=Terence Tao`, `y=2025` or `y=2025-2026` work on their own.
+    The shortcuts fill the matching **Sort & filter** fields; **Clear filters**
+    restores the default search. Refined searches use [DataCite](https://datacite.org); ordinary
     searches can also fall back to OpenAlex and Semantic Scholar.
   - paste an arXiv id or link to open the source, including the authors' own
     `.sty` files, bibliography and figures (including `.eps` and `.pdf`);

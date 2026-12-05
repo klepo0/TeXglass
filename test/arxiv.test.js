@@ -344,3 +344,25 @@ test('author-only search works in surname-first order; filtered requests do not 
   assert.equal(url.searchParams.get('query'), 'creators.name:("Noether, Emmy" OR "Emmy Noether") AND publicationYear:[* TO 2020]');
   assert.equal(url.searchParams.get('sort'), '-created');
 });
+
+test('Open shortcuts accept multiword authors, single years and ranges after the topic', () => {
+  assert.deepEqual(A.parseSearchShortcuts('Riemann hypothesis a= Terence Tao y=2025-2026'),
+    { query: 'Riemann hypothesis', filters: { author: 'Terence Tao', fromYear: '2025', toYear: '2026' } });
+  assert.deepEqual(A.parseSearchShortcuts('y=2025 a=“Noether, Emmy”'),
+    { query: '', filters: { fromYear: '2025', toYear: '2025', author: 'Noether, Emmy' } });
+  assert.deepEqual(A.parseSearchShortcuts('a=Terence Tao'), { query: '', filters: { author: 'Terence Tao' } });
+  assert.deepEqual(A.parseSearchShortcuts('y=2025 – 2026'), { query: '', filters: { fromYear: '2025', toYear: '2026' } });
+  assert.deepEqual(A.parseSearchShortcuts('"solutions with y=2025" a="A. Example"'),
+    { query: '"solutions with y=2025"', filters: { author: 'A. Example' } });
+  assert.deepEqual(A.parseSearchShortcuts('a = b'), { query: 'a = b', filters: {} });
+  for (const value of ['a=', 'a=""', 'a="unclosed', 'a=Author a=Another', 'y=25', 'y=2025-', 'y=2026-2025', 'y=2025 y=2026']) {
+    assert.ok(A.parseSearchShortcuts(value).error, value);
+  }
+});
+
+test('year-only search queries DataCite with no synthetic topic', async () => {
+  const f = fakeFetch([['https://api.datacite.org/', { body: { data: [], meta: { total: 0 } } }]]);
+  await A.search('', { fromYear: 2025, toYear: 2026, fetch: f });
+  assert.equal(f.calls.length, 1);
+  assert.equal(new URL(f.calls[0]).searchParams.get('query'), 'publicationYear:[2025 TO 2026]');
+});

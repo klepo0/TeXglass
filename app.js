@@ -5061,7 +5061,7 @@
   }
 
   function showArxivDialog() {
-    if (!searchState && !arxivBusy && !ghBusy) arxivSay('Search arXiv by topic, or use Sort & filter for author and year.');
+    if (!searchState && !arxivBusy && !ghBusy) arxivSay('Search arXiv by topic, or try a=Terence Tao y=2025-2026.');
     openArxivDialog();
     updateArxivButton();
   }
@@ -5094,15 +5094,21 @@
   });
   function submitArxivSearch(fromFilters) {
     const v = arxivInput.value.trim();
-    const filters = readArxivFilters();
     if (v) {
       const q = classifyQuery(v);
       if (q.kind === 'arxiv-open') return importArxiv(v);
       if (q.kind === 'gh-open') return importGitHub(q.value);
       if (q.kind === 'gh-search') return searchGitHub(q.value, 1);
     }
-    if (!v && !filters.author) {
-      arxivSay('Enter a topic, title or author name to search arXiv.');
+    const shortcut = TeXglassArxiv.parseSearchShortcuts?.(v) || { query: v, filters: {} };
+    if (shortcut.error) {
+      arxivSay(shortcut.error, true);
+      arxivInput.focus();
+      return;
+    }
+    const filters = { ...readArxivFilters(), ...shortcut.filters };
+    if (!shortcut.query && !filters.author && !filters.fromYear && !filters.toYear) {
+      arxivSay('Enter a topic, title, author or year to search arXiv.');
       arxivInput.focus();
       return;
     }
@@ -5120,15 +5126,25 @@
       arxivFromYear.focus();
       return;
     }
+    if (shortcut.query !== v) {
+      // Put shortcuts in the same fields as manual filters, so the summary,
+      // editing and Clear filters all use the same state.
+      arxivInput.value = shortcut.query;
+      arxivAuthor.value = filters.author;
+      arxivFromYear.value = filters.fromYear;
+      arxivToYear.value = filters.toYear;
+    }
     arxivFilters.open = false;
     if (fromFilters) arxivFilters.querySelector('summary').focus({ preventScroll: true });
-    return searchArxiv(v, 1, filters);
+    return searchArxiv(shortcut.query, 1, filters);
   }
 
   $('arxiv-apply-filters').addEventListener('click', () => submitArxivSearch(true));
   $('arxiv-reset-filters').addEventListener('click', () => {
     arxivAuthor.value = arxivFromYear.value = arxivToYear.value = '';
     arxivSort.value = 'relevance';
+    const shortcut = TeXglassArxiv.parseSearchShortcuts?.(arxivInput.value);
+    if (shortcut && shortcut.query !== arxivInput.value.trim()) arxivInput.value = shortcut.query;
     if (arxivInput.value.trim()) submitArxivSearch(true);
     else arxivInput.dispatchEvent(new Event('input'));
   });
