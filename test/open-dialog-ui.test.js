@@ -296,6 +296,52 @@ test('Remember on this device keeps the token until GitHub refuses it, Disconnec
   }
 });
 
+test('a remembered token saved at a month end is kept to the last day of the target month', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 844 }, serviceWorkers: 'block', locale: 'en-GB', timezoneId: 'Europe/London' });
+    await serve(page);
+    const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
+    const token = 'github_pat_mock_month_end';
+    let withToken = 0;
+    await page.route('https://api.github.com/**', (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      if (req.headers().authorization) withToken++;
+      if (req.headers().authorization !== 'Bearer ' + token) return route.fulfill({ status: 401, headers });
+      return route.fulfill({ json: [{ full_name: 'ada/notes', private: true, default_branch: 'main' }], headers });
+    });
+    // saved at noon on 31 August 2026 (London): remembered until 28 February 2027, not 3 March
+    await page.clock.setSystemTime(new Date('2026-08-31T12:00:00+01:00'));
+    await page.goto('https://texglass.test/index.html');
+    await page.click('#open');
+    await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    await page.locator('#github-repo-token').fill(token);
+    await page.locator('#github-remember').check();
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.locator('#github-remembered').getByText('until 28 February 2027').waitFor();
+    await page.click('#github-browser-close');
+    // still used on 28 February just before noon, forgotten once noon passes
+    await page.clock.setSystemTime(new Date('2027-02-28T11:00:00Z'));
+    await page.reload();
+    await page.click('#open');
+    await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    await page.locator('#github-repo-list').getByText('ada/notes').waitFor();
+    await page.click('#github-browser-close');
+    await page.clock.setSystemTime(new Date('2027-02-28T13:00:00Z'));
+    const before = withToken;
+    await page.click('#open');
+    await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
+    await page.locator('#github-browser-message').getByText(/forgot the token you saved 6 months ago/).waitFor();
+    await page.locator('#github-connect-form').waitFor();
+    assert.equal(withToken, before);
+    assert.equal(await githubRecord(page), null);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('a remembered token stops in an open tab: 6 months pass, GitHub refuses it, storage fails', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }

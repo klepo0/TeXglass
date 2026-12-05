@@ -5282,9 +5282,14 @@
   let githubForgotten = ''; // why a remembered token was dropped, said when the dialog opens
   store.remove('texglass:github-token'); // where dev builds kept it before
 
+  /** savedAt plus GITHUB_REMEMBER_MONTHS, the day clamped to the target month (31 Aug → 28 Feb). */
   function githubRememberUntil(savedAt) {
     const until = new Date(savedAt);
+    const day = until.getDate();
+    until.setDate(1);
     until.setMonth(until.getMonth() + GITHUB_REMEMBER_MONTHS);
+    const last = new Date(until.getFullYear(), until.getMonth() + 1, 0).getDate();
+    until.setDate(Math.min(day, last));
     return until;
   }
 
