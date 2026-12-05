@@ -5171,6 +5171,7 @@
     showStatus('Opening from GitHub…');
     try {
       if (githubRestoring) await githubRestoring;
+      githubPastDeadline(); // a remembered token's 6 months may run out in an open tab
       // Connected with a token (Browse my GitHub repositories): links and
       // owner/repo open through it, so private repositories open here too.
       // A repository the token cannot see is tried without it, as before.
@@ -5183,7 +5184,11 @@
       } catch (e) {
         if (!e.auth) throw e;
         tokenError = e;
-        if (e.status === 401) forgetGitHubToken(); // expired or revoked: asked for again
+        if (e.status === 401) {
+          // expired or revoked: drop it, so Browse my GitHub repositories asks again
+          dropGitHubSession();
+          githubForgotten = 'GitHub no longer accepts your token: it may have expired or been revoked. Create a new token and connect again.';
+        }
       }
       if (viaToken) {
         if (arxivDialog.open) arxivDialog.close();
@@ -5356,6 +5361,12 @@
 
   async function browseGitHub(message, task, retry = null) {
     if (githubRequest) return;
+    if (githubPastDeadline()) {
+      githubBrowserSay(githubForgotten, true);
+      githubForgotten = '';
+      if (githubBrowser.open) githubTokenInput.focus();
+      return;
+    }
     const request = new AbortController();
     githubRequest = request;
     githubRepoBrowser.inert = true;
@@ -5467,6 +5478,7 @@
     openViewport?.addEventListener('scroll', sizeGitHubDialog);
     Promise.resolve(githubRestoring).then(() => {
       if (!githubBrowser.open) return;
+      githubPastDeadline();
       if (githubSession && !githubRepos.length) {
         loadGitHubRepos(githubSession);
       } else if (githubSession) {
@@ -5504,12 +5516,16 @@
       if (token != null) {
         if (remember && canRememberGitHub) {
           // a new device key replaces the old one (put), with the new ciphertext
+          // remembered only once both the key (IndexedDB) and the record
+          // (localStorage, not the error-swallowing store.set) are saved
           try {
             const sealed = await sealGitHubToken(token.trim());
-            githubSavedAt = Date.now();
-            store.set(GITHUB_TOKEN_KEY, JSON.stringify({ ...sealed, savedAt: githubSavedAt }));
+            const savedAt = Date.now();
+            localStorage.setItem(GITHUB_TOKEN_KEY, JSON.stringify({ ...sealed, savedAt }));
+            githubSavedAt = savedAt;
           } catch (err) {
             forgetGitHubToken();
+            githubKeyStore('readwrite', (keys) => keys.delete(GITHUB_KEY_ID)).catch(() => {});
             notRemembered = true; // no IndexedDB (private window, say): this tab only
           }
         } else {
@@ -5618,6 +5634,28 @@
 
   /** Drop the token (the remembered one too) and go back to the connect form. */
   function disconnectGitHub(message, warn = message !== 'Disconnected from GitHub.') {
+    dropGitHubSession();
+    githubBrowserSay(message, warn);
+    // back to what was open before the private paper (it is still in storage,
+    // which private papers never write to), or the welcome page
+    if (opened.gh?.private) reopenStored();
+    if (githubBrowser.open) githubTokenInput.focus();
+  }
+
+  /**
+   * True (and the session dropped) when the remembered token in use has
+   * reached its GITHUB_REMEMBER_MONTHS: checked before each use, not only on
+   * load, so a tab left open past the date stops sending it.
+   */
+  function githubPastDeadline(now = Date.now()) {
+    if (!githubSession || !githubSavedAt || now < githubRememberUntil(githubSavedAt).getTime()) return false;
+    dropGitHubSession();
+    githubForgotten = `TeXglass forgot the token you saved ${GITHUB_REMEMBER_MONTHS} months ago. Create a new token and connect again.`;
+    return true;
+  }
+
+  /** Forget the token (the remembered one too) and reset the picker to the connect form. */
+  function dropGitHubSession() {
     githubRequest?.abort();
     forgetGitHubToken();
     showGitHubRemembered();
@@ -5636,11 +5674,6 @@
     showGitHubBrowser(false);
     githubRetry.hidden = true;
     retryGitHub = null;
-    githubBrowserSay(message, warn);
-    // back to what was open before the private paper (it is still in storage,
-    // which private papers never write to), or the welcome page
-    if (opened.gh?.private) reopenStored();
-    if (githubBrowser.open) githubTokenInput.focus();
   }
 
   // A token remembered on this device connects again on load (no request yet:
