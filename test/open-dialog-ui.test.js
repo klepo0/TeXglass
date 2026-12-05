@@ -81,7 +81,9 @@ test('browse a private repository and open an included chapter from a pinned com
     await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
     await page.locator('#github-repo-token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await page.selectOption('#github-repo-select', { label: 'ada/private-notes (private)' });
+    await page.getByRole('button', { name: 'ada/private-notes (private)', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'github-repo-filter', 'with a mouse, the filter gets focus');
+    await page.getByRole('button', { name: 'ada/private-notes (private)', exact: true }).click();
     await page.getByText('No TeX files or subfolders in this folder.').waitFor();
     await page.selectOption('#github-branch-select', { label: 'draft/review' });
     await page.getByRole('button', { name: 'drafts/', exact: true }).click();
@@ -153,7 +155,7 @@ test('a token GitHub no longer accepts does not block public links', { skip: !ch
     await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
     await page.locator('#github-repo-token').fill('github_pat_mock_expiring');
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await page.locator('#github-repo-select').waitFor();
+    await page.locator('#github-repo-list').waitFor();
     await page.click('#github-browser-close');
     expired = true;
     await page.click('#open');
@@ -453,6 +455,75 @@ test('the More menu scrolls on a short laptop screen and groups file formats und
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
     assert.match(download.suggestedFilename(), /\.html$/);
     assert.equal(await page.isVisible('#more-menu'), false);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('phone: browse and filter all authorized repositories past the first GitHub page', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 415 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    await page.addInitScript(() => localStorage.setItem('texglass:coach', 'seen'));
+    await serve(page);
+    const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
+    const calls = [];
+    const repos = Array.from({ length: 124 }, (_, i) => ({
+      full_name: 'ada/' + (i === 123 ? 'z-last-manuscript' : 'repo-' + String(i).padStart(3, '0')), private: true, default_branch: 'main',
+    }));
+    await page.route('https://api.github.com/**', (route) => {
+      const req = route.request(), url = new URL(req.url());
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const json = (data) => route.fulfill({ json: data, headers });
+      if (url.pathname === '/user/repos') {
+        const p = Number(url.searchParams.get('page'));
+        calls.push(p);
+        return json(repos.slice((p - 1) * 100, p * 100));
+      }
+      if (url.pathname === '/repos/ada/z-last-manuscript/branches') return json([{ name: 'main', commit: { sha: 'last' } }]);
+      if (url.pathname === '/repos/ada/z-last-manuscript/git/commits/last') return json({ tree: { sha: 'last-tree' } });
+      if (url.pathname === '/repos/ada/z-last-manuscript/git/trees/last-tree') return json({ tree: [{ type: 'blob', path: 'paper.tex' }] });
+      return route.fulfill({ status: 404, headers });
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.tap('#open');
+    await page.getByRole('button', { name: 'Browse my GitHub repositories' }).tap();
+    await page.locator('#github-repo-token').fill('github_pat_mock_long_list');
+    await page.getByRole('button', { name: 'Connect', exact: true }).tap();
+    const list = page.getByRole('list', { name: 'Repositories' });
+    await list.waitFor();
+    const rows = list.getByRole('button');
+    assert.equal(await rows.count(), 124);
+    assert.deepEqual(calls, [1, 2]);
+    const rect = await list.boundingBox();
+    assert.ok(rect.height > 60 && rect.y + rect.height < 415, 'the scroll region fits the dialog');
+    const cdp = await page.context().newCDPSession(page);
+    const x = Math.round(rect.x + 80), y = Math.round(rect.y + rect.height - 12);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (const dy of [12, 24, 36, 48, 60]) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - dy }] });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(() => document.getElementById('github-repo-list').scrollTop > 20);
+    const last = list.getByRole('button', { name: 'ada/z-last-manuscript (private)' });
+    await last.focus(); // keyboard users can reach the same off-screen row
+    assert.equal(await last.evaluate((el) => el === document.activeElement), true);
+
+    const filter = page.getByRole('searchbox', { name: 'Find a repository' });
+    await filter.fill('no-match');
+    await page.getByText('No repositories match.', { exact: false }).waitFor();
+    assert.equal(await rows.count(), 0);
+    await filter.fill('ADA last-manuscript');
+    assert.equal(await rows.count(), 1);
+    await last.tap();
+    await page.getByRole('button', { name: 'paper.tex', exact: true }).waitFor();
+    assert.equal(await page.locator('#github-branch-select').inputValue(), '0');
+    await page.getByRole('button', { name: 'Change repository', exact: true }).tap();
+    assert.equal(await filter.inputValue(), 'ADA last-manuscript');
+    assert.equal(await last.evaluate((el) => el === document.activeElement), true);
+    await page.getByRole('button', { name: 'Close', exact: true }).tap();
+    await cdp.detach();
   } finally {
     await browser.close();
   }
