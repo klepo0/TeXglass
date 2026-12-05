@@ -751,6 +751,12 @@ body:not(.mode-edit) .tg-paper-pinch { touch-action: pan-x pan-y; }
 @media (pointer: coarse) {
   /* Safari does not need to wait for a possible double-tap on these controls. */
   .toolbar button, .toolbar .more-menu a { touch-action: manipulation; }
+  /* Keep one-finger panning but not native pinch or double-tap viewport
+     zoom. Drawers and draggable objects keep their own touch-action rules. */
+  html.tg-viewer body, html.tg-viewer .toolbar, html.tg-viewer .more-menu,
+  html.tg-viewer dialog, html.tg-viewer .toolbar :is(button, .more-menu a) {
+    touch-action: pan-x pan-y;
+  }
 }
 .zoom-group { display: inline-flex; align-items: center; }
 .zoom-group[hidden] { display: none; }
