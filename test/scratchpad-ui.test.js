@@ -433,14 +433,43 @@ test('pages: add, go between, delete with confirm and undo, old board kept, each
     await scribble(320);
     assert.equal(await board.locator('.tg-sp-ink path.tg-sp-c-blue').count(), 1, 'and it writes');
 
+    // a finger lifting mid-stroke stops the rubbing out at once: the rest of that stroke rubs out nothing
+    await page.evaluate(async () => {
+      document.querySelector('.tg-sp-eraser').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 10, pointerType: 'touch', isPrimary: true, buttons: 1 }));
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    {
+      const bb = await board.boundingBox();
+      await page.mouse.move(bb.x + 110, bb.y + 312);
+      await page.mouse.down();
+      await page.mouse.move(bb.x + 110, bb.y + 340, { steps: 6 });
+      assert.equal(await board.locator('.tg-sp-ink path.tg-sp-c-blue').count(), 0, 'held: the blue stroke rubbed out');
+      await page.evaluate(() => document.querySelector('.tg-sp-eraser').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 10, pointerType: 'touch', isPrimary: true })));
+      await page.mouse.move(bb.x + 110, bb.y + 450, { steps: 12 });
+      await page.mouse.up();
+      assert.equal(await board.locator('.tg-sp-ink path.tg-sp-c-green').count(), 1, 'after the finger lifted, the same stroke did not rub out the green one');
+      assert.equal(await board.locator('.tg-sp-ink path').count(), 1, 'and wrote nothing');
+    }
+    await panel.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await board.locator('.tg-sp-ink path.tg-sp-c-blue').count(), 1);
+
     // each page as its own picture
     await panel.locator('.tg-sp-more summary').click();
     const downloads = [];
     page.on('download', (d) => downloads.push(d.suggestedFilename()));
-    await panel.getByRole('menuitem', { name: 'Save all pages as images' }).click();
+    const files = [];
+    page.on('download', async (d) => files.push([d.suggestedFilename(), fs.readFileSync(await d.path())]));
+    // turning the page while the pictures are drawn changes nothing in them
+    await page.evaluate(() => {
+      document.querySelector('[data-sp="export-all"]').click();
+      document.querySelector('[data-sp="next"]').click();
+      document.querySelector('[data-sp="prev"]').click();
+    });
     await page.waitForFunction(() => /Saved 2 pictures/.test(document.querySelector('.tg-sp-status').textContent));
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(500);
     assert.equal(downloads.length, 2);
+    files.sort((x, y) => (x[0] < y[0] ? -1 : 1));
+    assert.ok(!files[0][1].equals(files[1][1]), 'page 1 and page 2 are different pictures');
     assert.match(downloads.sort()[0], /^scratch-.+-p1\.png$/);
     assert.match(downloads[1], /^scratch-.+-p2\.png$/);
     assert.equal(await pageNo.textContent(), 'Page 1 of 2', 'back on the page you were on');

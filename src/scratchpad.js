@@ -454,8 +454,8 @@
       panel.querySelector('[data-sp="export-all"]').hidden = n <= 1;
       disarmDelete();
     }
-    function goPage(id, quiet) {
-      if (act || editStart) return false;
+    function goPage(id, quiet, forExport) {
+      if (act || editStart || (exporting && !forExport)) return false;
       const list = pages();
       const pg = list.find((x) => x.id === id);
       if (!pg) return false;
@@ -471,7 +471,7 @@
       if (i >= 0 && i < list.length) goPage(list[i].id);
     }
     function addPage() {
-      if (act || editStart) return;
+      if (act || editStart || exporting) return;
       const list = pages(), here = list.indexOf(page());
       const next = list[here + 1];
       const o = next ? (list[here].o + next.o) / 2 : list[here].o + 1;
@@ -490,7 +490,7 @@
       delPageBtn.classList.remove('tg-sp-confirm');
     }
     function deletePage() {
-      if (act || editStart) return;
+      if (act || editStart || exporting) return;
       const list = pages();
       if (list.length <= 1) return;
       const pg = page(), at = list.indexOf(pg) + 1;
@@ -640,7 +640,7 @@
       queueSave(changes);
     }
     function undo() {
-      if (act || editStart) return;
+      if (act || editStart || exporting) return;
       const last = history.pop();
       if (!last) return;
       const inverse = last.map((c) => ({ ...c, from: c.to, to: c.from, undo: true }));
@@ -729,6 +729,7 @@
       const item = e.target.closest('.tg-sp-item');
       if (e.target.closest('.tg-sp-x')) return;
       if (e.button > 0 && e.button !== 5) return;
+      if (exporting) { e.preventDefault(); return; } // the board holds still while it is drawn as a picture
       // While the pen (or the mouse) writes, rubs out or moves a card, other
       // contacts are a resting hand: ignored until it lifts.
       if (act && !act.scroll && act.type !== 'touch') return;
@@ -758,10 +759,11 @@
       boardEl.setPointerCapture(e.pointerId);
       const at = point(e);
       // the eraser tool, a finger holding the eraser button, or a pen's own eraser end or button
-      const erasing = colour === 'eraser' || holdErase || e.button === 5 || (e.buttons & 32);
+      const own = colour === 'eraser' || e.button === 5 || (e.buttons & 32);
       remember();
-      if (erasing) {
-        act = { id: e.pointerId, type: e.pointerType, erase: true };
+      if (own || holdErase) {
+        // byHold: rubbing out only while the finger holds the eraser button
+        act = { id: e.pointerId, type: e.pointerType, erase: true, byHold: !own };
         eraseAt(at);
         return;
       }
@@ -806,6 +808,7 @@
       for (const ev of evs.length ? evs : [e]) {
         const at = point(ev);
         if (act.erase) { eraseAt(at); continue; }
+        if (!act.stroke) break; // a hold-to-erase that ended: nothing more until the pen lifts
         const p = act.stroke.p;
         if (Math.hypot(p[p.length - 2] - at.x, p[p.length - 1] - at.y) < 0.8) continue;
         p.push(at.x, at.y);
@@ -1004,6 +1007,7 @@
         return;
       }
       const x = e.target.closest('.tg-sp-x');
+      if (x && exporting) return;
       if (x) {
         const id = x.closest('.tg-sp-item').dataset.id;
         remember();
@@ -1035,6 +1039,7 @@
       else if (what === 'side') { setSide(side() === 'left' ? 'right' : 'left'); moreMenu.open = false; }
       else if (what === 'clear') {
         moreMenu.open = false;
+        if (exporting) return;
         if (!pageStrokes().length && !pageItems().length) return;
         remember();
         { const on = onPageTest(); board.s = board.s.filter((r) => !on(r)); board.i = board.i.filter((r) => !on(r)); }
@@ -1065,6 +1070,8 @@
       // then lasts until the Pencil lifts
       if (e.type === 'pointercancel' && act && act.erase) { act.endsHold = true; return; }
       holdErase = false;
+      // the finger lifted: the pen stops rubbing out at once, and writes again from its next stroke
+      if (act && act.erase && act.byHold) act.erase = false;
       showErasing();
     };
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) eraserBtn.addEventListener(t, letGo);
@@ -1171,6 +1178,8 @@
     let ready = null; // a picture drawn, waiting for a tap to share (the browser wanted a fresh tap)
     async function render() {
       if (doc.fonts && doc.fonts.ready) { try { await doc.fonts.ready; } catch (e) { /* draw anyway */ } }
+      // what is drawn is taken now, before anything waits for pictures
+      const strokes = Array.from(ink.children).map((p) => ({ d: p.getAttribute('d'), stroke: win.getComputedStyle(p).stroke, w: +p.getAttribute('stroke-width') || PEN_W }));
       const hs = heights();
       const h = Math.ceil(Math.min(page().h, Math.max(200, bounds({ s: pageStrokes(), i: pageItems() }, hs) + 24)));
       const px = 2;
@@ -1194,11 +1203,10 @@
       }
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      for (const p of ink.children) {
-        const st = win.getComputedStyle(p);
-        ctx.strokeStyle = st.stroke;
-        ctx.lineWidth = +p.getAttribute('stroke-width') || PEN_W;
-        ctx.stroke(new win.Path2D(p.getAttribute('d')));
+      for (const p of strokes) {
+        ctx.strokeStyle = p.stroke;
+        ctx.lineWidth = p.w;
+        ctx.stroke(new win.Path2D(p.d));
       }
       return new Promise((res) => {
         try { c.toBlob((b) => res(b), 'image/png'); } catch (e) { res(null); }
@@ -1245,36 +1253,41 @@
       status(files.length > 1 ? 'Saved ' + files.length + ' pictures, ' + files[0].name + ' to ' + files[files.length - 1].name + '.' : 'Saved ' + files[0].name + '.');
     }
     function shareReady() { const f = ready; ready = null; if (f) deliver(f); }
-    let exporting = false;
+    // While a picture is drawn the board holds still: no page turns, writing,
+    // undo or paper change (load waits), so the picture is of the page asked for.
+    let exporting = false, exportDone = null;
+    const startExport = () => { exporting = true; let end; exportDone = new Promise((r) => { end = r; }); return () => { exporting = false; exportDone = null; end(); }; };
     async function exportImage() {
-      if (exporting) return;
-      exporting = true;
+      if (exporting || act || editStart) return;
+      const end = startExport();
       status('Drawing the board…');
       try {
         const blob = await render();
         if (!blob) { status('The board could not be drawn as a picture.'); return; }
-        await deliver(new win.File([blob], fileName(), { type: 'image/png' }));
-      } finally { exporting = false; }
+        const file = new win.File([blob], fileName(), { type: 'image/png' });
+        end();
+        await deliver(file);
+      } finally { if (exporting) end(); }
     }
     /** Every page as its own PNG, drawn one after another on screen, then back to the page you were on. */
     async function exportAll() {
       if (exporting || act || editStart) return;
-      exporting = true;
+      const end = startExport();
       const back = cur, top = scroller.scrollTop;
       const files = [];
       try {
         const list = pages();
         for (const [n, pg] of list.entries()) {
           status('Drawing page ' + (n + 1) + ' of ' + list.length + '…');
-          goPage(pg.id, true);
+          goPage(pg.id, true, true);
           const blob = await render();
           if (!blob) { status('Page ' + (n + 1) + ' could not be drawn as a picture.'); return; }
           files.push(new win.File([blob], fileName(n + 1), { type: 'image/png' }));
         }
       } finally {
-        goPage(back, true);
+        goPage(back, true, true);
         scroller.scrollTop = top;
-        exporting = false;
+        end();
       }
       if (files.length) await deliver(files);
     }
@@ -1284,6 +1297,7 @@
     let loading = 0;
     async function load() {
       const n = ++loading;
+      while (exportDone) { await exportDone; if (n !== loading) return; }
       const p = o.paper();
       const k = 'board:' + (p && p.key ? p.key : 'untitled');
       if (k !== key) {
