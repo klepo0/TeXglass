@@ -155,3 +155,72 @@ test('Save as a note: the board goes into the margin beside where you read, upda
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('Save as a note: a save in flight stays with its paper, and a note the browser could not store is not shown as saved', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1300, height: 850 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => localStorage.setItem('texglass:study', '1'));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    const open = async (name, doc) => {
+      await page.setInputFiles('#file-input', { name, mimeType: 'text/x-tex', buffer: Buffer.from(doc) });
+      await page.waitForFunction((n) => document.getElementById('file-name')?.textContent.includes(n), name);
+      await page.waitForSelector('#preview .theorem');
+    };
+    await open('paper-a.tex', DOC);
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    const status = panel.locator('.tg-sp-status');
+    const allBoards = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('texglass:notes:'))
+      .reduce((n, k) => n + JSON.parse(localStorage.getItem(k)).notes.filter((a) => a.board).length, 0));
+
+    // a picture on paper A's board; its shrinking is slowed down, and paper B opens meanwhile
+    await page.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 300; c.height = 200;
+      c.getContext('2d').fillRect(0, 0, 300, 200);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'a.png', { type: 'image/png' }));
+      document.querySelector('.tg-sp-scroll').focus();
+      document.querySelector('.tg-sp').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+    });
+    await panel.locator('.tg-sp-img img').waitFor();
+    await page.evaluate(() => {
+      const Img = window.Image;
+      window.Image = class extends Img { set onload(f) { super.onload = () => setTimeout(f, 1500); } get onload() { return super.onload; } };
+    });
+    await panel.getByRole('button', { name: 'Save as a note' }).click();
+    await open('paper-b.tex', DOC.replace('Start', 'Other start'));
+    await page.waitForFunction(() => /Another paper opened/.test(document.querySelector('.tg-sp-status').textContent), null, { timeout: 8000 });
+    assert.equal(await allBoards(), 0, 'no note under either paper');
+    assert.equal(await page.locator('.tg-mcard-user .tg-board').count(), 0);
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('texglass:scratch-note:')).length), 0, 'no link kept');
+
+    // the browser's storage is full: no note shown as saved, and Save image offered
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (String(k).startsWith('texglass:notes:') && String(v).includes('"board"')) throw new DOMException('full', 'QuotaExceededError');
+        return set.call(this, k, v);
+      };
+    });
+    const box = await panel.locator('.tg-sp-board').boundingBox();
+    await page.mouse.move(box.x + 40, box.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 160, box.y + 320);
+    await page.mouse.up();
+    await panel.getByRole('button', { name: 'Save as a note' }).click();
+    await page.waitForFunction(() => /storage is full/.test(document.querySelector('.tg-sp-status').textContent), null, { timeout: 8000 });
+    assert.match(await status.textContent(), /Save image/);
+    assert.equal(await page.locator('.tg-mcard-user .tg-board').count(), 0, 'the note was taken back');
+    assert.equal(await allBoards(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

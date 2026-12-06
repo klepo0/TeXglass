@@ -26,7 +26,7 @@
  *     prepare(node),         // optional: finish a copied block (draw lazily skipped maths)
  *     textHtml(text),        // optional: pasted text with $…$ maths as HTML
  *     onToggle(open), onLayout(), // optional: the panel opened or closed; it moved or resized the paper
- *     saveNote(board, id),   // optional: keep the board as a note (in place of note id, if still there): → { id } or { error }
+ *     saveNote(board, id, paperKey), // optional: keep the board as a note on that paper (in place of note id, if still there): → { id } or { error }
  *   });
  *   pad.open(); pad.close(); pad.toggle(); pad.isOpen(); pad.addBlock(el);
  *
@@ -1098,40 +1098,48 @@
       return box.innerHTML;
     }
     /** The board as a note keeps it (see TeXglassMargin.boardHtml), pictures at most `factor` × 1.5 times their width on the board. */
-    async function noteBoard(factor) {
-      const h = Math.ceil(Math.min(board.h, Math.max(200, bounds(board, heights()) + 24)));
-      const s = board.s.filter((x) => x.p.length >= 2).map((x) => ({ c: x.c, w: x.w || PEN_W, d: pathOf(x.p) }));
+    async function noteBoard(factor, from) {
+      const s = from.s.filter((x) => x.p.length >= 2).map((x) => ({ c: x.c, w: x.w || PEN_W, d: pathOf(x.p) }));
       const i = [];
-      for (const it of board.i) {
+      for (const it of from.i) {
         const base = { k: it.k, x: it.x, y: it.y, w: it.w, t: it.t };
         if (it.k === 'img') {
           const src = await shrink(it.src, Math.max(80, Math.round(it.w * 1.5 * factor)));
           if (src) i.push({ ...base, src });
         } else i.push({ ...base, h: slimHtml(it.h) });
       }
-      return { v: 1, h, s, i };
+      return { v: 1, h: from.noteH, s, i };
     }
     /** The board as a note, its pictures made smaller until it fits NOTE_MAX; null if it never does. */
     async function boardForNote() {
+      // the board as it is now: what changes on screen while pictures shrink is not in this note
+      const from = { ...snapshot(board), noteH: Math.ceil(Math.min(board.h, Math.max(200, bounds(board, heights()) + 24))) };
       for (const f of [1, 0.7, 0.5, 0.35, 0.25]) {
-        const b = await noteBoard(f);
+        const b = await noteBoard(f, from);
         if (JSON.stringify(b).length <= NOTE_MAX) return b;
         if (!b.i.some((it) => it.k === 'img')) break; // only pictures shrink
       }
       return null;
     }
     let notingBoard = false;
+    /** The paper on screen, as the key of its board. */
+    const paperKey = () => { const p = o.paper(); return p && p.key ? p.key : null; };
     async function saveAsNote(fresh) {
       if (notingBoard || !o.saveNote || !key) return;
+      // The board and the paper it belongs to, as they are when Save is tapped. While
+      // another paper opens, the board on screen can still be the old one: then nothing.
+      const k = key, pk = paperKey();
+      if (!pk || k !== 'board:' + pk) { status('The scratch pad is still opening this paper\'s board. Try again in a moment.'); return; }
       if (!board.s.length && !board.i.length) { status('The board is empty: there is nothing to save as a note.'); return; }
       notingBoard = true;
       status('Saving the board as a note…');
       try {
         const data = await boardForNote();
+        if (key !== k || paperKey() !== pk) { status('Another paper opened before the board was saved, so it was not saved as a note.'); return; }
         if (!data) { status('The board is too big to keep as a note. Take a picture or card off it, or use Save image.'); return; }
-        const link = NOTE_LINK + key;
+        const link = NOTE_LINK + k;
         const was = fresh ? null : ls.get(link);
-        const r = o.saveNote(data, was);
+        const r = o.saveNote(data, was, pk);
         if (!r || r.error) { status((r && r.error) || 'The board could not be saved as a note.'); return; }
         ls.set(link, r.id);
         status(was && r.id === was ? 'The note in the margin is updated.' : 'Saved as a note in the margin, beside where you are reading.');

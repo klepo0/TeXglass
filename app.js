@@ -2190,10 +2190,12 @@
     } catch (e) { /* not a record */ }
     return null;
   }
+  /** Keep a paper's notes in this browser; false when the browser refused (storage full). */
   function writeNotes(key, record) {
-    if (NotesSync.isEmpty(record)) store.remove(notesStorageKey(key));
-    else store.set(notesStorageKey(key), JSON.stringify(record));
+    if (NotesSync.isEmpty(record)) { store.remove(notesStorageKey(key)); return true; }
+    try { localStorage.setItem(notesStorageKey(key), JSON.stringify(record)); return true; } catch (e) { return false; }
   }
+  let notesStored = true; // whether the last change of the open paper's notes was kept
   /** Every paper with notes in this browser: { key: record }. */
   function allNotes() {
     const out = {};
@@ -2255,7 +2257,7 @@
     const waiting = paper.record.notes.filter((a) => !paper.shown.has(a.id) && !list.some((b) => b.id === a.id));
     paper.record = Object.assign(NotesSync.track(paper.record, list.concat(waiting)), { paper: paper.key });
     paper.shown = new Set(list.map((a) => a.id));
-    writeNotes(paper.key, paper.record);
+    notesStored = writeNotes(paper.key, paper.record);
     clearTimeout(notesPushTimer);
     notesPushTimer = setTimeout(() => syncNotes(true), 2500);
   }
@@ -4622,12 +4624,23 @@
     // the paper moved over: the text-width grips follow it
     onLayout: () => { if (textWidth) requestAnimationFrame(() => textWidth.place()); },
     // "Save as a note": the board in the margin, beside where the reader is
-    saveNote: (board, id) => {
+    // (forKey: the paper the board belongs to; another paper on screen by now: nothing is written)
+    saveNote: (board, id, forKey) => {
       if (!margin?.putBoard || !paper) return { error: 'This paper cannot keep notes, so the board was not saved as one.' };
+      if (forKey !== paper.key) return { error: 'Another paper opened before the board was saved, so it was not saved as a note.' };
       if (!studyOn()) return { error: 'Highlights and notes are off. Turn them on in Settings to keep the board as a note.' };
       if (!margin.canAddAt()) return { error: 'Finish the note you are writing first, then save the board again.' };
-      const got = margin.putBoard(board, { id: id && margin.has(id) ? id : null, el: readingBlock() });
-      return got ? { id: got } : { error: 'There is no text on screen to put the note beside. Scroll the paper and try again.' };
+      const had = id && margin.has(id) ? margin.notes().find((a) => a.id === id) : null;
+      notesStored = true;
+      const got = margin.putBoard(board, { id: had ? id : null, el: readingBlock() });
+      if (!got) return { error: 'There is no text on screen to put the note beside. Scroll the paper and try again.' };
+      if (!notesStored) {
+        // the browser's storage is full: take the change back rather than show a note a reload would lose
+        if (had) margin.putBoard(had.board, { id });
+        else margin.removeText(got);
+        return { error: 'The browser\'s storage is full, so the board could not be kept as a note. Use Save image instead, or delete notes or saved papers you no longer need.' };
+      }
+      return { id: got };
     },
   }) : null;
   /** The first block of the paper at the top of the view: where a note "beside where you are reading" goes. */
