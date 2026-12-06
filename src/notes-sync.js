@@ -683,6 +683,19 @@
     }
   }
 
+  /** What removing the old plain copies did, in words (removeStrays' result). */
+  function cleanupSummary(r) {
+    const n = (k, one, many) => (k === 1 ? one : many.replace('#', k));
+    const out = [];
+    out.push(r.removed ? n(r.removed, 'Deleted 1 old copy.', 'Deleted # old copies.') : 'No old copy was deleted.');
+    if (r.retained) {
+      out.push(n(r.retained, '1 old gist also holds files of your own, so it was kept with TeXglass’s files taken out. Its history on GitHub still shows your notes: delete that gist on GitHub to remove them.',
+        '# old gists also hold files of your own, so they were kept with TeXglass’s files taken out. Their history on GitHub still shows your notes: delete those gists on GitHub to remove them.'));
+    }
+    if (r.kept) out.push(n(r.kept, '1 was written to meanwhile and is kept: a device may still use it. Try again later.', '# were written to meanwhile and are kept: a device may still use them. Try again later.'));
+    return out.join(' ');
+  }
+
   // --- the gist ----------------------------------------------------------------------------
 
   /**
@@ -713,6 +726,7 @@
     let swept = !o.sweep;
     let verified = !o.verify; // a remembered gist id was checked to still be where notes go
     let strays = []; // plain gists with TeXglass notes beside the encrypted one (taken in, kept until removeStrays)
+    const retainedIds = []; // gists kept for the reader's own files after TeXglass's were taken out: history still readable
     const mustWrite = new Set(); // files whose stored form is out of date (plain text in an encrypted gist)
     const plainThere = new Set(); // plain files the encrypted gist holds (removed on the next write)
 
@@ -1104,11 +1118,19 @@
     }
 
     /**
-     * Delete the plain gists (or, where they hold other files, TeXglass's files
-     * in them), once the reader updated TeXglass on every device. Each is taken
-     * in once more first, and deleted only if nothing was written to it in the
-     * meantime (otherwise taken in again, up to three times). Resolves to how
-     * many were removed.
+     * Delete the plain gists, once the reader updated TeXglass on every device.
+     * For each: its notes are taken in, its archives copied and the encrypted
+     * gist finished first; then the gist is read again, and only if nothing was
+     * written to it since it was taken in is it deleted at once (otherwise taken
+     * in again, up to three times; still changing: kept, a device is writing to it).
+     * GitHub cannot delete only if unchanged, so a write in the moment between
+     * that last read and the delete is the one gap left; the guide says to
+     * update every device first.
+     * A gist that also holds files of the reader's own is not deleted: only
+     * TeXglass's files are taken out, and since its history on GitHub still
+     * shows the notes, it is listed in retained() for the reader to delete.
+     * Resolves to { removed, retained, kept }: counts of gists deleted, emptied
+     * of TeXglass's files but kept (history readable), and left as they were.
      */
     async function removeStrays() {
       await read();
@@ -1116,24 +1138,27 @@
       await finalize();
       swept = true;
       strays = await findStrays();
-      let n = 0;
+      let removed = 0;
       const left = [];
       for (const sid of strays) {
         let done = false;
         for (let round = 0; round < 3 && !done; round++) {
           const v = await importStray(sid);
-          const now = await call('GET', '/gists/' + sid);
+          let now = await call('GET', '/gists/' + sid);
           if (versionOf(now) !== v) continue; // written meanwhile: take that in too
           await keepArchives(now);
-          await finalize(); // still standing on its own, right before the source goes
-          await removeOurs(sid, now.files);
+          await finalize(); // the encrypted gist stands on its own before the source goes
+          // those took a while: anything written since it was taken in is taken in first
+          now = await call('GET', '/gists/' + sid);
+          if (versionOf(now) !== v) continue;
+          if (await removeOurs(sid, now.files)) removed++;
+          else if (!retainedIds.includes(sid)) retainedIds.push(sid);
           done = true;
         }
-        if (done) n++;
-        else left.push(sid);
+        if (!done) left.push(sid);
       }
       strays = left;
-      return n;
+      return { removed, retained: retainedIds.length, kept: left.length };
     }
 
     /**
@@ -1358,6 +1383,8 @@
       find, read, write, sync, unlock, encrypt, decrypt, removeStrays,
       /** Plain gists with notes beside the encrypted one (after a sync that looked): their ids. */
       strays: () => strays.slice(),
+      /** Gists kept (they hold other files) whose history on GitHub still shows notes: for the reader to delete. */
+      retained: () => retainedIds.slice(),
       id: () => id,
       isPublic: () => isPublic,
       /** Whether the gist was read (or written) encrypted. */
@@ -1368,5 +1395,5 @@
     };
   }
 
-  return { VERSION, GIST_FILE, SLIDES_FILE, PRIVATE, KDF_ITERATIONS, isPrivateKey, withoutPrivate, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
+  return { VERSION, GIST_FILE, SLIDES_FILE, PRIVATE, cleanupSummary, KDF_ITERATIONS, isPrivateKey, withoutPrivate, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
 });

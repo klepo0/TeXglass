@@ -2862,16 +2862,15 @@
       $('notes-sync-message').textContent = 'Taking in and deleting the old copies…';
       const run = async () => {
         const g = await gistClient();
-        const n = await g.removeStrays();
+        const r = await g.removeStrays();
         store.set('texglass:gist-strays', String(g.strays().length));
-        return n;
+        return r;
       };
       const job = notesSyncing.then(run, run);
       notesSyncing = job.catch(() => {});
       let msg;
       try {
-        const n = await job;
-        msg = `Deleted ${n} old cop${n === 1 ? 'y' : 'ies'}.` + (Number(store.get('texglass:gist-strays')) ? ' Some were written to meanwhile and are kept; try again later.' : '');
+        msg = NotesSync.cleanupSummary(await job);
       } catch (e) { msg = 'Could not delete them: ' + e.message; }
       $('notes-sync-strays').disabled = false;
       renderSyncDialog(msg);

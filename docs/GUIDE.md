@@ -979,8 +979,11 @@ Overleaf panel).
     Code: the same command) says how many plain copies there are, with
     **Delete the old plain copies…**. Use it once TeXglass is updated on
     every device: until then GitHub keeps your notes readable in those gists
-    and their history. Notes written to them while they are being deleted are
-    taken in first.
+    and their history. Notes written to them during cleanup are taken in
+    first; a copy that keeps changing is kept, and TeXglass says so. A gist
+    that also holds files of your own is kept with only TeXglass's files
+    taken out: its history on GitHub still shows your old notes, so delete
+    that gist on GitHub to remove them.
   - Once you connect GitHub notes sync on a device, updated versions stop
     writing notes to browser sync or VS Code Settings Sync on that device,
     even before the device knows whether the gist is encrypted. Existing

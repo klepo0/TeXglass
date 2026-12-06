@@ -112,7 +112,7 @@ test('turning encryption on moves the notes into a new encrypted gist; the plain
   assert.deepEqual(out.notes.map((x) => x.id).sort(), ['another', 'secret-note']);
   assert.doesNotMatch(everything(g), /secret-note|another/);
   // the reader removes the plain copy (after updating every device)
-  assert.equal(await laptop.removeStrays(), 1);
+  assert.deepEqual(await laptop.removeStrays(), { removed: 1, retained: 0, kept: 0 });
   assert.deepEqual([...gh.gists.keys()], [g.id]);
 });
 
@@ -313,7 +313,7 @@ test('removing the plain copies loses no edit written to them meanwhile', async 
     once = false;
     gh.edit(oldId, 'texglass-notes.json', S.toStore({ 'arxiv:1': rec('arxiv:1', ['a', 'late-edit'], '2026-03-01T00:00:00Z') }));
   };
-  assert.equal(await laptop.removeStrays(), 1);
+  assert.equal((await laptop.removeStrays()).removed, 1);
   assert.equal(gh.gists.has(oldId), false);
   const back = await S.gist('t', { fetch: gh.fetch, lock }).read();
   assert.deepEqual(back['arxiv:1'].notes.map((x) => x.id).sort(), ['a', 'late-edit']);
@@ -499,7 +499,7 @@ test('on, off and on again: the retired vault is cleaned up too, its archive kep
   const vault = dev.id();
   assert.ok(dev.strays().includes(retired), 'the retired vault is listed');
   const archive = gh.gists.get(retired).files[S.ARCHIVE_FILE].content;
-  const n = await dev.removeStrays();
+  const n = (await dev.removeStrays()).removed;
   assert.equal(n, 2, 'the first plain gist and the retired vault');
   assert.deepEqual([...gh.gists.keys()], [vault]);
   const v = gh.gists.get(vault);
@@ -528,9 +528,45 @@ test('cleanup waits until the encrypted gist no longer depends on its source', a
   assert.equal(fresh.id(), vault);
   // GitHub works again: the step is finished first, then the source goes
   gh.hooks.failPatch = null;
-  assert.equal(await dev.removeStrays(), 1);
+  assert.equal((await dev.removeStrays()).removed, 1);
   assert.equal(gh.gists.get(vault).files['texglass-pending.json'], undefined);
   assert.deepEqual([...gh.gists.keys()], [vault]);
   const again = S.gist('t', { fetch: gh.fetch, lock });
   assert.deepEqual(Object.keys(await again.read()), ['arxiv:1']);
+});
+
+test('an edit made while the encrypted gist is being finished is taken in before the source goes', async () => {
+  const gh = fakeGitHub('t');
+  const dev = S.gist('t', { fetch: gh.fetch });
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const oldId = dev.id();
+  gh.hooks.failPatch = (g, body) => body.files && body.files['texglass-pending.json'] === null;
+  const lock = await S.deriveLock('pass phrase');
+  await dev.encrypt(lock);
+  gh.hooks.failPatch = null;
+  // another device saves a note on the old gist just as cleanup finishes the encrypted one
+  gh.hooks.afterPatch = (g, ) => {
+    if (g.files['texglass-pending.json'] || !gh.gists.has(oldId) || gh.hooks.done) return;
+    gh.hooks.done = true;
+    gh.edit(oldId, 'texglass-notes.json', S.toStore({ 'arxiv:1': rec('arxiv:1', ['a', 'during-finalize'], '2026-03-01T00:00:00Z') }));
+  };
+  const r = await dev.removeStrays();
+  assert.ok(gh.hooks.done, 'the edit happened during cleanup');
+  assert.equal(r.removed, 1);
+  const back = await S.gist('t', { fetch: gh.fetch, lock }).read();
+  assert.deepEqual(back['arxiv:1'].notes.map((x) => x.id).sort(), ['a', 'during-finalize']);
+});
+
+test('a gist kept for files of the reader\'s own is not reported as deleted', async () => {
+  const gh = fakeGitHub('t');
+  const dev = S.gist('t', { fetch: gh.fetch });
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const oldId = dev.id();
+  gh.edit(oldId, 'my-own.txt', 'hello');
+  await dev.encrypt(await S.deriveLock('pass phrase'));
+  const r = await dev.removeStrays();
+  assert.deepEqual(r, { removed: 0, retained: 1, kept: 0 });
+  assert.deepEqual(dev.retained(), [oldId]);
+  assert.deepEqual(Object.keys(gh.gists.get(oldId).files), ['my-own.txt']);
+  assert.match(S.cleanupSummary(r), /No old copy was deleted.*history on GitHub still shows your notes/);
 });

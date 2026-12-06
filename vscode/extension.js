@@ -481,9 +481,11 @@ async function notesEncryption(context, want) {
     if (yes !== 'Delete') return;
     try {
       const g = await notesGist(context, false);
-      const n = await g.removeStrays();
+      const r = await g.removeStrays();
       await context.globalState.update('texglass.gistStrays', g.strays().length);
-      vscode.window.showInformationMessage(`TeXglass deleted ${n} old cop${n === 1 ? 'y' : 'ies'} of your notes.` + (g.strays().length ? ' Some were written to meanwhile and are kept; try again later.' : ''));
+      const say = 'TeXglass: ' + NotesSync.cleanupSummary(r);
+      if (r.retained || r.kept) vscode.window.showWarningMessage(say);
+      else vscode.window.showInformationMessage(say);
     } catch (e) {
       vscode.window.showWarningMessage(`TeXglass could not delete them: ${e.message || e}`);
     }
