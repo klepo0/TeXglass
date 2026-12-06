@@ -1909,6 +1909,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   #preview .proof.tg-stepping .tg-step-hidden, .proof.tg-stepping .tg-step-hidden.tg-step-hidden { display: revert !important; }
   .uses-btn, .uses-bar, .rp-marks, .tg-pin-btn { display: none !important; }
   .tg-coach-veil, .tg-coach-spot, .tg-coach-card { display: none !important; } /* the first-run tour */
+  .tg-sp, .tg-sp-resizer, .tg-sp-grab { display: none !important; } /* the scratch pad */
   .pick-view :is(.pick-sel, .pick-guess) { outline: none !important; }
   .pick-view .pick-ref { background: none !important; }
   /* Print what the view shows: in Show only these (src/pick.js), hidden blocks
@@ -3853,5 +3854,91 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 .tg-sb-speaker-copy { flex: 1; min-width: 0; font-family: var(--tg-sb-font, inherit); }
 .tg-sb-speaker-copy p { display: inline; margin: 0; }
 
+/* --- The scratch pad beside the paper (src/scratchpad.js) --- */
+/* its toolbar button still fits one row on a 11-inch iPad in landscape */
+@media (min-width: 761px) and (max-width: 1300px) { .toolbar { gap: 7px; } }
+.tg-sp {
+  --sp-ink: #1d1d1f; --sp-blue: #1f5fd1; --sp-red: #c8332b; --sp-green: #23864a;
+  flex: 0 0 var(--tg-sp-width, 38%); min-width: 0; display: flex; flex-direction: column; order: 5;
+  background: var(--bg); border-left: 1px solid var(--rule); overflow: hidden; font: 13.5px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+}
+:root[data-theme="dark"] .tg-sp { --sp-ink: #e6e1d6; --sp-blue: #7fa8ff; --sp-red: #ff8a80; --sp-green: #7fd49b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tg-sp { --sp-ink: #e6e1d6; --sp-blue: #7fa8ff; --sp-red: #ff8a80; --sp-green: #7fd49b; } }
+.tg-sp[hidden], .tg-sp-resizer[hidden] { display: none; }
+.tg-sp-resizer { flex: 0 0 6px; order: 4; cursor: col-resize; background: var(--rule); opacity: .5; touch-action: none; }
+.tg-sp-resizer:hover, .tg-sp-resizer:focus-visible { opacity: 1; background: var(--accent); outline: none; }
+.tg-sp.tg-sp-left { order: -2; border-left: 0; border-right: 1px solid var(--rule); }
+.tg-sp-resizer.tg-sp-left { order: -1; }
+.tg-sp button, .tg-sp summary { font: inherit; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); cursor: pointer; min-height: 32px; }
+.tg-sp button:hover:not(:disabled), .tg-sp summary:hover { border-color: var(--accent); }
+.tg-sp button:disabled { opacity: .45; cursor: default; }
+.tg-sp-top { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 7px 8px; border-bottom: 1px solid var(--rule); background: var(--paper); }
+.tg-sp-tools { display: flex; gap: 3px; align-items: center; padding-right: 4px; margin-right: 2px; border-right: 1px solid var(--rule); }
+.tg-sp .tg-sp-swatch, .tg-sp .tg-sp-eraser { width: 32px; height: 32px; min-height: 0; padding: 0; display: inline-grid; place-items: center; border-radius: 50%; }
+.tg-sp-swatch span { width: 18px; height: 18px; border-radius: 50%; background: var(--sw); }
+.tg-sp-swatch.tg-sp-c-ink { --sw: var(--sp-ink); } .tg-sp-swatch.tg-sp-c-blue { --sw: var(--sp-blue); }
+.tg-sp-swatch.tg-sp-c-red { --sw: var(--sp-red); } .tg-sp-swatch.tg-sp-c-green { --sw: var(--sp-green); }
+.tg-sp-eraser svg { width: 20px; height: 20px; }
+.tg-sp .tg-sp-swatch[aria-checked="true"], .tg-sp .tg-sp-eraser[aria-checked="true"] { border: 2px solid var(--accent); background: var(--accent-soft); }
+.tg-sp-c-ink { color: var(--sp-ink); stroke: var(--sp-ink); }
+.tg-sp-c-blue { color: var(--sp-blue); stroke: var(--sp-blue); }
+.tg-sp-c-red { color: var(--sp-red); stroke: var(--sp-red); }
+.tg-sp-c-green { color: var(--sp-green); stroke: var(--sp-green); }
+.tg-sp-close { margin-left: auto; font-size: 18px !important; line-height: 1; }
+.tg-sp .tg-sp-icon { padding: 0; width: 34px; display: inline-grid; place-items: center; }
+.tg-sp-icon svg { width: 19px; height: 19px; }
+.tg-sp-top { position: relative; z-index: 2; }
+.tg-sp details { position: static; }
+.tg-sp summary { list-style: none; display: inline-flex; align-items: center; }
+.tg-sp summary::-webkit-details-marker { display: none; }
+.tg-sp-menu { position: absolute; z-index: 6; top: calc(100% + 4px); left: 8px; display: flex; flex-direction: column; gap: 4px; padding: 8px; width: max-content; max-width: min(22em, calc(100% - 16px)); max-height: 60vh; overflow: auto;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .16); }
+.tg-sp-more .tg-sp-menu { left: auto; right: 8px; }
+.tg-sp-menu button { text-align: left; }
+.tg-sp-menu-head { margin: 6px 2px 0; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.tg-sp-about { margin: 4px 2px 0; font-size: 12.5px; color: var(--muted); max-width: 20em; }
+.tg-sp-finger { display: flex; gap: 6px; align-items: center; padding: 4px 2px; }
+.tg-sp:not(.tg-sp-pen) .tg-sp-finger { display: none; }
+.tg-sp-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; background: var(--bg); }
+.tg-sp-sizer { position: relative; overflow: hidden; }
+.tg-sp-board {
+  position: absolute; left: 0; top: 0; width: 600px; transform-origin: 0 0; background: var(--paper);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 28%, transparent) 1px, transparent 1.2px); background-size: 24px 24px;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair;
+}
+.tg-sp-board.tg-sp-erasing { cursor: cell; }
+.tg-sp-board.tg-sp-dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.tg-sp-ink { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.tg-sp-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.tg-sp-items { position: absolute; inset: 0; }
+.tg-sp-empty { position: absolute; left: 40px; right: 40px; top: 60px; margin: 0; text-align: center; color: var(--muted); font-size: 15px; pointer-events: none; }
+.tg-sp-item { position: absolute; background: color-mix(in srgb, var(--paper) 92%, var(--accent-soft)); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 1px 4px rgb(0 0 0 / .08); }
+.tg-sp-item.tg-sp-moving { box-shadow: 0 6px 18px rgb(0 0 0 / .2); }
+.tg-sp-bar { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-bottom: 1px solid var(--rule); color: var(--muted); font-size: 12px; cursor: grab; touch-action: none; }
+.tg-sp-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-sp .tg-sp-x { min-height: 0; padding: 0 7px; border: 0; background: none; font-size: 16px; line-height: 22px; color: var(--muted); }
+.tg-sp-body.document { font-size: 15px; line-height: 1.5; padding: 6px 12px 8px; overflow-wrap: break-word; }
+.tg-sp-body > :first-child, .tg-sp-body > :first-child > :first-child { margin-top: 0; }
+.tg-sp-body > :last-child, .tg-sp-body > :last-child > :last-child { margin-bottom: 0; }
+.tg-sp-body .theorem { margin: 0; }
+.tg-sp-img .tg-sp-bar { border-bottom: 0; }
+.tg-sp-img img { display: block; width: 100%; height: auto; border-radius: 0 0 8px 8px; pointer-events: none; }
+.tg-sp-resize { position: absolute; right: -6px; bottom: -6px; width: 16px; height: 16px; border-radius: 50%; background: var(--paper); border: 2px solid var(--accent); cursor: nwse-resize; touch-action: none; opacity: .7; }
+@media (pointer: coarse) { .tg-sp-resize { width: 22px; height: 22px; right: -9px; bottom: -9px; } .tg-sp-bar { padding-top: 6px; padding-bottom: 6px; } }
+.tg-sp-status { margin: 0; padding: 0 10px; font-size: 12.5px; color: var(--muted); }
+.tg-sp-status:not(:empty) { padding: 5px 10px; border-top: 1px solid var(--rule); }
+.tg-sp-status button { margin-left: 6px; }
+.tg-sp-grab { position: fixed; z-index: 30; font: 12.5px/1 system-ui, sans-serif; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--accent);
+  background: var(--paper); color: var(--ink); cursor: grab; box-shadow: 0 2px 8px rgb(0 0 0 / .15); white-space: nowrap; }
+.tg-sp-grab[hidden] { display: none; }
+/* a phone: the board is a sheet over the lower part of the screen */
+@media (max-width: 760px) {
+  .tg-sp, .tg-sp.tg-sp-left { position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; height: 62dvh; border: 0; border-top: 1px solid var(--rule); box-shadow: 0 -6px 20px rgb(0 0 0 / .15); padding-bottom: env(safe-area-inset-bottom); }
+  .tg-sp-resizer { display: none; }
+  .tg-sp-top { gap: 4px; padding: 6px; }
+  .tg-sp .tg-sp-swatch, .tg-sp .tg-sp-eraser { width: 29px; height: 29px; }
+  .tg-sp .tg-sp-icon { width: 30px; }
+  .tg-sp-tools { padding-right: 2px; }
+}
 /* papers from private repositories: no askAI (nothing of them leaves the device but by encrypted sync) */
 [data-private-paper] .tg-hlbar-ask { display: none; }
