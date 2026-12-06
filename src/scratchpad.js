@@ -13,6 +13,16 @@
  * Palm rejection: once a pen has touched the board, fingers only scroll it and
  * move cards, and only the pen writes (the ⋯ menu can let fingers write again).
  *
+ * The eraser: the eraser end or button of a pen rubs out by itself. Safari
+ * does not pass the Apple Pencil's double-tap or squeeze to web pages, so the
+ * eraser button switches back to the pen you had (one tap each way, like the
+ * Pencil's own setting), holding it down with a finger rubs out with the pen
+ * until you let go, and E switches on a keyboard.
+ *
+ * Pages: a board has one or more pages ({id, o, h} in board.p, ordered by o);
+ * every stroke and item names its page (pg). Boards from before pages have no
+ * board.p: they are one page, 'p0', whose strokes and items carry no pg.
+ *
  *   const pad = TeXglassScratch.attach({
  *     document, container,   // the panel goes into `container` (a flex row), docked left or right
  *     root,                  // the rendered paper, whose blocks can be added as cards
@@ -25,7 +35,8 @@
  *   });
  *   pad.open(); pad.close(); pad.toggle(); pad.isOpen(); pad.addBlock(el);
  *
- * Pure parts for tests: pathOf(points), nearStroke(stroke, x, y, r), cleanHtml(html), bounds(board).
+ * Pure parts for tests: pathOf(points), nearStroke(stroke, x, y, r), cleanHtml(html), bounds(board),
+ * normalize(board), pageRows(board, pageId).
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -75,6 +86,26 @@
     for (const s of board.s) for (let i = 1; i < s.p.length; i += 2) bottom = Math.max(bottom, s.p[i]);
     for (const it of board.i) bottom = Math.max(bottom, it.y + ((heights && heights.get(it.id)) || 60));
     return bottom;
+  }
+
+  const FIRST_PAGE = 'p0';
+  /** A board as stored, with its list of pages (old boards: one page, 'p0'). */
+  function normalize(b) {
+    const out = b && Array.isArray(b.s) && Array.isArray(b.i) ? { ...b } : { v: 1, h: START_H, s: [], i: [] };
+    if (!Array.isArray(out.p) || !out.p.length) out.p = [{ id: FIRST_PAGE, o: 0, h: +out.h || START_H }];
+    return out;
+  }
+  /** The board's pages in order. */
+  const pageList = (b) => b.p.slice().sort((x, y) => (x.o - y.o) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  /** The page a stroke or item is on: its own, or the first page if that one has gone (or it has none). */
+  function pageOf(b, row, list) {
+    const pages = list || pageList(b);
+    return row.pg && pages.some((x) => x.id === row.pg) ? row.pg : pages[0].id;
+  }
+  /** The strokes and items on one page, as { s, i }. */
+  function pageRows(b, id) {
+    const list = pageList(b);
+    return { s: b.s.filter((r) => pageOf(b, r, list) === id), i: b.i.filter((r) => pageOf(b, r, list) === id) };
   }
 
   const DROP_TAGS = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|BUTTON|INPUT|SELECT|TEXTAREA|FORM|DIALOG|LINK|META|TEMPLATE)$/;
@@ -295,7 +326,7 @@
     panel.innerHTML =
       '<div class="tg-sp-top">' +
         '<div class="tg-sp-tools" role="radiogroup" aria-label="Pen colour or eraser">' + swatches +
-          '<button type="button" class="tg-sp-eraser" data-sp-colour="eraser" role="radio" aria-checked="false" aria-label="Eraser" title="Eraser: rub over a stroke to remove it">' +
+          '<button type="button" class="tg-sp-eraser" data-sp-colour="eraser" role="radio" aria-checked="false" aria-label="Eraser" title="Eraser: rub over a stroke to remove it. Tap again for the pen you had; hold it with a finger to rub out with the pen until you let go (E)">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 19.5h11M4.6 14.9l8.8-8.8a2 2 0 0 1 2.8 0l2.7 2.7a2 2 0 0 1 0 2.8l-7.7 7.7a2 2 0 0 1-1.4.6H9.4a2 2 0 0 1-1.4-.6l-3.4-3.4a.7.7 0 0 1 0-1Z M9 10.5l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></button>' +
         '</div>' +
         '<button type="button" class="tg-sp-icon" data-sp="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>' +
@@ -305,7 +336,8 @@
         '<details class="tg-sp-more"><summary class="tg-sp-icon" aria-label="More scratch pad options" title="More">⋯</summary><div class="tg-sp-menu" role="menu">' +
           '<button type="button" role="menuitem" data-sp="side"></button>' +
           '<label class="tg-sp-finger"><input type="checkbox" data-sp="finger"> Fingers write too</label>' +
-          '<button type="button" role="menuitem" data-sp="clear">Clear the board</button>' +
+          '<button type="button" role="menuitem" data-sp="export-all" hidden>Save all pages as images</button>' +
+          '<button type="button" role="menuitem" data-sp="clear">Clear this page</button>' +
           '<p class="tg-sp-about">The scratch pad stays on this device: it is not synced with your notes. Save it as an image to keep or share it.</p>' +
         '</div></details>' +
         '<button type="button" class="tg-sp-close" data-sp="close" aria-label="Close the scratch pad" title="Close the scratch pad">×</button>' +
@@ -314,6 +346,13 @@
         '<div class="tg-sp-items"></div><svg class="tg-sp-ink" xmlns="http://www.w3.org/2000/svg"></svg>' +
         '<p class="tg-sp-empty">Write here with a pen, finger or mouse. Tap <strong>+ Add</strong> for pinned results and pictures, or a block of the paper and <strong>To scratch pad</strong>.</p>' +
       '</div></div></div>' +
+      '<div class="tg-sp-pages" role="group" aria-label="Pages">' +
+        '<button type="button" class="tg-sp-icon" data-sp="prev" aria-label="Previous page" title="Previous page">‹</button>' +
+        '<span class="tg-sp-pageno"></span>' +
+        '<button type="button" class="tg-sp-icon" data-sp="next" aria-label="Next page" title="Next page">›</button>' +
+        '<button type="button" data-sp="add-page" title="Add a blank page after this one">+ Page</button>' +
+        '<button type="button" data-sp="del-page" title="Delete this page (Undo brings it back)">Delete page</button>' +
+      '</div>' +
       '<p class="tg-sp-status" role="status" aria-live="polite"></p>' +
       '<input type="file" accept="image/*" multiple hidden class="tg-sp-file">';
     const scroller = panel.querySelector('.tg-sp-scroll');
@@ -325,6 +364,8 @@
     const fileInput = panel.querySelector('.tg-sp-file');
     const addMenu = panel.querySelector('.tg-sp-add');
     const moreMenu = panel.querySelector('.tg-sp-more');
+    const pageNo = panel.querySelector('.tg-sp-pageno');
+    const delPageBtn = panel.querySelector('[data-sp="del-page"]');
 
     // the handle beside a block of the paper that adds it to the board
     const grab = doc.createElement('button');
@@ -338,9 +379,13 @@
 
     let ids = 0;
     const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + (ids++).toString(36);
-    let board = { v: 1, h: START_H, s: [], i: [] };
+    let board = normalize(null);
     let key = null;
+    let cur = FIRST_PAGE; // the page on screen
+    let curIndex = 0;
     let colour = COLOURS.some(([c]) => c === ls.get(KEYS.colour)) || ls.get(KEYS.colour) === 'eraser' ? ls.get(KEYS.colour) : 'ink';
+    let lastPen = colour === 'eraser' ? 'ink' : colour; // the pen the eraser button switches back to
+    let holdErase = false; // a finger holds the eraser button down: the pen rubs out
     let penSeen = ls.get(KEYS.pen) === '1';
     let fingerWrites = ls.get(KEYS.finger) === '1';
     let history = [];
@@ -362,10 +407,17 @@
 
     function setColour(c) {
       colour = c;
+      if (c !== 'eraser') lastPen = c;
       ls.set(KEYS.colour, c);
       for (const b of panel.querySelectorAll('[data-sp-colour]')) b.setAttribute('aria-checked', String(b.dataset.spColour === c));
-      boardEl.classList.toggle('tg-sp-erasing', c === 'eraser');
+      showErasing();
     }
+    function showErasing() {
+      boardEl.classList.toggle('tg-sp-erasing', colour === 'eraser' || holdErase);
+      panel.querySelector('.tg-sp-eraser').classList.toggle('tg-sp-held', holdErase);
+    }
+    /** The eraser button, or E: the eraser, and again back to the pen you had. */
+    const toggleEraser = () => setColour(colour === 'eraser' ? lastPen : 'eraser');
     setColour(colour);
     function setFinger(on) {
       fingerWrites = on;
@@ -377,15 +429,99 @@
 
     // --- drawing the board ----------------------------------------------------
 
+    // --- pages ----------------------------------------------------------------------
+
+    const pages = () => pageList(board);
+    /** The page on screen; if it went (deleted here or in another tab), the one now in its place. */
+    function page() {
+      const list = pages();
+      let pg = list.find((x) => x.id === cur);
+      if (!pg) pg = list[Math.min(curIndex, list.length - 1)];
+      cur = pg.id;
+      curIndex = list.indexOf(pg);
+      return pg;
+    }
+    /** A test for "on the page on screen", for filtering many rows. */
+    const onPageTest = () => { const id = page().id, list = pages(); return (row) => pageOf(board, row, list) === id; };
+    const pageStrokes = () => board.s.filter(onPageTest());
+    const pageItems = () => board.i.filter(onPageTest());
+    function showPages() {
+      const list = pages(), n = list.length, at = list.indexOf(page()) + 1;
+      pageNo.textContent = 'Page ' + at + ' of ' + n;
+      panel.querySelector('[data-sp="prev"]').disabled = at <= 1;
+      panel.querySelector('[data-sp="next"]').disabled = at >= n;
+      delPageBtn.disabled = n <= 1;
+      panel.querySelector('[data-sp="export-all"]').hidden = n <= 1;
+      disarmDelete();
+    }
+    function goPage(id, quiet) {
+      if (act || editStart) return false;
+      const list = pages();
+      const pg = list.find((x) => x.id === id);
+      if (!pg) return false;
+      cur = pg.id;
+      curIndex = list.indexOf(pg);
+      scroller.scrollTop = 0;
+      draw();
+      if (!quiet) status('');
+      return true;
+    }
+    function stepPage(d) {
+      const list = pages(), i = list.indexOf(page()) + d;
+      if (i >= 0 && i < list.length) goPage(list[i].id);
+    }
+    function addPage() {
+      if (act || editStart) return;
+      const list = pages(), here = list.indexOf(page());
+      const next = list[here + 1];
+      const o = next ? (list[here].o + next.o) / 2 : list[here].o + 1;
+      remember();
+      const pg = { id: newId(), o, h: START_H };
+      board.p = [...board.p, pg];
+      changed();
+      goPage(pg.id, true);
+      status('Page ' + (here + 2) + ' added.');
+    }
+    let deleteArmed = 0;
+    function disarmDelete() {
+      clearTimeout(deleteArmed);
+      deleteArmed = 0;
+      delPageBtn.textContent = 'Delete page';
+      delPageBtn.classList.remove('tg-sp-confirm');
+    }
+    function deletePage() {
+      if (act || editStart) return;
+      const list = pages();
+      if (list.length <= 1) return;
+      const pg = page(), at = list.indexOf(pg) + 1;
+      const hasWork = pageStrokes().length || pageItems().length;
+      // a page with work on it asks once more, on the button itself
+      if (hasWork && !deleteArmed) {
+        delPageBtn.textContent = 'Delete page ' + at + '?';
+        delPageBtn.classList.add('tg-sp-confirm');
+        deleteArmed = setTimeout(disarmDelete, 4000);
+        return;
+      }
+      disarmDelete();
+      remember();
+      { const on = onPageTest(); board.s = board.s.filter((r) => !on(r)); board.i = board.i.filter((r) => !on(r)); }
+      board.p = board.p.filter((x) => x.id !== pg.id);
+      curIndex = Math.max(0, at - 2);
+      changed();
+      draw();
+      statusEl.innerHTML = 'Page ' + at + ' deleted. <button type="button" data-sp="undo-status">Undo</button>';
+    }
+
     function fit() {
       const w = scroller.clientWidth;
+      const h = page().h;
       scale = w > 0 ? w / W : 1;
       boardEl.style.transform = 'scale(' + scale + ')';
-      boardEl.style.height = board.h + 'px';
-      sizer.style.height = board.h * scale + 'px';
-      ink.setAttribute('viewBox', '0 0 ' + W + ' ' + board.h);
+      boardEl.style.height = h + 'px';
+      sizer.style.height = h * scale + 'px';
+      ink.setAttribute('viewBox', '0 0 ' + W + ' ' + h);
       ink.setAttribute('width', W);
-      ink.setAttribute('height', board.h);
+      ink.setAttribute('height', h);
     }
     function strokeEl(s) {
       const p = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -395,7 +531,7 @@
       return p;
     }
     function drawInk() {
-      ink.replaceChildren(...board.s.map(strokeEl));
+      ink.replaceChildren(...pageStrokes().map(strokeEl));
     }
     function itemEl(it) {
       const el = doc.createElement('div');
@@ -414,33 +550,42 @@
       return el;
     }
     function drawItems() {
-      itemsEl.replaceChildren(...board.i.map(itemEl));
+      itemsEl.replaceChildren(...pageItems().map(itemEl));
     }
+    const showEmpty = () => { panel.querySelector('.tg-sp-empty').hidden = !!(pageStrokes().length || pageItems().length) || pages().length > 1; };
     function draw() {
       fit();
       drawInk();
       drawItems();
-      panel.querySelector('.tg-sp-empty').hidden = !!(board.s.length || board.i.length);
+      showEmpty();
+      showPages();
       panel.querySelector('[data-sp="undo"]').disabled = !history.length;
     }
     const heights = () => new Map(Array.from(itemsEl.children).map((el) => [el.dataset.id, el.offsetHeight]));
     function grow() {
-      const need = bounds(board, heights()) + 300;
-      if (need > board.h) { board.h = Math.ceil(need / GROW) * GROW + START_H - GROW; fit(); }
+      const pg = page();
+      const need = bounds({ s: pageStrokes(), i: pageItems() }, heights()) + 300;
+      if (need > pg.h) {
+        const h = Math.ceil(need / GROW) * GROW + START_H - GROW;
+        board.p = board.p.map((x) => (x.id === pg.id ? { ...x, h } : x));
+        if (pg.id === FIRST_PAGE) board.h = Math.max(board.h || 0, h);
+        fit();
+      }
     }
 
     // --- keeping it -------------------------------------------------------------
 
-    const emptyBoard = () => ({ v: 1, h: START_H, s: [], i: [] });
+    const emptyBoard = () => normalize(null);
     const sigS = (x) => x.id || JSON.stringify(x.p); // old boards have no stroke IDs
     const rowKey = (kind, row) => kind === 's' ? sigS(row) : row.id;
-    const snapshot = (b) => ({ ...b, s: b.s.map((x) => ({ ...x, p: x.p.slice() })), i: b.i.map((x) => ({ ...x })) });
+    const snapshot = (b) => { const n = normalize(b); return { ...n, s: n.s.map((x) => ({ ...x, p: x.p.slice() })), i: n.i.map((x) => ({ ...x })), p: n.p.map((x) => ({ ...x })) }; };
+    const KINDS = ['s', 'i', 'p'];
     const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
     // Capture only the objects/fields this action changed. No save or Undo
     // writes a copy of unrelated work from an older view of the board.
     function difference(before, after) {
       const changes = [];
-      for (const kind of ['s', 'i']) {
+      for (const kind of KINDS) {
         const a = new Map(before[kind].map((row) => [rowKey(kind, row), row]));
         const b = new Map(after[kind].map((row) => [rowKey(kind, row), row]));
         for (const id of new Set([...a.keys(), ...b.keys()])) {
@@ -456,7 +601,7 @@
     }
     function applyChanges(b, changes) {
       const out = { ...b };
-      for (const kind of ['s', 'i']) {
+      for (const kind of KINDS) {
         const rows = new Map(b[kind].map((row) => [rowKey(kind, row), row]));
         for (const { kind: k, id, from, to, fields, undo } of changes) {
           if (k !== kind) continue;
@@ -499,8 +644,16 @@
       const last = history.pop();
       if (!last) return;
       const inverse = last.map((c) => ({ ...c, from: c.to, to: c.from, undo: true }));
-      board = applyChanges(board, inverse);
+      board = normalize(applyChanges(board, inverse));
+      // show the page that changed back, if it is not the one on screen
+      const list = pages();
+      const there = inverse.map((c) => {
+        const row = c.to || c.from;
+        return c.kind === 'p' ? (c.to ? row.id : null) : pageOf(board, row, list);
+      }).find((id) => id && list.some((x) => x.id === id));
+      if (there && there !== cur) { cur = there; curIndex = list.findIndex((x) => x.id === there); scroller.scrollTop = 0; }
       draw();
+      status('');
       queueSave(inverse);
     }
     function queueSave(changes) {
@@ -517,7 +670,7 @@
         let result;
         try {
           result = await store.update(k, (stored) => {
-            const theirs = stored && Array.isArray(stored.s) && Array.isArray(stored.i) ? stored : emptyBoard();
+            const theirs = normalize(stored);
             const out = applyChanges(theirs, batch);
             return { ...out, h: Math.max(height, +theirs.h || 0), rev: (+theirs.rev || 0) + 1 };
           });
@@ -531,7 +684,7 @@
         if (key === k) {
           rev = out.rev;
           if (!pending.length && !act && !editStart &&
-              (board.h !== out.h || !equal(board.s, out.s) || !equal(board.i, out.i))) {
+              (board.h !== out.h || !equal(board.s, out.s) || !equal(board.i, out.i) || !equal(board.p, out.p))) {
             board = snapshot(out);
             if (!panel.hidden) draw();
           }
@@ -559,7 +712,7 @@
     function changed(addToHistory = true) {
       grow();
       finishEdit(addToHistory);
-      panel.querySelector('.tg-sp-empty').hidden = !!(board.s.length || board.i.length);
+      showEmpty();
       panel.querySelector('[data-sp="undo"]').disabled = !history.length;
     }
 
@@ -604,14 +757,15 @@
       e.preventDefault();
       boardEl.setPointerCapture(e.pointerId);
       const at = point(e);
-      const erasing = colour === 'eraser' || e.button === 5 || (e.buttons & 32);
+      // the eraser tool, a finger holding the eraser button, or a pen's own eraser end or button
+      const erasing = colour === 'eraser' || holdErase || e.button === 5 || (e.buttons & 32);
       remember();
       if (erasing) {
         act = { id: e.pointerId, type: e.pointerType, erase: true };
         eraseAt(at);
         return;
       }
-      const s = { id: newId(), c: colour, w: PEN_W, p: [at.x, at.y] };
+      const s = { id: newId(), pg: page().id, c: colour, w: PEN_W, p: [at.x, at.y] };
       board.s.push(s);
       const el = strokeEl(s);
       ink.append(el);
@@ -620,7 +774,8 @@
     const avgY = () => { let t = 0; for (const y of touches.values()) t += y; return t / touches.size; };
     function eraseAt(at) {
       const before = board.s.length;
-      board.s = board.s.filter((s) => !nearStroke(s, at.x, at.y, ERASE_R));
+      const here = page().id, list = pages();
+      board.s = board.s.filter((s) => pageOf(board, s, list) !== here || !nearStroke(s, at.x, at.y, ERASE_R));
       if (board.s.length !== before) drawInk();
     }
     boardEl.addEventListener('pointermove', (e) => {
@@ -664,6 +819,7 @@
       if (!was.scroll && e.pointerId !== was.id) return; // the hand lifted; the pen carries on
       if (was.scroll) { if (!touches.size) act = null; else act = { scroll: true, y: avgY(), top: scroller.scrollTop }; return; }
       act = null;
+      if (was.endsHold) { holdErase = false; showErasing(); }
       if (was.item) {
         was.el.classList.remove('tg-sp-moving');
         changed();
@@ -689,7 +845,7 @@
       let y = at;
       for (let moved = true, n = 0; moved && n < 50; n++) {
         moved = false;
-        for (const it of board.i) {
+        for (const it of pageItems()) {
           if (it === self) continue;
           const ih = hs.get(it.id) || 80;
           if (y < it.y + ih + 10 && y + h > it.y - 10) { y = it.y + ih + 14; moved = true; }
@@ -701,6 +857,7 @@
     function addItem(it, at) {
       remember();
       it.id = newId();
+      it.pg = page().id;
       it.x = at ? r1(clamp(at.x - 20, 0, W - 80)) : 20;
       it.y = at ? r1(Math.max(0, at.y - 12)) : 0;
       board.i.push(it);
@@ -840,7 +997,12 @@
 
     panel.addEventListener('click', (e) => {
       const sw = e.target.closest('[data-sp-colour]');
-      if (sw) { setColour(sw.dataset.spColour); return; }
+      if (sw) {
+        if (sw.dataset.spColour !== 'eraser') setColour(sw.dataset.spColour);
+        else if (Date.now() < heldUntil) { /* the eraser was held, not tapped */ }
+        else toggleEraser();
+        return;
+      }
       const x = e.target.closest('.tg-sp-x');
       if (x) {
         const id = x.closest('.tg-sp-item').dataset.id;
@@ -860,25 +1022,58 @@
       const b = e.target.closest('[data-sp]');
       if (!b) return;
       const what = b.dataset.sp;
+      if (what !== 'del-page') disarmDelete();
       if (what === 'close') close();
-      else if (what === 'undo') undo();
+      else if (what === 'undo' || what === 'undo-status') undo();
       else if (what === 'export') exportImage();
+      else if (what === 'export-all') { moreMenu.open = false; exportAll(); }
+      else if (what === 'prev') stepPage(-1);
+      else if (what === 'next') stepPage(1);
+      else if (what === 'add-page') addPage();
+      else if (what === 'del-page') deletePage();
       else if (what === 'share-ready') shareReady();
       else if (what === 'side') { setSide(side() === 'left' ? 'right' : 'left'); moreMenu.open = false; }
       else if (what === 'clear') {
         moreMenu.open = false;
-        if (!board.s.length && !board.i.length) return;
+        if (!pageStrokes().length && !pageItems().length) return;
         remember();
-        board = { v: 1, h: START_H, s: [], i: [] };
+        { const on = onPageTest(); board.s = board.s.filter((r) => !on(r)); board.i = board.i.filter((r) => !on(r)); }
         changed();
         draw();
-        status('Board cleared. Undo brings it back.');
+        status((pages().length > 1 ? 'Page' : 'Board') + ' cleared. Undo brings it back.');
       } else if (what === 'paste') { addMenu.open = false; pasteFromClipboard(); }
       else if (what === 'image') { addMenu.open = false; fileInput.click(); }
     });
+    // Hold the eraser button down with a finger (the other hand) and the pen
+    // rubs out until the finger lets go: a stand-in for the Pencil's
+    // double-tap and squeeze, which Safari keeps from web pages.
+    let heldUntil = 0, holdTimer = 0, holdId = null;
+    const eraserBtn = panel.querySelector('.tg-sp-eraser');
+    eraserBtn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || colour === 'eraser') return;
+      holdId = e.pointerId;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => { holdErase = true; showErasing(); }, 280);
+    });
+    const letGo = (e) => {
+      if (e.pointerId !== holdId) return;
+      holdId = null;
+      clearTimeout(holdTimer);
+      if (!holdErase) return;
+      heldUntil = Date.now() + 600; // the click that may follow the hold is no tap
+      // iPadOS may cancel the finger when the Pencil lands: rubbing out
+      // then lasts until the Pencil lifts
+      if (e.type === 'pointercancel' && act && act.erase) { act.endsHold = true; return; }
+      holdErase = false;
+      showErasing();
+    };
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) eraserBtn.addEventListener(t, letGo);
+    eraserBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
     panel.addEventListener('change', (e) => { if (e.target.matches('[data-sp="finger"]')) setFinger(e.target.checked); });
     panel.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); undo(); }
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'e' || e.key === 'E') && !e.target.closest('input, textarea, summary, details')) { e.preventDefault(); toggleEraser(); }
       else if (e.key === 'Escape' && (addMenu.open || moreMenu.open)) { addMenu.open = moreMenu.open = false; }
     });
     doc.addEventListener('pointerdown', (e) => {
@@ -977,7 +1172,7 @@
     async function render() {
       if (doc.fonts && doc.fonts.ready) { try { await doc.fonts.ready; } catch (e) { /* draw anyway */ } }
       const hs = heights();
-      const h = Math.ceil(Math.min(board.h, Math.max(200, bounds(board, hs) + 24)));
+      const h = Math.ceil(Math.min(page().h, Math.max(200, bounds({ s: pageStrokes(), i: pageItems() }, hs) + 24)));
       const px = 2;
       const c = doc.createElement('canvas');
       c.width = W * px;
@@ -1009,14 +1204,17 @@
         try { c.toBlob((b) => res(b), 'image/png'); } catch (e) { res(null); }
       });
     }
-    function fileName() {
+    /** scratch-<paper>.png, or scratch-<paper>-p2.png when the board has more than one page. */
+    function fileName(n) {
       const t = (o.paper() && (o.paper().title || o.paper().key)) || 'paper';
-      return 'scratch-' + String(t).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + '.png';
+      const list = pages();
+      const at = n || list.indexOf(page()) + 1;
+      return 'scratch-' + String(t).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + (list.length > 1 ? '-p' + at : '') + '.png';
     }
-    const canShareFiles = (file) => {
+    const canShareFiles = (files) => {
       const nav = win.navigator;
       const coarse = win.matchMedia && win.matchMedia('(pointer: coarse)').matches;
-      try { return coarse && nav.share && nav.canShare && nav.canShare({ files: [file] }); } catch (e) { return false; }
+      try { return coarse && nav.share && nav.canShare && nav.canShare({ files }); } catch (e) { return false; }
     };
     function download(blob, name) {
       const url = URL.createObjectURL(blob);
@@ -1028,18 +1226,23 @@
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
     async function deliver(file) {
-      if (canShareFiles(file)) {
-        try { await win.navigator.share({ files: [file], title: file.name }); status(''); return; } catch (e) {
+      const files = [].concat(file);
+      if (canShareFiles(files)) {
+        try { await win.navigator.share({ files, title: files[0].name }); status(''); return; } catch (e) {
           if (e && e.name === 'AbortError') { status(''); return; }
           if (e && e.name === 'NotAllowedError') {
-            ready = file;
-            statusEl.innerHTML = 'The picture is ready. <button type="button" data-sp="share-ready">Share image</button>';
+            ready = files;
+            statusEl.innerHTML = (files.length > 1 ? 'The pictures are ready.' : 'The picture is ready.') +
+              ' <button type="button" data-sp="share-ready">' + (files.length > 1 ? 'Share images' : 'Share image') + '</button>';
             return;
           }
         }
       }
-      download(file, file.name);
-      status('Saved ' + file.name + '.');
+      for (const [n, f] of files.entries()) {
+        if (n) await new Promise((r) => setTimeout(r, 250)); // browsers let one download through at a time
+        download(f, f.name);
+      }
+      status(files.length > 1 ? 'Saved ' + files.length + ' pictures, ' + files[0].name + ' to ' + files[files.length - 1].name + '.' : 'Saved ' + files[0].name + '.');
     }
     function shareReady() { const f = ready; ready = null; if (f) deliver(f); }
     let exporting = false;
@@ -1052,6 +1255,28 @@
         if (!blob) { status('The board could not be drawn as a picture.'); return; }
         await deliver(new win.File([blob], fileName(), { type: 'image/png' }));
       } finally { exporting = false; }
+    }
+    /** Every page as its own PNG, drawn one after another on screen, then back to the page you were on. */
+    async function exportAll() {
+      if (exporting || act || editStart) return;
+      exporting = true;
+      const back = cur, top = scroller.scrollTop;
+      const files = [];
+      try {
+        const list = pages();
+        for (const [n, pg] of list.entries()) {
+          status('Drawing page ' + (n + 1) + ' of ' + list.length + '…');
+          goPage(pg.id, true);
+          const blob = await render();
+          if (!blob) { status('Page ' + (n + 1) + ' could not be drawn as a picture.'); return; }
+          files.push(new win.File([blob], fileName(n + 1), { type: 'image/png' }));
+        }
+      } finally {
+        goPage(back, true);
+        scroller.scrollTop = top;
+        exporting = false;
+      }
+      if (files.length) await deliver(files);
     }
 
     // --- open and close --------------------------------------------------------------
@@ -1070,6 +1295,8 @@
         key = k;
         rev = null;
         history = [];
+        cur = FIRST_PAGE;
+        curIndex = 0;
         board = emptyBoard();
         draw();
       }
@@ -1122,8 +1349,12 @@
       isOpen: () => !panel.hidden,
       board: () => board,
       exportBlob: render,
+      pages: () => pages().map((x) => x.id),
+      page: () => page().id,
+      key: () => key,
+      goPage,
     };
   }
 
-  return { attach, pathOf, nearStroke, cleanHtml, bounds, W };
+  return { attach, pathOf, nearStroke, cleanHtml, bounds, normalize, pageRows, W };
 });

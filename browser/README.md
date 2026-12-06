@@ -28,8 +28,8 @@ beside its editor. The extension works with Firefox, Chrome and Edge.
 
 In the bundled reader, select a passage and choose **Add note**, or open
 **… → Study → All my notes** to find an existing note and jump back to its
-passage. For working out a proof by hand, open **Scratch pad**, add a pin
-and save the board as a PNG. To make a deck, choose **… → Present & export →
+passage. For working out a proof by hand, open **Scratch pad**, add a pin,
+add pages with **+ Page** as you go, and save each page as a PNG. To make a deck, choose **… → Present & export →
 Slides…**, or start from an existing pin set. These tools are for the reader;
 the [Overleaf panel](#what-the-extension-adds) is a separate live preview.
 If you do not see a newer tool in your installed version, try the

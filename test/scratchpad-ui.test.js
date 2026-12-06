@@ -326,3 +326,146 @@ test('an existing card move from one tab is not undone by writing ink in the oth
     assert.equal(await top(d),moved,'writing ink in another tab should not revert the persisted position');
   } finally { await browser.close(); }
 });
+
+test('normalize and pageRows: old one-page boards and rows whose page has gone', () => {
+  const old = S.normalize({ v: 1, h: 2200, s: [{ p: [0, 0] }], i: [{ id: 'a', y: 0 }] });
+  assert.deepEqual(old.p, [{ id: 'p0', o: 0, h: 2200 }]);
+  assert.equal(S.pageRows(old, 'p0').s.length, 1);
+  const b = S.normalize({ s: [{ pg: 'x', p: [0, 0] }, { pg: 'gone', p: [1, 1] }, { p: [2, 2] }], i: [], p: [{ id: 'x', o: 1, h: 1400 }, { id: 'p0', o: 0, h: 1400 }] });
+  assert.equal(S.pageRows(b, 'x').s.length, 1);
+  assert.equal(S.pageRows(b, 'p0').s.length, 2, 'a stroke on a deleted page shows on the first page');
+});
+
+test('pages: add, go between, delete with confirm and undo, old board kept, each page its own PNG; pen eraser button and eraser toggling', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    // a board saved before pages existed: no page list, no page on its strokes
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    await page.evaluate(() => new Promise((res) => {
+      const key = window.TeXglassViewer.scratch().key();
+      const req = indexedDB.open('texglass-scratch', 1);
+      req.onsuccess = () => {
+        const tx = req.result.transaction('boards', 'readwrite');
+        tx.objectStore('boards').put({ v: 1, h: 1400, rev: 3, s: [{ c: 'green', w: 2.4, p: [40, 500, 200, 520] }], i: [] }, key);
+        tx.oncomplete = () => { req.result.close(); res(); };
+      };
+    }));
+    await page.click('#scratch');
+    await page.click('#scratch');
+    await page.waitForFunction(() => document.querySelectorAll('.tg-sp-ink path.tg-sp-c-green').length === 1);
+    const pad = () => page.evaluate(() => { const s = window.TeXglassViewer.scratch(); return { pages: s.pages(), page: s.page(), s: s.board().s.length, p: s.board().p.length }; });
+    const pageNo = panel.locator('.tg-sp-pageno');
+    assert.equal(await pageNo.textContent(), 'Page 1 of 1');
+    assert.ok(await panel.getByRole('button', { name: 'Delete page' }).isDisabled(), 'the only page cannot be deleted');
+
+    const board = panel.locator('.tg-sp-board');
+    async function scribble(y, opts = {}) {
+      const b = await board.boundingBox();
+      await page.mouse.move(b.x + 60, b.y + y);
+      await page.mouse.down(opts);
+      await page.mouse.move(b.x + 160, b.y + y + 10, { steps: 6 });
+      await page.mouse.up(opts);
+    }
+    await scribble(200);
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2, 'the old board\'s stroke and a new one');
+
+    // a second page, after this one: empty, and the first keeps its stroke
+    await panel.getByRole('button', { name: '+ Page' }).click();
+    assert.equal(await pageNo.textContent(), 'Page 2 of 2');
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 0);
+    await scribble(150);
+    await scribble(260);
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2);
+    await panel.getByRole('button', { name: 'Previous page' }).click();
+    assert.equal(await pageNo.textContent(), 'Page 1 of 2');
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2);
+    // the eraser rubs out only this page's strokes
+    await panel.getByRole('radio', { name: 'Eraser' }).click();
+    await scribble(200);
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 1);
+    assert.equal((await pad()).s, 3, 'page 2 untouched');
+    // tapping the eraser again: back to the pen you had
+    await panel.getByRole('radio', { name: 'Eraser' }).click();
+    assert.equal(await panel.getByRole('radio', { name: 'Black pen' }).getAttribute('aria-checked'), 'true');
+    await panel.getByRole('radio', { name: 'Blue pen' }).click();
+    await page.keyboard.press('e');
+    assert.equal(await panel.getByRole('radio', { name: 'Eraser' }).getAttribute('aria-checked'), 'true', 'E: the eraser');
+    await page.keyboard.press('e');
+    assert.equal(await panel.getByRole('radio', { name: 'Blue pen' }).getAttribute('aria-checked'), 'true', 'E again: the blue pen');
+    await panel.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2, 'undo brings the rubbed-out stroke back');
+
+    // a pen's eraser end (button 5, buttons 32) rubs out without choosing the eraser
+    await page.evaluate(() => {
+      // CDP cannot press a pen's eraser button: dispatch it as the browser would
+      const el = document.querySelector('.tg-sp-board'), r = el.getBoundingClientRect();
+      el.setPointerCapture = () => {}; // no real pointer to capture
+      const ev = (type, y, buttons) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 41, pointerType: 'pen', isPrimary: true, button: type === 'pointermove' ? -1 : 5, buttons, clientX: r.left + 110, clientY: r.top + y }));
+      ev('pointerdown', 180, 32);
+      for (let y = 184; y <= 240; y += 4) ev('pointermove', y, 32);
+      ev('pointerup', 240, 0);
+    });
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 1, 'the eraser end rubbed out the stroke');
+    assert.equal(await panel.getByRole('radio', { name: 'Blue pen' }).getAttribute('aria-checked'), 'true', 'and the pen is still blue');
+    await panel.getByRole('button', { name: 'Undo' }).click();
+
+    // holding the eraser button down (a finger) makes the pen rub out until it lets go
+    await page.evaluate(async () => {
+      const btn = document.querySelector('.tg-sp-eraser');
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, pointerType: 'touch', isPrimary: true, buttons: 1 }));
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    assert.ok(await board.evaluate((e) => e.classList.contains('tg-sp-erasing')));
+    await scribble(200);
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 1, 'held: the pen rubbed out');
+    await page.evaluate(() => document.querySelector('.tg-sp-eraser').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9, pointerType: 'touch', isPrimary: true })));
+    await page.evaluate(() => document.querySelector('.tg-sp-eraser').click()); // the click a lift can make is no tap
+    assert.equal(await panel.getByRole('radio', { name: 'Blue pen' }).getAttribute('aria-checked'), 'true', 'let go: the blue pen again');
+    await scribble(320);
+    assert.equal(await board.locator('.tg-sp-ink path.tg-sp-c-blue').count(), 1, 'and it writes');
+
+    // each page as its own picture
+    await panel.locator('.tg-sp-more summary').click();
+    const downloads = [];
+    page.on('download', (d) => downloads.push(d.suggestedFilename()));
+    await panel.getByRole('menuitem', { name: 'Save all pages as images' }).click();
+    await page.waitForFunction(() => /Saved 2 pictures/.test(document.querySelector('.tg-sp-status').textContent));
+    await page.waitForTimeout(300);
+    assert.equal(downloads.length, 2);
+    assert.match(downloads.sort()[0], /^scratch-.+-p1\.png$/);
+    assert.match(downloads[1], /^scratch-.+-p2\.png$/);
+    assert.equal(await pageNo.textContent(), 'Page 1 of 2', 'back on the page you were on');
+
+    // deleting a page with work on it asks once more on the button, then Undo brings it back
+    await panel.getByRole('button', { name: 'Next page' }).click();
+    await panel.getByRole('button', { name: 'Delete page' }).click();
+    assert.equal(await pageNo.textContent(), 'Page 2 of 2', 'not yet');
+    await panel.getByRole('button', { name: 'Delete page 2?' }).click();
+    assert.equal(await pageNo.textContent(), 'Page 1 of 1');
+    assert.equal((await pad()).s, 2, 'its strokes went with it');
+    await panel.locator('.tg-sp-status').getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await pageNo.textContent(), 'Page 2 of 2', 'undo: the page is back, on screen');
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2);
+
+    // kept after a reload, in order
+    await page.waitForTimeout(500);
+    await page.reload();
+    await page.setInputFiles('#file-input', { name: 'scratch-paper.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForSelector('#preview .theorem');
+    await page.click('#scratch');
+    await page.waitForFunction(() => document.querySelector('.tg-sp-pageno').textContent === 'Page 1 of 2');
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2, 'page 1: the old board\'s stroke and the blue one');
+    await panel.getByRole('button', { name: 'Next page' }).click();
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

@@ -3925,6 +3925,12 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 .tg-sp-img img { display: block; width: 100%; height: auto; border-radius: 0 0 8px 8px; pointer-events: none; }
 .tg-sp-resize { position: absolute; right: -6px; bottom: -6px; width: 16px; height: 16px; border-radius: 50%; background: var(--paper); border: 2px solid var(--accent); cursor: nwse-resize; touch-action: none; opacity: .7; }
 @media (pointer: coarse) { .tg-sp-resize { width: 22px; height: 22px; right: -9px; bottom: -9px; } .tg-sp-bar { padding-top: 6px; padding-bottom: 6px; } }
+.tg-sp-eraser { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.tg-sp .tg-sp-eraser.tg-sp-held { border: 2px solid var(--accent); background: var(--accent); color: var(--paper); }
+.tg-sp-pages { display: flex; align-items: center; gap: 5px; padding: 5px 8px; border-top: 1px solid var(--rule); background: var(--paper); }
+.tg-sp-pageno { min-width: 6.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
+.tg-sp-pages [data-sp="add-page"] { margin-left: auto; }
+.tg-sp .tg-sp-confirm { border-color: #c8332b; color: #c8332b; font-weight: 600; }
 .tg-sp-status { margin: 0; padding: 0 10px; font-size: 12.5px; color: var(--muted); }
 .tg-sp-status:not(:empty) { padding: 5px 10px; border-top: 1px solid var(--rule); }
 .tg-sp-status button { margin-left: 6px; }

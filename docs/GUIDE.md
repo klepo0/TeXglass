@@ -1031,8 +1031,20 @@ out the details of a theorem by hand. It is made for an iPad with an Apple
 Pencil and works with any pen, a finger or a mouse.
 
 - **Write** with the pen in black, blue, red or green; the **eraser** rubs out
-  a stroke when you go over it (a pen's eraser end does too). **Undo** (or
-  <kbd>Ctrl+Z</kbd> on the board) takes back the last stroke, move or removal.
+  a stroke when you go over it. **Undo** (or <kbd>Ctrl+Z</kbd> on the board)
+  takes back the last stroke, move, removal, or added or deleted page.
+- **Switching to the eraser quickly.** Tap the eraser again to go back to the
+  pen you had, so one tap switches each way. Hold the eraser button down with
+  a finger of your other hand and the pen rubs out until you let go. On a
+  keyboard, <kbd>E</kbd> switches between the eraser and the pen. A pen with an
+  eraser end or an eraser button (Surface Pen, Wacom and similar) rubs out with
+  it by itself. Safari does not pass the Apple Pencil's double-tap or squeeze
+  on to web pages, so those still do what iPadOS does with them elsewhere and
+  do not switch the scratch pad's eraser.
+- **Pages.** **+ Page** at the bottom of the scratch pad adds a blank page after
+  the one you are on, and **‹** and **›** go between pages. **Delete page**
+  removes the page on screen; if something is written on it, the button asks
+  **Delete page 2?** first, and **Undo** brings the page back.
 - **Palm rejection.** Once a pen has written on the board, fingers only scroll
   it and move cards, so a resting hand leaves no marks. **⋯ → Fingers write
   too** lets a finger write again. Without a pen, one finger writes and two
@@ -1050,13 +1062,15 @@ Pencil and works with any pen, a finger or a mouse.
   photo or a file.
 - **Left or right.** **⋯ → Move to the left** (or right) docks it on the other
   side; drag its edge to make it wider. The board grows downwards as you fill it.
-- **Save image** draws the board as a PNG picture, cards and maths included:
-  on an iPad or phone it opens the share sheet (Save Image, Files, AirDrop,
-  Notes…), on a computer it downloads `scratch-<paper>.png`.
+- **Save image** draws the page on screen as a PNG picture, cards and maths
+  included: on an iPad or phone it opens the share sheet (Save Image, Files,
+  AirDrop, Notes…), on a computer it downloads `scratch-<paper>.png`
+  (`scratch-<paper>-p2.png` for page 2 when there are several). **⋯ → Save all
+  pages as images** saves every page, one picture each.
 - **Stays on this device.** Each paper has its own board, kept in this
   browser and never synced with your notes or sent anywhere; save it as an
-  image to keep or share it. **⋯ → Clear the board** empties it (Undo brings it
-  back). The scratch pad and the slide builder take turns beside the paper.
+  image to keep or share it. **⋯ → Clear this page** empties the page on screen
+  (Undo brings it back). The scratch pad and the slide builder take turns beside the paper.
 
 ## Looks: themes, handwritten notes, zoom
 
@@ -1626,8 +1640,10 @@ that opens the paper in TeXglass, at the section you are reading, or with the
 view you have on (**Read pinned items**, **What does this use?**).
 
 **Scratch pad with a pen.** On an iPad, **Scratch pad** in the toolbar opens a
-board beside the paper to write on with an Apple Pencil, with pinned results and
-pictures on it, while your palm rests on the screen (see [Scratch
+board beside the paper to write on with an Apple Pencil, over as many pages as
+you need, with pinned results and pictures on it, while your palm rests on the
+screen. Tap the eraser again to get your pen back, or hold it with a finger
+while the Pencil rubs out (see [Scratch
 pad](#scratch-pad-work-it-out-beside-the-paper)). On a phone it opens from the
 **…** menu as a sheet over the lower part of the screen.
 
