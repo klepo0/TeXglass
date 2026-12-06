@@ -131,14 +131,19 @@ test('browse a private repository and open an included chapter from a pinned com
     assert.equal(publicRaw, 0);
     assert.deepEqual(files.map(([path]) => path).sort(), ['drafts/chapter 1.tex', 'drafts/figure.png', 'drafts/paper.bbl', 'drafts/paper.tex']);
     assert.ok(files.every(([, commit, accept]) => commit === 'review-commit' && accept === 'application/vnd.github.raw+json'));
-    // nothing that keeps or passes on the paper: no share link, no bookmark, no offline copy
-    for (const id of ['share', 'bookmark', 'save-offline']) {
+    // nothing passes the paper on: no share link (askAI is hidden too)
+    assert.equal(await page.locator('#share').isDisabled(), true, 'share is off for a private paper');
+    assert.match(await page.locator('#share').getAttribute('title'), /private repository/);
+    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-private-paper')), true);
+    // but it can be bookmarked and saved on this device, and says its bookmark stays here
+    for (const id of ['bookmark', 'save-offline']) {
       const b = page.locator('#' + id);
       if (await b.count()) {
-        assert.equal(await b.isDisabled(), true, id + ' is off for a private paper');
-        assert.match(await b.getAttribute('title'), /private repository/);
+        assert.equal(await b.isDisabled(), false, id + ' works for a private paper');
+        assert.match(await b.getAttribute('title'), /private paper/);
       }
     }
+    assert.match(await page.locator('#bookmark').getAttribute('title'), /kept on this device only/);
     // while connected, a link typed in Open goes through the token too
     const fetched = files.length;
     await page.click('#open');
@@ -147,10 +152,39 @@ test('browse a private repository and open an included chapter from a pinned com
     await page.locator('#status').getByText('Opened drafts/paper.tex from ada/private-notes').waitFor();
     await page.locator('#preview').getByText('A private paragraph.').waitFor();
     assert.ok(files.length > fetched, 'the link was read through the token');
-    assert.equal(await page.locator('#bookmark').isDisabled(), true);
     assert.equal(publicRaw, 0);
     const persisted = await page.evaluate(() => JSON.stringify(localStorage));
     for (const secret of [token, 'private-notes', 'A private paragraph.']) assert.ok(!persisted.includes(secret));
+    // A stable tab reads the old bookmark key and offline database directly.
+    // Save through the current UI, then inspect exactly what that older tab sees.
+    await page.evaluate(() => document.querySelector('#bookmark').click());
+    await page.evaluate(() => document.querySelector('#save-offline').click());
+    await page.waitForFunction(() => document.querySelector('#save-offline').getAttribute('aria-pressed') === 'true');
+    const copies = await page.evaluate(async () => {
+      const lib = window.TeXglassLibrary;
+      return {
+        publicList: localStorage.getItem('texglass:library'),
+        privateList: localStorage.getItem('texglass:library:private'),
+        publicPapers: await (await lib.open()).all(),
+        privatePapers: await (await lib.openPrivate()).all(),
+      };
+    });
+    assert.doesNotMatch(JSON.stringify([copies.publicList, copies.publicPapers]), /ada\/private-notes|A private paragraph/);
+    assert.match(copies.privateList, /ada\/private-notes/);
+    assert.match(JSON.stringify(copies.privatePapers), /A private paragraph/);
+    await page.evaluate(() => {
+      const text = [...document.querySelectorAll('#preview p')].find((el) => el.textContent.includes('A private paragraph.'));
+      const r = document.createRange();
+      r.selectNodeContents(text);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      text.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    await page.locator('.tg-hlbar .tg-swatch[data-color="green"]').click();
+    const storedNotes = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /^texglass:(private-)?notes:/.test(k))));
+    assert.equal(Object.keys(storedNotes).filter((key) => key.startsWith('texglass:notes:private:')).length, 0);
+    assert.match(JSON.stringify(storedNotes), /texglass:private-notes:private:.*A private paragraph/);
+
     await page.click('#open');
     await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
     await page.getByRole('button', { name: 'Disconnect' }).click();

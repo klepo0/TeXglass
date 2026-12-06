@@ -950,6 +950,50 @@ Overleaf panel).
     **Syncing with GitHub… automatic**, and the dialog shows *Syncing automatically ·
     last synced …*, a **Sync now** link (only to pull in another device's
     change at once) and **Sign out**.
+- **End-to-end encryption** (optional): with it on, the gist holds only
+  scrambled data, so neither GitHub nor anyone who gets your token can read
+  your notes, bookmarks or slide decks. You choose a passphrase (at least 8
+  characters) and type it **once on each device**; each device then keeps a
+  key made from it (the browser's key store, or VS Code's secret storage),
+  never the passphrase itself.
+  - Turn it on: web viewer and browser extension, **Sync notes with GitHub…**
+    → **Encrypt with a passphrase…**; VS Code, **TeXglass: Encrypt Synced
+    Highlights and Notes…** (also in the status bar item's menu). GitHub keeps
+    every earlier version of a gist, so your notes move to a new private gist.
+    The old one stays for now, marked as moved, so that nothing a device with
+    an older TeXglass still writes there is lost.
+  - Your other devices say *your synced notes are encrypted* and ask for the
+    passphrase in the same dialog (VS Code: a notice with **Enter
+    Passphrase…**). Until then they keep their notes and send nothing.
+  - **If you lose the passphrase, the copy on GitHub cannot be recovered.**
+    The notes on each device stay; **Lost the passphrase? Start again**
+    encrypts them under a new passphrase and throws the old copy away.
+  - **Turn encryption off** puts the notes back in plain text, and your other
+    devices follow. Papers from private repositories stay on the device that
+    turned it off, and in the gist only in encrypted archives. An archive comes back when
+    you encrypt again with its original passphrase. Changing passphrases
+    does not overwrite older archives.
+  - **Old plain copies**: an older TeXglass does not see the encrypted gist,
+    so it goes on writing to the old gist, or makes a plain one of its own.
+    Up-to-date devices take those notes in on each sync, and the dialog (VS
+    Code: the same command) says how many plain copies there are, with
+    **Delete the old plain copies…**. Use it once TeXglass is updated on
+    every device: until then GitHub keeps your notes readable in those gists
+    and their history. Notes written to them during cleanup are taken in
+    first; a copy that keeps changing is kept, and TeXglass says so. A gist
+    that also holds files of your own is kept with only TeXglass's files
+    taken out: its history on GitHub still shows your old notes. The sync
+    dialog (VS Code: the same command) keeps listing it, with a link, on
+    every device until you delete that gist on GitHub.
+  - Once you connect GitHub notes sync on a device, updated versions stop
+    writing notes to browser sync or VS Code Settings Sync on that device,
+    even before the device knows whether the gist is encrypted. Existing
+    browser sync notes are taken in and removed after encrypted sync
+    connects. A copy VS Code Settings Sync made before stays in your Settings
+    Sync data until you reset it there. Update all devices before relying
+    on encryption.
+  - Papers from [private GitHub repositories](#web-viewer) sync only
+    while encryption is on.
 - **Without GitHub**: the browser extension also syncs with your browser's own
   sync, and VS Code with Settings Sync.
 - Changes on two devices are merged note by note: the later edit wins, and a
@@ -1141,17 +1185,16 @@ install; after the first visit it opens and renders offline.
     the project directly from GitHub and keeps the token and private source
     in the current tab. Tick **Remember on this device** before connecting to
     keep the token in this browser's storage instead, so it reconnects after
-    a reload: it stays until GitHub stops accepting it, you disconnect, or
-    6 months have passed, and then TeXglass asks for a new one (the dialog
-    shows the date, and an open tab stops using it on that date too). The
-    token is encrypted in the browser's storage, but anyone with access to
-    that browser profile, or a malicious script on the TeXglass site, could
-    still get at it, so tick it only on your own device and keep the token
-    read-only. Clearing the site's data forgets it. Private papers keep the reading tools (contents,
-    notation, map, pins for the tab), but nothing about them is stored or
-    passed on: no automatic restore, no Share link, no Bookmark or Save
-    offline, and no highlights, notes or askAI, which belong to the notes
-    that sync;
+    a reload. It stays until GitHub stops accepting it, you disconnect, or
+    six months pass, even in an open tab. The token is encrypted in the
+    browser's storage, but someone with access to that profile or a malicious
+    script on the site could still get it. Use this only on your own device
+    with a read-only token. Clearing the site's data forgets it.
+    Private papers keep the reading tools: highlight, take notes, pin,
+    **Bookmark** and **Save offline**. Notes and bookmarks stay on the device
+    unless your GitHub sync is [encrypted](#your-own-highlights-and-notes).
+    The source and figures never sync. There's no automatic restore, Share
+    link, or askAI for private papers;
   - or pick from this computer: **a .tex file**, **its folder**, or **a .zip
     or .tar.gz** of it (also `.tar`, `.tgz`, or a single gzipped `.tex`, such
     as arXiv's source download or Overleaf's *Download as source*). An archive
@@ -1429,6 +1472,7 @@ All in the Command Palette under **TeXglass:**.
 | Import Highlights and Notes… | Add them from a file. |
 | Sync Highlights and Notes with GitHub | Private gist sync. |
 | Stop Syncing Highlights and Notes with GitHub | End it. |
+| Encrypt Synced Highlights and Notes… | Turn [end-to-end encryption](#your-own-highlights-and-notes) on or off, or enter the passphrase on this machine. |
 | Clear Notes in This Paper… | Clear your highlights, notes, pins and progress in this paper, everywhere it syncs (asks first). |
 | Clear All TeXglass Notes… | The same for every paper. |
 | Find in Preview | <kbd>Ctrl+F</kbd>. |
@@ -1673,7 +1717,7 @@ text still works as usual.
 - Your files and the papers you open never leave your browser or editor.
   Citation previews ask DataCite and Crossref about a citation only when you
   hover it; switch **Look up cited papers online** off in
-  [Settings](#settings-switching-features-on-or-off) to stop that. Notes sync goes only to your own GitHub gist. **Compare
+  [Settings](#settings-switching-features-on-or-off) to stop that. Notes sync goes only to your own GitHub gist, and can be [end-to-end encrypted](#your-own-highlights-and-notes) so that GitHub sees only scrambled data. **Compare
   versions** asks DataCite for the list of a paper's arXiv versions when you
   open its dialog.
 - The public website counts visits with [GoatCounter](https://www.goatcounter.com),

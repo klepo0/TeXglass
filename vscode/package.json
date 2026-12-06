@@ -162,6 +162,11 @@
         "category": "TeXglass"
       },
       {
+        "command": "texglass.notesEncryption",
+        "title": "Encrypt Synced Highlights and Notes…",
+        "category": "TeXglass"
+      },
+      {
         "command": "texglass.clearPaperNotes",
         "title": "Clear Notes in This Paper…",
         "category": "TeXglass"

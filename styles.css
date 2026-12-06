@@ -296,6 +296,13 @@ body {
 #notes-sync-dialog .notes-sync-state.failed::before { content: "!"; color: #c0392b; }
 #notes-sync-dialog .arxiv-actions .link-button { border: 0; background: none; padding: 5px 4px; color: var(--accent); text-decoration: underline; font-size: 13px; }
 #notes-sync-dialog .arxiv-actions #notes-sync-signout { margin-right: auto; }
+#notes-sync-dialog .notes-sync-lock { margin: 8px 0 4px; padding-top: 8px; border-top: 1px solid var(--rule); }
+#notes-sync-dialog .notes-sync-lock[hidden], #notes-sync-dialog .notes-sync-pass-box[hidden] { display: none; }
+#notes-sync-dialog .notes-sync-lock.on .local-note::before { content: "\1F512\FE0E  "; }
+#notes-sync-dialog .notes-sync-pass-box { display: flex; flex-direction: column; gap: 4px; margin: 0 0 6px; }
+#notes-sync-dialog .notes-sync-lock-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+#notes-sync-dialog .notes-sync-lock-actions .link-button { border: 0; background: none; padding: 3px 0; color: var(--accent); text-decoration: underline; font-size: 13px; }
+#notes-sync-dialog .notes-sync-lock-actions .link-button[hidden] { display: none; }
 
 /* Import from arXiv */
 .arxiv-dialog {
@@ -3933,3 +3940,5 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
   .tg-sp .tg-sp-icon { width: 30px; }
   .tg-sp-tools { padding-right: 2px; }
 }
+/* papers from private repositories: no askAI (nothing of them leaves the device but by encrypted sync) */
+[data-private-paper] .tg-hlbar-ask { display: none; }

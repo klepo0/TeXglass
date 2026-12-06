@@ -213,13 +213,13 @@
    * The saved papers on this device. Resolves to null where IndexedDB is not
    * available (private windows in some browsers, the Node tests).
    */
-  function open(idb) {
+  function open(idb, name = DB) {
     const factory = idb || (typeof indexedDB !== 'undefined' ? indexedDB : null);
     if (!factory) return Promise.resolve(null);
     return new Promise((resolve) => {
       let req;
       try {
-        req = factory.open(DB, 1);
+        req = factory.open(name, 1);
       } catch (e) {
         resolve(null);
         return;
@@ -257,5 +257,5 @@
     };
   }
 
-  return { LIST_KEY, emptyList, cleanTags, addEntry, removeEntry, has, setTags, entries, allTags, hasTag, migrate, plainTitle, sizeOf, formatSize, open };
+  return { LIST_KEY, emptyList, cleanTags, addEntry, removeEntry, has, setTags, entries, allTags, hasTag, migrate, plainTitle, sizeOf, formatSize, open, openPrivate: (idb) => open(idb, DB + '-private') };
 });
