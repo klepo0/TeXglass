@@ -2284,8 +2284,9 @@
     try {
       const got = (await extApi.storage.sync.get(item))[item];
       const merged = NotesSync.merge(record, got ? Object.assign({}, got, { paper: key }) : null);
-      const slim = { notes: merged.notes, deleted: merged.deleted, progress: merged.progress, map: merged.map };
-      if (!got || !NotesSync.equal(merged, Object.assign(NotesSync.empty(key), got))) {
+      // scratch pad boards kept as notes are too big for it (8 KB an item): they go by the gist only
+      const slim = { notes: merged.notes.filter((a) => !a.board), deleted: merged.deleted, progress: merged.progress, map: merged.map };
+      if (!got || !NotesSync.equal(slim, Object.assign(NotesSync.empty(key), got))) {
         if (useBrowserCloud() && JSON.stringify(slim).length + item.length < EXT_ITEM_MAX) await extApi.storage.sync.set({ [item]: slim });
       }
       return merged;
@@ -4620,7 +4621,28 @@
     },
     // the paper moved over: the text-width grips follow it
     onLayout: () => { if (textWidth) requestAnimationFrame(() => textWidth.place()); },
+    // "Save as a note": the board in the margin, beside where the reader is
+    saveNote: (board, id) => {
+      if (!margin?.putBoard || !paper) return { error: 'This paper cannot keep notes, so the board was not saved as one.' };
+      if (!studyOn()) return { error: 'Highlights and notes are off. Turn them on in Settings to keep the board as a note.' };
+      if (!margin.canAddAt()) return { error: 'Finish the note you are writing first, then save the board again.' };
+      const got = margin.putBoard(board, { id: id && margin.has(id) ? id : null, el: readingBlock() });
+      return got ? { id: got } : { error: 'There is no text on screen to put the note beside. Scroll the paper and try again.' };
+    },
   }) : null;
+  /** The first block of the paper at the top of the view: where a note "beside where you are reading" goes. */
+  function readingBlock() {
+    const view = previewPane.getBoundingClientRect();
+    const top = view.top + 24;
+    let cut = null; // a block running over the top of the view, if none starts in it
+    for (const el of preview.querySelectorAll('p, li, .theorem, .proof, .math-display, h1, h2, h3, h4, blockquote, .abstract, figure')) {
+      const r = el.getBoundingClientRect();
+      if (!r.height || r.bottom <= top || !el.textContent.trim()) continue;
+      if (r.top >= top - 8) return r.top < view.bottom ? el : cut || el;
+      if (!cut || cut.contains(el)) cut = el;
+    }
+    return cut;
+  }
   if (scratch) $('scratch').addEventListener('click', () => scratch.toggle());
   else if ($('scratch')) $('scratch').hidden = true;
 

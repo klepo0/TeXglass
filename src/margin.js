@@ -55,6 +55,11 @@
  * to the line beside where it starts, and kept as one SVG path (`ink`:
  * { w, h, d }) with the reader's other notes, so it syncs like them.
  *
+ * Scratch pad notes: the scratch pad (src/scratchpad.js) can keep its board
+ * as a note (`board`, see boardHtml): pen strokes as paths, cards and shrunk
+ * pictures, shown scaled to the margin and large when tapped. It syncs like
+ * the other notes.
+ *
  * The anchoring functions (describe, locate) work on plain strings and are
  * exported for tests.
  */
@@ -279,6 +284,7 @@
   const ICONS = {
     note: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h10v7l-3.5 4H3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M9.5 13.5v-4H13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.5 5.5h5M5.5 8h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
     pin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5h4l-.6 4.2 2.6 2.6v1.2H4V8.3l2.6-2.6z M8 9.5V14.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+    expand: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>',
     trash: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>',
     edit: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.6L10.5 3.5l2 2-6.9 6.9z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   };
@@ -317,6 +323,86 @@
     return `<svg class="tg-ink" viewBox="0 0 ${w} ${h}" style="max-width:${w}px" role="img" aria-label="Handwritten note"><path d="${ink.d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
   }
 
+  // ---------------------------------------------------------------------------
+  // A scratch pad board kept in a note (src/scratchpad.js, "Save as a note")
+  // ---------------------------------------------------------------------------
+  //
+  // note.board = { v: 1, h, s: [{ c, w, d }], i: [{ k: 'card', x, y, w, t, h } | { k: 'img', x, y, w, t, src }] }
+  // in the board's own units (600 wide): strokes as SVG paths in one of the pen
+  // colours, cards as the HTML of the paper's blocks (maths drawn), pictures as
+  // data URLs. Notes come from files and gists, so all of it is checked again
+  // here, and card HTML keeps only plain tags and attributes.
+
+  const BOARD_W = 600;
+  const BOARD_COLOURS = ['ink', 'blue', 'red', 'green'];
+  const BOARD_IMG = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+  const BOARD_DROP = new Set(['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'template', 'noscript', 'form', 'input', 'button', 'select', 'option', 'textarea', 'link', 'meta', 'base', 'title', 'foreignobject', 'image', 'use', 'animate', 'set', 'animatetransform', 'animatemotion', 'audio', 'video', 'source', 'track', 'canvas', 'dialog', 'portal', 'slot']);
+  const BOARD_TAGS = new Set(('div span p em strong b i u s sub sup br small big code pre blockquote ol ul li dl dt dd h1 h2 h3 h4 h5 h6 hr ' +
+    'table thead tbody tfoot tr td th caption colgroup col figure figcaption img svg g path line rect circle ellipse polyline polygon text tspan defs marker').split(' '));
+  const BOARD_ATTRS = new Set(('class style width height viewbox preserveaspectratio d x y x1 y1 x2 y2 dx dy cx cy r rx ry points transform fill stroke stroke-width ' +
+    'stroke-linecap stroke-linejoin stroke-dasharray stroke-opacity stroke-miterlimit fill-opacity fill-rule opacity font-size font-family font-style font-weight ' +
+    'text-anchor dominant-baseline colspan rowspan align valign aria-hidden role alt start type lang dir src markerwidth markerheight refx refy orient').split(' '));
+  const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+
+  /** Card HTML from a stored board made plain: known tags and attributes only (others unwrapped or dropped). */
+  function cleanBoardHtml(html, page) {
+    const tpl = page.createElement('template');
+    tpl.innerHTML = String(html || '');
+    const walk = (el) => {
+      for (const c of Array.from(el.children)) {
+        const tag = c.localName.toLowerCase();
+        if (BOARD_DROP.has(tag)) { c.remove(); continue; }
+        walk(c);
+        if (!BOARD_TAGS.has(tag)) { c.replaceWith(...c.childNodes); continue; }
+        for (const a of Array.from(c.attributes)) {
+          const n = a.name.toLowerCase();
+          const bad = !BOARD_ATTRS.has(n) ||
+            (n === 'src' && !(tag === 'img' && (BOARD_IMG.test(a.value) || /^https:\/\/[^\s"'<>]+$/.test(a.value)))) ||
+            (n === 'style' && /url\s*\(|expression|javascript:|@import|\\|position\s*:\s*(fixed|sticky)|behavior/i.test(a.value));
+          if (bad) c.removeAttribute(a.name);
+        }
+      }
+    };
+    walk(tpl.content);
+    const box = page.createElement('div');
+    box.append(tpl.content);
+    return box.innerHTML;
+  }
+
+  /** A board saved in a note as HTML (a box 600 units wide, scaled to fit by fitBoards), or '' when it is not one. */
+  function boardHtml(b, page) {
+    if (!b || typeof b !== 'object' || !Array.isArray(b.s) || !Array.isArray(b.i)) return '';
+    const h = Math.round(num(b.h, 40, 20000, 400));
+    const paths = b.s.slice(0, 5000).map((s) => {
+      if (!s || typeof s.d !== 'string' || s.d.length > 100000 || !/^[MLQl0-9 .e-]*$/.test(s.d)) return '';
+      const c = BOARD_COLOURS.includes(s.c) ? s.c : 'ink';
+      return `<path class="tg-sp-c-${c}" d="${s.d}" stroke-width="${num(s.w, 0.5, 20, 2.4)}"/>`;
+    }).join('');
+    const items = b.i.slice(0, 200).map((it) => {
+      if (!it || (it.k !== 'card' && it.k !== 'img')) return '';
+      if (it.k === 'img' && !(typeof it.src === 'string' && BOARD_IMG.test(it.src))) return '';
+      const title = escapeHtml(String(it.t || (it.k === 'img' ? 'Picture' : 'Text')).slice(0, 120));
+      const style = `left:${num(it.x, -BOARD_W, BOARD_W, 0)}px;top:${num(it.y, 0, h, 0)}px;width:${num(it.w, 40, BOARD_W, 300)}px`;
+      const body = it.k === 'img'
+        ? `<img class="tg-sp-img" src="${it.src}" alt="${title}" draggable="false">`
+        : `<div class="document tg-sp-body">${cleanBoardHtml(it.h, page)}</div>`;
+      return `<div class="tg-sp-item tg-sp-${it.k}" style="${style}"><div class="tg-sp-bar"><span class="tg-sp-title">${title}</span></div>${body}</div>`;
+    }).join('');
+    if (!paths && !items) return '';
+    return `<div class="tg-board" role="img" aria-label="Scratch pad board" style="aspect-ratio:${BOARD_W} / ${h}"><div class="tg-board-in" style="height:${h}px">` +
+      `<div class="tg-sp-items">${items}</div><svg class="tg-sp-ink" viewBox="0 0 ${BOARD_W} ${h}" width="${BOARD_W}" height="${h}" aria-hidden="true">${paths}</svg></div></div>`;
+  }
+
+  /** Scale each board under root to its box's width (and again whenever that changes). */
+  function fitBoards(root, ro) {
+    if (!root) return;
+    for (const b of root.querySelectorAll('.tg-board')) {
+      const inner = b.firstElementChild;
+      if (inner) inner.style.transform = `scale(${b.clientWidth / BOARD_W})`;
+      if (ro) ro.observe(b);
+    }
+  }
+
   function attach(opts) {
     const { pane, doc } = opts;
     const page = doc.ownerDocument;
@@ -328,6 +414,19 @@
     let index = null; // text index of the document, until it changes
     let placed = new Map(); // annotation id -> { start, end, exact } where it is now
     let noteHtml = new Map(); // note text -> rendered HTML for the current preamble
+    // a board's HTML, made once per stored board (its cards are cleaned on the way)
+    const boards = new WeakMap();
+    function boardOf(a) {
+      const b = a.board;
+      if (!b || typeof b !== 'object') return '';
+      if (!boards.has(b)) boards.set(b, boardHtml(b, page));
+      return boards.get(b);
+    }
+    const boardRO = typeof win.ResizeObserver === 'function'
+      ? new win.ResizeObserver((entries) => {
+        for (const e of entries) if (e.target.firstElementChild) e.target.firstElementChild.style.transform = `scale(${e.target.clientWidth / BOARD_W})`;
+      })
+      : null;
     let noteRenderKey;
     let editing = null; // id of the note being edited
     let draft = null; // a new note, not included in saved annotations until Save
@@ -515,7 +614,7 @@
     let headings = null; // the paper's section headings, in order, until it changes
     let headingNames = new Map(); // heading -> its number and title, as shown in the list
 
-    const hasReadingNote = (a) => (typeof a.note === 'string' && a.note.trim()) || a.ink;
+    const hasReadingNote = (a) => (typeof a.note === 'string' && a.note.trim()) || a.ink || a.board;
     const searchText = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase();
     const linkedPassage = (a, at) => !!at && (!a.anchor?.quote || at.end > at.start);
 
@@ -536,7 +635,7 @@
         seen.add(a.id);
         return { a, found, pos: found ? at.start : Infinity, el: row.el,
           // search the whole saved passage; the row shows it shortened
-          searchable: searchText([a.note, a.ink ? 'handwritten note' : '', where, a.anchor?.quote || quote].join(' ')) };
+          searchable: searchText([a.note, a.ink ? 'handwritten note' : '', a.board ? 'scratch pad board' : '', where, a.anchor?.quote || quote].join(' ')) };
       }).sort((a, b) => (a.pos - b.pos) || ((a.a.anchor?.line || 0) - (b.a.anchor?.line || 0)));
       for (const id of rowEls.keys()) if (!seen.has(id)) rowEls.delete(id);
       // Put the rows in only where the order or the set changed.
@@ -544,6 +643,7 @@
       const have = noteList.children;
       if (have.length !== want.length || want.some((el, i) => have[i] !== el)) noteList.replaceChildren(...want);
       paintNotebook();
+      fitBoards(noteList, boardRO);
     }
 
     function paintNotebook() {
@@ -581,7 +681,7 @@
         go.className = 'tg-note-list-jump';
         go.dataset.noteJump = r.a.id;
         go.textContent = 'Go to passage';
-        const summary = (r.a.note || 'Handwritten note').replace(/\s+/g, ' ').trim().slice(0, 64);
+        const summary = (r.a.note || (r.a.board ? 'Scratch pad board' : 'Handwritten note')).replace(/\s+/g, ' ').trim().slice(0, 64);
         go.setAttribute('aria-label', 'Go to passage: ' + r.where + ' — ' + summary);
         row.append(go);
       }
@@ -769,9 +869,26 @@
     }
 
     function noteBody(a) {
-      const ink = inkSvg(a.ink);
+      const ink = inkSvg(a.ink) + boardOf(a);
       if (ink) return ink + ((a.note || '').trim() ? `<div class="tg-ink-text">${noteText(a)}</div>` : '');
       return noteText(a);
+    }
+    /** A board note shown large, in a dialog over the page. */
+    function openBoard(a, opener) {
+      const html = a && boardOf(a);
+      if (!html) return;
+      const dlg = page.createElement('dialog');
+      dlg.className = 'tg-board-dialog';
+      dlg.setAttribute('aria-label', 'Scratch pad note');
+      dlg.innerHTML = '<div class="tg-board-dialog-top"><strong>Scratch pad note</strong><button type="button" class="tg-board-close" aria-label="Close" title="Close">×</button></div>' +
+        html + ((a.note || '').trim() ? `<div class="tg-ink-text">${noteText(a)}</div>` : '');
+      page.body.appendChild(dlg);
+      const done = () => { dlg.remove(); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); };
+      dlg.addEventListener('close', done);
+      dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('.tg-board-close')) dlg.close(); });
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+      fitBoards(dlg, boardRO);
+      dlg.querySelector('.tg-board-close').focus({ preventScroll: true });
     }
     function renderNoteText(text) {
       const key = opts.noteRenderKey?.();
@@ -816,7 +933,7 @@
         el.dataset.id = a.id;
         el.style.setProperty('--note-c', `var(--tg-hl-${COLORS.includes(a.color) ? a.color : 'yellow'})`);
         el.title = 'Drag to another line';
-        el.innerHTML = `${lost ? '<div class="tg-mcard-tag">Text not found</div>' : ''}<span class="tg-mcard-tools">${hasNote ? `<button type="button" class="tg-mcard-edit" aria-label="Edit note" title="Edit note">${ICONS.edit}<span>Edit</span></button>` : ''}<button type="button" class="tg-mcard-del" aria-label="Delete" title="Delete">${ICONS.trash}</button></span>` +
+        el.innerHTML = `${lost ? '<div class="tg-mcard-tag">Text not found</div>' : ''}<span class="tg-mcard-tools">${a.board && boardOf(a) ? `<button type="button" class="tg-mcard-board" aria-label="Open the board large" title="Open the board large">${ICONS.expand}</button>` : ''}${hasNote ? `<button type="button" class="tg-mcard-edit" aria-label="Edit note" title="Edit note">${ICONS.edit}<span>Edit</span></button>` : ''}<button type="button" class="tg-mcard-del" aria-label="Delete" title="Delete">${ICONS.trash}</button></span>` +
           `<div class="tg-mcard-body">${lost && !hasNote ? `Highlight: “${escapeHtml((a.anchor.quote || '').slice(0, 80))}”` : noteBody(a)}</div>`;
         const top = () => {
           const p = placed.get(a.id);
@@ -881,6 +998,7 @@
       cards.forEach((c) => ro && ro.observe(c.el));
       if (noteMode === 'mine' && study && !collapsed) fillNotebook();
       layout();
+      fitBoards(layer, boardRO);
       noteList.scrollTop = listScroll;
       if (searchFocus && !notebook.hidden) noteSearch.focus({ preventScroll: true });
       if (modeFocus && !noteModes.hidden) modeFocus.focus({ preventScroll: true });
@@ -1610,7 +1728,7 @@
       editor.className = 'tg-mnote-editor' + (mobile ? ' tg-mnote-sheet' : '');
       editor.setAttribute('aria-label', fresh ? 'Add note' : 'Edit note');
       const { where, quoteHtml } = noteContext(a);
-      const ink = inkSvg(a.ink);
+      const ink = inkSvg(a.ink) + boardOf(a);
       editor.innerHTML = '<strong class="tg-mnote-title">' + (fresh ? 'Add note' : 'Edit note') + '</strong>' +
         '<div class="tg-mnote-where">' + escapeHtml(where) + '</div>' +
         (quoteHtml ? '<blockquote class="tg-mnote-quote">' + quoteHtml + '</blockquote>' : '') + ink +
@@ -1675,7 +1793,7 @@
         }
         const value = ta.value.trimEnd();
         if (keep) {
-          if (value || a.ink) {
+          if (value || a.ink || a.board) {
             a.note = value;
             if (wasDraft) list.push(a);
           } else if (!wasDraft) {
@@ -1724,6 +1842,7 @@
         layout();
       }
       pane.scrollTop = scrollTop;
+      fitBoards(editor, boardRO);
       ta.focus({ preventScroll: true });
       previewMath();
     }
@@ -1732,6 +1851,7 @@
       const card = e.target.closest('.tg-mcard-user');
       if (!card) return;
       if (e.target.closest('.tg-mcard-del')) remove(card.dataset.id);
+      else if (e.target.closest('.tg-mcard-board, .tg-board')) openBoard(byId(card.dataset.id), card.querySelector('.tg-mcard-board'));
       else if (e.target.closest('.tg-mcard-edit')) edit(byId(card.dataset.id), e.target.closest('.tg-mcard-edit'));
     });
     layer.addEventListener('dblclick', (e) => {
@@ -2289,6 +2409,34 @@
         edit(newNote(node.start, Math.min(end, node.start + 80)), null, onFinish);
         return true;
       },
+      /**
+       * Keep a scratch pad board (see boardHtml) as a note: in place of the board
+       * of note `id` when there still is one, else as a new note beside the start
+       * of the block `el`. Its id, or null (study tools off, a note being written,
+       * no text there).
+       */
+      putBoard(board, where) {
+        if (!study || !board || !boardHtml(board, page)) return null;
+        const had = where && where.id && byId(where.id);
+        if (had && editing !== had.id) {
+          had.board = board;
+          if (typeof had.note !== 'string') had.note = '';
+          changed();
+          goTo(had.id);
+          return had.id;
+        }
+        const el = where && where.el;
+        if (editing || !el || !doc.contains(el)) return null;
+        const ix = getIndex();
+        const node = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
+        if (!node) return null;
+        const a = add(node.start, node.start, { note: '', board });
+        changed();
+        goTo(a.id);
+        return a.id;
+      },
+      /** Whether note `id` is still in the margin. */
+      has: (id) => !!byId(id),
       // A new paper should not inherit another paper's search or margin view.
       resetNoteView: () => showNoteMode('passage'),
       pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts,
@@ -2333,5 +2481,5 @@
     };
   }
 
-  return { attach, describe, locate, buildIndex, toDom, fromDom, COLORS, inkPath, inkSvg };
+  return { attach, describe, locate, buildIndex, toDom, fromDom, COLORS, inkPath, inkSvg, boardHtml, cleanBoardHtml };
 });

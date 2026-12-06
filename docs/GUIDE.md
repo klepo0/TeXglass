@@ -918,7 +918,9 @@ Overleaf panel).
   needed. On a wide screen the list stays open beside the text with your search,
   so you can go from note to note; on a phone the drawer gets out of the way.
   Notes with a missing anchor stay readable under **Passage not found** and
-  don't jump to an approximate line. **This passage** returns to the regular
+  don't jump to an approximate line. Boards saved from the [scratch
+  pad](#scratch-pad-work-it-out-beside-the-paper) show here and in the margin
+  too (tap one to see it large), also in VS Code. **This passage** returns to the regular
   margin, with the author's notes and todos. Plain highlights and notes on Pins
   aren't included in this list.
 - Each paper's notes are one small file, `paper.texglass.json`, keyed by the
@@ -1053,9 +1055,21 @@ Pencil and works with any pen, a finger or a mouse.
 - **Save image** draws the board as a PNG picture, cards and maths included:
   on an iPad or phone it opens the share sheet (Save Image, Files, AirDrop,
   Notes…), on a computer it downloads `scratch-<paper>.png`.
+- **Save as a note** (the note button beside **Save image**) keeps a copy of
+  the board as one of your notes on the paper, in the margin beside where you
+  are reading. It shows small in the margin and in **All my notes**; tap it
+  (or its ⤢ button) to see it large, and **Edit** adds words to it. Saving
+  again updates that note (while it is still there), and **⋯ → Save as a new
+  note** makes another one. The note syncs like your other notes, so the board
+  shows in the margin on your other devices and in VS Code. Pen strokes are
+  kept as lines, so they take little room; pasted pictures are made smaller
+  for the note (and smaller again if the board would not fit in about 200 KB).
+  Saving needs **Highlights and notes** turned on. The browser's own sync in
+  the extension (8 KB per paper) leaves board notes out: they travel only by
+  [GitHub sync](#your-own-highlights-and-notes).
 - **Stays on this device.** Each paper has its own board, kept in this
-  browser and never synced with your notes or sent anywhere; save it as an
-  image to keep or share it. **⋯ → Clear the board** empties it (Undo brings it
+  browser and not synced; only what you save as a note goes with your notes.
+  Save it as an image to keep or share it. **⋯ → Clear the board** empties it (Undo brings it
   back). The scratch pad and the slide builder take turns beside the paper.
 
 ## Looks: themes, handwritten notes, zoom
@@ -1730,8 +1744,9 @@ text still works as usual.
   TeXglass can fall back to that paper's saved copy. Earlier citation lookups
   and cited theorems may also be available from cache.
 - The scratch pad's boards stay in the browser's storage on this device; they
-  are never synced or uploaded by TeXglass. Use **Save image** if you want
-  to keep a copy outside the browser or share it.
+  are not synced or uploaded by TeXglass. **Save as a note** puts a copy of
+  the board among your notes, which sync if you turn sync on. Use **Save
+  image** if you want to keep a copy outside the browser or share it.
 - Rendering local source does not upload it. Optional sharing and sync can
   send annotations or copied excerpts, and askAI can send selected text
   with context to the service you choose.
