@@ -241,3 +241,88 @@ test('two tabs: a tab that never wrote does not wipe the board; both tabs\' stro
     assert.equal(await strokes(b), 3, 'and B shows A\'s stroke too');
   } finally { await browser.close(); }
 });
+
+const openBoard = async ctx => { const p=await ctx.newPage(); await serve(p); await openDoc(p); await p.click('#scratch'); await p.waitForTimeout(240); return p; };
+const ink = p => p.locator('.tg-sp-ink path');
+async function stroke(p, y, release=true) {
+  const b=await p.locator('.tg-sp-board').boundingBox();
+  await p.mouse.move(b.x+75,b.y+y); await p.mouse.down(); await p.mouse.move(b.x+130,b.y+y+15,{steps:4});
+  if(release) await p.mouse.up();
+}
+test('undo only the stroke this tab drew, after merging both tabs', { skip: !chromium && 'Playwright is not installed' }, async (t)=>{
+  let br;
+  try { br=await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ctx=await br.newContext({viewport:{width:1440,height:900}});
+    const a=await openBoard(ctx),b=await openBoard(ctx);
+    await stroke(a,140,false);
+    await stroke(b,230);
+    const c=await openBoard(ctx); await ink(c).waitFor({timeout:4500});
+    const expected=await ink(c).getAttribute('d');
+    await a.mouse.up();
+    await a.waitForFunction(()=>document.querySelectorAll('.tg-sp-ink path').length===2);
+    await a.getByRole('button',{name:'Undo',exact:true}).click();
+    await a.waitForTimeout(650);
+    const d=await openBoard(ctx);
+    assert.deepEqual(await ink(d).evaluateAll(els=>els.map(e=>e.getAttribute('d'))),[expected]);
+  } finally {await br.close();}
+});
+test('simultaneous scratchpad writes keep both strokes in the actual IndexedDB', { skip: !chromium && 'Playwright is not installed' }, async (t)=>{
+  let br;
+  try { br=await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ctx=await br.newContext({viewport:{width:1440,height:900}});
+    const a=await openBoard(ctx),b=await openBoard(ctx);
+    for(const p of [a,b]) await p.evaluate(()=>{
+      const real=IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction=function(name,mode,...rest){
+        const tx=real.call(this,name,mode,...rest);
+        if(this.name==='texglass-scratch'&&mode==='readwrite'&&!window.releaseScratchRead) {
+          window.releaseScratchRead=()=>{}; // atomic writer does not need a read barrier
+        }
+        if(this.name==='texglass-scratch'&&mode==='readonly'&&!window.releaseScratchRead){
+          Object.defineProperty(tx,'oncomplete',{set(fn){tx.addEventListener('complete',(e)=>{window.releaseScratchRead=()=>fn.call(tx,e);},{once:true});}});
+        }
+        return tx;
+      };
+    });
+    await stroke(a,140); await stroke(b,230);
+    await Promise.all([a,b].map(p=>p.waitForFunction(()=>typeof window.releaseScratchRead==='function')));
+    await Promise.all([a,b].map(p=>p.evaluate(()=>window.releaseScratchRead())));
+    await b.waitForTimeout(650);
+    const c=await openBoard(ctx);
+    assert.equal(await ink(c).count(),2);
+  } finally {await br.close();}
+});
+
+test('an existing card move from one tab is not undone by writing ink in the other', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({viewport:{width:1440,height:900}});
+    const open = async () => { const p=await context.newPage(); await serve(p); await openDoc(p); await p.click('#scratch'); return p; };
+    const a=await open();
+    await a.evaluate(() => window.TeXglassViewer.scratch().addBlock(document.querySelector('#preview .math-display')));
+    const card=p=>p.locator('.tg-sp-card').first();
+    const top=p=>card(p).evaluate(el=>parseFloat(el.style.top));
+    const aY=await top(a);
+    await a.waitForTimeout(450);
+    const b=await open();
+    await card(b).waitFor({timeout:4000});
+    assert.equal(await top(b),aY);
+    const r=await card(a).locator('.tg-sp-bar').boundingBox();
+    await a.mouse.move(r.x+56,r.y+9); await a.mouse.down(); await a.mouse.move(r.x+56,r.y+95,{steps:4}); await a.mouse.up();
+    const moved=await top(a);
+    assert.ok(moved>aY+30);
+    await a.waitForTimeout(650);
+    const c=await open();
+    await card(c).waitFor({timeout:4000});
+    assert.equal(await top(c),moved,'the drag was persisted before the other tab writes');
+    const bb=await b.locator('.tg-sp-board').boundingBox();
+    await b.mouse.move(bb.x+70,bb.y+250); await b.mouse.down(); await b.mouse.move(bb.x+130,bb.y+268,{steps:5}); await b.mouse.up();
+    await b.waitForTimeout(650);
+    const d=await open();
+    await card(d).waitFor({timeout:4000});
+    assert.equal(await top(d),moved,'writing ink in another tab should not revert the persisted position');
+  } finally { await browser.close(); }
+});

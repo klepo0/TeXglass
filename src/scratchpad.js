@@ -141,7 +141,28 @@
     };
     return {
       async get(key) { const v = await tx('readonly', (s) => s.get(key)); return v === undefined ? mem.get(key) : v; },
-      async put(key, value) { mem.set(key, value); return tx('readwrite', (s) => s.put(value, key)); },
+      async update(key, apply) {
+        const d = await db();
+        if (!d) {
+          const value = apply(mem.get(key));
+          mem.set(key, value);
+          return { value, persistent: false };
+        }
+        // Reads and writes in one readwrite transaction: another tab cannot
+        // start its own board update with the same old value.
+        return new Promise((resolve, reject) => {
+          const t = d.transaction(STORE, 'readwrite');
+          const store = t.objectStore(STORE);
+          const read = store.get(key);
+          let value;
+          read.onsuccess = () => {
+            try { value = apply(read.result); store.put(value, key); }
+            catch (e) { t.abort(); }
+          };
+          t.oncomplete = () => resolve({ value, persistent: true });
+          t.onabort = () => reject(t.error || new Error('Could not save the scratch pad.'));
+        });
+      },
     };
   }
 
@@ -410,73 +431,136 @@
 
     // --- keeping it -------------------------------------------------------------
 
-    function remember() {
-      history.push(JSON.stringify(board));
-      if (history.length > MAX_UNDO) history.shift();
-      panel.querySelector('[data-sp="undo"]').disabled = false;
+    const emptyBoard = () => ({ v: 1, h: START_H, s: [], i: [] });
+    const sigS = (x) => x.id || JSON.stringify(x.p); // old boards have no stroke IDs
+    const rowKey = (kind, row) => kind === 's' ? sigS(row) : row.id;
+    const snapshot = (b) => ({ ...b, s: b.s.map((x) => ({ ...x, p: x.p.slice() })), i: b.i.map((x) => ({ ...x })) });
+    const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+    // Capture only the objects/fields this action changed. No save or Undo
+    // writes a copy of unrelated work from an older view of the board.
+    function difference(before, after) {
+      const changes = [];
+      for (const kind of ['s', 'i']) {
+        const a = new Map(before[kind].map((row) => [rowKey(kind, row), row]));
+        const b = new Map(after[kind].map((row) => [rowKey(kind, row), row]));
+        for (const id of new Set([...a.keys(), ...b.keys()])) {
+          const from = a.get(id), to = b.get(id);
+          if (!from || !to) changes.push({ kind, id, from, to });
+          else {
+            const fields = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((f) => !equal(from[f], to[f]));
+            if (fields.length) changes.push({ kind, id, from, to, fields });
+          }
+        }
+      }
+      return changes;
+    }
+    function applyChanges(b, changes) {
+      const out = { ...b };
+      for (const kind of ['s', 'i']) {
+        const rows = new Map(b[kind].map((row) => [rowKey(kind, row), row]));
+        for (const { kind: k, id, from, to, fields, undo } of changes) {
+          if (k !== kind) continue;
+          if (!to) rows.delete(id);
+          else if (!from) { if (!rows.has(id)) rows.set(id, to); }
+          else if (rows.has(id)) {
+            const current = rows.get(id);
+            const next = { ...current };
+            for (const f of fields) {
+              if (!undo || equal(current[f], from[f])) next[f] = to[f];
+            }
+            rows.set(id, next);
+          }
+        }
+        out[kind] = [...rows.values()];
+      }
+      return out;
+    }
+
+    let editStart = null;
+    let pending = [];
+    let saving = 0;
+    let rev = null;
+    let writing = Promise.resolve();
+    const channel = typeof win.BroadcastChannel === 'function' ? new win.BroadcastChannel('texglass-scratch') : null;
+    function remember() { editStart = snapshot(board); }
+    function finishEdit(addToHistory = true) {
+      if (!editStart) return;
+      const changes = difference(editStart, snapshot(board));
+      editStart = null;
+      if (!changes.length) return;
+      if (addToHistory) {
+        history.push(changes);
+        if (history.length > MAX_UNDO) history.shift();
+      }
+      queueSave(changes);
     }
     function undo() {
+      if (act || editStart) return;
       const last = history.pop();
       if (!last) return;
-      board = JSON.parse(last);
+      const inverse = last.map((c) => ({ ...c, from: c.to, to: c.from, undo: true }));
+      board = applyChanges(board, inverse);
       draw();
-      save();
+      queueSave(inverse);
     }
-    // Keeping the board: only a tab that changed it writes it, and a write checks
-    // the stored revision first. When another tab wrote in between, what that tab
-    // added is kept alongside what this one has (nothing is lost; something both
-    // had and only one of them rubbed out may come back).
-    let rev = 0; // the stored revision this tab's board is based on
-    let base = { s: new Set(), i: new Set() }; // what that revision held
-    let dirty = false;
-    let writing = Promise.resolve();
-    const sigS = (x) => x.id || JSON.stringify(x.p);
-    const sigsOf = (b) => ({ s: new Set(b.s.map(sigS)), i: new Set(b.i.map((x) => x.id)) });
-    const channel = typeof win.BroadcastChannel === 'function' ? new win.BroadcastChannel('texglass-scratch') : null;
-    function save() {
-      dirty = true;
+    function queueSave(changes) {
+      pending.push(...changes);
       clearTimeout(saveTimer);
       saveTimer = setTimeout(flush, 300);
     }
-    /** Write this tab's changes, if it has any. */
     function flush() {
       clearTimeout(saveTimer);
-      if (!dirty || !key) return writing;
-      dirty = false;
-      const k = key, b = board, was = base, wasRev = rev;
+      if (!pending.length || !key || saving) return writing;
+      const k = key, batch = pending.splice(0), height = board.h;
+      saving++;
       writing = writing.then(async () => {
-        const stored = await store.get(k);
-        const theirs = stored && Array.isArray(stored.s) && Array.isArray(stored.i) ? stored : null;
-        let extraS = [], extraI = [];
-        if (theirs && (+theirs.rev || 0) !== wasRev) {
-          const mine = sigsOf(b);
-          extraS = theirs.s.filter((x) => !was.s.has(sigS(x)) && !mine.s.has(sigS(x)));
-          extraI = theirs.i.filter((x) => !was.i.has(x.id) && !mine.i.has(x.id));
+        let result;
+        try {
+          result = await store.update(k, (stored) => {
+            const theirs = stored && Array.isArray(stored.s) && Array.isArray(stored.i) ? stored : emptyBoard();
+            const out = applyChanges(theirs, batch);
+            return { ...out, h: Math.max(height, +theirs.h || 0), rev: (+theirs.rev || 0) + 1 };
+          });
+        } catch (e) {
+          pending.unshift(...batch);
+          status('Could not save the scratch pad. Keep it open and try again.');
+        } finally { saving--; }
+        if (!result) return false;
+        if (!result.persistent) status('This scratch pad is not saved: device storage is unavailable.');
+        const out = result.value;
+        if (key === k) {
+          rev = out.rev;
+          if (!pending.length && !act && !editStart &&
+              (board.h !== out.h || !equal(board.s, out.s) || !equal(board.i, out.i))) {
+            board = snapshot(out);
+            if (!panel.hidden) draw();
+          }
+          if (pending.length) {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(flush, 300);
+          }
         }
-        const out = { v: 1, h: Math.max(b.h, theirs ? +theirs.h || 0 : 0), s: b.s.concat(extraS), i: b.i.concat(extraI), rev: (theirs ? +theirs.rev || 0 : 0) + 1 };
-        await store.put(k, out);
-        if (k !== key) return;
-        rev = out.rev;
-        base = sigsOf(out);
-        if (extraS.length || extraI.length) {
-          board.s.push(...extraS);
-          board.i.push(...extraI);
-          board.h = Math.max(board.h, out.h);
-          if (!act && !panel.hidden) draw();
-          status('Added what you wrote on this board in another tab.');
-        }
-        if (channel) channel.postMessage({ k, rev: out.rev });
+        if (channel && result.persistent) channel.postMessage({ k, rev: out.rev });
+        return true;
       });
       return writing;
     }
+    // Drain completed actions when leaving this paper; leave failed writes in
+    // memory rather than silently replacing the current board.
+    async function drain() {
+      if (await flush() === false) return false;
+      while (pending.length) if (await flush() === false) return false;
+      return true;
+    }
     if (channel) channel.onmessage = (e) => {
       const m = e.data || {};
-      if (m.k === key && m.rev !== rev && !panel.hidden && !dirty && !act) load(true);
+      if (m.k === key && m.rev !== rev && !panel.hidden && !pending.length && !saving && !act && !editStart) load();
     };
-    function changed() {
+    function changed(addToHistory = true) {
       grow();
+      finishEdit(addToHistory);
       panel.querySelector('.tg-sp-empty').hidden = !!(board.s.length || board.i.length);
-      save();
+      panel.querySelector('[data-sp="undo"]').disabled = !history.length;
     }
 
     // --- pointer: writing, rubbing out, scrolling, moving cards ------------------
@@ -498,7 +582,8 @@
       if (e.pointerType === 'touch') touches.set(e.pointerId, e.clientY);
       // two fingers: scroll the board, whatever the first one started
       if (e.pointerType === 'touch' && touches.size > 1) {
-        if (act && act.stroke) { board.s = board.s.filter((x) => x !== act.stroke); act.el.remove(); if (act.undo) history.pop(); }
+        if (editStart && act && !act.stroke) changed();
+        if (act && act.stroke) { board.s = board.s.filter((x) => x !== act.stroke); act.el.remove(); editStart = null; }
         act = { scroll: true, y: avgY(), top: scroller.scrollTop };
         return;
       }
@@ -522,7 +607,7 @@
       const erasing = colour === 'eraser' || e.button === 5 || (e.buttons & 32);
       remember();
       if (erasing) {
-        act = { id: e.pointerId, type: e.pointerType, erase: true, hit: false };
+        act = { id: e.pointerId, type: e.pointerType, erase: true };
         eraseAt(at);
         return;
       }
@@ -530,13 +615,13 @@
       board.s.push(s);
       const el = strokeEl(s);
       ink.append(el);
-      act = { id: e.pointerId, type: e.pointerType, stroke: s, el, undo: true };
+      act = { id: e.pointerId, type: e.pointerType, stroke: s, el };
     });
     const avgY = () => { let t = 0; for (const y of touches.values()) t += y; return t / touches.size; };
     function eraseAt(at) {
       const before = board.s.length;
       board.s = board.s.filter((s) => !nearStroke(s, at.x, at.y, ERASE_R));
-      if (board.s.length !== before) { act.hit = true; drawInk(); }
+      if (board.s.length !== before) drawInk();
     }
     boardEl.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch' && touches.has(e.pointerId)) touches.set(e.pointerId, e.clientY);
@@ -581,13 +666,9 @@
       act = null;
       if (was.item) {
         was.el.classList.remove('tg-sp-moving');
-        if (was.item.x === was.x && was.item.y === was.y && was.item.w === was.w) history.pop();
-        panel.querySelector('[data-sp="undo"]').disabled = !history.length;
         changed();
         return;
       }
-      if (was.erase && !was.hit) history.pop();
-      panel.querySelector('[data-sp="undo"]').disabled = !history.length;
       changed();
     }
     boardEl.addEventListener('pointerup', endPointer);
@@ -626,15 +707,22 @@
       const el = itemEl(it);
       itemsEl.append(el);
       if (!at) {
-        const settle = () => {
+        const settle = (later = false) => {
+          if (later) {
+            if (act || editStart || !itemsEl.contains(el)) return;
+            const current = board.i.find((x) => x.id === it.id);
+            if (!current || current.x !== it.x || current.y !== it.y || current.w !== it.w) return;
+            remember();
+            it = current;
+          }
           it.y = r1(freeY(viewTop() + 16, el.offsetHeight || 80, it));
           el.style.top = it.y + 'px';
-          changed();
+          changed(!later);
           const r = el.getBoundingClientRect(), s = scroller.getBoundingClientRect();
           if (r.top < s.top || r.top > s.bottom - 40) scroller.scrollTop = it.y * scale - 16;
         };
         const img = el.querySelector('img');
-        if (img && !img.complete) img.addEventListener('load', settle, { once: true });
+        if (img && !img.complete) img.addEventListener('load', () => settle(true), { once: true });
         settle();
       } else changed();
       return el;
@@ -782,8 +870,8 @@
         if (!board.s.length && !board.i.length) return;
         remember();
         board = { v: 1, h: START_H, s: [], i: [] };
+        changed();
         draw();
-        save();
         status('Board cleared. Undo brings it back.');
       } else if (what === 'paste') { addMenu.open = false; pasteFromClipboard(); }
       else if (what === 'image') { addMenu.open = false; fileInput.click(); }
@@ -969,37 +1057,29 @@
     // --- open and close --------------------------------------------------------------
 
     let loading = 0;
-    /** Read the paper's board (again: another tab may have changed it). Edits not yet written stay. */
     async function load() {
+      const n = ++loading;
       const p = o.paper();
       const k = 'board:' + (p && p.key ? p.key : 'untitled');
-      if (k === key && dirty) return;
       if (k !== key) {
-        if (key) await flush();
+        if (key) {
+          if (editStart) changed();
+          act = null; touches.clear();
+          if (!await drain() || n !== loading) return;
+        }
         key = k;
-        rev = 0;
-        base = { s: new Set(), i: new Set() };
-        board = { v: 1, h: START_H, s: [], i: [] };
+        rev = null;
+        history = [];
+        board = emptyBoard();
         draw();
       }
-      const n = ++loading;
-      await writing;
+      if (pending.length || saving || act || editStart) return;
       const saved = await store.get(k);
-      if (n !== loading || k !== key) return;
+      if (n !== loading || k !== key || pending.length || saving || act || editStart) return;
       if (!saved || !Array.isArray(saved.s) || !Array.isArray(saved.i)) return;
-      // what was written here while the board was being read stays, on top
-      const had = sigsOf(board);
-      const savedSigs = sigsOf(saved);
-      const mineS = dirty ? board.s.filter((x) => !savedSigs.s.has(sigS(x))) : [];
-      const mineI = dirty ? board.i.filter((x) => !savedSigs.i.has(x.id)) : [];
-      const same = !dirty && saved.s.length === board.s.length && saved.i.length === board.i.length &&
-        saved.s.every((x) => had.s.has(sigS(x))) && saved.i.every((x) => had.i.has(x.id));
+      if ((+saved.rev || 0) === rev) return;
       rev = +saved.rev || 0;
-      base = savedSigs;
-      if (same) return;
-      if (act) { act = null; touches.clear(); }
-      history = [];
-      board = { v: 1, h: Math.max(START_H, +saved.h || START_H), s: saved.s.concat(mineS), i: saved.i.concat(mineI) };
+      board = snapshot(saved);
       draw();
     }
     function open() {
@@ -1019,7 +1099,7 @@
     }
     function close() {
       if (panel.hidden) return;
-      flush();
+      drain();
       panel.hidden = true;
       grip.hidden = true;
       grab.hidden = true;
@@ -1034,7 +1114,7 @@
     }
     /** Another paper opened: its own board shows. */
     function update() { if (!panel.hidden) load(); }
-    win.addEventListener('pagehide', () => { flush(); });
+    win.addEventListener('pagehide', () => { drain(); });
 
     return {
       open, close, update, addBlock,
