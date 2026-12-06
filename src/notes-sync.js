@@ -1067,6 +1067,18 @@
       await call('PATCH', '/gists/' + id, { files: { [RETAINED_FILE]: list.length ? { content: JSON.stringify({ gists: list }) + '\n' } : null } });
     }
 
+    /** Put `gid` on the retained list in the encrypted gist, and check it is there. */
+    async function rememberRetained(gid) {
+      const v = await call('GET', '/gists/' + id);
+      const list = await storedRetained(v);
+      if (list.includes(gid)) return;
+      await storeRetained(v, list.concat(gid));
+      if (!(await storedRetained(await call('GET', '/gists/' + id))).includes(gid)) {
+        throw new Error('Could not save the list of kept gists. Nothing was taken out; try again.');
+      }
+      if (!retainedIds.includes(gid)) retainedIds.push(gid);
+    }
+
     /**
      * The old gists cleanup kept for the reader's own files (their history
      * still shows notes), as the encrypted gist remembers them across devices
@@ -1192,6 +1204,9 @@
           // those took a while: anything written since it was taken in is taken in first
           now = await call('GET', '/gists/' + sid);
           if (versionOf(now) !== v) continue;
+          // a gist that also holds the reader's own files is kept, its history
+          // readable: it goes on the list (saved and read back) before anything is taken out
+          if (!Object.keys(now.files || {}).every(ours)) await rememberRetained(sid);
           if (await removeOurs(sid, now.files)) removed++;
           else if (!retainedIds.includes(sid)) retainedIds.push(sid);
           done = true;

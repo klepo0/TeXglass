@@ -595,3 +595,27 @@ test('a kept gist with readable history stays listed on a fresh client until it 
   const back = await S.gist('t', { fetch: gh.fetch, lock }).read();
   assert.deepEqual(Object.keys(back).filter((k) => k.startsWith('arxiv:')).sort(), ['arxiv:1', 'arxiv:2']);
 });
+
+test('a gist with files of the reader\'s own is put on the kept list before anything is taken out of it', async () => {
+  const gh = fakeGitHub('t');
+  const dev = S.gist('t', { fetch: gh.fetch });
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const oldId = dev.id();
+  gh.edit(oldId, 'my-own.txt', 'hello');
+  const lock = await S.deriveLock('pass phrase');
+  await dev.encrypt(lock);
+  // saving the list fails: the old gist must be left as it was, still found as an old copy
+  gh.hooks.failPatch = (g, body) => body.files && 'texglass-retained.json' in body.files;
+  await assert.rejects(dev.removeStrays(), /502/);
+  gh.hooks.failPatch = null;
+  assert.ok(gh.gists.get(oldId).files['texglass-notes.json'], 'TeXglass files still there');
+  const fresh = S.gist('t', { fetch: gh.fetch, lock, sweep: true });
+  await fresh.sync('arxiv:2', rec('arxiv:2', ['b']));
+  assert.deepEqual(fresh.strays(), [oldId]);
+  // next time it works: the link is saved first, then the files go
+  assert.equal((await fresh.removeStrays()).retained, 1);
+  const again = S.gist('t', { fetch: gh.fetch, lock });
+  await again.read();
+  assert.deepEqual(await again.checkRetained(), [oldId]);
+  assert.deepEqual(Object.keys(gh.gists.get(oldId).files), ['my-own.txt']);
+});
