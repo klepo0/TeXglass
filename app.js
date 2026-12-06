@@ -81,6 +81,7 @@
   let progress = null; // reading progress on the results (src/progress.js)
   let steps = null; // stepping through a proof (src/steps.js)
   let slides = null; // the slide builder beside the paper (src/slidebuilder.js)
+  let scratch = null; // the scratch pad beside the paper (src/scratchpad.js)
   let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
   let picker = null; // "Show pinned results" (src/pick.js)
   let pinsButton = null; // the toolbar's pin: everything pinned (src/pins.js)
@@ -316,6 +317,7 @@
     if (progress) progress.refresh(); // status markers, once the browser is idle
     if (steps) steps.refresh(); // "Step through" buttons; a proof being stepped through carries on
     if (slides) slides.update(); // linked pins and notes on the slides follow the new render
+    if (scratch) scratch.update(); // another paper: its own scratch pad board
     if (params) params.refresh(); // sliders by what uses a \tgparam; moved values stay
     if (cites) cites.decorate(preview); // "Open in TeXglass" on bibliography entries on arXiv
     if (comparing) markChanges(blocks, source); // comparing two versions: what changed since the older one
@@ -1895,13 +1897,13 @@
   // Move the rest into More and restore their original desktop order.
   const compact = $('more-compact');
   const COMPACT_MOVES = ['#settings', '#theme-toggle', '#share', '.mode-switch', '.zoom-group', '#fold-proofs',
-    '#bookmark', '#save-offline', '#gh-link', '#hand-toggle', '#render-actions', '#file-name']
+    '#bookmark', '#save-offline', '#scratch', '#gh-link', '#hand-toggle', '#render-actions', '#file-name']
     .map((sel) => document.querySelector('.toolbar ' + sel))
     .filter(Boolean)
     .map((el) => ({ el, parent: el.parentNode, next: el.nextSibling }));
   const moreGroup = moreBtn.closest('.more-group');
   const moreNext = moreGroup.nextSibling;
-  const compactMenuItems = [$('settings'), $('theme-toggle'), $('share'), warningButton, originalPdf].filter(Boolean);
+  const compactMenuItems = [$('settings'), $('theme-toggle'), $('share'), $('scratch'), warningButton, originalPdf].filter(Boolean);
   function setCompact(on) {
     if (on) {
       for (const m of COMPACT_MOVES) compact.appendChild(m.el);
@@ -4179,6 +4181,7 @@
   });
   function openOutline(set, from, restore) {
     if (!outline) return;
+    if (scratch) scratch.close(); // one panel beside the paper at a time
     setMenu(false);
     hidePopover();
     if (slides) {
@@ -4199,6 +4202,83 @@
       return true;
     }));
   }
+
+  // The scratch pad (src/scratchpad.js): a blank board beside the paper to work
+  // things out on with a pen, with pinned results and blocks of the paper as cards
+  // (maths drawn) and pasted pictures. It stays on this device, never synced.
+  function scratchCardOf(el) {
+    if (!el || !preview.contains(el)) return null;
+    const display = el.closest('.math-display');
+    if (display) {
+      const num = display.querySelector('.eqn-num, .tag, .eq-num');
+      return { title: num ? 'Equation ' + num.textContent.trim() : 'Formula', node: display };
+    }
+    const thm = el.closest('.theorem');
+    if (thm) {
+      const head = thm.querySelector('.thm-head');
+      return { title: head ? head.textContent.replace(/\s+/g, ' ').replace(/\.\s*$/, '').trim().slice(0, 80) : 'Result', node: thm };
+    }
+    const proof = el.closest('.proof');
+    if (proof && el === proof) return { title: 'Proof', node: proof };
+    const block = el.closest('p, li, blockquote, .abstract, figure, h2, h3, h4') || el;
+    const words = block.textContent.replace(/\s+/g, ' ').trim();
+    return words || block.querySelector('img, svg') ? { title: words.slice(0, 50) + (words.length > 50 ? '…' : '') || 'Figure', node: block } : null;
+  }
+  function scratchPins() {
+    if (!insight) return [];
+    const out = insight.pinnedList().map((x) => ({
+      key: x.key, kind: x.kind, name: x.name || x.key,
+      card: () => {
+        if (x.kind === 'notation' && x.tex) {
+          const span = document.createElement('p');
+          try { span.innerHTML = outlineMath(x.tex, false); } catch (e) { span.textContent = x.tex; }
+          return { title: 'Notation ' + (x.code || x.name), node: span };
+        }
+        const c = x.el && scratchCardOf(x.kind === 'equation' ? x.el.closest('.math-display') || x.el : x.el);
+        return c && { title: x.name || c.title, node: c.node };
+      },
+    }));
+    for (const t of margin?.pinnedTexts() || []) {
+      const passage = margin.textOf && margin.textOf(t.id);
+      const quote = (passage ? passage.quote : '').replace(/\s+/g, ' ').trim();
+      out.push({
+        key: 'text:' + t.id, kind: 'text', name: 'Passage: ' + quote.slice(0, 60) + (quote.length > 60 ? '…' : ''),
+        card: () => {
+          const range = margin.textRangeOf && margin.textRangeOf(t.id);
+          if (!range) return null;
+          const mathAt = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.katex, .math[data-tex]');
+          const first = mathAt(range.startContainer), last = mathAt(range.endContainer);
+          if (first) range.setStartBefore(first);
+          if (last) range.setEndAfter(last);
+          const p = document.createElement('p');
+          p.append(range.cloneContents());
+          return { title: 'Passage', node: p };
+        },
+      });
+    }
+    return out;
+  }
+  scratch = window.TeXglassScratch && $('scratch') ? TeXglassScratch.attach({
+    document,
+    container: $('panes'),
+    root: preview,
+    paper: () => paper && { key: paper.key, title: paperTitle() },
+    pins: scratchPins,
+    block: scratchCardOf,
+    prepare: (box) => { fillMath(box); },
+    textHtml: window.TeXglassOutline?.mathHtml
+      ? (text) => TeXglassOutline.mathHtml(text, outlineMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
+      : undefined,
+    onToggle: (on) => {
+      $('scratch').setAttribute('aria-pressed', String(on));
+      if (on && slides && slides.isOpen()) slides.close(); // one panel beside the paper at a time
+      if (on) { setMenu(false); closeOutlineDrawer(); }
+    },
+    // the paper moved over: the text-width grips follow it
+    onLayout: () => { if (textWidth) requestAnimationFrame(() => textWidth.place()); },
+  }) : null;
+  if (scratch) $('scratch').addEventListener('click', () => scratch.toggle());
+  else if ($('scratch')) $('scratch').hidden = true;
 
   // The pin in the toolbar: how many things are pinned, and a list of them all
   // (results and equations on the map, rows in the Notation tab) to jump to.
@@ -6132,6 +6212,8 @@
     setMode: (m) => setMode(m),
     insight: () => insight,
     margin: () => margin,
+    /** The scratch pad beside the paper (src/scratchpad.js), or null. */
+    scratch: () => scratch,
     /** The document's labels: { key: { num, kindName } }, as \ref shows them. */
     labels: () => lastLabels,
     /** The open paper's highlights and notes (src/margin.js records). */

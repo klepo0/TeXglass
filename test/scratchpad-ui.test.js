@@ -1,0 +1,178 @@
+'use strict';
+// The scratch pad (src/scratchpad.js): a board beside the paper to write on
+// with a pen, docked left or right, with pinned results and pasted pictures,
+// kept on this device and saved as a PNG.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const S = require('../src/scratchpad.js');
+
+let chromium = null, devices = {};
+try { ({ chromium, devices } = require('playwright')); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const DOC = '\\documentclass{article}\n\\newtheorem{theorem}{Theorem}[section]\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n\\section{Start}\n' +
+  'Let $f\\colon \\R \\to \\R$ be smooth.\n\\begin{equation}\\label{eq:a} \\int_0^1 f(x)\\,dx = \\frac{a}{b} \\end{equation}\n' +
+  '\\begin{theorem}\\label{main} Every smooth $f$ satisfies $\\|f\\|_\\infty \\le \\sqrt{C}$.\\end{theorem}\n\\begin{proof} Clear.\\end{proof}\n\\end{document}';
+
+test('pathOf, nearStroke, bounds and cleanHtml', () => {
+  assert.equal(S.pathOf([1, 2]), 'M1 2l0.01 0');
+  assert.equal(S.pathOf([0, 0, 10, 0]), 'M0 0L10 0');
+  assert.match(S.pathOf([0, 0, 10, 0, 20, 10, 30, 10]), /^M0 0Q10 0 15 5Q20 10 25 10L30 10$/);
+  const s = { c: 'ink', w: 2, p: [0, 0, 100, 0] };
+  assert.equal(S.nearStroke(s, 50, 5, 5), true);
+  assert.equal(S.nearStroke(s, 50, 20, 5), false);
+  assert.equal(S.nearStroke({ p: [10, 10] }, 12, 12, 5), true);
+  assert.equal(S.bounds({ s: [s, { p: [0, 0, 5, 300] }], i: [{ id: 'a', y: 100 }] }, new Map([['a', 50]])), 300);
+  assert.equal(S.bounds({ s: [], i: [{ id: 'a', y: 400 }] }, new Map([['a', 50]])), 450);
+});
+
+async function serve(page) {
+  await page.route('http://texglass.test/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+    const file = path.join(ROOT, p);
+    if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+  });
+}
+async function openDoc(page) {
+  await page.goto('http://texglass.test/index.html');
+  await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+  await page.setInputFiles('#file-input', { name: 'scratch-paper.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+  await page.waitForFunction(() => document.querySelectorAll('#preview .theorem[data-label]').length === 1);
+}
+
+test('iPad: pen writes, fingers scroll, pinned theorem and pasted picture as cards, left/right, kept, PNG', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ipad = devices['iPad Pro 11 landscape'] || { viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true };
+    const context = await browser.newContext({ ...ipad, acceptDownloads: true });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    await page.evaluate(() => window.TeXglassViewer.insight().addPins([['label:main', 'self']]));
+
+    await page.tap('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    assert.equal(await page.getAttribute('#scratch', 'aria-pressed'), 'true');
+    const order = await page.evaluate(() => [...document.getElementById('panes').children].filter((e) => !e.hidden && e.getClientRects().length)
+      .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((e) => e.className.split(' ')[0]));
+    assert.equal(order[order.length - 1], 'tg-sp', 'docked on the right at first');
+
+    const board = panel.locator('.tg-sp-board');
+    const box = await board.boundingBox();
+    const cdp = await context.newCDPSession(page);
+    const pen = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen' });
+    const x0 = box.x + 60, y0 = box.y + 300;
+    await pen('mousePressed', x0, y0);
+    for (let k = 1; k <= 10; k++) await pen('mouseMoved', x0 + k * 8, y0 + (k % 3) * 6);
+    await pen('mouseReleased', x0 + 80, y0);
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 1);
+    assert.match(await board.locator('.tg-sp-ink path').getAttribute('d'), /^M\S+ \S+Q/);
+
+    // once a pen has written, a finger does not write: it scrolls
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id: id + 7 })) });
+    await touch('touchStart', [[x0, y0 + 200]]);
+    for (let k = 1; k <= 6; k++) await touch('touchMove', [[x0, y0 + 200 - k * 30]]);
+    await touch('touchEnd', []);
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 1, 'the palm wrote nothing');
+    assert.ok(await panel.locator('.tg-sp-scroll').evaluate((e) => e.scrollTop) > 0, 'the finger scrolled the board');
+    await panel.locator('.tg-sp-scroll').evaluate((e) => { e.scrollTop = 0; });
+
+    // red pen, then the eraser rubs out the first stroke
+    await panel.getByRole('radio', { name: 'Red pen' }).tap();
+    await pen('mousePressed', x0, y0 + 120);
+    for (let k = 1; k <= 6; k++) await pen('mouseMoved', x0 + k * 10, y0 + 120);
+    await pen('mouseReleased', x0 + 60, y0 + 120);
+    assert.equal(await board.locator('.tg-sp-ink path.tg-sp-c-red').count(), 1);
+    await panel.getByRole('radio', { name: 'Eraser' }).tap();
+    await pen('mousePressed', x0 + 40, y0 - 20);
+    for (let k = 1; k <= 8; k++) await pen('mouseMoved', x0 + 40, y0 - 20 + k * 6);
+    await pen('mouseReleased', x0 + 40, y0 + 30);
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 1);
+    assert.equal(await board.locator('.tg-sp-ink path.tg-sp-c-red').count(), 1, 'only the black stroke went');
+    await panel.getByRole('button', { name: 'Undo' }).tap();
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2, 'undo brings it back');
+
+    // the pinned theorem, maths drawn
+    await panel.locator('.tg-sp-add summary').tap();
+    await panel.getByRole('menuitem', { name: /Theorem 1\.1/ }).tap();
+    const card = board.locator('.tg-sp-card').first();
+    await card.waitFor();
+    assert.match(await card.locator('.tg-sp-title').textContent(), /Theorem 1\.1/);
+    assert.ok(await card.locator('.katex .katex-html').count() >= 2, 'maths drawn on the card');
+    assert.equal(await card.locator('[id], button:not(.tg-sp-x)').count(), 0, 'no ids or paper buttons copied');
+
+    // a block of the paper: tap it, then To scratch pad
+    await page.locator('#preview .math-display').first().tap();
+    await page.locator('.tg-sp-grab').tap();
+    assert.equal(await board.locator('.tg-sp-card').count(), 2);
+    assert.match(await board.locator('.tg-sp-card').nth(1).locator('.tg-sp-title').textContent(), /Equation|Formula/);
+
+    // a picture pasted
+    await page.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 40; c.height = 30;
+      const x = c.getContext('2d'); x.fillStyle = '#d00'; x.fillRect(0, 0, 40, 30);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'p.png', { type: 'image/png' }));
+      document.querySelector('.tg-sp-scroll').focus();
+      document.querySelector('.tg-sp').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+    });
+    await board.locator('.tg-sp-img img').waitFor();
+    assert.match(await board.locator('.tg-sp-img img').getAttribute('src'), /^data:image\/png/);
+
+    // cards move by their bar
+    const before = await card.boundingBox();
+    const bar = await card.locator('.tg-sp-bar').boundingBox();
+    await touch('touchStart', [[bar.x + 60, bar.y + 8]]);
+    for (let k = 1; k <= 5; k++) await touch('touchMove', [[bar.x + 60, bar.y + 8 + k * 20]]);
+    await touch('touchEnd', []);
+    assert.ok((await card.boundingBox()).y > before.y + 60, 'card moved down');
+
+    // to the left, and remembered
+    await panel.locator('.tg-sp-more summary').tap();
+    await panel.getByRole('menuitem', { name: 'Move to the left' }).tap();
+    const left = await page.evaluate(() => document.querySelector('.tg-sp').getBoundingClientRect().left);
+    assert.ok(left < 5, 'docked on the left');
+
+    // PNG of the board, with the cards' maths drawn (dark pixels inside the card)
+    const png = await page.evaluate(async () => {
+      const pad = document.querySelector('.tg-sp');
+      const blob = await window.TeXglassViewer.scratch().exportBlob();
+      const img = await createImageBitmap(blob);
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+      const card = pad.querySelector('.tg-sp-card');
+      const b = pad.querySelector('.tg-sp-board').getBoundingClientRect(), r = card.getBoundingClientRect();
+      const s = 1200 / b.width;
+      const d = x.getImageData((r.left - b.left) * s, (r.top - b.top) * s + 40, r.width * s, Math.max(1, r.height * s - 40)).data;
+      let dark = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 200) dark++;
+      return { type: blob.type, w: img.width, dark };
+    });
+    assert.equal(png.type, 'image/png');
+    assert.equal(png.w, 1200);
+    assert.ok(png.dark > 200, 'text and maths painted: ' + png.dark);
+    const download = page.waitForEvent('download');
+    await panel.getByRole('button', { name: 'Save image' }).click();
+    assert.match((await download).suggestedFilename(), /^scratch-.*\.png$/);
+
+    // closed and opened again after a reload: the same board, on the left
+    await panel.getByRole('button', { name: 'Close the scratch pad' }).tap();
+    await page.waitForTimeout(500);
+    await page.reload();
+    await page.setInputFiles('#file-input', { name: 'scratch-paper.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForSelector('#preview .theorem');
+    await page.tap('#scratch');
+    await page.waitForFunction(() => document.querySelectorAll('.tg-sp-item').length === 3 && document.querySelectorAll('.tg-sp-ink path').length === 2);
+    assert.ok(await page.evaluate(() => document.querySelector('.tg-sp').getBoundingClientRect().left) < 5);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

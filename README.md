@@ -122,6 +122,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Search by structure**: every result that uses a lemma, an assumption or an equation, and not another ("Theorem 1 but not Assumption A").
 - **Hypothesis checker**: a cited lemma's hypotheses split out, each with a box to tick.
 - **Step through a proof** one sentence, equation or list item at a time, like a slide reveal.
+- **Scratch pad** beside the paper, left or right: write with an Apple Pencil (palm ignored), a finger or the mouse in four colours with an eraser, bring in pinned theorems and equations with their maths drawn, paste pictures, and save the board as a PNG. It stays on your device.
 - **Make slides** beside the paper: drag paragraphs, theorems, formulas, pins and notes onto 16:9 slides, type your own text and maths, move, resize and split boxes, then present full screen with speaker notes or print to PDF.
 - **Notation on hover** and a **notation index** of the paper's macros and defined symbols.
 - **Reading progress** per result and section, with **What should I read next?**

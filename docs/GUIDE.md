@@ -970,6 +970,41 @@ Overleaf panel).
   TeXglass Notes…** (which clear everything); a `paper.texglass.json` next to a
   .tex file that is not open is emptied when you next open it.
 
+## Scratch pad: work it out beside the paper
+
+*Web viewer and browser extension.* The **Scratch pad** button in the toolbar
+(on a phone, in the **…** menu) opens a blank board beside the paper, for working
+out the details of a theorem by hand. It is made for an iPad with an Apple
+Pencil and works with any pen, a finger or a mouse.
+
+- **Write** with the pen in black, blue, red or green; the **eraser** rubs out
+  a stroke when you go over it (a pen's eraser end does too). **Undo** (or
+  <kbd>Ctrl+Z</kbd> on the board) takes back the last stroke, move or removal.
+- **Palm rejection.** Once a pen has written on the board, fingers only scroll
+  it and move cards, so a resting hand leaves no marks. **⋯ → Fingers write
+  too** lets a finger write again. Without a pen, one finger writes and two
+  fingers scroll.
+- **Bring in the paper.** **+ Add** lists what you have pinned (results,
+  equations, proofs, figures, symbols, passages); tap one and it lands on the
+  board as a card with its maths drawn. Or tap (or point at) a theorem,
+  formula or paragraph of the paper and choose **To scratch pad** beside it,
+  or drag that button onto the board. Write over and around the cards; drag a
+  card by its top bar to move it, by its corner to make it wider or narrower,
+  and **×** takes it off the board.
+- **Pictures.** **+ Add → Paste** puts the picture (or text, with `$…$` maths)
+  from the clipboard on the board; <kbd>Ctrl+V</kbd> works too, and so does
+  dropping an image file on it. **+ Add → Picture from this device…** picks a
+  photo or a file.
+- **Left or right.** **⋯ → Move to the left** (or right) docks it on the other
+  side; drag its edge to make it wider. The board grows downwards as you fill it.
+- **Save image** draws the board as a PNG picture, cards and maths included:
+  on an iPad or phone it opens the share sheet (Save Image, Files, AirDrop,
+  Notes…), on a computer it downloads `scratch-<paper>.png`.
+- **Stays on this device.** Each paper has its own board, kept in this
+  browser and never synced with your notes or sent anywhere; save it as an
+  image to keep or share it. **⋯ → Clear the board** empties it (Undo brings it
+  back). The scratch pad and the slide builder take turns beside the paper.
+
 ## Looks: themes, handwritten notes, zoom
 
 - **Light and dark**: the moon button. It follows your system until you choose.
@@ -1528,6 +1563,12 @@ visit, like the web viewer anywhere.
 that opens the paper in TeXglass, at the section you are reading, or with the
 view you have on (**Read pinned items**, **What does this use?**).
 
+**Scratch pad with a pen.** On an iPad, **Scratch pad** in the toolbar opens a
+board beside the paper to write on with an Apple Pencil, with pinned results and
+pictures on it, while your palm rests on the screen (see [Scratch
+pad](#scratch-pad-work-it-out-beside-the-paper)). On a phone it opens from the
+**…** menu as a sheet over the lower part of the screen.
+
 **Papers to read offline.** Before a trip, open each paper and tap **Save
 offline** at the top of the **…** menu (**Bookmark**, just above it, puts a
 paper on your synced list instead, with tags). The **Open** dialog (**Open** in the
@@ -1627,6 +1668,8 @@ text still works as usual.
   device. Cited theorems and citation details
   already seen are kept, and so are papers you **Save offline** (in the
   browser's own storage on this device).
+- The scratch pad's boards stay in the browser's storage on this device; they
+  are never synced or uploaded.
 - Your files and the papers you open never leave your browser or editor.
   Citation previews ask DataCite and Crossref about a citation only when you
   hover it; switch **Look up cited papers online** off in
