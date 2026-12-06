@@ -139,6 +139,32 @@ test('Save as a note: the board goes into the margin beside where you read, upda
     await card.first().locator('.tg-mcard-del').click();
     await page.waitForFunction(() => document.querySelectorAll('.tg-mcard-user .tg-board').length === 1);
 
+    // All my notes: each board has an Open board button, also when its passage is gone; focus comes back to it
+    await page.evaluate(() => {
+      const m = window.TeXglassViewer.margin();
+      const notes = m.notes();
+      const b = notes.find((a) => a.board);
+      m.setAnnotations(notes.concat([{ ...b, id: 'lostboard', anchor: { quote: 'words that are nowhere in this paper', prefix: '', suffix: '' } }]));
+    });
+    await page.getByRole('button', { name: 'All my notes', exact: true }).click();
+    const list = page.locator('.tg-notebook');
+    await list.waitFor();
+    const opens = list.getByRole('button', { name: /^Open board/ });
+    assert.equal(await opens.count(), 2);
+    for (const name of [/^Open board: (?!passage not found)/, 'Open board: passage not found']) {
+      await list.getByRole('button', { name }).click();
+      await dlg.waitFor();
+      assert.ok((await dlg.locator('.tg-board').boundingBox()).width > 500);
+      await page.keyboard.press('Escape');
+      await dlg.waitFor({ state: 'detached' });
+      assert.match(await page.evaluate(() => document.activeElement.getAttribute('aria-label') || ''), /^Open board/);
+    }
+    // the thumbnail in the list opens it too
+    await list.locator('.tg-board').first().click();
+    await dlg.waitFor();
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached' });
+
     // a hostile board from a gist or file is drawn without its scripts, handlers or links
     const clean = await page.evaluate(() => {
       const html = window.TeXglassMargin.boardHtml({ v: 1, h: 300, s: [{ c: 'red', w: 2, d: 'M0 0L10 10' }, { c: 'x', d: 'M0 0"/><script>alert(1)</script>' }],

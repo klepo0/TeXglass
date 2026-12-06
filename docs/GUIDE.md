@@ -920,7 +920,7 @@ Overleaf panel).
   Notes with a missing anchor stay readable under **Passage not found** and
   don't jump to an approximate line. Boards saved from the [scratch
   pad](#scratch-pad-work-it-out-beside-the-paper) show here and in the margin
-  too (tap one to see it large), also in VS Code. **This passage** returns to the regular
+  too (tap one, or its **Open board** button, to see it large), also in VS Code. **This passage** returns to the regular
   margin, with the author's notes and todos. Plain highlights and notes on Pins
   aren't included in this list.
 - Each paper's notes are one small file, `paper.texglass.json`, keyed by the
@@ -1058,7 +1058,8 @@ Pencil and works with any pen, a finger or a mouse.
 - **Save as a note** (the note button beside **Save image**) keeps a copy of
   the board as one of your notes on the paper, in the margin beside where you
   are reading. It shows small in the margin and in **All my notes**; tap it
-  (or its ⤢ button) to see it large, and **Edit** adds words to it. Saving
+  (or its ⤢ button, or **Open board** in **All my notes**) to see it large,
+  and **Edit** adds words to it. Saving
   again updates that note (while it is still there), and **⋯ → Save as a new
   note** makes another one. The note syncs like your other notes, so the board
   shows in the margin on your other devices and in VS Code. Pen strokes are

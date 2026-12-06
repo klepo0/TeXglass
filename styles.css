@@ -2228,6 +2228,8 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   border: 1px solid var(--rule); border-radius: 5px; color: var(--accent); background: var(--paper); font: inherit; cursor: pointer;
 }
 .tg-note-list-outline:first-of-type { margin-inline-start: 0; }
+/* a scratch pad board in the list opens large (above the row's Go to passage area) */
+.tg-note-list-content .tg-board { z-index: 1; }
 .tg-note-list-outline:hover { background: var(--accent-soft); }
 @media (pointer: coarse) {
   .tg-note-modes button { min-height: 40px; }

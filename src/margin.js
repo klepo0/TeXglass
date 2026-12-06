@@ -685,6 +685,15 @@
         go.setAttribute('aria-label', 'Go to passage: ' + r.where + ' — ' + summary);
         row.append(go);
       }
+      if (r.a.board && boardOf(r.a)) {
+        const open = page.createElement('button');
+        open.type = 'button';
+        open.className = 'tg-note-list-outline tg-note-list-board';
+        open.dataset.noteBoard = r.a.id;
+        open.textContent = 'Open board';
+        open.setAttribute('aria-label', 'Open board: ' + (r.found ? r.where : 'passage not found'));
+        row.append(open);
+      }
       if (r.addToOutline) {
         const add = page.createElement('button');
         add.type = 'button';
@@ -731,6 +740,14 @@
       return true;
     }
     noteList.addEventListener('click', (e) => {
+      const board = e.target.closest('[data-note-board], .tg-board');
+      if (board) {
+        const row = board.closest('.tg-note-list-row');
+        const control = row && row.querySelector('[data-note-board]');
+        const id = control && control.dataset.noteBoard;
+        if (id) openBoard(byId(id), control, () => focusNotebookControl('[data-note-board]', id));
+        return;
+      }
       const add = e.target.closest('[data-note-outline]');
       if (add) {
         const id = add.dataset.noteOutline;
@@ -874,7 +891,7 @@
       return noteText(a);
     }
     /** A board note shown large, in a dialog over the page. */
-    function openBoard(a, opener) {
+    function openBoard(a, opener, onClose) {
       const html = a && boardOf(a);
       if (!html) return;
       const dlg = page.createElement('dialog');
@@ -883,7 +900,11 @@
       dlg.innerHTML = '<div class="tg-board-dialog-top"><strong>Scratch pad note</strong><button type="button" class="tg-board-close" aria-label="Close" title="Close">×</button></div>' +
         html + ((a.note || '').trim() ? `<div class="tg-ink-text">${noteText(a)}</div>` : '');
       page.body.appendChild(dlg);
-      const done = () => { dlg.remove(); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); };
+      const done = () => {
+        dlg.remove();
+        if (onClose) onClose();
+        else if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+      };
       dlg.addEventListener('close', done);
       dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('.tg-board-close')) dlg.close(); });
       if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
