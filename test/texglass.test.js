@@ -1467,6 +1467,39 @@ test('figures, tables and text environments inside formulas', () => {
   assert.match(html, /<mtext>cells·<\/mtext>/);
 });
 
+test('figures resolve escaped filenames and simple filename macros in text, math and TikZ', () => {
+  const source = String.raw`
+\newcommand{\imgdir}{Figs/}
+\newcommand{\geneNameI}{ANKLE2}
+\newcommand{\figbase}{\imgdir\geneNameI}
+\begin{document}
+\includegraphics{c\_top\_below.pdf}
+\includegraphics{\figbase.png}
+$x=\includegraphics[height=1em]{\figbase.png}$
+\begin{tikzpicture}
+  \node at (0,0) {\includegraphics[width=4cm]{\figbase.png}};
+\end{tikzpicture}
+\end{document}`;
+  const images = new Map([['c_top_below.pdf', 'pdf-figure'], ['Figs/ANKLE2.png', 'gene-plot']]);
+  const { html } = strict(source, { resolveImage: (name) => images.get(name) ?? null });
+  assert.equal((html.match(/<img class="graphic" src="pdf-figure"/g) || []).length, 1);
+  assert.equal((html.match(/<img class="graphic" src="gene-plot"/g) || []).length, 3);
+  assert.doesNotMatch(html, /graphic-placeholder|tikz-note/);
+  assert.deepEqual(mathErrors(html), []);
+});
+
+test('filename expansion leaves unsupported and recursive macros unresolved', () => {
+  const { html } = strict(String.raw`
+\def\cyclic{\cyclic}
+\newcommand{\needsArg}[1]{#1}
+\begin{document}
+\includegraphics{\cyclic.png}
+\includegraphics{\needsArg{plain}.png}
+\end{document}`, { resolveImage: (name) => name === 'plain.png' ? 'figure' : null });
+  assert.equal((html.match(/graphic-placeholder/g) || []).length, 2);
+  assert.doesNotMatch(html, /<img /);
+});
+
 test('references, proof marks and breaks reached through macros inside formulas', () => {
   const { html } = strict(String.raw`
 \def\see#1{(see \eqref{#1})}

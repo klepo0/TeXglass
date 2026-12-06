@@ -3447,7 +3447,10 @@
           const s = readStar(src, i);
           const o = readOpt(src, s.end);
           const a = readArg(src, o ? o.end : s.end);
-          const resolved = this.options.resolveImage ? this.options.resolveImage(a.content.trim()) : null;
+          const file = a.content.trim();
+          const expanded = this.options.resolveImage ? this.graphicsFilename(file) : file;
+          const resolved = this.options.resolveImage
+            ? this.options.resolveImage(expanded) || (expanded !== file && this.options.resolveImage(file)) : null;
           // width=0.5\textwidth (or \linewidth, \columnwidth) becomes a percentage.
           const w = o && /(?:^|,)\s*width\s*=\s*([\d.]*)\s*\\(?:textwidth|linewidth|columnwidth|hsize)/.exec(o.content);
           const pct = w ? Math.min(100, Math.round(parseFloat(w[1] || '1') * 100)) : null;
@@ -3920,6 +3923,27 @@
         return `macro:${m.nargs}:${m.delims ? m.delims.join('#') : ''}:${m.body}`;
       }
       return 'char:' + tok;
+    }
+
+    // A filename is not formatted text: \_ is a literal underscore and
+    // no-argument macros can supply paths or stems. Expand only this small
+    // subset here, not arbitrary typesetting commands or macro arguments.
+    graphicsFilename(name) {
+      let budget = 96;
+      const active = new Set();
+      function expand(src, macros) {
+        return src.replace(/\\([A-Za-z@]+)[ \t\r\n]*|\\([_#%&\x24{} ])/g, (token, cmd, literal) => {
+          if (literal) return literal;
+          const m = Object.hasOwn(macros, cmd) && macros[cmd];
+          if (!m || m.nargs !== 0 || m.delims || m.body.length > 4096 || active.has(cmd) || budget <= 0) return token;
+          budget--;
+          active.add(cmd);
+          const part = expand(m.body, macros);
+          active.delete(cmd);
+          return part;
+        });
+      }
+      return expand(name, this.macros);
     }
 
     expandMacro(m, src, i, inline) {
