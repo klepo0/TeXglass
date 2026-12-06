@@ -2361,6 +2361,16 @@
     g.sweeping = sweep;
     return g;
   }
+  /** Old gists cleanup kept for the reader's own files: their GitHub history still shows notes. */
+  function keepRetained(g) {
+    if (typeof g.retained !== 'function') return;
+    const ids = g.retained();
+    if (ids.length) store.set('texglass:gist-retained', JSON.stringify(ids));
+    else store.remove('texglass:gist-retained');
+  }
+  function retainedGists() {
+    try { return (JSON.parse(store.get('texglass:gist-retained') || '[]') || []).filter((x) => /^[0-9a-zA-Z]+$/.test(x)); } catch (e) { return []; }
+  }
   /** After talking to the gist: remember where it is and whether it is encrypted. */
   function gistDone(g) {
     if (g.id()) store.set(GIST_ID, g.id());
@@ -2369,9 +2379,9 @@
     store.set('texglass:gist-locked', '');
     verified = true;
     if (g.encrypted()) {
-      if (g.sweeping) { swept = true; store.set('texglass:gist-strays', String(g.strays().length)); }
+      if (g.sweeping) { swept = true; store.set('texglass:gist-strays', String(g.strays().length)); keepRetained(g); }
       dropExtCopies();
-    } else store.remove('texglass:gist-strays');
+    } else { store.remove('texglass:gist-strays'); store.remove('texglass:gist-retained'); }
   }
   /**
    * Once notes sync encrypted, the copies in the browser's own sync (extension)
@@ -2728,6 +2738,28 @@
     if (strays && !passAction) {
       about.textContent += ` ${strays === 1 ? 'An older gist still holds' : strays + ' older gists still hold'} your notes in plain text (with their history). They are kept, and taken in on each sync, while a device with an older TeXglass may write there. Once TeXglass is updated on every device, delete them.`;
     }
+    const retained = encrypted && !passAction ? retainedGists() : [];
+    const kept = $('notes-sync-retained');
+    if (kept) {
+      kept.hidden = !retained.length;
+      kept.replaceChildren();
+      if (retained.length) {
+        about.textContent = about.textContent.replace('sees only scrambled data', 'sees only scrambled data, except below');
+        kept.append(retained.length === 1
+          ? 'This old gist also holds files of your own, so it was kept with TeXglass’s files taken out. Its history on GitHub still shows your old notes; delete it on GitHub to remove them: '
+          : 'These old gists also hold files of your own, so they were kept with TeXglass’s files taken out. Their history on GitHub still shows your old notes; delete them on GitHub to remove them: ');
+        retained.forEach((gid, i) => {
+          const a = document.createElement('a');
+          a.href = 'https://gist.github.com/' + gid;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = 'gist ' + gid.slice(0, 7);
+          if (i) kept.append(', ');
+          kept.append(a);
+        });
+        kept.append('.');
+      }
+    }
     if (passAction) $('notes-sync-go').textContent = passAction === 'unlock' ? 'Unlock' : passAction === 'restart' ? 'Start again' : 'Encrypt';
     $('notes-sync-cancel').hidden = !passAction;
   }
@@ -2753,6 +2785,7 @@
       await keepNotesLock(lock);
       store.set('texglass:gist-encrypted', '1');
       store.set('texglass:gist-strays', String(g.strays().length));
+      keepRetained(g);
       swept = true;
       dropExtCopies();
       return (action === 'restart' ? 'Started again, encrypted with the new passphrase.' : 'Encrypted.') +
@@ -2864,6 +2897,7 @@
         const g = await gistClient();
         const r = await g.removeStrays();
         store.set('texglass:gist-strays', String(g.strays().length));
+        keepRetained(g);
         return r;
       };
       const job = notesSyncing.then(run, run);
@@ -2936,6 +2970,7 @@
       store.remove('texglass:gist-encrypted');
       store.remove('texglass:gist-locked');
       store.remove('texglass:gist-strays');
+      store.remove('texglass:gist-retained');
       keepNotesLock(null); // the key goes with the sign-in
       syncDialog.close();
       updateSyncMenu();

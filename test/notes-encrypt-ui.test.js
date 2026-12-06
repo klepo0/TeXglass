@@ -263,3 +263,54 @@ test('extension writes nothing readable while the first encrypted account lookup
     assert.doesNotMatch(everything(gists), /renormalisation/);
   } finally { await browser.close(); }
 });
+
+test('an old gist kept for the reader\'s own files stays flagged after a reload and on another device', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const laptop = await device(browser, gists);
+    await highlight(laptop, 'main difficulty');
+    await signIn(laptop);
+    const oldId = [...gists.keys()][0];
+    gists.get(oldId).files['my-own.txt'] = { content: 'hello' };
+    await laptop.click('#notes-sync-encrypt');
+    await laptop.fill('#notes-sync-pass', PASS);
+    await laptop.click('#notes-sync-go');
+    await laptop.waitForFunction(() => /^Encrypted\./.test(document.getElementById('notes-sync-message').textContent), null, { timeout: 20000 });
+    await laptop.click('#notes-sync-strays');
+    await laptop.click('#notes-sync-strays');
+    await laptop.waitForFunction(() => /history on GitHub still shows/.test(document.getElementById('notes-sync-message').textContent));
+    assert.equal(gists.get(oldId).files['my-own.txt'].content, 'hello');
+    const flagged = async (page) => {
+      assert.equal(await page.isVisible('#notes-sync-retained'), true);
+      assert.match(await page.textContent('#notes-sync-retained'), /history on GitHub still shows your old notes/);
+      assert.equal(await page.getAttribute('#notes-sync-retained a', 'href'), 'https://gist.github.com/' + oldId);
+      assert.match(await page.textContent('#notes-sync-lock-about'), /scrambled data, except below/);
+    };
+    await flagged(laptop);
+    await laptop.reload();
+    await laptop.waitForSelector('#preview .section, #preview h2');
+    await laptop.click('#more');
+    await laptop.click('#notes-sync');
+    await flagged(laptop);
+
+    // another device learns it from the encrypted gist
+    const phone = await device(browser, gists);
+    await phone.click('#more');
+    await phone.click('#notes-sync');
+    await phone.fill('#notes-sync-token', 'tok');
+    await phone.click('#notes-sync-go');
+    await phone.waitForFunction(() => /encrypted: enter your passphrase/.test(document.getElementById('notes-sync-message').textContent));
+    await phone.fill('#notes-sync-pass', PASS);
+    await phone.click('#notes-sync-go');
+    await phone.waitForFunction(() => /^Unlocked/.test(document.getElementById('notes-sync-message').textContent), null, { timeout: 20000 });
+    await phone.waitForFunction(() => localStorage.getItem('texglass:gist-retained'), null, { timeout: 10000 });
+    await phone.click('#notes-sync-go');
+    await phone.click('#more');
+    await phone.click('#notes-sync');
+    await flagged(phone);
+  } finally {
+    await browser.close();
+  }
+});

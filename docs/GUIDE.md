@@ -982,8 +982,9 @@ Overleaf panel).
     and their history. Notes written to them during cleanup are taken in
     first; a copy that keeps changing is kept, and TeXglass says so. A gist
     that also holds files of your own is kept with only TeXglass's files
-    taken out: its history on GitHub still shows your old notes, so delete
-    that gist on GitHub to remove them.
+    taken out: its history on GitHub still shows your old notes. The sync
+    dialog (VS Code: the same command) keeps listing it, with a link, on
+    every device until you delete that gist on GitHub.
   - Once you connect GitHub notes sync on a device, updated versions stop
     writing notes to browser sync or VS Code Settings Sync on that device,
     even before the device knows whether the gist is encrypted. Existing

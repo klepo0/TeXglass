@@ -579,6 +579,9 @@
   /** Left in the plain gist the notes moved out of when encryption was turned on: it is no longer where notes go. */
   const MOVED_FILE = 'texglass-moved.json';
   const PENDING_FILE = 'texglass-pending.json';
+  // In the encrypted gist: ids of old gists cleanup kept for the reader's own
+  // files, whose history on GitHub still shows notes. Only ids, no notes.
+  const RETAINED_FILE = 'texglass-retained.json';
   const safeGistId = (s) => typeof s === 'string' && /^[a-z0-9_-]{1,64}$/i.test(s);
   const archiveName = (name) => name === ARCHIVE_FILE || /^texglass-archive\.[0-9]+\.encrypted\.json$/.test(name);
 
@@ -761,7 +764,7 @@
 
     const ENC_NOTES = encryptedName(GIST_FILE);
     const FILES = [GIST_FILE, SLIDES_FILE];
-    const ours = (name) => archiveName(name) || name === MOVED_FILE || name === PENDING_FILE || FILES.some((f) => name === f || name === encryptedName(f));
+    const ours = (name) => archiveName(name) || name === MOVED_FILE || name === PENDING_FILE || name === RETAINED_FILE || FILES.some((f) => name === f || name === encryptedName(f));
     const isStray = (g) => !!(g && g.files && !g.files[ENC_NOTES] && FILES.some((f) => g.files[f]));
 
     /** The files a new gist starts with. An encrypted one has no plain file: an older TeXglass does not find it. */
@@ -1046,7 +1049,45 @@
       swept = true;
       strays = await findStrays();
       for (const sid of strays) await importStray(sid);
+      await checkRetained();
       return strays.length;
+    }
+
+    /** The retained list as the encrypted gist keeps it. */
+    async function storedRetained(v) {
+      let list = [];
+      try { list = JSON.parse(await fileText(v, RETAINED_FILE) || '{}').gists || []; } catch (e) { list = []; }
+      return list.filter((x) => typeof x === 'string' && /^[0-9a-zA-Z]+$/.test(x));
+    }
+
+    /** Keep `list` in the encrypted gist (only when it differs). */
+    async function storeRetained(v, list) {
+      const had = await storedRetained(v);
+      if (had.length === list.length && had.every((x, i) => x === list[i])) return;
+      await call('PATCH', '/gists/' + id, { files: { [RETAINED_FILE]: list.length ? { content: JSON.stringify({ gists: list }) + '\n' } : null } });
+    }
+
+    /**
+     * The old gists cleanup kept for the reader's own files (their history
+     * still shows notes), as the encrypted gist remembers them across devices
+     * and sessions. Each is looked up: one the reader deleted on GitHub drops
+     * off the list. Resolves to their ids (also retained()).
+     */
+    async function checkRetained() {
+      if (mode !== 'encrypted' || !id) return retainedIds.slice();
+      const v = await call('GET', '/gists/' + id);
+      const list = [];
+      for (const gid of new Set([...await storedRetained(v), ...retainedIds])) {
+        try {
+          await call('GET', '/gists/' + gid);
+          list.push(gid);
+        } catch (e) {
+          if (e.status !== 404) list.push(gid); // can't tell: keep it listed
+        }
+      }
+      await storeRetained(v, list);
+      retainedIds.splice(0, retainedIds.length, ...list);
+      return list;
     }
 
     /**
@@ -1158,6 +1199,7 @@
         if (!done) left.push(sid);
       }
       strays = left;
+      await checkRetained(); // remembered in the encrypted gist, so every device keeps showing it
       return { removed, retained: retainedIds.length, kept: left.length };
     }
 
@@ -1291,6 +1333,7 @@
         } else files[name] = { content: await fileText(old, name) }; // another passphrase: carry unchanged
       }
       for (const [f, papers] of Object.entries(content)) files[encryptedName(f)] = { content: await seal(newLock, toStore(papers), f) };
+      if (old0[RETAINED_FILE]) files[RETAINED_FILE] = { content: await fileText(old, RETAINED_FILE) };
       files[PENDING_FILE] = { content: JSON.stringify({ source: old.id }) + '\n' };
       const made = await call('POST', '/gists', { description: GIST_DESCRIPTION, public: false, files });
       // read the new gist back before anything is removed
@@ -1385,6 +1428,7 @@
       strays: () => strays.slice(),
       /** Gists kept (they hold other files) whose history on GitHub still shows notes: for the reader to delete. */
       retained: () => retainedIds.slice(),
+      checkRetained,
       id: () => id,
       isPublic: () => isPublic,
       /** Whether the gist was read (or written) encrypted. */

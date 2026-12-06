@@ -570,3 +570,28 @@ test('a gist kept for files of the reader\'s own is not reported as deleted', as
   assert.deepEqual(Object.keys(gh.gists.get(oldId).files), ['my-own.txt']);
   assert.match(S.cleanupSummary(r), /No old copy was deleted.*history on GitHub still shows your notes/);
 });
+
+test('a kept gist with readable history stays listed on a fresh client until it is deleted on GitHub', async () => {
+  const gh = fakeGitHub('t');
+  const dev = S.gist('t', { fetch: gh.fetch });
+  await dev.sync('arxiv:1', rec('arxiv:1', ['a']));
+  const oldId = dev.id();
+  gh.edit(oldId, 'my-own.txt', 'hello');
+  const lock = await S.deriveLock('pass phrase');
+  await dev.encrypt(lock);
+  assert.equal((await dev.removeStrays()).retained, 1);
+  assert.equal(gh.gists.get(oldId).files['my-own.txt'].content, 'hello', 'the reader\'s own file is untouched');
+  // another session (or device): the list comes back from the encrypted gist
+  const fresh = S.gist('t', { fetch: gh.fetch, lock, sweep: true });
+  await fresh.sync('arxiv:2', rec('arxiv:2', ['b']));
+  assert.deepEqual(fresh.retained(), [oldId]);
+  const other = S.gist('t', { fetch: gh.fetch, lock });
+  await other.read();
+  assert.deepEqual(await other.checkRetained(), [oldId]);
+  // the reader deletes it on GitHub: it drops off the list
+  gh.gists.delete(oldId);
+  assert.deepEqual(await other.checkRetained(), []);
+  assert.equal(gh.gists.get(other.id()).files['texglass-retained.json'], undefined);
+  const back = await S.gist('t', { fetch: gh.fetch, lock }).read();
+  assert.deepEqual(Object.keys(back).filter((k) => k.startsWith('arxiv:')).sort(), ['arxiv:1', 'arxiv:2']);
+});
