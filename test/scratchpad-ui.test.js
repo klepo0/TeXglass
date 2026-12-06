@@ -85,6 +85,22 @@ test('iPad: pen writes, fingers scroll, pinned theorem and pasted picture as car
     assert.ok(await panel.locator('.tg-sp-scroll').evaluate((e) => e.scrollTop) > 0, 'the finger scrolled the board');
     await panel.locator('.tg-sp-scroll').evaluate((e) => { e.scrollTop = 0; });
 
+    // a hand coming down while the pen writes does not stop the stroke
+    await pen('mousePressed', x0, y0 + 60);
+    for (let k = 1; k <= 3; k++) await pen('mouseMoved', x0 + k * 10, y0 + 60);
+    const partial = (await board.locator('.tg-sp-ink path').last().getAttribute('d')).length;
+    await touch('touchStart', [[x0 + 200, y0 + 250]]);
+    await touch('touchMove', [[x0 + 200, y0 + 230]]);
+    for (let k = 4; k <= 9; k++) await pen('mouseMoved', x0 + k * 10, y0 + 60 + k);
+    await touch('touchEnd', []);
+    await pen('mouseMoved', x0 + 100, y0 + 70);
+    await pen('mouseReleased', x0 + 100, y0 + 70);
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 2, 'one new stroke, nothing from the hand');
+    assert.ok((await board.locator('.tg-sp-ink path').last().getAttribute('d')).length > partial + 40, 'the stroke went on after the hand landed');
+    assert.equal(await panel.locator('.tg-sp-scroll').evaluate((e) => e.scrollTop), 0, 'the hand did not scroll');
+    await panel.getByRole('button', { name: 'Undo' }).tap();
+    assert.equal(await board.locator('.tg-sp-ink path').count(), 1);
+
     // red pen, then the eraser rubs out the first stroke
     await panel.getByRole('radio', { name: 'Red pen' }).tap();
     await pen('mousePressed', x0, y0 + 120);
@@ -174,5 +190,54 @@ test('iPad: pen writes, fingers scroll, pinned theorem and pasted picture as car
     await page.waitForFunction(() => document.querySelectorAll('.tg-sp-item').length === 3 && document.querySelectorAll('.tg-sp-ink path').length === 2);
     assert.ok(await page.evaluate(() => document.querySelector('.tg-sp').getBoundingClientRect().left) < 5);
     assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('two tabs: a tab that never wrote does not wipe the board; both tabs\' strokes are kept', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    const [a, b] = [await context.newPage(), await context.newPage()];
+    for (const page of [a, b]) { await serve(page); await openDoc(page); await page.click('#scratch'); await page.waitForSelector('.tg-sp-board'); }
+    const strokes = (page) => page.evaluate(() => window.TeXglassViewer.scratch().board().s.length);
+    async function scribble(page, dy) {
+      const box = await page.locator('.tg-sp-board').boundingBox();
+      await page.mouse.move(box.x + 40, box.y + 100 + dy);
+      await page.mouse.down();
+      for (let k = 1; k <= 6; k++) await page.mouse.move(box.x + 40 + k * 12, box.y + 100 + dy + (k % 2) * 6);
+      await page.mouse.up();
+    }
+    const saved = (page) => page.evaluate(() => new Promise((res) => {
+      const req = indexedDB.open('texglass-scratch', 1);
+      req.onsuccess = () => {
+        const all = req.result.transaction('boards').objectStore('boards').getAll();
+        all.onsuccess = () => res(all.result.map((x) => x.s.length));
+      };
+    }));
+    // A writes; B, open since before, closes its untouched pad
+    await scribble(a, 0);
+    await a.click('[data-sp="close"]');
+    await a.waitForFunction(() => true);
+    await a.waitForTimeout(300);
+    assert.deepEqual(await saved(a), [1]);
+    await b.click('[data-sp="close"]');
+    await b.waitForTimeout(300);
+    assert.deepEqual(await saved(b), [1], 'the untouched tab wrote nothing');
+    // B opens again: it reads A's stroke
+    await b.click('#scratch');
+    await b.waitForFunction(() => window.TeXglassViewer.scratch().board().s.length === 1);
+    // both write without seeing each other's latest: both strokes are kept
+    await a.click('#scratch');
+    await a.waitForFunction(() => window.TeXglassViewer.scratch().board().s.length === 1);
+    await a.evaluate(() => { window.BroadcastChannel = undefined; });
+    await scribble(a, 80);
+    await scribble(b, 160);
+    await a.click('[data-sp="close"]');
+    await a.waitForTimeout(300);
+    await b.click('[data-sp="close"]');
+    await b.waitForTimeout(400);
+    assert.deepEqual(await saved(b), [3], 'A\'s and B\'s new strokes both saved');
+    assert.equal(await strokes(b), 3, 'and B shows A\'s stroke too');
   } finally { await browser.close(); }
 });
