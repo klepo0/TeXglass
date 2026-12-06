@@ -17,7 +17,8 @@
 # Either way the GitHub release "TeXglass for arXiv X.Y.Z" carries the Chrome
 # and Firefox zips, with notes generated from the pull requests merged since
 # the previous browser release. It is not marked as the repository's latest
-# release, so that stays the VS Code extension's. The Firefox build goes to
+# release, so that stays the VS Code extension's. The Chrome build goes to
+# the Chrome Web Store when the CWS_* secrets are set, the Firefox build to
 # Firefox Add-ons when the AMO_JWT_* secrets are set.
 name: Browser release
 
@@ -147,6 +148,23 @@ jobs:
             --title "TeXglass for arXiv $VERSION" \
             --generate-notes "${start[@]}" \
             $files
+
+      # Chrome (and Edge users who install from it): the Chrome zip goes to the
+      # Chrome Web Store as a new version of the existing item and is submitted
+      # for review; it goes live when Google approves it. The workflow doesn't
+      # wait for the review. Settings (see CONTRIBUTING.md, "Chrome Web Store"):
+      # CWS_PUBLISHER_ID, CWS_EXTENSION_ID and either CWS_SERVICE_ACCOUNT_KEY
+      # or CWS_CLIENT_ID + CWS_CLIENT_SECRET + CWS_REFRESH_TOKEN. Skipped
+      # without them; a re-run with the version already there is not an error.
+      - name: Publish to Chrome Web Store
+        env:
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: node browser/chrome-web-store.js "browser/dist/texglass-arxiv-chrome-$VERSION.zip"
 
       # Firefox: the build in browser/dist/firefox goes to addons.mozilla.org as
       # a new listed version of the add-on whose ID is in its manifest
