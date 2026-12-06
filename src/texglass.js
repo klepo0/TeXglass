@@ -3925,25 +3925,37 @@
       return 'char:' + tok;
     }
 
-    // A filename is not formatted text: \_ is a literal underscore and
-    // no-argument macros can supply paths or stems. Expand only this small
-    // subset here, not arbitrary typesetting commands or macro arguments.
+    // A filename is not formatted text: grouping braces are transparent,
+    // escaped punctuation is literal, and simple macros can supply stems.
+    // Leave unsupported or unbalanced input to the original lookup.
     graphicsFilename(name) {
+      if (!/[\\{}]/.test(name)) return name;
       let budget = 96;
+      let valid = true;
       const active = new Set();
-      function expand(src, macros) {
-        return src.replace(/\\([A-Za-z@]+)[ \t\r\n]*|\\([_#%&\x24{} ])/g, (token, cmd, literal) => {
-          if (literal) return literal;
-          const m = Object.hasOwn(macros, cmd) && macros[cmd];
-          if (!m || m.nargs !== 0 || m.delims || m.body.length > 4096 || active.has(cmd) || budget <= 0) return token;
+      const macros = this.macros;
+      function expand(src) {
+        let depth = 0;
+        const result = src.replace(/\\([A-Za-z@]+)[ \t\r\n]*|\\([\s\S])|[{}]/g, (token, cmd, symbol) => {
+          if (token === '{') { depth++; return ''; }
+          if (token === '}') { if (--depth < 0) valid = false; return ''; }
+          if (symbol && /[_#%&\x24{} ]/.test(symbol)) return symbol;
+          const m = cmd && Object.hasOwn(macros, cmd) && macros[cmd];
+          if (!valid || !m || m.nargs !== 0 || m.delims || m.body.length > 4096 || active.has(cmd) || budget <= 0) {
+            valid = false;
+            return token;
+          }
           budget--;
           active.add(cmd);
-          const part = expand(m.body, macros);
+          const part = expand(m.body);
           active.delete(cmd);
           return part;
         });
+        if (depth !== 0) valid = false;
+        return result;
       }
-      return expand(name, this.macros);
+      const expanded = expand(name);
+      return valid ? expanded : name;
     }
 
     expandMacro(m, src, i, inline) {

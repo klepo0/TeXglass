@@ -1488,6 +1488,32 @@ $x=\includegraphics[height=1em]{\figbase.png}$
   assert.deepEqual(mathErrors(html), []);
 });
 
+test('figure filename macros accept nested groups while escaped braces stay literal', () => {
+  const source = String.raw`
+\newcommand{\imgdir}{{Figs}/}
+\newcommand{\stem}{{{chart}}\_1}
+\begin{document}
+\includegraphics{\imgdir\stem.png}
+$x=\includegraphics[height=1em]{\imgdir\stem.png}$
+\begin{tikzpicture}
+  \node at (0,0) {\includegraphics[width=4cm]{\imgdir\stem.png}};
+\end{tikzpicture}
+\includegraphics{curve\{a\}.png}
+\includegraphics{{legacy}.png}
+\end{document}`;
+  const images = new Map([
+    ['Figs/chart_1.png', 'chart-figure'],
+    ['curve{a}.png', 'escaped-braces'],
+    ['{legacy}.png', 'legacy-braces'],
+  ]);
+  const { html } = strict(source, { resolveImage: (name) => images.get(name) ?? null });
+  assert.equal((html.match(/<img class="graphic" src="chart-figure"/g) || []).length, 3);
+  assert.match(html, /<img class="graphic" src="escaped-braces"/);
+  assert.match(html, /<img class="graphic" src="legacy-braces"/);
+  assert.doesNotMatch(html, /graphic-placeholder|tikz-note/);
+  assert.deepEqual(mathErrors(html), []);
+});
+
 test('filename expansion leaves unsupported and recursive macros unresolved', () => {
   const { html } = strict(String.raw`
 \def\cyclic{\cyclic}
