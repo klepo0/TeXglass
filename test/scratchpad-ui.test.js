@@ -495,6 +495,23 @@ test('pages: add, go between, delete with confirm and undo, old board kept, each
     assert.equal(await board.locator('.tg-sp-ink path').count(), 2, 'page 1: the old board\'s stroke and the blue one');
     await panel.getByRole('button', { name: 'Next page' }).click();
     assert.equal(await board.locator('.tg-sp-ink path').count(), 2);
+
+    // a picture pasted on page 2 lands on page 2, even if page 1 is on screen by the time it is read
+    await page.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 40; c.height = 30;
+      c.getContext('2d').fillRect(0, 0, 40, 30);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'p.png', { type: 'image/png' }));
+      document.querySelector('.tg-sp-scroll').focus();
+      document.querySelector('.tg-sp').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+      document.querySelector('[data-sp="prev"]').click();
+    });
+    await page.waitForFunction(() => /Added to page 2/.test(document.querySelector('.tg-sp-status').textContent));
+    assert.equal(await pageNo.textContent(), 'Page 1 of 2');
+    assert.equal(await board.locator('.tg-sp-item.tg-sp-img').count(), 0, 'nothing landed on page 1');
+    await panel.getByRole('button', { name: 'Next page' }).click();
+    assert.equal(await board.locator('.tg-sp-item.tg-sp-img').count(), 1, 'it is on page 2');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

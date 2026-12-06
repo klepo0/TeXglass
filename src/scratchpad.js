@@ -857,10 +857,33 @@
       return y;
     }
     function viewTop() { return Math.max(0, scroller.scrollTop / scale); }
-    function addItem(it, at) {
+    /**
+     * Put an item on the board: on page `dest` (the page on screen when the
+     * paste or picture began), or the page on screen. An item for a page that
+     * was turned away from goes there, below what is on it; one for a page
+     * deleted meanwhile is not added. Returns its element, true (added to
+     * another page) or null (not added).
+     */
+    function addItem(it, at, dest) {
+      const pg = dest || page().id;
+      const list = pages();
+      if (!list.some((x) => x.id === pg)) { status('Not added: the page it was for has been deleted.'); return null; }
+      if (pg !== page().id) {
+        remember();
+        it.id = newId();
+        it.pg = pg;
+        it.x = at ? r1(clamp(at.x - 20, 0, W - 80)) : 20;
+        it.y = at ? r1(Math.max(0, at.y - 12)) : r1(pageRows(board, pg).s.length || pageRows(board, pg).i.length ? bounds(pageRows(board, pg)) + 20 : 0);
+        board.i.push(it);
+        const need = it.y + 600;
+        board.p = board.p.map((x) => (x.id === pg && need > x.h ? { ...x, h: Math.ceil(need / GROW) * GROW + START_H - GROW } : x));
+        changed();
+        status('Added to page ' + (list.findIndex((x) => x.id === pg) + 1) + '.');
+        return true;
+      }
       remember();
       it.id = newId();
-      it.pg = page().id;
+      it.pg = pg;
       it.x = at ? r1(clamp(at.x - 20, 0, W - 80)) : 20;
       it.y = at ? r1(Math.max(0, at.y - 12)) : 0;
       board.i.push(it);
@@ -896,20 +919,20 @@
       cleanNode(box);
       const html = box.innerHTML;
       if (!html.trim()) return false;
-      addItem({ k: 'card', t: String(c.title || '').slice(0, 120), h: html, w: W - 40 }, at);
-      status('Added ' + (c.title || 'a card') + '.');
+      if (addItem({ k: 'card', t: String(c.title || '').slice(0, 120), h: html, w: W - 40 }, at) instanceof win.Element) status('Added ' + (c.title || 'a card') + '.');
       return true;
     }
-    function addText(text, at) {
+    function addText(text, at, dest) {
       const t = String(text || '').trim();
       if (!t) return false;
       const html = o.textHtml ? o.textHtml(t) : esc(t).replace(/\n/g, '<br>');
-      addItem({ k: 'card', t: 'Text', h: '<p>' + html + '</p>', w: W - 120 }, at);
+      addItem({ k: 'card', t: 'Text', h: '<p>' + html + '</p>', w: W - 120 }, at, dest);
       return true;
     }
     /** A picture, made no wider than 1400px so the board stays small. */
-    function addImage(blob, at) {
+    function addImage(blob, at, dest) {
       if (!blob || !/^image\//.test(blob.type)) return Promise.resolve(false);
+      dest = dest || page().id; // reading the picture takes a moment: it goes to the page it was meant for
       return new Promise((res) => {
         const url = URL.createObjectURL(blob);
         const img = new win.Image();
@@ -925,9 +948,9 @@
           try { src = c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.88); } catch (e) { src = ''; }
           if (!src) { status('That picture could not be added.'); return res(false); }
           const w = Math.min(W - 40, Math.max(120, img.naturalWidth * k / 2));
-          addItem({ k: 'img', t: 'Picture', src, w: r1(w) }, at);
-          status('Picture added.');
-          res(true);
+          const added = addItem({ k: 'img', t: 'Picture', src, w: r1(w) }, at, dest);
+          if (added instanceof win.Element) status('Picture added.');
+          res(!!added);
         };
         img.onerror = () => { URL.revokeObjectURL(url); status('That picture could not be read.'); res(false); };
         img.src = url;
@@ -936,20 +959,21 @@
     async function pasteFromClipboard() {
       const clip = win.navigator.clipboard;
       if (!clip) { status('Press Ctrl+V (⌘V) to paste.'); return; }
+      const dest = page().id; // the page on screen now, whatever is on screen when the clipboard answers
       try {
         if (clip.read) {
           const items = await clip.read();
           for (const item of items) {
             const type = item.types.find((t) => t.startsWith('image/'));
-            if (type) { await addImage(await item.getType(type)); return; }
+            if (type) { await addImage(await item.getType(type), null, dest); return; }
           }
           for (const item of items) {
-            if (item.types.includes('text/plain')) { addText(await (await item.getType('text/plain')).text()); return; }
+            if (item.types.includes('text/plain')) { addText(await (await item.getType('text/plain')).text(), null, dest); return; }
           }
           status('The clipboard has no picture or text.');
           return;
         }
-        if (clip.readText) { if (!addText(await clip.readText())) status('The clipboard is empty.'); }
+        if (clip.readText) { if (!addText(await clip.readText(), null, dest)) status('The clipboard is empty.'); }
       } catch (e) {
         status('The browser did not allow reading the clipboard. Press Ctrl+V (⌘V) instead.');
       }
@@ -979,8 +1003,9 @@
       if (files.length) { files.forEach((f) => addImage(f, at)); return; }
       addText(e.dataTransfer.getData('text/plain'), at);
     });
+    let fileDest = null; // the page on screen when the picture was asked for
     fileInput.addEventListener('change', () => {
-      for (const f of Array.from(fileInput.files || [])) addImage(f);
+      for (const f of Array.from(fileInput.files || [])) addImage(f, null, fileDest);
       fileInput.value = '';
     });
 
@@ -1047,7 +1072,7 @@
         draw();
         status((pages().length > 1 ? 'Page' : 'Board') + ' cleared. Undo brings it back.');
       } else if (what === 'paste') { addMenu.open = false; pasteFromClipboard(); }
-      else if (what === 'image') { addMenu.open = false; fileInput.click(); }
+      else if (what === 'image') { addMenu.open = false; fileDest = page().id; fileInput.click(); }
     });
     // Hold the eraser button down with a finger (the other hand) and the pen
     // rubs out until the finger lets go: a stand-in for the Pencil's
