@@ -61,6 +61,8 @@
   const GIST_DESCRIPTION = 'TeXglass notes (highlights and notes made in TeXglass; private)';
   const API = 'https://api.github.com';
   const KEEP_DELETED_DAYS = 180; // how long a deletion is remembered, so it reaches every device
+  /** Paper keys of papers from private repositories begin with this. */
+  const PRIVATE = 'private:';
 
   // --- naming a paper ----------------------------------------------------------------------
 
@@ -95,6 +97,8 @@
    * not be kept (nothing open, the welcome page).
    *   { arxiv: '2301.00001v2' } -> 'arxiv:2301.00001'
    *   { github: 'owner/repo/path/main.tex' } -> 'github:owner/repo/path/main.tex'
+   *   { github: …, private: true } -> 'private:github:owner/repo/path/main.tex' (a private
+   *     repository: kept on this device, and synced only into an encrypted gist)
    *   { name: 'paper.tex', source } -> 'tex:paper.tex#<hash of its title>' (or 'tex:paper.tex')
    * A name like the web viewer's 'arXiv-2301.00001v2.tex' counts as arXiv too.
    */
@@ -107,7 +111,7 @@
       if (m) id = m[1];
     }
     if (id) return 'arxiv:' + String(id).replace(/^arxiv:\s*/i, '').replace(/v\d+$/i, '').replace(/\//g, '-').toLowerCase();
-    if (o.github) return 'github:' + String(o.github).replace(/^\/+/, '');
+    if (o.github) return (o.private ? PRIVATE : '') + 'github:' + String(o.github).replace(/^\/+/, '');
     if (!name || name === 'welcome.tex') return null;
     const title = titleOf(o.source);
     return 'tex:' + name + (title ? '#' + hash(title) : '');
@@ -292,7 +296,7 @@
   const CLEAR_PARTS = ['notes', 'pins', 'progress'];
 
   /** Whether a key names a paper (the gist also keeps the saved-papers list, "library"). */
-  const isPaperKey = (k) => /^(arxiv|github|tex):/.test(String(k || ''));
+  const isPaperKey = (k) => /^(private:)?(arxiv|github|tex):/.test(String(k || ''));
 
   /** A map entry put back as if the reader had never touched it. */
   const NEUTRAL = {
@@ -514,17 +518,220 @@
     }, null, 1) + '\n';
   }
 
+  // --- private papers ------------------------------------------------------------------------
+
+  /** Whether a paper key names a paper from a private repository. */
+  const isPrivateKey = (k) => String(k || '').startsWith(PRIVATE);
+  /** Whether a note (a bookmark, a collected item, a slide deck…) is about a private paper. */
+  const aboutPrivate = (n) => {
+    if (!n) return false;
+    if (String(n.id || '').split('|').some(isPrivateKey)) return true;
+    const a = n.anchor;
+    return !!(a && typeof a === 'object' && Object.values(a).some((v) => typeof v === 'string' && isPrivateKey(v)));
+  };
+  /**
+   * The papers with nothing about private papers left in them: their records,
+   * and entries of the lists (bookmarks, collections, slide decks) that name
+   * one. What goes to a gist that is not encrypted.
+   */
+  function privateList(record) {
+    return Object.assign({}, record, {
+      notes: (record.notes || []).filter(aboutPrivate),
+      deleted: Object.fromEntries(Object.entries(record.deleted || {}).filter(([id]) => id.split('|').some(isPrivateKey))),
+    });
+  }
+  function withoutPrivate(papers) {
+    const out = {};
+    for (const [k, r] of Object.entries(papers || {})) {
+      if (isPrivateKey(k) || !r) continue;
+      const notes = (r.notes || []).filter((n) => !aboutPrivate(n));
+      const deleted = {};
+      for (const [id, t] of Object.entries(r.deleted || {})) if (!String(id).split('|').some(isPrivateKey)) deleted[id] = t;
+      out[k] = Object.assign({}, r, { notes, deleted });
+    }
+    return out;
+  }
+
+  // --- end-to-end encryption -----------------------------------------------------------------
+  // With encryption on, each file of the gist (texglass-notes.json, texglass-slides.json)
+  // is kept as <name>.encrypted.json instead:
+  //   { "about": "...", "texglass": "encrypted", "version": 1,
+  //     "kdf": { "name": "PBKDF2", "hash": "SHA-256", "iterations": 600000, "salt": "<base64>" },
+  //     "cipher": "AES-GCM", "iv": "<base64>", "data": "<base64>" }
+  // data is the plain file's text, encrypted with AES-GCM (256 bits) under a key
+  // derived from the reader's passphrase (PBKDF2-SHA-256); the file's name is
+  // bound in as additional data, so files cannot be swapped. GitHub, and anyone
+  // with the token, sees only this. An encrypted gist holds no plain
+  // texglass-notes.json, so an older TeXglass does not find it (it makes a plain
+  // gist of its own, which the next sync of a newer one takes in and deletes).
+  // Turning encryption off leaves { ..., "off": true } in texglass-notes.encrypted.json,
+  // sealed with the key, so devices that hold the key stop encrypting only when
+  // the reader really turned it off (someone with just the token cannot), and keeps
+  // everything, private papers included, in texglass-archive.encrypted.json.
+  // A device remembers the derived key (a "lock" { key, salt, iterations }), never the passphrase.
+
+  const ENCRYPTED = 'encrypted';
+  const KDF_ITERATIONS = 600000; // OWASP's advice for PBKDF2-HMAC-SHA256 (2023)
+  const KDF_MAX = 10000000;
+  const encryptedName = (file) => String(file || GIST_FILE).replace(/\.json$/, '') + '.encrypted.json';
+  /** Where turning encryption off keeps, encrypted, everything the gist held (private papers included). */
+  const ARCHIVE_FILE = 'texglass-archive.encrypted.json';
+  /** Left in the plain gist the notes moved out of when encryption was turned on: it is no longer where notes go. */
+  const MOVED_FILE = 'texglass-moved.json';
+  const PENDING_FILE = 'texglass-pending.json';
+  // In the encrypted gist: ids of old gists cleanup kept for the reader's own
+  // files, whose history on GitHub still shows notes. Only ids, no notes.
+  const RETAINED_FILE = 'texglass-retained.json';
+  const safeGistId = (s) => typeof s === 'string' && /^[a-z0-9_-]{1,64}$/i.test(s);
+  const archiveName = (name) => name === ARCHIVE_FILE || /^texglass-archive\.[0-9]+\.encrypted\.json$/.test(name);
+
+  function webcrypto() {
+    const g = typeof globalThis !== 'undefined' ? globalThis : self;
+    if (g.crypto && g.crypto.subtle) return g.crypto;
+    try {
+      // Node 18 has it only under require('crypto')
+      if (typeof require === 'function') {
+        const w = require('crypto').webcrypto;
+        if (w && w.subtle) return w;
+      }
+    } catch (e) { /* not Node */ }
+    throw new Error('This browser cannot encrypt here (it needs a secure https page).');
+  }
+  /** Whether this browser can encrypt (WebCrypto, which needs https). */
+  function canEncrypt() {
+    try { return !!webcrypto(); } catch (e) { return false; }
+  }
+
+  function toB64(bytes) {
+    const u = new Uint8Array(bytes);
+    let s = '';
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function fromB64(text) {
+    const s = atob(String(text || ''));
+    const u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    return u;
+  }
+
+  /** An error saying the gist is encrypted and this device cannot open it: locked is 'needed', 'changed' or 'wrong'. */
+  const lockedError = (locked, msg) => Object.assign(new Error(msg), { locked });
+
+  /**
+   * A lock (the key to the reader's notes) from their passphrase. kdf: the
+   * envelope's, to open notes encrypted elsewhere; left out, a new salt (turning
+   * encryption on). extractable: the key can be exported (VS Code keeps it in its
+   * SecretStorage); browsers keep a key that cannot be read out.
+   */
+  async function deriveLock(passphrase, kdf, extractable) {
+    const c = webcrypto();
+    const salt = kdf && kdf.salt ? String(kdf.salt) : toB64(c.getRandomValues(new Uint8Array(16)));
+    const iterations = kdf && kdf.iterations ? Number(kdf.iterations) : KDF_ITERATIONS;
+    if (!(iterations >= KDF_ITERATIONS && iterations <= KDF_MAX)) throw new Error('The encrypted notes ask for an unsafe key setting, so TeXglass did not use them.');
+    const base = await c.subtle.importKey('raw', new TextEncoder().encode(String(passphrase).normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+    const key = await c.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: fromB64(salt), iterations }, base,
+      { name: 'AES-GCM', length: 256 }, !!extractable, ['encrypt', 'decrypt']);
+    return { key, salt, iterations };
+  }
+  /** A lock as JSON-able data (only for an extractable key): { raw, salt, iterations }. */
+  async function exportLock(lock) {
+    const raw = await webcrypto().subtle.exportKey('raw', lock.key);
+    return { raw: toB64(raw), salt: lock.salt, iterations: lock.iterations };
+  }
+  /** A lock from exportLock's data, or null when it is not one. */
+  async function importLock(data) {
+    if (!data || typeof data.raw !== 'string' || typeof data.salt !== 'string') return null;
+    const key = await webcrypto().subtle.importKey('raw', fromB64(data.raw), { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']);
+    return { key, salt: data.salt, iterations: Number(data.iterations) || KDF_ITERATIONS };
+  }
+
+  const aad = (file, off) => new TextEncoder().encode('texglass:' + (file || GIST_FILE) + (off ? ':off' : ''));
+
+  /** The encrypted file's text for `text`, the plain file `file` (off: the "encryption turned off" marker). */
+  async function seal(lock, text, file, off) {
+    const c = webcrypto();
+    const iv = c.getRandomValues(new Uint8Array(12));
+    const data = await c.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad(file, off) }, lock.key, new TextEncoder().encode(text));
+    const out = {
+      about: off
+        ? 'TeXglass notes are no longer encrypted: they are in ' + (file || GIST_FILE) + ' again.'
+        : 'Highlights and notes made in TeXglass, end-to-end encrypted with your passphrase. Open them in TeXglass.',
+      texglass: ENCRYPTED,
+      version: 1,
+      kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: lock.iterations, salt: lock.salt },
+      cipher: 'AES-GCM',
+    };
+    if (off) out.off = true;
+    out.iv = toB64(iv);
+    out.data = toB64(data);
+    return JSON.stringify(out, null, 1) + '\n';
+  }
+
+  /** The encrypted file in a text, or null when it is not one. */
+  function envelopeOf(text) {
+    let d;
+    try { d = JSON.parse(text); } catch (e) { return null; }
+    if (!d || d.texglass !== ENCRYPTED || !d.kdf || typeof d.kdf.salt !== 'string' || typeof d.iv !== 'string' || typeof d.data !== 'string') return null;
+    return d;
+  }
+
+  /** The plain text inside an envelope; throws (locked 'wrong') when the lock does not open it. */
+  async function unseal(lock, env, file) {
+    try {
+      const plain = await webcrypto().subtle.decrypt({ name: 'AES-GCM', iv: fromB64(env.iv), additionalData: aad(file, env.off) }, lock.key, fromB64(env.data));
+      return new TextDecoder().decode(plain);
+    } catch (e) {
+      throw lockedError('wrong', 'The key kept on this device does not open your encrypted notes. Enter your passphrase again.');
+    }
+  }
+
+  /** What removing the old plain copies did, in words (removeStrays' result). */
+  function cleanupSummary(r) {
+    const n = (k, one, many) => (k === 1 ? one : many.replace('#', k));
+    const out = [];
+    out.push(r.removed ? n(r.removed, 'Deleted 1 old copy.', 'Deleted # old copies.') : 'No old copy was deleted.');
+    if (r.retained) {
+      out.push(n(r.retained, '1 old gist also holds files of your own, so it was kept with TeXglass’s files taken out. Its history on GitHub still shows your notes: delete that gist on GitHub to remove them.',
+        '# old gists also hold files of your own, so they were kept with TeXglass’s files taken out. Their history on GitHub still shows your notes: delete those gists on GitHub to remove them.'));
+    }
+    if (r.kept) out.push(n(r.kept, '1 was written to meanwhile and is kept: a device may still use it. Try again later.', '# were written to meanwhile and are kept: a device may still use them. Try again later.'));
+    return out.join(' ');
+  }
+
   // --- the gist ----------------------------------------------------------------------------
 
   /**
    * A private gist holding texglass-notes.json, reached with the reader's token
    * (a GitHub token allowed to use gists). opts.fetch replaces fetch (tests);
-   * opts.gistId: the gist found before, to skip looking for it.
+   * opts.gistId: the gist found before, to skip looking for it; opts.lock: the
+   * key to the reader's encrypted notes kept on this device (deriveLock), if any;
+   * opts.sweep: while encrypted, look for plain notes gists (the old one, or one
+   * an older TeXglass made) and take their notes in (once per sync session);
+   * opts.verify: before writing in plain text to the remembered gist, check that
+   * the notes have not moved to an encrypted gist (once per sync session).
+   *
+   * Whether the gist is encrypted is the gist's own state, read on every read:
+   * a device without the lock gets an error with locked 'needed' (or 'changed'
+   * when its lock is for another passphrase) and writes nothing. A device with
+   * a lock keeps encrypting, also when the encrypted file went missing, until
+   * it reads the sealed "turned off" marker (then turnedOff() is true and the
+   * device should forget its lock). Papers from private repositories go to the
+   * gist only while it is encrypted.
    */
   function gist(token, opts) {
     const o = opts || {};
     const doFetch = o.fetch || (typeof fetch === 'function' ? fetch.bind(typeof self !== 'undefined' ? self : globalThis) : null);
     let id = o.gistId || null;
+    let lock = o.lock || null;
+    let mode = null; // 'encrypted' or 'plain', once read
+    let off = false; // the reader turned encryption off (read with the lock)
+    let swept = !o.sweep;
+    let verified = !o.verify; // a remembered gist id was checked to still be where notes go
+    let strays = []; // plain gists with TeXglass notes beside the encrypted one (taken in, kept until removeStrays)
+    const retainedIds = []; // gists kept for the reader's own files after TeXglass's were taken out: history still readable
+    const mustWrite = new Set(); // files whose stored form is out of date (plain text in an encrypted gist)
+    const plainThere = new Set(); // plain files the encrypted gist holds (removed on the next write)
 
     async function call(method, path, body) {
       let res;
@@ -555,56 +762,233 @@
       return res.status === 204 ? null : res.json();
     }
 
-    /** The id of the notes gist: found among the reader's gists, or made now. */
-    async function find() {
-      if (id) return id;
+    const ENC_NOTES = encryptedName(GIST_FILE);
+    const FILES = [GIST_FILE, SLIDES_FILE];
+    const ours = (name) => archiveName(name) || name === MOVED_FILE || name === PENDING_FILE || name === RETAINED_FILE || FILES.some((f) => name === f || name === encryptedName(f));
+    const isStray = (g) => !!(g && g.files && !g.files[ENC_NOTES] && FILES.some((f) => g.files[f]));
+
+    /** The files a new gist starts with. An encrypted one has no plain file: an older TeXglass does not find it. */
+    async function firstFiles() {
+      if (!lock) return { [GIST_FILE]: { content: toStore({}) } };
+      return { [ENC_NOTES]: { content: await seal(lock, toStore({}), GIST_FILE) } };
+    }
+
+    /** Every gist of the reader's (the first 1000), as GitHub lists them. */
+    async function listAll() {
+      const out = [];
       for (let page = 1; page <= 10; page++) {
         const list = await call('GET', '/gists?per_page=100&page=' + page);
-        const hit = (list || []).find((g) => g.files && g.files[GIST_FILE]);
-        if (hit) return (id = hit.id);
+        out.push(...(list || []));
         if (!list || list.length < 100) break;
       }
-      const made = await call('POST', '/gists', {
-        description: GIST_DESCRIPTION,
-        public: false,
-        files: { [GIST_FILE]: { content: toStore({}) } },
-      });
+      return out;
+    }
+
+    /**
+     * The id of the notes gist: found among the reader's gists (one with
+     * encrypted notes first), or made now.
+     */
+    async function find() {
+      if (id) return id;
+      const all = await listAll();
+      const live = all.filter((g) => g.files && !g.files[MOVED_FILE] && !g.files[PENDING_FILE]);
+      const encrypted = live.find((g) => g.files[ENC_NOTES]);
+      if (encrypted) return (id = encrypted.id);
+      // A crash after marking the source but before clearing the destination's
+      // pending marker must not make the new vault undiscoverable.
+      for (const candidate of all.filter((g) => g.files?.[PENDING_FILE] && !g.files[MOVED_FILE])) {
+        const full = await call('GET', '/gists/' + candidate.id);
+        if (await pendingConfirmed(full)) return (id = full.id);
+      }
+      const plain = live.find((g) => g.files[GIST_FILE]);
+      if (all.some((g) => g.files?.[MOVED_FILE])) throw movedError();
+      if (plain) return (id = plain.id);
+      const made = await call('POST', '/gists', { description: GIST_DESCRIPTION, public: false, files: await firstFiles() });
       return (id = made.id);
     }
 
     let isPublic = null;
-    /** The papers in a gist (or one of its past versions) as GitHub answered it. */
-    async function papersOf(g, file) {
-      const f = g && g.files && g.files[file || GIST_FILE];
-      if (!f) return {};
-      let text = f.content || '';
+    /** The text of a file of a gist (or of one of its past versions), or '' when there is no such file. Throws when it cannot be read. */
+    async function fileText(g, name) {
+      const f = g && g.files && g.files[name];
+      if (!f) return '';
       if (f.truncated && f.raw_url) {
-        const res = await doFetch(f.raw_url, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
-        text = await res.text();
+        let res;
+        try {
+          res = await doFetch(f.raw_url, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+        } catch (e) {
+          throw new Error('Could not reach GitHub. Check your connection.');
+        }
+        if (!res.ok) throw new Error('GitHub answered ' + res.status + ' for ' + name + '.');
+        return res.text();
+      }
+      return f.content || '';
+    }
+    /** The papers of a plain file. strict: a file that is there but cannot be read throws (a missing one is empty). */
+    async function plainPapers(g, file, strict) {
+      const name = file || GIST_FILE;
+      if (!(g && g.files && g.files[name])) return {};
+      let text;
+      try {
+        text = await fileText(g, name);
+      } catch (e) {
+        // never take a failed download for an empty file: a write would then drop what is there
+        throw new Error('Could not read ' + name + ' in your gist (' + e.message + '), so nothing was changed.');
       }
       try {
         return parseFile(text);
       } catch (e) {
-        return {};
+        if (!strict) return {};
+        throw new Error('Could not read ' + name + ' in your gist (it is not a notes file), so nothing was changed.');
       }
+    }
+
+    /**
+     * Whether the gist (as GitHub answered it) is to be read and written
+     * encrypted. Throws (locked) when it is encrypted and this device cannot open it.
+     */
+    async function modeOf(g) {
+      off = false;
+      const env = envelopeOf(await fileText(g, ENC_NOTES));
+      if (!env) {
+        if (g.files?.[ENC_NOTES]) throw new Error('Could not read the encrypted notes file. Nothing was written.');
+        return lock ? 'encrypted' : 'plain';
+      }
+      if (env.off) {
+        if (!lock) return 'plain';
+        if (env.kdf.salt === lock.salt) {
+          try {
+            await unseal(lock, env, GIST_FILE);
+            off = true;
+            return 'plain';
+          } catch (e) { /* not sealed with this key: not the reader's doing */ }
+        }
+        throw lockedError('changed', 'Encryption of your synced notes was turned off with another passphrase. Turn encryption off on this device too, or enter the passphrase in use.');
+      }
+      if (!lock) throw lockedError('needed', 'Your synced notes are encrypted. Enter your passphrase to sync them on this device.');
+      if (env.kdf.salt !== lock.salt) throw lockedError('changed', 'Your synced notes are now encrypted with another passphrase. Enter it to go on syncing on this device.');
+      return 'encrypted';
+    }
+
+    /**
+     * The papers in a gist (or one of its past versions) as GitHub answered it.
+     * lenient: a past version that cannot be opened counts as empty.
+     * strict: a file that is there but cannot be read throws (before changing anything).
+     */
+    async function papersOf(g, file, lenient, strict) {
+      const f = file || GIST_FILE;
+      const plain = await plainPapers(g, f, strict);
+      if (mode !== 'encrypted') return plain;
+      let papers = {};
+      const env = envelopeOf(await fileText(g, encryptedName(f)));
+      if (strict && g.files && g.files[encryptedName(f)] && !env) throw new Error('Could not read ' + encryptedName(f) + ' in your gist, so nothing was changed.');
+      if (env && !env.off) {
+        try {
+          if (env.kdf.salt !== lock.salt) throw lockedError('changed', 'Your synced notes are now encrypted with another passphrase. Enter it to go on syncing on this device.');
+          papers = parseFile(await unseal(lock, env, f));
+        } catch (e) {
+          if (lenient) return {};
+          throw e;
+        }
+      }
+      if (lenient) return papers;
+      if (!env || env.off) mustWrite.add(f);
+      // plain text in an encrypted gist (written by hand, or by a client from before the change): taken in, and removed on the next write
+      if (g.files && g.files[f]) { plainThere.add(f); mustWrite.add(f); }
+      for (const [k, r] of Object.entries(plain)) papers[k] = merge(papers[k], Object.assign({}, r, { paper: k }));
+      return papers;
     }
     const versionOf = (g) => (g && Array.isArray(g.history) && g.history[0] && g.history[0].version) || null;
     // the version of the gist the last read() saw: a write checks nobody wrote in between
     let seen = null;
 
-    /** Every paper in the gist (or in another file of it): { key: record }. */
-    async function read(file) {
-      let g;
+    /** The gist as GitHub has it now (found again if it was deleted). */
+    async function fetchRememberedGist() {
       try {
-        g = await call('GET', '/gists/' + (await find()));
+        return await call('GET', '/gists/' + (await find()));
       } catch (e) {
         if (e.status !== 404 || !id) throw e;
         id = null; // deleted on GitHub: look again (or make a new one)
-        g = await call('GET', '/gists/' + (await find()));
+        return call('GET', '/gists/' + (await find()));
+      }
+    }
+
+    const movedError = () => new Error('Your notes moved to an encrypted gist that TeXglass cannot find now, so nothing was written. Try again later.');
+
+    async function markerOf(g, name) {
+      const text = await fileText(g, name);
+      try { return JSON.parse(text); } catch (e) { return null; }
+    }
+
+    async function pendingConfirmed(g) {
+      const pending = await markerOf(g, PENDING_FILE);
+      if (!safeGistId(pending?.source)) return false;
+      let source;
+      try { source = await call('GET', '/gists/' + pending.source); }
+      catch (e) { if (e.status === 404) return false; throw e; }
+      return (await markerOf(source, MOVED_FILE))?.destination === g.id;
+    }
+
+    // Follow rotation before looking at vault mode or trying a key. In particular,
+    // a valid old key must never make a moved encrypted vault writable.
+    async function fetchGist() {
+      let g = await fetchRememberedGist();
+      const visited = new Set();
+      while (g.files && g.files[MOVED_FILE]) {
+        if (visited.has(g.id) || visited.size >= 20) throw movedError();
+        visited.add(g.id);
+        const next = (await markerOf(g, MOVED_FILE))?.destination;
+        if (!safeGistId(next)) return verify(g); // legacy moved marker has no destination
+        try { g = await call('GET', '/gists/' + next); }
+        catch (e) { if (e.status !== 404) throw e; throw movedError(); }
+        id = g.id;
+      }
+      if (g.files?.[PENDING_FILE] && !await pendingConfirmed(g)) throw movedError();
+      return g;
+    }
+
+    /**
+     * Before anything is written in plain text to a remembered gist: is it still
+     * where notes go? Another device may have moved them into an encrypted gist.
+     * Resolves to the gist to use (maybe another one); throws rather than write
+     * where it cannot tell.
+     */
+    async function verify(g) {
+      const moved = !!(g.files && g.files[MOVED_FILE]);
+      const others = (await listAll()).filter((x) => x.id !== g.id && x.files && x.files[ENC_NOTES] && !x.files[MOVED_FILE] && !x.files[PENDING_FILE]);
+      for (const x of others) {
+        const full = await call('GET', '/gists/' + x.id);
+        const env = envelopeOf(await fileText(full, ENC_NOTES));
+        if (env) { id = x.id; verified = true; return full; }
+      }
+      if (moved) throw movedError();
+      verified = true;
+      return g;
+    }
+
+    /** Every paper in the gist (or in another file of it): { key: record }. */
+    async function read(file) {
+      let g = await fetchGist();
+      mode = await modeOf(g);
+      if (mode === 'plain' && !verified) {
+        g = await verify(g);
+        mode = await modeOf(g);
       }
       isPublic = typeof g.public === 'boolean' ? g.public : null;
       seen = versionOf(g);
+      mustWrite.delete(file || GIST_FILE);
+      plainThere.delete(file || GIST_FILE);
       return papersOf(g, file);
+    }
+
+    /** The files to write for these papers: encrypted (plain copies removed) or plain. */
+    async function filesFor(papers, file) {
+      const f = file || GIST_FILE;
+      const encrypted = mode ? mode === 'encrypted' : !!lock;
+      if (!encrypted) return { [f]: { content: toStore(withoutPrivate(papers)) } };
+      const files = { [encryptedName(f)]: { content: await seal(lock, toStore(papers), f) } };
+      if (plainThere.has(f)) files[f] = null;
+      return files;
     }
 
     /**
@@ -614,14 +998,224 @@
      * that cannot be told.
      */
     async function write(papers, file) {
-      // only this file: the gist's other files stay as they are
-      const g = await call('PATCH', '/gists/' + (await find()), { files: { [file || GIST_FILE]: { content: toStore(papers) } } });
+      // Encrypt first, then recheck the destination immediately before sending.
+      // GitHub's Gist API has no conditional PATCH; keep the old copy on rotation.
+      const files = await filesFor(papers, file);
+      const target = await find();
+      const current = await call('GET', '/gists/' + target);
+      if (current.files?.[MOVED_FILE] || (current.files?.[PENDING_FILE] && !await pendingConfirmed(current))) throw movedError();
+      const currentMode = await modeOf(current);
+      if (mode && currentMode !== mode) throw new Error('Encryption changed while syncing. Try again; your local notes are kept.');
+      const g = await call('PATCH', '/gists/' + target, { files });
+      mustWrite.delete(file || GIST_FILE);
+      plainThere.delete(file || GIST_FILE);
       const history = (g && Array.isArray(g.history) ? g.history : []).map((h) => h && h.version);
       const was = seen;
       seen = history[0] || null;
       if (!was || !history.length) return [];
       const at = history.indexOf(was);
       return at < 0 ? null : history.slice(1, at);
+    }
+
+    /** Take away TeXglass's files from another gist: delete it when they are all it holds. */
+    async function removeOurs(gid, files) {
+      const names = Object.keys(files || {});
+      if (names.every(ours)) return call('DELETE', '/gists/' + gid).then(() => true);
+      const drop = {};
+      for (const n of names) if (ours(n)) drop[n] = null;
+      await call('PATCH', '/gists/' + gid, { files: drop });
+      return false;
+    }
+
+    /** Take a plain gist's notes into the encrypted one, through the same merge as any sync. Resolves to the version taken in. */
+    async function importStray(sid) {
+      const full = await call('GET', '/gists/' + sid);
+      for (const f of FILES) {
+        if (!full.files || !full.files[f]) continue;
+        const theirs = await plainPapers(full, f, true);
+        if (Object.keys(theirs).length) await sync(null, theirs, { file: f });
+      }
+      return versionOf(full);
+    }
+
+    /**
+     * While encrypted: plain gists with TeXglass notes (the one the notes moved
+     * out of, or one an older TeXglass made because it cannot see the encrypted
+     * gist) are taken into the encrypted gist. They are left as they are, since
+     * an older device may still write to them: strays() lists them, and
+     * removeStrays() deletes them when the reader says so.
+     */
+    async function sweep() {
+      swept = true;
+      strays = await findStrays();
+      for (const sid of strays) await importStray(sid);
+      await checkRetained();
+      return strays.length;
+    }
+
+    /** The retained list as the encrypted gist keeps it. */
+    async function storedRetained(v) {
+      let list = [];
+      try { list = JSON.parse(await fileText(v, RETAINED_FILE) || '{}').gists || []; } catch (e) { list = []; }
+      return list.filter((x) => typeof x === 'string' && /^[0-9a-zA-Z]+$/.test(x));
+    }
+
+    /** Keep `list` in the encrypted gist (only when it differs). */
+    async function storeRetained(v, list) {
+      const had = await storedRetained(v);
+      if (had.length === list.length && had.every((x, i) => x === list[i])) return;
+      await call('PATCH', '/gists/' + id, { files: { [RETAINED_FILE]: list.length ? { content: JSON.stringify({ gists: list }) + '\n' } : null } });
+    }
+
+    /** Put `gid` on the retained list in the encrypted gist, and check it is there. */
+    async function rememberRetained(gid) {
+      const v = await call('GET', '/gists/' + id);
+      const list = await storedRetained(v);
+      if (list.includes(gid)) return;
+      await storeRetained(v, list.concat(gid));
+      if (!(await storedRetained(await call('GET', '/gists/' + id))).includes(gid)) {
+        throw new Error('Could not save the list of kept gists. Nothing was taken out; try again.');
+      }
+      if (!retainedIds.includes(gid)) retainedIds.push(gid);
+    }
+
+    /**
+     * The old gists cleanup kept for the reader's own files (their history
+     * still shows notes), as the encrypted gist remembers them across devices
+     * and sessions. Each is looked up: one the reader deleted on GitHub drops
+     * off the list. Resolves to their ids (also retained()).
+     */
+    async function checkRetained() {
+      if (mode !== 'encrypted' || !id) return retainedIds.slice();
+      const v = await call('GET', '/gists/' + id);
+      const list = [];
+      for (const gid of new Set([...await storedRetained(v), ...retainedIds])) {
+        try {
+          await call('GET', '/gists/' + gid);
+          list.push(gid);
+        } catch (e) {
+          if (e.status !== 404) list.push(gid); // can't tell: keep it listed
+        }
+      }
+      await storeRetained(v, list);
+      retainedIds.splice(0, retainedIds.length, ...list);
+      return list;
+    }
+
+    /**
+     * The gists other than the encrypted one where notes are readable: plain
+     * gists (the one the notes moved out of, one an older TeXglass made) and
+     * retired vaults, where encryption was turned off (plain files beside the
+     * sealed "off" marker) before it was turned on again elsewhere. A gist still
+     * pending (a vault being made) is never one.
+     */
+    async function findStrays() {
+      const out = [];
+      const candidates = (await listAll()).filter((g) => g.id !== id && g.files && !g.files[PENDING_FILE] && FILES.some((f) => g.files[f]));
+      for (const g of candidates) {
+        if (!g.files[ENC_NOTES]) { out.push(g.id); continue; }
+        const full = await call('GET', '/gists/' + g.id);
+        const env = envelopeOf(await fileText(full, ENC_NOTES));
+        if (env && env.off) out.push(g.id);
+      }
+      return out;
+    }
+
+    /**
+     * Before any source is removed, the encrypted gist must stand on its own: no
+     * longer pending (found only through its source's marker). Finishes that
+     * step if GitHub missed it; throws, removing nothing, when it cannot.
+     */
+    async function finalize() {
+      const v = await call('GET', '/gists/' + id);
+      if (!(v.files && v.files[PENDING_FILE])) return v;
+      if (!(await pendingConfirmed(v))) throw movedError();
+      try { await call('PATCH', '/gists/' + id, { files: { [PENDING_FILE]: null } }); } catch (e) { /* checked below */ }
+      const again = await call('GET', '/gists/' + id);
+      if (again.files && again.files[PENDING_FILE]) {
+        throw new Error('Your encrypted gist is not finished on GitHub yet, so nothing was deleted. Try again in a moment.');
+      }
+      return again;
+    }
+
+    /**
+     * Copy a source's encrypted archives (left when encryption was turned off,
+     * perhaps under another passphrase) into the encrypted gist, unchanged, and
+     * check they arrived. Throws when they did not: the source is then kept.
+     */
+    async function keepArchives(source) {
+      const names = Object.keys((source && source.files) || {}).filter(archiveName);
+      if (!names.length) return;
+      let vault = await call('GET', '/gists/' + id);
+      const taken = new Set(Object.keys(vault.files || {}));
+      const have = new Set();
+      for (const n of [...taken].filter(archiveName)) have.add(await fileText(vault, n));
+      const add = {};
+      let i = 1;
+      for (const n of names) {
+        const text = await fileText(source, n);
+        if (!envelopeOf(text)) throw new Error('Could not read ' + n + ' in an old gist, so it was kept.');
+        if (have.has(text)) continue;
+        let name;
+        do { name = 'texglass-archive.' + i++ + '.encrypted.json'; } while (taken.has(name));
+        taken.add(name);
+        have.add(text);
+        add[name] = { content: text };
+      }
+      if (!Object.keys(add).length) return;
+      await call('PATCH', '/gists/' + id, { files: add });
+      vault = await call('GET', '/gists/' + id);
+      for (const [name, f] of Object.entries(add)) {
+        if (await fileText(vault, name) !== f.content) throw new Error('An encrypted archive could not be copied, so its old gist was kept.');
+      }
+    }
+
+    /**
+     * Delete the plain gists, once the reader updated TeXglass on every device.
+     * For each: its notes are taken in, its archives copied and the encrypted
+     * gist finished first; then the gist is read again, and only if nothing was
+     * written to it since it was taken in is it deleted at once (otherwise taken
+     * in again, up to three times; still changing: kept, a device is writing to it).
+     * GitHub cannot delete only if unchanged, so a write in the moment between
+     * that last read and the delete is the one gap left; the guide says to
+     * update every device first.
+     * A gist that also holds files of the reader's own is not deleted: only
+     * TeXglass's files are taken out, and since its history on GitHub still
+     * shows the notes, it is listed in retained() for the reader to delete.
+     * Resolves to { removed, retained, kept }: counts of gists deleted, emptied
+     * of TeXglass's files but kept (history readable), and left as they were.
+     */
+    async function removeStrays() {
+      await read();
+      if (mode !== 'encrypted') throw new Error('Your synced notes are not encrypted.');
+      await finalize();
+      swept = true;
+      strays = await findStrays();
+      let removed = 0;
+      const left = [];
+      for (const sid of strays) {
+        let done = false;
+        for (let round = 0; round < 3 && !done; round++) {
+          const v = await importStray(sid);
+          let now = await call('GET', '/gists/' + sid);
+          if (versionOf(now) !== v) continue; // written meanwhile: take that in too
+          await keepArchives(now);
+          await finalize(); // the encrypted gist stands on its own before the source goes
+          // those took a while: anything written since it was taken in is taken in first
+          now = await call('GET', '/gists/' + sid);
+          if (versionOf(now) !== v) continue;
+          // a gist that also holds the reader's own files is kept, its history
+          // readable: it goes on the list (saved and read back) before anything is taken out
+          if (!Object.keys(now.files || {}).every(ours)) await rememberRetained(sid);
+          if (await removeOurs(sid, now.files)) removed++;
+          else if (!retainedIds.includes(sid)) retainedIds.push(sid);
+          done = true;
+        }
+        if (!done) left.push(sid);
+      }
+      strays = left;
+      await checkRetained(); // remembered in the encrypted gist, so every device keeps showing it
+      return { removed, retained: retainedIds.length, kept: left.length };
     }
 
     /**
@@ -641,12 +1235,21 @@
       const file = (opts && opts.file) || GIST_FILE;
       let all = await read(file);
       if (opts && opts.privateOnly && isPublic !== false) throw new Error('The notes gist is not private, so slide decks are not synced to it.');
+      if (mode === 'encrypted' && !swept) {
+        if (await sweep()) all = await read(file);
+      }
       const mine = key == null ? local || {} : { [key]: local };
-      let changed = false;
+      let changed = mustWrite.has(file);
+      // whether the gist lacks something of `merged`: only what may go there counts
+      // (in a plain gist, nothing about private papers), so that is not written again and again
+      const differs = (k, merged) => {
+        const sent = mode === 'encrypted' ? merged : withoutPrivate({ [k]: merged })[k];
+        return !!sent && !equal(sent, all[k] || empty());
+      };
       const out = {};
       for (const [k, r] of Object.entries(mine)) {
         const merged = merge(all[k], Object.assign({}, r, { paper: k }));
-        if (!equal(merged, all[k] || empty())) changed = true;
+        if (differs(k, merged)) changed = true;
         all[k] = out[k] = merged;
       }
       for (let round = 0; changed && round < 5; round++) {
@@ -654,17 +1257,17 @@
         if (between && !between.length) break;
         let theirs = [];
         if (between) {
-          for (const v of between) theirs.push(await papersOf(await call('GET', '/gists/' + (await find()) + '/' + v), file));
+          for (const v of between) theirs.push(await papersOf(await call('GET', '/gists/' + (await find()) + '/' + v), file, true));
         } else {
           // the version read is no longer in the history GitHub shows: merge the latest instead
           const latest = await read(file);
           theirs = [latest];
         }
-        changed = false;
+        changed = mustWrite.has(file);
         for (const other of theirs) {
           for (const [k, r] of Object.entries(other)) {
             const merged = merge(all[k], Object.assign({}, r, { paper: k }));
-            if (!equal(merged, all[k] || empty())) changed = true;
+            if (differs(k, merged)) changed = true;
             all[k] = merged;
             if (k in out) out[k] = merged;
           }
@@ -673,8 +1276,183 @@
       return key == null ? out : out[key];
     }
 
-    return { find, read, write, sync, id: () => id, isPublic: () => isPublic };
+    /**
+     * The lock for the gist's encrypted notes from the reader's passphrase
+     * (another device turned encryption on). Throws (locked 'wrong') when the
+     * passphrase does not open them; resolves to null when the gist is not encrypted.
+     */
+    async function unlock(passphrase, extractable) {
+      const g = await fetchGist();
+      const env = envelopeOf(await fileText(g, ENC_NOTES));
+      if (!env) return null;
+      const l = await deriveLock(passphrase, env.kdf, extractable);
+      try {
+        await unseal(l, env, GIST_FILE);
+      } catch (e) {
+        throw lockedError('wrong', 'That passphrase does not open your synced notes. Check it and try again.');
+      }
+      lock = l;
+      mode = null;
+      return env.off ? null : l;
+    }
+
+    /** The papers in a gist's encrypted archive (kept when encryption was turned off), if this passphrase opens it; else null. */
+    async function openArchive(g, name, passphrase) {
+      const text = await fileText(g, name);
+      const env = envelopeOf(text);
+      if (!env || !passphrase) return null;
+      try {
+        const l = await deriveLock(passphrase, env.kdf);
+        return parseFile(await unseal(l, env, ARCHIVE_FILE));
+      } catch (e) {
+        return null;
+      }
+    }
+
+    /**
+     * Turn encryption on with a new lock. The gist's history on GitHub still
+     * holds every earlier version in plain text, so the notes move into a new
+     * gist, encrypted. The old gist is kept (marked as moved) so that nothing an
+     * older device still writes there is lost; it is taken in on each sync and
+     * deleted by removeStrays() when the reader says so.
+     * Nothing is removed unless every file of the old gist was read and the new
+     * gist was read back and opens to the same papers.
+     * opts.discard: the gist is encrypted with a passphrase the reader lost:
+     * start again without what is in it (this device's own notes are synced in
+     * afterwards). opts.passphrase: the new passphrase, to open the archive left
+     * when encryption was turned off (its private papers come back when it is the same).
+     * Resolves to { kept }: the old gist's id.
+     */
+    async function encrypt(newLock, opts) {
+      const op = opts || {};
+      const old = await fetchGist();
+      const old0 = old.files || {};
+      let readable = true;
+      try {
+        mode = await modeOf(old);
+      } catch (e) {
+        if (!e.locked || !op.discard) throw e;
+        readable = false;
+        mode = 'plain';
+      }
+      const content = {};
+      for (const f of FILES) {
+        if (f !== GIST_FILE && !old0[f] && !old0[encryptedName(f)]) continue;
+        content[f] = readable ? await papersOf(old, f, false, true) : await plainPapers(old, f, true);
+      }
+      const files = {};
+      for (const name of Object.keys(old0).filter(archiveName)) {
+        const archived = await openArchive(old, name, op.passphrase);
+        if (archived) {
+          for (const [k, r] of Object.entries(archived)) content[GIST_FILE][k] = merge(content[GIST_FILE][k], Object.assign({}, r, { paper: k }));
+        } else files[name] = { content: await fileText(old, name) }; // another passphrase: carry unchanged
+      }
+      for (const [f, papers] of Object.entries(content)) files[encryptedName(f)] = { content: await seal(newLock, toStore(papers), f) };
+      if (old0[RETAINED_FILE]) files[RETAINED_FILE] = { content: await fileText(old, RETAINED_FILE) };
+      files[PENDING_FILE] = { content: JSON.stringify({ source: old.id }) + '\n' };
+      const made = await call('POST', '/gists', { description: GIST_DESCRIPTION, public: false, files });
+      // read the new gist back before anything is removed
+      try {
+        const back = await call('GET', '/gists/' + made.id);
+        for (const name of Object.keys(files).filter(archiveName)) {
+          if (await fileText(back, name) !== files[name].content) throw new Error('archive mismatch');
+        }
+        for (const [f, papers] of Object.entries(content)) {
+          const env = envelopeOf(await fileText(back, encryptedName(f)));
+          if (!env || await unseal(newLock, env, f) !== toStore(papers)) throw new Error('mismatch');
+        }
+      } catch (e) {
+        try { await call('DELETE', '/gists/' + made.id); } catch (e2) { /* left behind; the old gist is still found first */ }
+        throw new Error('The encrypted copy could not be checked on GitHub, so nothing was changed. Try again.');
+      }
+      const oldId = old.id;
+      const marker = { about: 'TeXglass notes moved. Update TeXglass before syncing again.', texglass: 'moved', version: 1, destination: made.id };
+      const beforeMove = await call('GET', '/gists/' + oldId);
+      if (beforeMove.files?.[MOVED_FILE] || versionOf(beforeMove) !== versionOf(old)) {
+        try { await call('DELETE', '/gists/' + made.id); } catch (e) { /* remains pending, not used */ }
+        throw new Error('The source gist changed during encryption. Sync and try again; the source was kept.');
+      }
+      try {
+        await call('PATCH', '/gists/' + oldId, { files: { [MOVED_FILE]: { content: JSON.stringify(marker) + '\n' } } });
+      } catch (e) {
+        // The server might have applied the move even if its reply was lost.
+        // Leave both copies intact if we cannot verify it. Never delete either one.
+        let confirmed = false;
+        try {
+          const source = await call('GET', '/gists/' + oldId);
+          confirmed = JSON.parse(await fileText(source, MOVED_FILE)).destination === made.id;
+        } catch (ignored) { /* no confirmed move */ }
+        if (!confirmed) throw new Error('Could not confirm the old gist was retired. Both copies were kept; try again before syncing.');
+      }
+      // If this cleanup fails, discovery still verifies the source marker.
+      try { await call('PATCH', '/gists/' + made.id, { files: { [PENDING_FILE]: null } }); } catch (e) { /* safe to retry later */ }
+      id = made.id;
+      lock = newLock;
+      mode = 'encrypted';
+      off = false;
+      mustWrite.clear();
+      plainThere.clear();
+      seen = versionOf(made);
+      strays = FILES.some((f) => old0[f]) ? [oldId] : []; // readable there (plain, or a retired vault)
+      swept = true;
+      return { kept: oldId };
+    }
+
+    /**
+     * Turn encryption off: the notes go back into the plain files (papers from
+     * private repositories left out), the encrypted notes file becomes the
+     * sealed "turned off" marker, which tells the reader's other devices, and
+     * everything that was in it stays in an encrypted archive file (opened again
+     * when encryption is turned on with the same passphrase), so the private
+     * papers' records are kept without putting them in plain text. Resolves to
+     * { papers, slides }: everything the gist held, for this device to keep.
+     */
+    async function decrypt() {
+      const g = await fetchGist();
+      mode = await modeOf(g);
+      if (mode !== 'encrypted') { lock = null; return { papers: {}, slides: {} }; }
+      const gf = g.files || {};
+      const files = {};
+      const kept = {};
+      for (const f of FILES) {
+        if (f !== GIST_FILE && !gf[f] && !gf[encryptedName(f)]) continue;
+        kept[f] = await papersOf(g, f, false, true);
+        files[f] = { content: toStore(withoutPrivate(kept[f])) };
+        files[encryptedName(f)] = f === GIST_FILE ? { content: await seal(lock, '{"off":true}', f, true) } : null;
+      }
+      // Preserve every archive encrypted under a previous passphrase.
+      let name = ARCHIVE_FILE;
+      for (let n = 1; gf[name]; n++) name = 'texglass-archive.' + n + '.encrypted.json';
+      files[name] = { content: await seal(lock, toStore(kept[GIST_FILE]), ARCHIVE_FILE) };
+      const current = await call('GET', '/gists/' + g.id);
+      if ((current.files && current.files[MOVED_FILE]) || versionOf(current) !== versionOf(g)) {
+        throw new Error('The notes gist changed while turning encryption off. Sync and try again.');
+      }
+      await call('PATCH', '/gists/' + (await find()), { files });
+      mode = 'plain';
+      lock = null;
+      off = true;
+      mustWrite.clear();
+      plainThere.clear();
+      return { papers: kept[GIST_FILE] || {}, slides: kept[SLIDES_FILE] || {} };
+    }
+
+    return {
+      find, read, write, sync, unlock, encrypt, decrypt, removeStrays,
+      /** Plain gists with notes beside the encrypted one (after a sync that looked): their ids. */
+      strays: () => strays.slice(),
+      /** Gists kept (they hold other files) whose history on GitHub still shows notes: for the reader to delete. */
+      retained: () => retainedIds.slice(),
+      checkRetained,
+      id: () => id,
+      isPublic: () => isPublic,
+      /** Whether the gist was read (or written) encrypted. */
+      encrypted: () => mode === 'encrypted',
+      /** Whether the last read found that the reader turned encryption off: forget the lock. */
+      turnedOff: () => off,
+      lock: () => lock,
+    };
   }
 
-  return { VERSION, GIST_FILE, SLIDES_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
+  return { VERSION, GIST_FILE, SLIDES_FILE, PRIVATE, cleanupSummary, KDF_ITERATIONS, isPrivateKey, withoutPrivate, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
 });

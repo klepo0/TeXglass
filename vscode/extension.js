@@ -302,12 +302,99 @@ async function gistSession(ask) {
   }
 }
 
-/** The notes gist, if syncing is on and there is a session (ask: sign in now). */
-async function notesGist(context, ask) {
+// End-to-end encryption of the gist (shared/notes-sync.js): the key derived from
+// the reader's passphrase is kept in VS Code's SecretStorage (the system
+// keychain), never the passphrase. Turned on here or in the web viewer; the
+// passphrase is asked once per machine.
+const NOTES_KEY_SECRET = 'texglass.notesKey';
+
+/** The key to the encrypted notes kept on this machine, or null. */
+async function notesLock(context) {
+  try {
+    const saved = await context.secrets.get(NOTES_KEY_SECRET);
+    return saved ? await NotesSync.importLock(JSON.parse(saved)) : null;
+  } catch (e) {
+    return null;
+  }
+}
+async function keepNotesLock(context, lock) {
+  if (lock) await context.secrets.store(NOTES_KEY_SECRET, JSON.stringify(await NotesSync.exportLock(lock)));
+  else await context.secrets.delete(NOTES_KEY_SECRET);
+}
+
+/** The notes gist, if syncing is on and there is a session (ask: sign in now). lock: undefined for the kept key. */
+async function notesGist(context, ask, lock) {
   if (!ask && !context.globalState.get('texglass.gistSync', false)) return null;
   const session = await gistSession(ask);
   if (!session) return null;
-  return NotesSync.gist(session.accessToken, { gistId: context.globalState.get('texglass.gistId', null) });
+  const l = lock === undefined ? await notesLock(context) : lock;
+  const sweep = !!l && !gistSwept; // plain gists with notes (old ones), taken in once a session
+  const g = NotesSync.gist(session.accessToken, {
+    gistId: context.globalState.get('texglass.gistId', null),
+    lock: l,
+    sweep,
+    verify: !gistVerified, // the remembered gist is still where notes go, checked once a session
+  });
+  g.sweeping = sweep;
+  return g;
+}
+let gistSwept = false;
+let gistVerified = false;
+
+/**
+ * VS Code's Settings Sync carries the notes (global state) to the reader's other
+ * machines; not while the gist is encrypted, where that would be a second,
+ * readable copy in the cloud.
+ */
+function settingsSyncNotes(context) {
+  if (!context.globalState.setKeysForSync) return;
+  context.globalState.setKeysForSync((context.globalState.get('texglass.gistSync', false) || context.globalState.get('texglass.gistEncrypted', false)) ? [] : [NOTES_STATE]);
+}
+
+/** Old gists cleanup kept for the reader's own files: their history on GitHub still shows notes. */
+function retainedItems(context) {
+  const ids = (context.globalState.get('texglass.gistRetained', []) || []).filter((x) => typeof x === 'string' && /^[0-9a-zA-Z]+$/.test(x));
+  return ids.map((gid) => ({
+    label: `$(warning) Old gist ${gid.slice(0, 7)} still shows old notes in its history`,
+    detail: 'It also holds files of your own, so it was kept with TeXglass’s files taken out. Open it on GitHub and delete it to remove the notes.',
+    id: 'gist:' + gid,
+  }));
+}
+
+/** After talking to the gist: where it is, whether it is encrypted, and the key if encryption was turned off. */
+async function gistDone(context, g) {
+  if (g.id()) await context.globalState.update('texglass.gistId', g.id());
+  if (g.turnedOff()) await keepNotesLock(context, null);
+  await context.globalState.update('texglass.gistEncrypted', g.encrypted());
+  gistVerified = true;
+  if (g.encrypted() && g.sweeping) {
+    gistSwept = true;
+    await context.globalState.update('texglass.gistStrays', g.strays().length);
+    await context.globalState.update('texglass.gistRetained', g.retained());
+  }
+  if (!g.encrypted()) {
+    await context.globalState.update('texglass.gistStrays', 0);
+    await context.globalState.update('texglass.gistRetained', []);
+  }
+  settingsSyncNotes(context);
+}
+
+/** The gist is encrypted and this machine has no key yet: Settings Sync stops carrying the notes too. */
+async function lockedState(context, e) {
+  if (!e || !e.locked) return;
+  await context.globalState.update('texglass.gistEncrypted', true);
+  settingsSyncNotes(context);
+}
+
+let lockedAsked = false;
+/** A sync failed because the gist is encrypted and this machine has no key for it: offer to enter it (once a session). */
+function offerUnlock(e) {
+  if (!e || !e.locked || lockedAsked) return false;
+  lockedAsked = true;
+  vscode.window.showWarningMessage(`TeXglass: ${e.message}`, 'Enter Passphrase…').then((pick) => {
+    if (pick) vscode.commands.executeCommand('texglass.notesEncryption', 'unlock');
+  });
+  return true;
 }
 
 // Once GitHub sync is on it runs by itself (on opening a paper, a moment after
@@ -332,7 +419,7 @@ function syncStateLine(context) {
   const err = context.globalState.get('texglass.gistError', '');
   if (err) return `Syncing automatically · last try failed: ${err}`;
   const ago = syncedAgo(context.globalState.get('texglass.gistSynced', ''));
-  return 'Syncing automatically' + (ago ? ` · last synced ${ago}` : '');
+  return (context.globalState.get('texglass.gistEncrypted', false) ? 'Syncing automatically, encrypted' : 'Syncing automatically') + (ago ? ` · last synced ${ago}` : '');
 }
 
 function updateSyncItem(context) {
@@ -353,6 +440,132 @@ async function recordSync(context, err) {
   await context.globalState.update('texglass.gistError', err || '');
   if (!err) await context.globalState.update('texglass.gistSynced', new Date().toISOString());
   updateSyncItem(context);
+}
+
+/**
+ * TeXglass: Encrypt Synced Notes…: turn encryption on (one passphrase), enter
+ * the passphrase on this machine (encrypted elsewhere), start again with a new
+ * one (the old one is lost), or turn it off. want: 'unlock' to go straight there.
+ */
+async function notesEncryption(context, want) {
+  if (!context.globalState.get('texglass.gistSync', false)) {
+    const go = await vscode.window.showInformationMessage('Encryption is for notes synced with GitHub. Turn on sync first.', 'Sync with GitHub');
+    if (go) vscode.commands.executeCommand('texglass.syncNotes');
+    return;
+  }
+  const g0 = await notesGist(context, false);
+  if (!g0) return;
+  let state = 'plain';
+  try {
+    await g0.read();
+    await gistDone(context, g0);
+    if (g0.encrypted()) {
+      state = 'on';
+      try { await context.globalState.update('texglass.gistRetained', await g0.checkRetained()); } catch (e) { /* keep the last known list */ }
+    }
+  } catch (e) {
+    if (!e.locked) {
+      vscode.window.showWarningMessage(`TeXglass could not reach your notes gist: ${e.message || e}`);
+      return;
+    }
+    state = 'locked';
+  }
+  let action = want === 'unlock' && state === 'locked' ? 'unlock' : null;
+  if (!action) {
+    const items = state === 'plain'
+      ? [{ label: '$(lock) Encrypt with a passphrase…', detail: 'GitHub, and anyone who gets your token, then sees only scrambled data. You type the passphrase once on each device.', id: 'encrypt' }]
+      : state === 'on'
+        ? [
+          ...(context.globalState.get('texglass.gistStrays', 0) ? [{ label: `$(trash) Delete the old plain copies (${context.globalState.get('texglass.gistStrays', 0)})…`, detail: 'Older gists still hold your notes in plain text. Do this once TeXglass is updated on every device.', id: 'strays' }] : []),
+          ...retainedItems(context),
+          { label: '$(unlock) Turn encryption off', detail: 'Your notes go back to the gist in plain text.', id: 'off' },
+          { label: '$(trash) Forget the key on this machine', detail: 'Syncing pauses here until you enter the passphrase again.', id: 'forget' }]
+        : [{ label: '$(key) Enter the passphrase…', detail: 'Your synced notes are encrypted. This machine keeps a key, so you are asked once.', id: 'unlock' },
+          { label: '$(warning) Lost it? Start again with a new passphrase…', detail: 'The encrypted copy on GitHub is thrown away; notes on this machine are kept and synced again.', id: 'restart' }];
+    const pick = await vscode.window.showQuickPick(items, { placeHolder: state === 'on' ? 'TeXglass synced notes: end-to-end encrypted' : state === 'locked' ? 'TeXglass synced notes are encrypted' : 'TeXglass synced notes are not encrypted' });
+    if (!pick) return;
+    action = pick.id;
+  }
+  if (typeof action === 'string' && action.startsWith('gist:')) {
+    vscode.env.openExternal(vscode.Uri.parse('https://gist.github.com/' + action.slice(5)));
+    return;
+  }
+  if (action === 'forget') {
+    await keepNotesLock(context, null);
+    vscode.window.showInformationMessage('TeXglass forgot the key on this machine. Enter the passphrase again to go on syncing here.');
+    return;
+  }
+  if (action === 'strays') {
+    const yes = await vscode.window.showWarningMessage('Delete the old plain copies of your notes on GitHub?', {
+      modal: true,
+      detail: 'Their notes are taken into the encrypted gist first. A device that still runs an older TeXglass would start a new plain copy, so update TeXglass everywhere first.',
+    }, 'Delete');
+    if (yes !== 'Delete') return;
+    try {
+      const g = await notesGist(context, false);
+      const r = await g.removeStrays();
+      await context.globalState.update('texglass.gistStrays', g.strays().length);
+      await context.globalState.update('texglass.gistRetained', g.retained());
+      const say = 'TeXglass: ' + NotesSync.cleanupSummary(r);
+      if (r.retained || r.kept) vscode.window.showWarningMessage(say);
+      else vscode.window.showInformationMessage(say);
+    } catch (e) {
+      vscode.window.showWarningMessage(`TeXglass could not delete them: ${e.message || e}`);
+    }
+    return;
+  }
+  if (action === 'off') {
+    try {
+      const g = await notesGist(context, false);
+      const kept = await g.decrypt();
+      // everything the gist held stays on this machine, private papers too
+      for (const [k, r] of Object.entries(kept.papers || {})) {
+        if (!NotesSync.isPaperKey(k)) continue;
+        const had = notesStore(context)[k];
+        await keepNotes(context, k, NotesSync.merge(had && Object.assign({}, had, { paper: k }), Object.assign({}, r, { paper: k })));
+      }
+      await keepNotesLock(context, null);
+      await gistDone(context, g);
+      vscode.window.showInformationMessage('TeXglass: encryption is off; your notes sync in plain text again. Papers from private repositories stay on this machine and, in the gist, only in an encrypted archive.');
+    } catch (e) {
+      vscode.window.showWarningMessage(`TeXglass could not turn encryption off: ${e.message || e}`);
+    }
+    return;
+  }
+  const fresh = action !== 'unlock';
+  const pass = await vscode.window.showInputBox({
+    password: true,
+    ignoreFocusOut: true,
+    title: fresh ? 'TeXglass: a passphrase for your synced notes' : 'TeXglass: the passphrase of your synced notes',
+    prompt: fresh
+      ? 'At least 8 characters. If you lose it, the copy on GitHub cannot be recovered (the notes on each device stay). Your notes move to a new private gist; the old plain one can be deleted later.'
+      : 'Entered once: this machine keeps a key in VS Code\'s secret storage, never the passphrase.',
+    validateInput: (v) => (fresh && v.length < 8 ? 'Use at least 8 characters.' : null),
+  });
+  if (!pass) return;
+  try {
+    const said = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: fresh ? 'TeXglass: encrypting your notes…' : 'TeXglass: unlocking…' }, async () => {
+      const g = await notesGist(context, false, null);
+      if (!fresh) {
+        const lock = await g.unlock(pass, true);
+        await keepNotesLock(context, lock);
+        return lock ? 'Unlocked: your encrypted notes sync on this machine.' : 'Your synced notes are not encrypted any more.';
+      }
+      const lock = await NotesSync.deriveLock(pass, null, true);
+      await g.encrypt(lock, { discard: action === 'restart', passphrase: pass });
+      await keepNotesLock(context, lock);
+      await gistDone(context, g);
+      await context.globalState.update('texglass.gistStrays', g.strays().length);
+      await context.globalState.update('texglass.gistRetained', g.retained());
+      gistSwept = true;
+      return 'Encrypted. Enter the same passphrase once on your other devices. The old plain gist is kept until every device runs this version; then delete it with this command.';
+    });
+    lockedAsked = false;
+    vscode.window.showInformationMessage('TeXglass: ' + said);
+    vscode.commands.executeCommand('texglass.syncNotes', true); // quietly: every paper, then the preview's
+  } catch (e) {
+    vscode.window.showWarningMessage(`TeXglass: ${e.message || e}`);
+  }
 }
 
 // --- clearing the reader's notes (Settings in the preview, or the commands) ----------------
@@ -410,7 +623,7 @@ async function clearAllNotes(context, parts, open) {
   if (!g) return done + '.';
   try {
     await g.sync(null, cleared);
-    if (g.id()) await context.globalState.update('texglass.gistId', g.id());
+    await gistDone(context, g);
     await recordSync(context, '');
     return done + ', here and on GitHub.';
   } catch (e) {
@@ -838,13 +1051,14 @@ class Preview {
       const key = await this.paperKey();
       try {
         const rec = await g.sync(key, this.notesRecord || NotesSync.empty(key));
-        if (g.id()) await this.context.globalState.update('texglass.gistId', g.id());
+        await gistDone(this.context, g);
         if (!this.disposed && key === this.notesKey) await this.takeNotes(rec);
         await recordSync(this.context, '');
         if (loud) vscode.window.setStatusBarMessage('TeXglass: notes synced with GitHub', 3000);
       } catch (e) {
         await recordSync(this.context, String(e.message || e));
-        if (loud || e.auth) vscode.window.showWarningMessage(`TeXglass could not sync the notes: ${e.message || e}`);
+        await lockedState(this.context, e);
+        if (!offerUnlock(e) && (loud || e.auth)) vscode.window.showWarningMessage(`TeXglass could not sync the notes: ${e.message || e}`);
       }
     };
     this.gistSyncing = (this.gistSyncing || Promise.resolve()).then(run, run);
@@ -1897,7 +2111,7 @@ async function migrateOldSettings(context) {
 function activate(context) {
   migrateOldSettings(context).catch(() => {});
   // Each paper's notes travel with VS Code's Settings Sync, when the reader has it on.
-  if (context.globalState.setKeysForSync) context.globalState.setKeysForSync([NOTES_STATE]);
+  settingsSyncNotes(context);
   const converter = new Converter(context.extensionPath);
   context.subscriptions.push(converter);
   let preview = null;
@@ -2144,40 +2358,54 @@ function activate(context) {
         vscode.window.showWarningMessage(`TeXglass cleared nothing: ${e.message || e}`);
       }
     }),
-    vscode.commands.registerCommand('texglass.syncNotes', async () => {
+    vscode.commands.registerCommand('texglass.syncNotes', async (quiet) => {
       const g = await notesGist(context, true);
       if (!g) return;
       const was = context.globalState.get('texglass.gistSync', false);
       await context.globalState.update('texglass.gistSync', true);
+      settingsSyncNotes(context);
       try {
         const local = {};
         for (const [k, r] of Object.entries(notesStore(context))) local[k] = Object.assign({ paper: k }, r);
         const merged = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'TeXglass: syncing notes with GitHub…' }, () => g.sync(null, local));
-        if (g.id()) await context.globalState.update('texglass.gistId', g.id());
+        await gistDone(context, g);
         for (const [k, r] of Object.entries(merged)) await keepNotes(context, k, r);
         if (preview) await preview.syncGist(true);
         await recordSync(context, '');
         const n = Object.keys(merged).length;
-        vscode.window.showInformationMessage(was
+        if (quiet !== true) vscode.window.showInformationMessage(was
           ? `TeXglass notes synced (${n} paper${n === 1 ? '' : 's'}). They already sync automatically, so you don't need this command.`
           : `TeXglass notes now sync automatically with a private gist on your GitHub account (texglass-notes.json, ${n} paper${n === 1 ? '' : 's'}): when you open a paper and a few seconds after each change. You don't need to run this command again.`);
       } catch (e) {
         await recordSync(context, String(e.message || e));
-        vscode.window.showWarningMessage(`TeXglass could not sync the notes: ${e.message || e}`);
+        await lockedState(context, e);
+        if (e.locked) {
+          lockedAsked = false;
+          offerUnlock(e);
+        } else vscode.window.showWarningMessage(`TeXglass could not sync the notes: ${e.message || e}`);
       }
+    }),
+    // Encrypt the synced notes, enter the passphrase on this machine, start again, or turn it off.
+    vscode.commands.registerCommand('texglass.notesEncryption', async (want) => {
+      await notesEncryption(context, typeof want === 'string' ? want : null);
     }),
     // The status bar item: sync now (rarely needed) or stop.
     vscode.commands.registerCommand('texglass.notesSyncStatus', async () => {
       const pick = await vscode.window.showQuickPick([
         { label: '$(check) Keep syncing automatically', description: 'nothing to do', id: 'ok' },
         { label: '$(sync) Sync now', description: 'not needed, it happens on its own', id: 'now' },
+        { label: '$(lock) Encryption…', description: context.globalState.get('texglass.gistEncrypted', false) ? 'on' : 'off', id: 'lock' },
         { label: '$(circle-slash) Stop syncing with GitHub', id: 'stop' },
       ], { placeHolder: `TeXglass notes: ${syncStateLine(context)}` });
       if (pick && pick.id === 'now') vscode.commands.executeCommand('texglass.syncNotes');
+      if (pick && pick.id === 'lock') vscode.commands.executeCommand('texglass.notesEncryption');
       if (pick && pick.id === 'stop') vscode.commands.executeCommand('texglass.stopSyncingNotes');
     }),
     vscode.commands.registerCommand('texglass.stopSyncingNotes', async () => {
       await context.globalState.update('texglass.gistSync', false);
+      await keepNotesLock(context, null); // the key goes with the sync
+      await context.globalState.update('texglass.gistEncrypted', false);
+      settingsSyncNotes(context);
       updateSyncItem(context);
       vscode.window.showInformationMessage('TeXglass no longer syncs notes with GitHub. They stay next to each .tex file, and in the gist as they were.');
     }),
