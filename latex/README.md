@@ -3,9 +3,10 @@
 `texglass.sty` is an optional LaTeX package for authors whose papers or notes
 will also be read in [TeXglass](https://klepo0.github.io/TeXglass/), which
 shows LaTeX documents as interactive web pages. TeXglass works on any paper
-as it is; this package only lets you tell it a little more. Ordinary LaTeX
-(pdfLaTeX, LuaLaTeX, XeLaTeX) ignores every command, so the PDF comes out
-exactly as without the package.
+as it is; this package adds optional hints. In pdfLaTeX, LuaLaTeX and
+XeLaTeX, notation, dependency and proof-step hints print nothing. The
+visibility commands choose PDF-only or reader-only content, and parameters
+print their start values.
 
 ```latex
 \usepackage{texglass}
@@ -36,9 +37,14 @@ prompt in [AI-PROMPT.md](AI-PROMPT.md) with your `.tex` file
 The full description is in the
 [TeXglass guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#hints-for-texglass-in-your-own-papers).
 
-Get the file by putting `texglass.sty` next to your `.tex` file (or running
-`npx texglass --sty` there). When you post to arXiv, upload it with your
-paper.
+## Install with your paper
+
+Run `npx texglass --sty` in your project folder (Node.js 18 or later), or copy
+[texglass.sty](https://github.com/klepo0/TeXglass/blob/main/latex/texglass.sty)
+beside your main `.tex` file. Add `\usepackage{texglass}` in the preamble and
+include the style file when you submit the source to arXiv or share the project.
+Keep ordinary references and explanations in the paper itself: these hints
+supplement the PDF, not replace them.
 
 ## Licence
 

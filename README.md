@@ -44,11 +44,11 @@
   that open on a tap, notes written with Apple Pencil or a stylus, and a
   home-screen app that works offline.
 - **Your notes go with you.** Highlights, margin notes, reading progress and
-  your bookmarks (with your tags) sync through your own GitHub gist, and slide decks too if you tick that, with no
-  TeXglass server. Sign in once; after that it syncs automatically. Add a passphrase to
-  encrypt it end to end, so GitHub sees only scrambled data.
+  your tagged bookmarks can sync through your own GitHub Gist, with no
+  TeXglass server. Slide sync is a separate opt-in. Enable a passphrase
+  to encrypt the new synced copy before it reaches GitHub.
 - **Works offline and stays private.** Save papers for a train or a plane and
-  read them with no connection. Your files never leave your browser or editor.
+  read them with no connection. Rendering a local file does not upload it.
 
 ## Get started
 
@@ -57,7 +57,7 @@
 | **[Web viewer](https://klepo0.github.io/TeXglass/)** | Open the link. Search arXiv, paste an arXiv or GitHub link (or type `gh owner/repo`), or open a `.tex` file, folder, `.zip` or `.tar.gz`. | Reading papers in any browser |
 | **[VS Code extension](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)** | `ext install klepo1.texglass`, open a `.tex` file, press **Ctrl+K V**. Also on [Open VSX](https://open-vsx.org/extension/klepo1/texglass). | Writing LaTeX with a live preview |
 | **[Home Screen app](docs/GUIDE.md#on-phones-and-tablets)** | On a phone or tablet, open the [web viewer](https://klepo0.github.io/TeXglass/), then Share → **Add to Home Screen** (iPhone, iPad) or **Install TeXglass as an app** in the **…** menu (Android). | Reading on the go, offline too |
-| **[arXiv browser extension](browser/README.md)** | **Firefox (desktop and Android):** [Install from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/). **Chrome and Edge:** follow the [browser release install steps](https://github.com/klepo0/TeXglass/blob/main/browser/README.md#chrome-or-edge). | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
+| **[arXiv browser extension](browser/README.md)** | **Firefox (desktop and Android):** [Install from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/). **Chrome:** [Install from the Chrome Web Store](https://chromewebstore.google.com/detail/texglass-for-arxiv/hhejlimpandflkjkikjjpcaedamilnph). **Edge:** see the [browser setup guide](https://github.com/klepo0/TeXglass/blob/main/browser/README.md#chrome-or-edge). | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
 | **[npm package](https://www.npmjs.com/package/texglass)** | Run `npx texglass paper.tex -o paper.html` to create a standalone HTML page, or `npm install texglass` to use the library. | Command-line conversion and JavaScript projects |
 
 ### Find a paper
@@ -68,7 +68,19 @@
   Put quotes around an exact phrase, such as `"Riemann hypothesis"`.
 - **Looking for an author or year?** Type `a=Terence Tao y=2025-2026` in
   **Open**, optionally after a topic. Edit or clear these filters in
-  **Sort & filter**, where you can also sort the full result list.
+  **Sort & filter**, where you can also sort the full result list. A query with
+  either shortcut replaces the previous author and year filters, but keeps the sort order.
+
+### Pick up where you left off
+
+- **Find a note:** **… → Study → All my notes** in the web reader. Search the
+  note or the passage it belongs to, then jump back to that passage. Notes
+  and their quoted passages can show rendered math.
+- **Work something out:** choose **Scratch pad** (in **…** on a phone). Add a
+  pinned result, write around it, and save a PNG. Scratch pads stay on that device.
+- **Present your reading:** choose **… → Present & export → Slides…** or
+  **Make slides from this set…** on a pin set. Add your own text and math,
+  and keep speaker notes separate from the audience view.
 
 ### Use the npm package
 
@@ -85,11 +97,22 @@ keep referenced figure files at their relative paths when sharing it.
 `--reader` adds reference previews, Contents, Map and Notation.
 Run `npx texglass --help` for all options.
 
-For JavaScript projects, `npm install texglass` exposes
-`require('texglass').render(source, options)`. It returns an HTML fragment
-plus the document title, labels and table of contents. Supply a
-`renderMath(tex, displayMode, macros)` callback (for example, using KaTeX)
-in Node.js. See the [command-line guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#command-line)
+For JavaScript projects, install with `npm install texglass katex` and render an
+HTML fragment:
+
+```js
+const { readFileSync } = require('node:fs');
+const { render } = require('texglass');
+const katex = require('katex');
+
+const { html, title, labels, toc } = render(readFileSync('paper.tex', 'utf8'), {
+  renderMath: (tex, displayMode, macros) =>
+    katex.renderToString(tex, { displayMode, macros, throwOnError: false }),
+});
+```
+
+Include KaTeX's CSS and fonts in the page that displays the fragment. For
+complete HTML pages or EPUB files, see the [command-line guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#command-line)
 for export details.
 
 ## Try it on real papers
@@ -123,7 +146,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Search by structure**: every result that uses a lemma, an assumption or an equation, and not another ("Theorem 1 but not Assumption A").
 - **Hypothesis checker**: a cited lemma's hypotheses split out, each with a box to tick.
 - **Step through a proof** one sentence, equation or list item at a time, like a slide reveal.
-- **Scratch pad** beside the paper, left or right: write with an Apple Pencil (palm ignored), a finger or the mouse in four colours with an eraser, bring in pinned theorems and equations with their maths drawn, paste pictures, and save the board as a PNG. It stays on your device.
+- **Scratch pad** beside the paper, left or right: write with an stylus (with palm rejection after the first pen stroke), a finger or the mouse in four colours with an eraser, bring in pinned theorems and equations with their maths drawn, paste pictures, and save the board as a PNG. It stays on your device.
 - **Make slides** beside the paper: drag paragraphs, theorems, formulas, pins and notes onto 16:9 slides, type your own text and maths, move, resize and split boxes, then present full screen with speaker notes or print to PDF.
 - **Notation on hover** and a **notation index** of the paper's macros and defined symbols.
 - **Reading progress** per result and section, with **What should I read next?**
@@ -142,7 +165,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Bookmark** papers and tag them (synced), and **Save offline** to keep a paper on your device; find both under **My library**, filtered by tag.
 - **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Read pinned items**, **What does this use?**).
 - **Show me around**: a short first-run tour of the controls, on phones too, replayable from Settings or the **…** menu.
-- **Sync** notes automatically through a private GitHub gist (sign in once, optionally end-to-end encrypted with a passphrase), your browser's sync or VS Code Settings Sync.
+- **Sync** notes through a secret (unlisted) GitHub Gist, your browser's sync or VS Code Settings Sync. If you switch to encrypted Gist sync, [update all devices and review old plaintext copies](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes).
 
 ### Write
 
@@ -173,10 +196,11 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 
 ## Reliability, privacy and offline use
 
-- **Tested every night**: the [render dashboard](https://klepo0.github.io/TeXglass/dashboard/)
+- **Nightly render checks**: the [render dashboard](https://klepo0.github.io/TeXglass/dashboard/)
   opens 390 arXiv papers across two test sets and reports what rendered, what
   broke, and how long the papers took to load.
-- **Private**: your files and papers stay in your browser or editor. Citation
+- **Private**: local rendering does not upload source files. Optional sync
+  and sharing can send annotations or copied excerpts. Citation
   previews ask DataCite and Crossref only when you hover, and can be switched
   off. The extensions and the command line count nothing; the public website
   counts visits with a cookieless counter. Details in the

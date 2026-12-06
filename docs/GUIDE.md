@@ -1,6 +1,8 @@
 # TeXglass guide
 
-Everything TeXglass does, where to find it, and every keyboard shortcut.
+Find a paper, follow a proof, save your reading, or turn a set of pins into
+slides. This guide tracks the current project; store releases can lag behind
+the web viewer.
 
 TeXglass runs in four places that share one reader:
 
@@ -11,8 +13,10 @@ TeXglass runs in four places that share one reader:
 | [VS Code extension](#vs-code-extension) | A live preview beside your `.tex` file, with jump to source and notes saved beside the file. |
 | [Command line](#command-line) | `npx texglass paper.tex -o paper.html` makes a standalone page; `--reader` adds the reading tools; `--epub` makes an e-book. |
 
-Most features below work in all of them. Where one is missing somewhere, the
-section says so. On a Mac, read <kbd>Cmd</kbd> for <kbd>Ctrl</kbd> throughout.
+The web viewer and the bundled browser-extension reader share the full
+reader. VS Code focuses on previewing and studying the file you are editing;
+the Overleaf panel and exported HTML have a smaller set of tools. On a Mac,
+read <kbd>Cmd</kbd> for <kbd>Ctrl</kbd> throughout.
 
 **Contents**
 
@@ -27,12 +31,14 @@ section says so. On a Mac, read <kbd>Cmd</kbd> for <kbd>Ctrl</kbd> throughout.
 - [Understanding the logic](#understanding-the-logic)
 - [Comparing versions](#comparing-versions)
 - [Your own highlights and notes](#your-own-highlights-and-notes)
+- [Scratch pad: work it out beside the paper](#scratch-pad-work-it-out-beside-the-paper)
 - [Looks: themes, handwritten notes, zoom](#looks-themes-handwritten-notes-zoom)
 - [Settings: switching features on or off](#settings-switching-features-on-or-off)
 - [Web viewer](#web-viewer)
 - [Browser extension](#browser-extension)
 - [VS Code extension](#vs-code-extension)
 - [Command line](#command-line)
+- [E-books (EPUB)](#e-books-epub)
 - [On phones and tablets](#on-phones-and-tablets)
 - [Offline and privacy](#offline-and-privacy)
 - [TeXmark: LaTeX without the preamble](#texmark-latex-without-the-preamble)
@@ -667,9 +673,10 @@ The slides link to the original notes and pins; editing or reordering slides
 never changes them. Decks are per paper and kept in this browser. To have
 them on your other devices too, tick **Also sync my slide decks** in **Sync
 notes with GitHub…** (it is off until you do): each deck then goes whole to
-your private notes gist (in a file of its own, `texglass-slides.json`), with
-its text, passages copied from the paper and speaker notes, so a deck made on your laptop is there on your tablet. Decks
-are never sent to a gist that is public. The tick is for the sign-in it was
+the same secret (unlisted) Gist that holds your notes. That copy includes
+slide text, passages copied from the paper and speaker notes. With encryption
+on, it is encrypted before upload; without encryption, someone with the Gist
+link can read it. Decks are never sent to a public Gist. The tick is for the sign-in it was
 given under: signing out, or using another token, turns it off again.
 When the same deck is changed on two devices, the later change wins; a deck
 deleted on one device is deleted on the others. If the browser cannot save
@@ -929,8 +936,8 @@ Overleaf panel).
 - **Export / Import**: **Export notes** and **Import notes…** in the **…**
   menu; VS Code: **TeXglass: Export Highlights and Notes…** and **Import
   Highlights and Notes…**. All of them read the same `paper.texglass.json`.
-- **Sync through GitHub**: notes go to a private gist, `texglass-notes.json`,
-  in your own GitHub account (there is no TeXglass server), and come back
+- **Sync through GitHub**: notes go to a secret (unlisted) Gist in your own
+  GitHub account (there is no TeXglass server), and come back
   wherever you sign in. **You sign in once, and from then on it is
   automatic**: it syncs on opening a paper, a few seconds after an edit, and
   when you come back to the tab. There is no button you need to press. In the
@@ -950,16 +957,18 @@ Overleaf panel).
     **Syncing with GitHub… automatic**, and the dialog shows *Syncing automatically ·
     last synced …*, a **Sync now** link (only to pull in another device's
     change at once) and **Sign out**.
-- **End-to-end encryption** (optional): with it on, the gist holds only
-  scrambled data, so neither GitHub nor anyone who gets your token can read
-  your notes, bookmarks or slide decks. You choose a passphrase (at least 8
+- **End-to-end encryption** (optional): TeXglass encrypts the new synced
+  copy of your notes, bookmarks and opted-in slide decks before upload.
+  A Gist token alone does not decrypt it, but someone with write access can
+  still change or delete the Gist. Encryption does not protect an unlocked
+  device or earlier plaintext copies. Choose a long, unique passphrase (at least 8
   characters) and type it **once on each device**; each device then keeps a
   key made from it (the browser's key store, or VS Code's secret storage),
   never the passphrase itself.
   - Turn it on: web viewer and browser extension, **Sync notes with GitHub…**
     → **Encrypt with a passphrase…**; VS Code, **TeXglass: Encrypt Synced
     Highlights and Notes…** (also in the status bar item's menu). GitHub keeps
-    every earlier version of a gist, so your notes move to a new private gist.
+    earlier versions of a Gist, so your notes move to a new secret Gist.
     The old one stays for now, marked as moved, so that nothing a device with
     an older TeXglass still writes there is lost.
   - Your other devices say *your synced notes are encrypted* and ask for the
@@ -1193,7 +1202,7 @@ install; after the first visit it opens and renders offline.
     Private papers keep the reading tools: highlight, take notes, pin,
     **Bookmark** and **Save offline**. Notes and bookmarks stay on the device
     unless your GitHub sync is [encrypted](#your-own-highlights-and-notes).
-    The source and figures never sync. There's no automatic restore, Share
+    Other devices still need their own repository access. The source and figures never sync. There's no automatic restore, Share
     link, or askAI for private papers;
   - or pick from this computer: **a .tex file**, **its folder**, or **a .zip
     or .tar.gz** of it (also `.tar`, `.tgz`, or a single gzipped `.tex`, such
@@ -1323,8 +1332,10 @@ with no build step.
 
 ## Browser extension
 
-For Chrome, Edge (111 or later) and Firefox (140 or later). Install steps:
-[browser/README.md](../browser/README.md).
+For Chrome and Edge (111 or later) and Firefox (140 or later). Install from
+the [Chrome Web Store](https://chromewebstore.google.com/detail/texglass-for-arxiv/hhejlimpandflkjkikjjpcaedamilnph)
+or [Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/).
+See the [browser README](../browser/README.md#install) for Edge and manual installs.
 
 - **Toolbar button** or <kbd>Alt+Shift+K</kbd>: on an arXiv abstract, PDF or
   HTML page, open that paper in TeXglass; on Overleaf, the live panel;
@@ -1539,7 +1550,9 @@ All in the Command Palette under **TeXglass:**.
 npx texglass paper.tex -o paper.html
 ```
 
-Writes the same standalone page as **Export**. `--link-katex` loads KaTeX's
+Requires Node.js 18 or later, not a TeX installation. This writes a
+standalone HTML page, like the reader's HTML export. Keep linked figure
+files beside the exported page at the same relative paths when sharing it. `--link-katex` loads KaTeX's
 stylesheet and fonts from a CDN instead of embedding them (about 350 KB).
 `-h` or `--help` prints the usage. `npx texglass --sty` copies
 [`texglass.sty`](#hints-for-texglass-in-your-own-papers) into the current
@@ -1602,6 +1615,11 @@ Share, then **Add to Home Screen**. On Android, or in Chrome or Edge, choose
 **Install TeXglass as an app** in the **…** menu when it appears there. Opened
 from the home screen it has no browser bars and works offline after the first
 visit, like the web viewer anywhere.
+
+**Zoom and wide material.** Pinch the paper to change its text size without
+zooming the toolbar. If a displayed formula or table is wider than the
+reading column, scroll that content sideways instead of moving the whole
+page.
 
 **Sharing.** **… → Share** opens the phone's share sheet with a link
 that opens the paper in TeXglass, at the section you are reading, or with the
@@ -1705,19 +1723,23 @@ text still works as usual.
 ## Offline and privacy
 
 - The VS Code extension and the command line work fully offline. The web
-  viewer works offline after the first visit (arXiv, GitHub, citation lookups
-  and OAI preprints need a connection). With a connection that doesn't answer
-  (airplane mode with Wi-Fi on, a plane or hotel Wi-Fi waiting for you to sign
-  in), it waits about 3 seconds and then opens from what it keeps on the
-  device. Cited theorems and citation details
-  already seen are kept, and so are papers you **Save offline** (in the
-  browser's own storage on this device).
+  viewer works offline after the first visit. New arXiv and GitHub imports,
+  online citation lookups and OAI preprints need a connection. Before you
+  travel, use **Save offline** for each paper and open it from **My library**
+  on the same device. If an arXiv import fails or the connection stalls,
+  TeXglass can fall back to that paper's saved copy. Earlier citation lookups
+  and cited theorems may also be available from cache.
 - The scratch pad's boards stay in the browser's storage on this device; they
-  are never synced or uploaded.
-- Your files and the papers you open never leave your browser or editor.
+  are never synced or uploaded by TeXglass. Use **Save image** if you want
+  to keep a copy outside the browser or share it.
+- Rendering local source does not upload it. Optional sharing and sync can
+  send annotations or copied excerpts, and askAI can send selected text
+  with context to the service you choose.
   Citation previews ask DataCite and Crossref about a citation only when you
   hover it; switch **Look up cited papers online** off in
-  [Settings](#settings-switching-features-on-or-off) to stop that. Notes sync goes only to your own GitHub gist, and can be [end-to-end encrypted](#your-own-highlights-and-notes) so that GitHub sees only scrambled data. **Compare
+  [Settings](#settings-switching-features-on-or-off) to stop that. Optional
+  GitHub Gist sync can be [end-to-end encrypted](#your-own-highlights-and-notes);
+  review old plaintext copies separately. **Compare
   versions** asks DataCite for the list of a paper's arXiv versions when you
   open its dialog.
 - The public website counts visits with [GoatCounter](https://www.goatcounter.com),
@@ -1931,6 +1953,7 @@ or with `npx texglass --ai-prompt`.
 ## Render dashboard
 
 Every night the [render dashboard](https://klepo0.github.io/TeXglass/dashboard/)
-opens about 200 arXiv papers in the web viewer and lists what broke: maths
-KaTeX could not render, missing figures, undrawn diagrams, papers that froze,
-and slow loads, with what changed since the night before. See [dashboard/README.md](../dashboard/README.md).
+checks 390 arXiv papers across two sets. It flags math errors, missing
+figures, undrawn diagrams and render failures, and compares each set with its
+previous run. Load time measures when the preview settles, not when the text
+first becomes readable. See the [dashboard README](../dashboard/README.md).

@@ -14,14 +14,21 @@ import path people use) in headless Chromium and records:
 The results go to the `render-dashboard` branch as `results.json` (set 1) and
 `results-2.json` (set 2), and
 [the dashboard page](https://klepo0.github.io/TeXglass/dashboard/) reads them
-from there (`?set=2`, or the buttons at the top, for set 2). Each set keeps its
-own history: the clean-render rate and median load time over time, newly broken
+from there (`?set=2`, or the buttons at the top, for set 2). Use the tested commit in each set to match a report to the code it ran.
+Each set keeps its own history: the clean-render rate and median load time over time, newly broken
 and newly fixed papers since the last run, how many papers have each kind of
 failure, the macros, commands, figure types and packages affecting the most
 papers, the slowest papers, and the clean-render rate by field and by year. The page can read another
 results file with `?data=<url>`.
 
-Paper sources are kept in the Actions cache, so arXiv sees each paper once. New
+**Reading the timings.** Load time measures from viewer navigation until
+the preview settles and PDF figures finish drawing, less the 1.5-second
+quiet window. It is not time to first readable text or a live arXiv
+download speed: the runner serves cached source archives to the browser.
+Background preview changes can delay the settling point. Compare the same
+set across runs; a slow load and a broken render are reported separately.
+
+Paper sources are reused from the Actions cache when available. Uncached
 papers are downloaded one at a time, three seconds apart.
 
 ## Running it yourself
