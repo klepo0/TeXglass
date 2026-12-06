@@ -7,7 +7,9 @@ built-in preview doesn't need a TeX installation.
 ## Get started
 
 1. Install **TeXglass Preview** from the Extensions view, or run
-   `ext install klepo1.texglass` in Quick Open.
+   `ext install klepo1.texglass` in Quick Open. The extension is on the
+   [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=klepo1.texglass)
+   and [Open VSX](https://open-vsx.org/extension/klepo1/texglass).
 2. Open a `.tex` file and press **Ctrl+K V** (**Cmd+K V** on a Mac), or click
    the preview icon in the editor title bar.
 3. Hover a reference to peek at its theorem. Select **What does this use?**
@@ -53,8 +55,8 @@ lists all commands, settings and shortcuts.
 - **texglass.sty** (optional): `\tgdefine`, `\tguses`, `\tgstep` and friends
   tell the preview more about your paper, and LaTeX ignores them. See
   [latex/README.md](https://github.com/klepo0/TeXglass/blob/main/latex/README.md).
-- **Fast on long documents**: a 350-page paper converts in a few seconds, in
-  a background thread, so typing is never held up.
+- **Background conversion**: in desktop VS Code the preview renders longer
+  documents in a background worker; timing depends on the document and machine.
 
 ![tikz-cd and xymatrix diagrams in the preview](https://raw.githubusercontent.com/klepo0/TeXglass/main/docs/images/diagrams.png)
 
@@ -97,18 +99,22 @@ lists all commands, settings and shortcuts.
 ## Your own highlights and notes
 
 - **Highlight** text in several colours and **write notes** in the margin,
-  with LaTeX maths and the document's own macros.
+  with LaTeX math and the document's own macros. These are reader annotations,
+  separate from the author's `\marginpar` and `\todo` commands.
 - **Reading progress**: mark each result unread, skimmed, read or understood,
   flag the ones to ask about, and let the Contents tab suggest what to read
   next.
 - Everything is kept next to the `.tex` file in `name.texglass.json`; your
   `.tex` is never changed. Notes are anchored to the text, so they stay put
   while you edit.
-- **On every machine**: sync them through a private gist on your own GitHub
-  account (sign in once, then it syncs automatically), or with VS Code's
-  Settings Sync. The TeXglass web viewer and browser extension read the same
-  notes. **TeXglass: Encrypt Synced Highlights and Notes…** encrypts the gist
-  end to end with a passphrase you type once per machine.
+- **On every machine**: sync them through a secret Gist on your own GitHub
+  account (a secret Gist is unlisted, not private), or with VS Code's
+  Settings Sync if GitHub notes sync is not connected. The web reader and
+  browser extension can read the same synced notes when they identify the
+  same paper. **TeXglass: Encrypt Synced Highlights and Notes…** encrypts
+  Gist data before upload. Keep the passphrase, update every device, and
+  [review old plaintext copies](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes)
+  before relying on encryption.
 
 ## Looks
 
@@ -130,17 +136,20 @@ install on your computer.
 
 ## Offline and private
 
-The extension works fully offline: KaTeX, its fonts and the handwriting fonts
-are bundled. Your files never leave your editor. The only network requests
-are the citation lookups on DataCite and Crossref (made only when you hover a
-citation, and switchable off), cited theorems fetched from arXiv, and notes
-sync to your own gist. The extension counts nothing.
+The built-in renderer works offline with local files: KaTeX, its fonts and
+the handwriting fonts are bundled. Rendering does not upload the source.
+Online features such as citation previews, fetching cited theorems and
+optional GitHub Gist sync need a connection. Turn off **Look up cited papers
+online** to stop those citation lookups. The extension has no analytics.
 
 ## Also from TeXglass
 
 The same reader runs as a [web viewer](https://klepo0.github.io/TeXglass/)
-for arXiv papers, as an arXiv browser extension for Chrome, Edge and Firefox,
-and as a command line tool (`npx texglass paper.tex -o paper.html`). See the
+for arXiv papers and as a [browser extension](https://github.com/klepo0/TeXglass/blob/main/browser/README.md)
+for Chrome, Edge and Firefox. Open the web reader for
+[slides](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#collections-pins-from-several-papers)
+or the [scratch pad](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#scratch-pad-work-it-out-beside-the-paper).
+TeXglass is also a command-line tool (`npx texglass paper.tex -o paper.html`). See the
 [project page](https://github.com/klepo0/TeXglass).
 
 If TeXglass saves you time, you can

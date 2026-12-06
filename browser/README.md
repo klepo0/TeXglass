@@ -5,7 +5,8 @@ numbered theorems and clickable references, or preview an Overleaf project
 beside its editor. The extension works with Firefox, Chrome and Edge.
 
 [Install for Firefox](https://addons.mozilla.org/en-US/firefox/addon/texglass/) ·
-[Chrome or Edge setup](#chrome-or-edge) ·
+[Install for Chrome](https://chromewebstore.google.com/detail/texglass-for-arxiv/hhejlimpandflkjkikjjpcaedamilnph) ·
+[Edge and manual setup](https://github.com/klepo0/TeXglass/blob/main/browser/README.md#chrome-or-edge) ·
 [Take the short tour](https://klepo0.github.io/TeXglass/?tour)
 
 ## Get started
@@ -17,8 +18,29 @@ beside its editor. The extension works with Firefox, Chrome and Edge.
 3. To find a paper instead, click the extension toolbar button from another
    site. In **Open**, enter a topic or title, or type
    `a=Terence Tao y=2025-2026` to filter by author and publication year.
-   You can edit these in **Sort & filter**. Open **My library** to get back
-   to saved papers.
+   Edit or clear these in **Sort & filter**. A shortcut query replaces the
+   old author and year filters while keeping the sort order.
+4. **Bookmark** a paper to save it to **My library**. Choose **Save offline**
+   to keep the source and figures on this device; a bookmark alone does not
+   download the paper.
+
+## Read, study and present
+
+In the bundled reader, select a passage and choose **Add note**, or open
+**… → Study → All my notes** to find an existing note and jump back to its
+passage. For working out a proof by hand, open **Scratch pad**, add a pin
+and save the board as a PNG. To make a deck, choose **… → Present & export →
+Slides…**, or start from an existing pin set. These tools are for the reader;
+the [Overleaf panel](#what-the-extension-adds) is a separate live preview.
+If you do not see a newer tool in your installed version, try the
+[web reader](https://klepo0.github.io/TeXglass/).
+
+Notes are local unless you turn on sync. For GitHub Gist sync, enable
+**Encrypt with a passphrase…** in **… → Sync notes with GitHub…** if your
+version offers it. Update every device and review any old readable Gists
+before relying on encryption. Slide sync is a separate option; scratch
+pads never sync. See the [sync guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes)
+and [browser extension privacy policy](https://klepo0.github.io/TeXglass/privacy.html).
 
 ## What the extension adds
 
@@ -136,7 +158,11 @@ The add-on is available for Firefox on desktop and Android.
 
 ### Chrome or Edge
 
-Download `texglass-arxiv-chrome-<version>.zip` from the
+For Chrome, [install from the Chrome Web Store](https://chromewebstore.google.com/detail/texglass-for-arxiv/hhejlimpandflkjkikjjpcaedamilnph).
+In Microsoft Edge, open the same listing and allow extensions from other
+stores if Edge asks.
+
+For a manual or development install, download `texglass-arxiv-chrome-<version>.zip` from the
 [GitHub Releases](https://github.com/klepo0/TeXglass/releases). Choose the
 newest release titled **TeXglass for arXiv**; VS Code releases are listed
 there too.
@@ -167,7 +193,7 @@ signed version from Mozilla Add-ons instead.
 ## Build
 
 ```sh
-npm install            # KaTeX, which is bundled into the extension
+npm ci                # KaTeX, which is bundled into the extension
 node browser/build.js  # writes browser/dist/{chrome,firefox}/ and the two zips
 ```
 
