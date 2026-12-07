@@ -274,7 +274,7 @@ function parseNotes(text) {
 // Besides paper.texglass.json, each paper's notes are kept in the extension's
 // global state under its paper key (see shared/notes-sync.js), which VS Code's
 // Settings Sync carries to the reader's other machines; and, once they turn it
-// on, in a private gist on their GitHub account (signed in through VS Code's own
+// on, in an unlisted gist on their GitHub account (signed in through VS Code's own
 // GitHub sign-in). Copies are merged by note id.
 const NOTES_STATE = 'texglass.notes';
 
@@ -430,7 +430,7 @@ function updateSyncItem(context) {
   }
   const err = context.globalState.get('texglass.gistError', '');
   syncItem.text = err ? '$(warning) Notes not synced' : '$(sync) Notes sync on';
-  syncItem.tooltip = `TeXglass highlights and notes: ${syncStateLine(context)} with a private gist on your GitHub account. ` +
+  syncItem.tooltip = `TeXglass highlights and notes: ${syncStateLine(context)} with an unlisted GitHub Gist. Anyone with the link can read unencrypted data. ` +
     'They sync on their own when you open a paper and a few seconds after each change, so there is nothing to do. Click to sync now or stop.';
   syncItem.show();
 }
@@ -473,7 +473,7 @@ async function notesEncryption(context, want) {
   let action = want === 'unlock' && state === 'locked' ? 'unlock' : null;
   if (!action) {
     const items = state === 'plain'
-      ? [{ label: '$(lock) Encrypt with a passphrase…', detail: 'GitHub, and anyone who gets your token, then sees only scrambled data. You type the passphrase once on each device.', id: 'encrypt' }]
+      ? [{ label: '$(lock) Encrypt with a passphrase…', detail: 'Anyone with the Gist link can read unencrypted data. Use a passphrase to encrypt future sync.', id: 'encrypt' }]
       : state === 'on'
         ? [
           ...(context.globalState.get('texglass.gistStrays', 0) ? [{ label: `$(trash) Delete the old plain copies (${context.globalState.get('texglass.gistStrays', 0)})…`, detail: 'Older gists still hold your notes in plain text. Do this once TeXglass is updated on every device.', id: 'strays' }] : []),
@@ -538,7 +538,7 @@ async function notesEncryption(context, want) {
     ignoreFocusOut: true,
     title: fresh ? 'TeXglass: a passphrase for your synced notes' : 'TeXglass: the passphrase of your synced notes',
     prompt: fresh
-      ? 'At least 8 characters. If you lose it, the copy on GitHub cannot be recovered (the notes on each device stay). Your notes move to a new private gist; the old plain one can be deleted later.'
+      ? 'At least 8 characters. If you lose it, the copy on GitHub cannot be recovered (the notes on each device stay). Your notes move to a new unlisted Gist. The old Gist still has plain-text history. You can delete it after updating TeXglass on every device.'
       : 'Entered once: this machine keeps a key in VS Code\'s secret storage, never the passphrase.',
     validateInput: (v) => (fresh && v.length < 8 ? 'Use at least 8 characters.' : null),
   });
@@ -2285,7 +2285,7 @@ function activate(context) {
     // Jump between the notes in the margin (N and Shift+N while the preview has focus).
     vscode.commands.registerCommand('texglass.nextMarginNote', () => preview && preview.post({ type: 'margin-jump', dir: 1 })),
     vscode.commands.registerCommand('texglass.previousMarginNote', () => preview && preview.post({ type: 'margin-jump', dir: -1 })),
-    // The reader's notes: to a file and back, and synced through a private gist.
+    // The reader's notes: to a file and back, and synced through an unlisted gist.
     vscode.commands.registerCommand('texglass.exportNotes', async () => {
       if (!preview) return vscode.window.showInformationMessage('Open a TeXglass preview first (Ctrl+K V in a .tex file).');
       const key = await preview.paperKey();
@@ -2375,7 +2375,7 @@ function activate(context) {
         const n = Object.keys(merged).length;
         if (quiet !== true) vscode.window.showInformationMessage(was
           ? `TeXglass notes synced (${n} paper${n === 1 ? '' : 's'}). They already sync automatically, so you don't need this command.`
-          : `TeXglass notes now sync automatically with a private gist on your GitHub account (texglass-notes.json, ${n} paper${n === 1 ? '' : 's'}): when you open a paper and a few seconds after each change. You don't need to run this command again.`);
+          : `TeXglass notes now sync automatically with an unlisted GitHub Gist (${n} paper${n === 1 ? '' : 's'}). Anyone with the link can read unencrypted data. Use TeXglass: Encrypt Synced Notes to protect future sync.`);
       } catch (e) {
         await recordSync(context, String(e.message || e));
         await lockedState(context, e);

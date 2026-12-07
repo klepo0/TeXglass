@@ -58,7 +58,7 @@
   const GIST_FILE = 'texglass-notes.json';
   /** Slide decks: a file of their own in the same gist (see sync's opts.file). */
   const SLIDES_FILE = 'texglass-slides.json';
-  const GIST_DESCRIPTION = 'TeXglass notes (highlights and notes made in TeXglass; private)';
+  const GIST_DESCRIPTION = 'TeXglass notes (highlights and notes made in TeXglass; unlisted)';
   const API = 'https://api.github.com';
   const KEEP_DELETED_DAYS = 180; // how long a deletion is remembered, so it reaches every device
   /** Paper keys of papers from private repositories begin with this. */
@@ -720,7 +720,7 @@
   // --- the gist ----------------------------------------------------------------------------
 
   /**
-   * A private gist holding texglass-notes.json, reached with the reader's token
+   * An unlisted gist holding texglass-notes.json, reached with the reader's token
    * (a GitHub token allowed to use gists). opts.fetch replaces fetch (tests);
    * opts.gistId: the gist found before, to skip looking for it; opts.lock: the
    * key to the reader's encrypted notes kept on this device (deriveLock), if any;
@@ -1252,7 +1252,7 @@
     async function sync(key, local, opts) {
       const file = (opts && opts.file) || GIST_FILE;
       let all = await read(file);
-      if (opts && opts.privateOnly && isPublic !== false) throw new Error('The notes gist is not private, so slide decks are not synced to it.');
+      if (opts && opts.privateOnly && isPublic !== false) throw new Error('Slide decks sync only to an unlisted GitHub Gist.');
       if (mode === 'encrypted' && !swept) {
         if (await sweep()) all = await read(file);
       }
