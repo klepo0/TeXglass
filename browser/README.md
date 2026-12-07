@@ -29,7 +29,7 @@ beside its editor. The extension works with Firefox, Chrome and Edge.
 In the bundled reader, select a passage and choose **Add note**, or open
 **… → Study → All my notes** to find an existing note and jump back to its
 passage. For working out a proof by hand, open **Scratch pad**, add a pin,
-add pages with **+ Page** as you go, and save each page as a PNG. To make a deck, choose **… → Present & export →
+add pages with **+ Page** as you go, and save a page as a PNG or as a note in the margin. To make a deck, choose **… → Present & export →
 Slides…**, or start from an existing pin set. These tools are for the reader;
 the [Overleaf panel](#what-the-extension-adds) is a separate live preview.
 If you do not see a newer tool in your installed version, try the
@@ -39,7 +39,7 @@ Notes are local unless you turn on sync. For GitHub Gist sync, enable
 **Encrypt with a passphrase…** in **… → Sync notes with GitHub…** if your
 version offers it. Update every device and review any old readable Gists
 before relying on encryption. Slide sync is a separate option; scratch
-pads never sync. See the [sync guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes)
+pads, and boards saved from them as notes, never sync. See the [sync guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes)
 and [browser extension privacy policy](https://klepo0.github.io/TeXglass/privacy.html).
 
 ## What the extension adds
