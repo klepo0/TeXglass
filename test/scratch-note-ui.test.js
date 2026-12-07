@@ -250,3 +250,56 @@ test('Save as a note: a save in flight stays with its paper, and a note the brow
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('Save as a note with pages: the note keeps only the page on screen, and each page updates its own note', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1300, height: 850 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => localStorage.setItem('texglass:study', '1'));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'note-pages.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem[data-label]').length === 1);
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    const board = panel.locator('.tg-sp-board');
+    const line = async (y, colour) => {
+      await panel.getByRole('radio', { name: colour + ' pen' }).click();
+      const b = await board.boundingBox();
+      await page.mouse.move(b.x + 40, b.y + y);
+      await page.mouse.down();
+      await page.mouse.move(b.x + 160, b.y + y + 10, { steps: 5 });
+      await page.mouse.up();
+    };
+    const boards = async () => (await record(page)).notes.filter((a) => a.board).map((a) => a.board.s.map((x) => x.c).join(','));
+
+    await line(200, 'Blue');
+    await panel.getByRole('button', { name: '+ Page' }).click();
+    await line(200, 'Red');
+    await line(260, 'Red');
+    await panel.getByRole('button', { name: 'Save as a note' }).click();
+    await page.waitForFunction(() => /Saved as a note/.test(document.querySelector('.tg-sp-status').textContent));
+    assert.deepEqual(await boards(), ['red,red'], 'page 2 only');
+
+    await panel.getByRole('button', { name: 'Previous page' }).click();
+    await panel.getByRole('button', { name: 'Save as a note' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.tg-mcard-user .tg-board').length === 2);
+    assert.deepEqual((await boards()).sort(), ['blue', 'red,red'], 'page 1 is a note of its own');
+
+    // saving page 1 again updates page 1's note, not page 2's
+    await line(320, 'Green');
+    await panel.getByRole('button', { name: 'Save as a note' }).click();
+    await page.waitForFunction(() => /updated/.test(document.querySelector('.tg-sp-status').textContent));
+    assert.deepEqual((await boards()).sort(), ['blue,green', 'red,red']);
+    const links = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('texglass:scratch-note:')).sort());
+    assert.equal(links.length, 2);
+    assert.ok(!links[0].includes('#') && links[1].includes('#'), 'page 1 keeps the link boards had before pages: ' + links);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

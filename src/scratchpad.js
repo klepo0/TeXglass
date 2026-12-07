@@ -17,6 +17,16 @@
  * Palm rejection: once a pen has touched the board, fingers only scroll it and
  * move cards, and only the pen writes (the ⋯ menu can let fingers write again).
  *
+ * The eraser: the eraser end or button of a pen rubs out by itself. Safari
+ * does not pass the Apple Pencil's double-tap or squeeze to web pages, so the
+ * eraser button switches back to the pen you had (one tap each way, like the
+ * Pencil's own setting), holding it down with a finger rubs out with the pen
+ * until you let go, and E switches on a keyboard.
+ *
+ * Pages: a board has one or more pages ({id, o, h} in board.p, ordered by o);
+ * every stroke and item names its page (pg). Boards from before pages have no
+ * board.p: they are one page, 'p0', whose strokes and items carry no pg.
+ *
  *   const pad = TeXglassScratch.attach({
  *     document, container,   // the panel goes into `container` (a flex row), docked left or right
  *     root,                  // the rendered paper, whose blocks can be added as cards
@@ -30,7 +40,8 @@
  *   });
  *   pad.open(); pad.close(); pad.toggle(); pad.isOpen(); pad.addBlock(el);
  *
- * Pure parts for tests: pathOf(points), nearStroke(stroke, x, y, r), cleanHtml(html), bounds(board).
+ * Pure parts for tests: pathOf(points), nearStroke(stroke, x, y, r), cleanHtml(html), bounds(board),
+ * normalize(board), pageRows(board, pageId).
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -82,6 +93,26 @@
     for (const s of board.s) for (let i = 1; i < s.p.length; i += 2) bottom = Math.max(bottom, s.p[i]);
     for (const it of board.i) bottom = Math.max(bottom, it.y + ((heights && heights.get(it.id)) || 60));
     return bottom;
+  }
+
+  const FIRST_PAGE = 'p0';
+  /** A board as stored, with its list of pages (old boards: one page, 'p0'). */
+  function normalize(b) {
+    const out = b && Array.isArray(b.s) && Array.isArray(b.i) ? { ...b } : { v: 1, h: START_H, s: [], i: [] };
+    if (!Array.isArray(out.p) || !out.p.length) out.p = [{ id: FIRST_PAGE, o: 0, h: +out.h || START_H }];
+    return out;
+  }
+  /** The board's pages in order. */
+  const pageList = (b) => b.p.slice().sort((x, y) => (x.o - y.o) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  /** The page a stroke or item is on: its own, or the first page if that one has gone (or it has none). */
+  function pageOf(b, row, list) {
+    const pages = list || pageList(b);
+    return row.pg && pages.some((x) => x.id === row.pg) ? row.pg : pages[0].id;
+  }
+  /** The strokes and items on one page, as { s, i }. */
+  function pageRows(b, id) {
+    const list = pageList(b);
+    return { s: b.s.filter((r) => pageOf(b, r, list) === id), i: b.i.filter((r) => pageOf(b, r, list) === id) };
   }
 
   const DROP_TAGS = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|BUTTON|INPUT|SELECT|TEXTAREA|FORM|DIALOG|LINK|META|TEMPLATE)$/;
@@ -302,20 +333,21 @@
     panel.innerHTML =
       '<div class="tg-sp-top">' +
         '<div class="tg-sp-tools" role="radiogroup" aria-label="Pen colour or eraser">' + swatches +
-          '<button type="button" class="tg-sp-eraser" data-sp-colour="eraser" role="radio" aria-checked="false" aria-label="Eraser" title="Eraser: rub over a stroke to remove it">' +
+          '<button type="button" class="tg-sp-eraser" data-sp-colour="eraser" role="radio" aria-checked="false" aria-label="Eraser" title="Eraser: rub over a stroke to remove it. Tap again for the pen you had; hold it with a finger to rub out with the pen until you let go (E)">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 19.5h11M4.6 14.9l8.8-8.8a2 2 0 0 1 2.8 0l2.7 2.7a2 2 0 0 1 0 2.8l-7.7 7.7a2 2 0 0 1-1.4.6H9.4a2 2 0 0 1-1.4-.6l-3.4-3.4a.7.7 0 0 1 0-1Z M9 10.5l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></button>' +
         '</div>' +
         '<button type="button" class="tg-sp-icon" data-sp="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>' +
         '<details class="tg-sp-add"><summary title="Add a pinned item, a picture or text from the clipboard">+ Add</summary><div class="tg-sp-menu" role="menu"></div></details>' +
         '<button type="button" class="tg-sp-icon" data-sp="export" aria-label="Save image" title="Save image: the board as a picture (PNG), to share from a phone or tablet or download on a computer">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-        (o.saveNote ? '<button type="button" class="tg-sp-icon" data-sp="note" aria-label="Save as a note" title="Save as a note: keep the board in the paper\'s margin, beside where you are reading. Saving again updates that note.">' +
+        (o.saveNote ? '<button type="button" class="tg-sp-icon" data-sp="note" aria-label="Save as a note" title="Save as a note: keep the page on screen in the paper\'s margin, beside where you are reading. Saving the page again updates its note.">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14v10l-5.5 6.5H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 20v-6.5H19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 8.5h7M8.5 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>' : '') +
         '<details class="tg-sp-more"><summary class="tg-sp-icon" aria-label="More scratch pad options" title="More">⋯</summary><div class="tg-sp-menu" role="menu">' +
           '<button type="button" role="menuitem" data-sp="side"></button>' +
           '<label class="tg-sp-finger"><input type="checkbox" data-sp="finger"> Fingers write too</label>' +
+          '<button type="button" role="menuitem" data-sp="export-all" hidden>Save all pages as images</button>' +
           (o.saveNote ? '<button type="button" role="menuitem" data-sp="note-new">Save as a new note</button>' : '') +
-          '<button type="button" role="menuitem" data-sp="clear">Clear the board</button>' +
+          '<button type="button" role="menuitem" data-sp="clear">Clear this page</button>' +
           '<p class="tg-sp-about">The scratch pad stays on this device: it is not synced, and neither are boards saved as notes. Save it as an image to keep or share it.</p>' +
         '</div></details>' +
         '<button type="button" class="tg-sp-close" data-sp="close" aria-label="Close the scratch pad" title="Close the scratch pad">×</button>' +
@@ -324,6 +356,13 @@
         '<div class="tg-sp-items"></div><svg class="tg-sp-ink" xmlns="http://www.w3.org/2000/svg"></svg>' +
         '<p class="tg-sp-empty">Write here with a pen, finger or mouse. Tap <strong>+ Add</strong> for pinned results and pictures, or a block of the paper and <strong>To scratch pad</strong>.</p>' +
       '</div></div></div>' +
+      '<div class="tg-sp-pages" role="group" aria-label="Pages">' +
+        '<button type="button" class="tg-sp-icon" data-sp="prev" aria-label="Previous page" title="Previous page">‹</button>' +
+        '<span class="tg-sp-pageno"></span>' +
+        '<button type="button" class="tg-sp-icon" data-sp="next" aria-label="Next page" title="Next page">›</button>' +
+        '<button type="button" data-sp="add-page" title="Add a blank page after this one">+ Page</button>' +
+        '<button type="button" data-sp="del-page" title="Delete this page (Undo brings it back)">Delete page</button>' +
+      '</div>' +
       '<p class="tg-sp-status" role="status" aria-live="polite"></p>' +
       '<input type="file" accept="image/*" multiple hidden class="tg-sp-file">';
     const scroller = panel.querySelector('.tg-sp-scroll');
@@ -335,6 +374,8 @@
     const fileInput = panel.querySelector('.tg-sp-file');
     const addMenu = panel.querySelector('.tg-sp-add');
     const moreMenu = panel.querySelector('.tg-sp-more');
+    const pageNo = panel.querySelector('.tg-sp-pageno');
+    const delPageBtn = panel.querySelector('[data-sp="del-page"]');
 
     // the handle beside a block of the paper that adds it to the board
     const grab = doc.createElement('button');
@@ -348,9 +389,13 @@
 
     let ids = 0;
     const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + (ids++).toString(36);
-    let board = { v: 1, h: START_H, s: [], i: [] };
+    let board = normalize(null);
     let key = null;
+    let cur = FIRST_PAGE; // the page on screen
+    let curIndex = 0;
     let colour = COLOURS.some(([c]) => c === ls.get(KEYS.colour)) || ls.get(KEYS.colour) === 'eraser' ? ls.get(KEYS.colour) : 'ink';
+    let lastPen = colour === 'eraser' ? 'ink' : colour; // the pen the eraser button switches back to
+    let holdErase = false; // a finger holds the eraser button down: the pen rubs out
     let penSeen = ls.get(KEYS.pen) === '1';
     let fingerWrites = ls.get(KEYS.finger) === '1';
     let history = [];
@@ -372,10 +417,17 @@
 
     function setColour(c) {
       colour = c;
+      if (c !== 'eraser') lastPen = c;
       ls.set(KEYS.colour, c);
       for (const b of panel.querySelectorAll('[data-sp-colour]')) b.setAttribute('aria-checked', String(b.dataset.spColour === c));
-      boardEl.classList.toggle('tg-sp-erasing', c === 'eraser');
+      showErasing();
     }
+    function showErasing() {
+      boardEl.classList.toggle('tg-sp-erasing', colour === 'eraser' || holdErase);
+      panel.querySelector('.tg-sp-eraser').classList.toggle('tg-sp-held', holdErase);
+    }
+    /** The eraser button, or E: the eraser, and again back to the pen you had. */
+    const toggleEraser = () => setColour(colour === 'eraser' ? lastPen : 'eraser');
     setColour(colour);
     function setFinger(on) {
       fingerWrites = on;
@@ -387,15 +439,99 @@
 
     // --- drawing the board ----------------------------------------------------
 
+    // --- pages ----------------------------------------------------------------------
+
+    const pages = () => pageList(board);
+    /** The page on screen; if it went (deleted here or in another tab), the one now in its place. */
+    function page() {
+      const list = pages();
+      let pg = list.find((x) => x.id === cur);
+      if (!pg) pg = list[Math.min(curIndex, list.length - 1)];
+      cur = pg.id;
+      curIndex = list.indexOf(pg);
+      return pg;
+    }
+    /** A test for "on the page on screen", for filtering many rows. */
+    const onPageTest = () => { const id = page().id, list = pages(); return (row) => pageOf(board, row, list) === id; };
+    const pageStrokes = () => board.s.filter(onPageTest());
+    const pageItems = () => board.i.filter(onPageTest());
+    function showPages() {
+      const list = pages(), n = list.length, at = list.indexOf(page()) + 1;
+      pageNo.textContent = 'Page ' + at + ' of ' + n;
+      panel.querySelector('[data-sp="prev"]').disabled = at <= 1;
+      panel.querySelector('[data-sp="next"]').disabled = at >= n;
+      delPageBtn.disabled = n <= 1;
+      panel.querySelector('[data-sp="export-all"]').hidden = n <= 1;
+      disarmDelete();
+    }
+    function goPage(id, quiet, forExport) {
+      if (act || editStart || (exporting && !forExport)) return false;
+      const list = pages();
+      const pg = list.find((x) => x.id === id);
+      if (!pg) return false;
+      cur = pg.id;
+      curIndex = list.indexOf(pg);
+      scroller.scrollTop = 0;
+      draw();
+      if (!quiet) status('');
+      return true;
+    }
+    function stepPage(d) {
+      const list = pages(), i = list.indexOf(page()) + d;
+      if (i >= 0 && i < list.length) goPage(list[i].id);
+    }
+    function addPage() {
+      if (act || editStart || exporting) return;
+      const list = pages(), here = list.indexOf(page());
+      const next = list[here + 1];
+      const o = next ? (list[here].o + next.o) / 2 : list[here].o + 1;
+      remember();
+      const pg = { id: newId(), o, h: START_H };
+      board.p = [...board.p, pg];
+      changed();
+      goPage(pg.id, true);
+      status('Page ' + (here + 2) + ' added.');
+    }
+    let deleteArmed = 0;
+    function disarmDelete() {
+      clearTimeout(deleteArmed);
+      deleteArmed = 0;
+      delPageBtn.textContent = 'Delete page';
+      delPageBtn.classList.remove('tg-sp-confirm');
+    }
+    function deletePage() {
+      if (act || editStart || exporting) return;
+      const list = pages();
+      if (list.length <= 1) return;
+      const pg = page(), at = list.indexOf(pg) + 1;
+      const hasWork = pageStrokes().length || pageItems().length;
+      // a page with work on it asks once more, on the button itself
+      if (hasWork && !deleteArmed) {
+        delPageBtn.textContent = 'Delete page ' + at + '?';
+        delPageBtn.classList.add('tg-sp-confirm');
+        deleteArmed = setTimeout(disarmDelete, 4000);
+        return;
+      }
+      disarmDelete();
+      remember();
+      { const on = onPageTest(); board.s = board.s.filter((r) => !on(r)); board.i = board.i.filter((r) => !on(r)); }
+      board.p = board.p.filter((x) => x.id !== pg.id);
+      curIndex = Math.max(0, at - 2);
+      changed();
+      draw();
+      statusEl.innerHTML = 'Page ' + at + ' deleted. <button type="button" data-sp="undo-status">Undo</button>';
+    }
+
     function fit() {
       const w = scroller.clientWidth;
+      const h = page().h;
       scale = w > 0 ? w / W : 1;
       boardEl.style.transform = 'scale(' + scale + ')';
-      boardEl.style.height = board.h + 'px';
-      sizer.style.height = board.h * scale + 'px';
-      ink.setAttribute('viewBox', '0 0 ' + W + ' ' + board.h);
+      boardEl.style.height = h + 'px';
+      sizer.style.height = h * scale + 'px';
+      ink.setAttribute('viewBox', '0 0 ' + W + ' ' + h);
       ink.setAttribute('width', W);
-      ink.setAttribute('height', board.h);
+      ink.setAttribute('height', h);
     }
     function strokeEl(s) {
       const p = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -405,7 +541,7 @@
       return p;
     }
     function drawInk() {
-      ink.replaceChildren(...board.s.map(strokeEl));
+      ink.replaceChildren(...pageStrokes().map(strokeEl));
     }
     function itemEl(it) {
       const el = doc.createElement('div');
@@ -424,33 +560,42 @@
       return el;
     }
     function drawItems() {
-      itemsEl.replaceChildren(...board.i.map(itemEl));
+      itemsEl.replaceChildren(...pageItems().map(itemEl));
     }
+    const showEmpty = () => { panel.querySelector('.tg-sp-empty').hidden = !!(pageStrokes().length || pageItems().length) || pages().length > 1; };
     function draw() {
       fit();
       drawInk();
       drawItems();
-      panel.querySelector('.tg-sp-empty').hidden = !!(board.s.length || board.i.length);
+      showEmpty();
+      showPages();
       panel.querySelector('[data-sp="undo"]').disabled = !history.length;
     }
     const heights = () => new Map(Array.from(itemsEl.children).map((el) => [el.dataset.id, el.offsetHeight]));
     function grow() {
-      const need = bounds(board, heights()) + 300;
-      if (need > board.h) { board.h = Math.ceil(need / GROW) * GROW + START_H - GROW; fit(); }
+      const pg = page();
+      const need = bounds({ s: pageStrokes(), i: pageItems() }, heights()) + 300;
+      if (need > pg.h) {
+        const h = Math.ceil(need / GROW) * GROW + START_H - GROW;
+        board.p = board.p.map((x) => (x.id === pg.id ? { ...x, h } : x));
+        if (pg.id === FIRST_PAGE) board.h = Math.max(board.h || 0, h);
+        fit();
+      }
     }
 
     // --- keeping it -------------------------------------------------------------
 
-    const emptyBoard = () => ({ v: 1, h: START_H, s: [], i: [] });
+    const emptyBoard = () => normalize(null);
     const sigS = (x) => x.id || JSON.stringify(x.p); // old boards have no stroke IDs
     const rowKey = (kind, row) => kind === 's' ? sigS(row) : row.id;
-    const snapshot = (b) => ({ ...b, s: b.s.map((x) => ({ ...x, p: x.p.slice() })), i: b.i.map((x) => ({ ...x })) });
+    const snapshot = (b) => { const n = normalize(b); return { ...n, s: n.s.map((x) => ({ ...x, p: x.p.slice() })), i: n.i.map((x) => ({ ...x })), p: n.p.map((x) => ({ ...x })) }; };
+    const KINDS = ['s', 'i', 'p'];
     const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
     // Capture only the objects/fields this action changed. No save or Undo
     // writes a copy of unrelated work from an older view of the board.
     function difference(before, after) {
       const changes = [];
-      for (const kind of ['s', 'i']) {
+      for (const kind of KINDS) {
         const a = new Map(before[kind].map((row) => [rowKey(kind, row), row]));
         const b = new Map(after[kind].map((row) => [rowKey(kind, row), row]));
         for (const id of new Set([...a.keys(), ...b.keys()])) {
@@ -466,7 +611,7 @@
     }
     function applyChanges(b, changes) {
       const out = { ...b };
-      for (const kind of ['s', 'i']) {
+      for (const kind of KINDS) {
         const rows = new Map(b[kind].map((row) => [rowKey(kind, row), row]));
         for (const { kind: k, id, from, to, fields, undo } of changes) {
           if (k !== kind) continue;
@@ -505,12 +650,20 @@
       queueSave(changes);
     }
     function undo() {
-      if (act || editStart) return;
+      if (act || editStart || exporting) return;
       const last = history.pop();
       if (!last) return;
       const inverse = last.map((c) => ({ ...c, from: c.to, to: c.from, undo: true }));
-      board = applyChanges(board, inverse);
+      board = normalize(applyChanges(board, inverse));
+      // show the page that changed back, if it is not the one on screen
+      const list = pages();
+      const there = inverse.map((c) => {
+        const row = c.to || c.from;
+        return c.kind === 'p' ? (c.to ? row.id : null) : pageOf(board, row, list);
+      }).find((id) => id && list.some((x) => x.id === id));
+      if (there && there !== cur) { cur = there; curIndex = list.findIndex((x) => x.id === there); scroller.scrollTop = 0; }
       draw();
+      status('');
       queueSave(inverse);
     }
     function queueSave(changes) {
@@ -527,7 +680,7 @@
         let result;
         try {
           result = await store.update(k, (stored) => {
-            const theirs = stored && Array.isArray(stored.s) && Array.isArray(stored.i) ? stored : emptyBoard();
+            const theirs = normalize(stored);
             const out = applyChanges(theirs, batch);
             return { ...out, h: Math.max(height, +theirs.h || 0), rev: (+theirs.rev || 0) + 1 };
           });
@@ -541,7 +694,7 @@
         if (key === k) {
           rev = out.rev;
           if (!pending.length && !act && !editStart &&
-              (board.h !== out.h || !equal(board.s, out.s) || !equal(board.i, out.i))) {
+              (board.h !== out.h || !equal(board.s, out.s) || !equal(board.i, out.i) || !equal(board.p, out.p))) {
             board = snapshot(out);
             if (!panel.hidden) draw();
           }
@@ -569,7 +722,7 @@
     function changed(addToHistory = true) {
       grow();
       finishEdit(addToHistory);
-      panel.querySelector('.tg-sp-empty').hidden = !!(board.s.length || board.i.length);
+      showEmpty();
       panel.querySelector('[data-sp="undo"]').disabled = !history.length;
     }
 
@@ -586,6 +739,7 @@
       const item = e.target.closest('.tg-sp-item');
       if (e.target.closest('.tg-sp-x')) return;
       if (e.button > 0 && e.button !== 5) return;
+      if (exporting) { e.preventDefault(); return; } // the board holds still while it is drawn as a picture
       // While the pen (or the mouse) writes, rubs out or moves a card, other
       // contacts are a resting hand: ignored until it lifts.
       if (act && !act.scroll && act.type !== 'touch') return;
@@ -614,14 +768,16 @@
       e.preventDefault();
       boardEl.setPointerCapture(e.pointerId);
       const at = point(e);
-      const erasing = colour === 'eraser' || e.button === 5 || (e.buttons & 32);
+      // the eraser tool, a finger holding the eraser button, or a pen's own eraser end or button
+      const own = colour === 'eraser' || e.button === 5 || (e.buttons & 32);
       remember();
-      if (erasing) {
-        act = { id: e.pointerId, type: e.pointerType, erase: true };
+      if (own || holdErase) {
+        // byHold: rubbing out only while the finger holds the eraser button
+        act = { id: e.pointerId, type: e.pointerType, erase: true, byHold: !own };
         eraseAt(at);
         return;
       }
-      const s = { id: newId(), c: colour, w: PEN_W, p: [at.x, at.y] };
+      const s = { id: newId(), pg: page().id, c: colour, w: PEN_W, p: [at.x, at.y] };
       board.s.push(s);
       const el = strokeEl(s);
       ink.append(el);
@@ -630,7 +786,8 @@
     const avgY = () => { let t = 0; for (const y of touches.values()) t += y; return t / touches.size; };
     function eraseAt(at) {
       const before = board.s.length;
-      board.s = board.s.filter((s) => !nearStroke(s, at.x, at.y, ERASE_R));
+      const here = page().id, list = pages();
+      board.s = board.s.filter((s) => pageOf(board, s, list) !== here || !nearStroke(s, at.x, at.y, ERASE_R));
       if (board.s.length !== before) drawInk();
     }
     boardEl.addEventListener('pointermove', (e) => {
@@ -661,6 +818,7 @@
       for (const ev of evs.length ? evs : [e]) {
         const at = point(ev);
         if (act.erase) { eraseAt(at); continue; }
+        if (!act.stroke) break; // a hold-to-erase that ended: nothing more until the pen lifts
         const p = act.stroke.p;
         if (Math.hypot(p[p.length - 2] - at.x, p[p.length - 1] - at.y) < 0.8) continue;
         p.push(at.x, at.y);
@@ -674,6 +832,7 @@
       if (!was.scroll && e.pointerId !== was.id) return; // the hand lifted; the pen carries on
       if (was.scroll) { if (!touches.size) act = null; else act = { scroll: true, y: avgY(), top: scroller.scrollTop }; return; }
       act = null;
+      if (was.endsHold) { holdErase = false; showErasing(); }
       if (was.item) {
         was.el.classList.remove('tg-sp-moving');
         changed();
@@ -699,7 +858,7 @@
       let y = at;
       for (let moved = true, n = 0; moved && n < 50; n++) {
         moved = false;
-        for (const it of board.i) {
+        for (const it of pageItems()) {
           if (it === self) continue;
           const ih = hs.get(it.id) || 80;
           if (y < it.y + ih + 10 && y + h > it.y - 10) { y = it.y + ih + 14; moved = true; }
@@ -708,9 +867,36 @@
       return y;
     }
     function viewTop() { return Math.max(0, scroller.scrollTop / scale); }
-    function addItem(it, at) {
+    /**
+     * Put an item on the board: on `dest` ({ key, pg }: the paper's board and
+     * page on screen when the paste or picture began), or the page on screen.
+     * An item for a page that was turned away from goes there, below what is
+     * on it; one for a page deleted meanwhile, or for another paper's board,
+     * is not added. Returns its element, true (added to another page) or null
+     * (not added).
+     */
+    const here = () => ({ key, pg: page().id });
+    function addItem(it, at, dest) {
+      if (dest && dest.key !== key) { status('Not added: another paper was opened before it was ready.'); return null; }
+      const pg = (dest && dest.pg) || page().id;
+      const list = pages();
+      if (!list.some((x) => x.id === pg)) { status('Not added: the page it was for has been deleted.'); return null; }
+      if (pg !== page().id) {
+        remember();
+        it.id = newId();
+        it.pg = pg;
+        it.x = at ? r1(clamp(at.x - 20, 0, W - 80)) : 20;
+        it.y = at ? r1(Math.max(0, at.y - 12)) : r1(pageRows(board, pg).s.length || pageRows(board, pg).i.length ? bounds(pageRows(board, pg)) + 20 : 0);
+        board.i.push(it);
+        const need = it.y + 600;
+        board.p = board.p.map((x) => (x.id === pg && need > x.h ? { ...x, h: Math.ceil(need / GROW) * GROW + START_H - GROW } : x));
+        changed();
+        status('Added to page ' + (list.findIndex((x) => x.id === pg) + 1) + '.');
+        return true;
+      }
       remember();
       it.id = newId();
+      it.pg = pg;
       it.x = at ? r1(clamp(at.x - 20, 0, W - 80)) : 20;
       it.y = at ? r1(Math.max(0, at.y - 12)) : 0;
       board.i.push(it);
@@ -746,20 +932,20 @@
       cleanNode(box);
       const html = box.innerHTML;
       if (!html.trim()) return false;
-      addItem({ k: 'card', t: String(c.title || '').slice(0, 120), h: html, w: W - 40 }, at);
-      status('Added ' + (c.title || 'a card') + '.');
+      if (addItem({ k: 'card', t: String(c.title || '').slice(0, 120), h: html, w: W - 40 }, at) instanceof win.Element) status('Added ' + (c.title || 'a card') + '.');
       return true;
     }
-    function addText(text, at) {
+    function addText(text, at, dest) {
       const t = String(text || '').trim();
       if (!t) return false;
       const html = o.textHtml ? o.textHtml(t) : esc(t).replace(/\n/g, '<br>');
-      addItem({ k: 'card', t: 'Text', h: '<p>' + html + '</p>', w: W - 120 }, at);
+      addItem({ k: 'card', t: 'Text', h: '<p>' + html + '</p>', w: W - 120 }, at, dest);
       return true;
     }
     /** A picture, made no wider than 1400px so the board stays small. */
-    function addImage(blob, at) {
+    function addImage(blob, at, dest) {
       if (!blob || !/^image\//.test(blob.type)) return Promise.resolve(false);
+      dest = dest || here(); // reading the picture takes a moment: it goes to the paper and page it was meant for
       return new Promise((res) => {
         const url = URL.createObjectURL(blob);
         const img = new win.Image();
@@ -775,9 +961,9 @@
           try { src = c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.88); } catch (e) { src = ''; }
           if (!src) { status('That picture could not be added.'); return res(false); }
           const w = Math.min(W - 40, Math.max(120, img.naturalWidth * k / 2));
-          addItem({ k: 'img', t: 'Picture', src, w: r1(w) }, at);
-          status('Picture added.');
-          res(true);
+          const added = addItem({ k: 'img', t: 'Picture', src, w: r1(w) }, at, dest);
+          if (added instanceof win.Element) status('Picture added.');
+          res(!!added);
         };
         img.onerror = () => { URL.revokeObjectURL(url); status('That picture could not be read.'); res(false); };
         img.src = url;
@@ -786,20 +972,21 @@
     async function pasteFromClipboard() {
       const clip = win.navigator.clipboard;
       if (!clip) { status('Press Ctrl+V (⌘V) to paste.'); return; }
+      const dest = here(); // the paper and page on screen now, whatever is on screen when the clipboard answers
       try {
         if (clip.read) {
           const items = await clip.read();
           for (const item of items) {
             const type = item.types.find((t) => t.startsWith('image/'));
-            if (type) { await addImage(await item.getType(type)); return; }
+            if (type) { await addImage(await item.getType(type), null, dest); return; }
           }
           for (const item of items) {
-            if (item.types.includes('text/plain')) { addText(await (await item.getType('text/plain')).text()); return; }
+            if (item.types.includes('text/plain')) { addText(await (await item.getType('text/plain')).text(), null, dest); return; }
           }
           status('The clipboard has no picture or text.');
           return;
         }
-        if (clip.readText) { if (!addText(await clip.readText())) status('The clipboard is empty.'); }
+        if (clip.readText) { if (!addText(await clip.readText(), null, dest)) status('The clipboard is empty.'); }
       } catch (e) {
         status('The browser did not allow reading the clipboard. Press Ctrl+V (⌘V) instead.');
       }
@@ -829,8 +1016,9 @@
       if (files.length) { files.forEach((f) => addImage(f, at)); return; }
       addText(e.dataTransfer.getData('text/plain'), at);
     });
+    let fileDest = null; // the page on screen when the picture was asked for
     fileInput.addEventListener('change', () => {
-      for (const f of Array.from(fileInput.files || [])) addImage(f);
+      for (const f of Array.from(fileInput.files || [])) addImage(f, null, fileDest);
       fileInput.value = '';
     });
 
@@ -850,8 +1038,14 @@
 
     panel.addEventListener('click', (e) => {
       const sw = e.target.closest('[data-sp-colour]');
-      if (sw) { setColour(sw.dataset.spColour); return; }
+      if (sw) {
+        if (sw.dataset.spColour !== 'eraser') setColour(sw.dataset.spColour);
+        else if (Date.now() < heldUntil) { /* the eraser was held, not tapped */ }
+        else toggleEraser();
+        return;
+      }
       const x = e.target.closest('.tg-sp-x');
+      if (x && exporting) return;
       if (x) {
         const id = x.closest('.tg-sp-item').dataset.id;
         remember();
@@ -870,27 +1064,63 @@
       const b = e.target.closest('[data-sp]');
       if (!b) return;
       const what = b.dataset.sp;
+      if (what !== 'del-page') disarmDelete();
       if (what === 'close') close();
-      else if (what === 'undo') undo();
+      else if (what === 'undo' || what === 'undo-status') undo();
       else if (what === 'export') exportImage();
+      else if (what === 'export-all') { moreMenu.open = false; exportAll(); }
+      else if (what === 'prev') stepPage(-1);
+      else if (what === 'next') stepPage(1);
+      else if (what === 'add-page') addPage();
+      else if (what === 'del-page') deletePage();
       else if (what === 'note') saveAsNote(false);
       else if (what === 'note-new') { moreMenu.open = false; saveAsNote(true); }
       else if (what === 'share-ready') shareReady();
       else if (what === 'side') { setSide(side() === 'left' ? 'right' : 'left'); moreMenu.open = false; }
       else if (what === 'clear') {
         moreMenu.open = false;
-        if (!board.s.length && !board.i.length) return;
+        if (exporting) return;
+        if (!pageStrokes().length && !pageItems().length) return;
         remember();
-        board = { v: 1, h: START_H, s: [], i: [] };
+        { const on = onPageTest(); board.s = board.s.filter((r) => !on(r)); board.i = board.i.filter((r) => !on(r)); }
         changed();
         draw();
-        status('Board cleared. Undo brings it back.');
+        status((pages().length > 1 ? 'Page' : 'Board') + ' cleared. Undo brings it back.');
       } else if (what === 'paste') { addMenu.open = false; pasteFromClipboard(); }
-      else if (what === 'image') { addMenu.open = false; fileInput.click(); }
+      else if (what === 'image') { addMenu.open = false; fileDest = here(); fileInput.click(); }
     });
+    // Hold the eraser button down with a finger (the other hand) and the pen
+    // rubs out until the finger lets go: a stand-in for the Pencil's
+    // double-tap and squeeze, which Safari keeps from web pages.
+    let heldUntil = 0, holdTimer = 0, holdId = null;
+    const eraserBtn = panel.querySelector('.tg-sp-eraser');
+    eraserBtn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || colour === 'eraser') return;
+      holdId = e.pointerId;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => { holdErase = true; showErasing(); }, 280);
+    });
+    const letGo = (e) => {
+      if (e.pointerId !== holdId) return;
+      holdId = null;
+      clearTimeout(holdTimer);
+      if (!holdErase) return;
+      heldUntil = Date.now() + 600; // the click that may follow the hold is no tap
+      // iPadOS may cancel the finger when the Pencil lands: rubbing out
+      // then lasts until the Pencil lifts
+      if (e.type === 'pointercancel' && act && act.erase) { act.endsHold = true; return; }
+      holdErase = false;
+      // the finger lifted: the pen stops rubbing out at once, and writes again from its next stroke
+      if (act && act.erase && act.byHold) act.erase = false;
+      showErasing();
+    };
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) eraserBtn.addEventListener(t, letGo);
+    eraserBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
     panel.addEventListener('change', (e) => { if (e.target.matches('[data-sp="finger"]')) setFinger(e.target.checked); });
     panel.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); undo(); }
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'e' || e.key === 'E') && !e.target.closest('input, textarea, summary, details')) { e.preventDefault(); toggleEraser(); }
       else if (e.key === 'Escape' && (addMenu.open || moreMenu.open)) { addMenu.open = moreMenu.open = false; }
     });
     doc.addEventListener('pointerdown', (e) => {
@@ -988,8 +1218,10 @@
     let ready = null; // a picture drawn, waiting for a tap to share (the browser wanted a fresh tap)
     async function render() {
       if (doc.fonts && doc.fonts.ready) { try { await doc.fonts.ready; } catch (e) { /* draw anyway */ } }
+      // what is drawn is taken now, before anything waits for pictures
+      const strokes = Array.from(ink.children).map((p) => ({ d: p.getAttribute('d'), stroke: win.getComputedStyle(p).stroke, w: +p.getAttribute('stroke-width') || PEN_W }));
       const hs = heights();
-      const h = Math.ceil(Math.min(board.h, Math.max(200, bounds(board, hs) + 24)));
+      const h = Math.ceil(Math.min(page().h, Math.max(200, bounds({ s: pageStrokes(), i: pageItems() }, hs) + 24)));
       const px = 2;
       const c = doc.createElement('canvas');
       c.width = W * px;
@@ -1011,24 +1243,27 @@
       }
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      for (const p of ink.children) {
-        const st = win.getComputedStyle(p);
-        ctx.strokeStyle = st.stroke;
-        ctx.lineWidth = +p.getAttribute('stroke-width') || PEN_W;
-        ctx.stroke(new win.Path2D(p.getAttribute('d')));
+      for (const p of strokes) {
+        ctx.strokeStyle = p.stroke;
+        ctx.lineWidth = p.w;
+        ctx.stroke(new win.Path2D(p.d));
       }
       return new Promise((res) => {
         try { c.toBlob((b) => res(b), 'image/png'); } catch (e) { res(null); }
       });
     }
-    function fileName() {
+    /** scratch-<paper>.png, or scratch-<paper>-p2.png when the board has more than one page. */
+    function fileName(n) {
       const t = (o.paper() && (o.paper().title || o.paper().key)) || 'paper';
-      return 'scratch-' + String(t).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + '.png';
+      const list = pages();
+      const at = n || list.indexOf(page()) + 1;
+      return 'scratch-' + String(t).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + (list.length > 1 ? '-p' + at : '') + '.png';
     }
-    const canShareFiles = (file) => {
+    // names are taken when saving starts: another paper may open while the pictures are drawn
+    const canShareFiles = (files) => {
       const nav = win.navigator;
       const coarse = win.matchMedia && win.matchMedia('(pointer: coarse)').matches;
-      try { return coarse && nav.share && nav.canShare && nav.canShare({ files: [file] }); } catch (e) { return false; }
+      try { return coarse && nav.share && nav.canShare && nav.canShare({ files }); } catch (e) { return false; }
     };
     function download(blob, name) {
       const url = URL.createObjectURL(blob);
@@ -1040,30 +1275,64 @@
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
     async function deliver(file) {
-      if (canShareFiles(file)) {
-        try { await win.navigator.share({ files: [file], title: file.name }); status(''); return; } catch (e) {
+      const files = [].concat(file);
+      if (canShareFiles(files)) {
+        try { await win.navigator.share({ files, title: files[0].name }); status(''); return; } catch (e) {
           if (e && e.name === 'AbortError') { status(''); return; }
           if (e && e.name === 'NotAllowedError') {
-            ready = file;
-            statusEl.innerHTML = 'The picture is ready. <button type="button" data-sp="share-ready">Share image</button>';
+            ready = files;
+            statusEl.innerHTML = (files.length > 1 ? 'The pictures are ready.' : 'The picture is ready.') +
+              ' <button type="button" data-sp="share-ready">' + (files.length > 1 ? 'Share images' : 'Share image') + '</button>';
             return;
           }
         }
       }
-      download(file, file.name);
-      status('Saved ' + file.name + '.');
+      for (const [n, f] of files.entries()) {
+        if (n) await new Promise((r) => setTimeout(r, 250)); // browsers let one download through at a time
+        download(f, f.name);
+      }
+      status(files.length > 1 ? 'Saved ' + files.length + ' pictures, ' + files[0].name + ' to ' + files[files.length - 1].name + '.' : 'Saved ' + files[0].name + '.');
     }
     function shareReady() { const f = ready; ready = null; if (f) deliver(f); }
-    let exporting = false;
+    // While a picture is drawn the board holds still: no page turns, writing,
+    // undo or paper change (load waits), so the picture is of the page asked for.
+    let exporting = false, exportDone = null;
+    const startExport = () => { exporting = true; let end; exportDone = new Promise((r) => { end = r; }); return () => { exporting = false; exportDone = null; end(); }; };
     async function exportImage() {
-      if (exporting) return;
-      exporting = true;
+      if (exporting || act || editStart) return;
+      const end = startExport();
+      const name = fileName();
       status('Drawing the board…');
       try {
         const blob = await render();
         if (!blob) { status('The board could not be drawn as a picture.'); return; }
-        await deliver(new win.File([blob], fileName(), { type: 'image/png' }));
-      } finally { exporting = false; }
+        const file = new win.File([blob], name, { type: 'image/png' });
+        end();
+        await deliver(file);
+      } finally { if (exporting) end(); }
+    }
+    /** Every page as its own PNG, drawn one after another on screen, then back to the page you were on. */
+    async function exportAll() {
+      if (exporting || act || editStart) return;
+      const end = startExport();
+      const back = cur, top = scroller.scrollTop;
+      const files = [];
+      try {
+        const list = pages();
+        const names = list.map((x, n) => fileName(n + 1));
+        for (const [n, pg] of list.entries()) {
+          status('Drawing page ' + (n + 1) + ' of ' + list.length + '…');
+          goPage(pg.id, true, true);
+          const blob = await render();
+          if (!blob) { status('Page ' + (n + 1) + ' could not be drawn as a picture.'); return; }
+          files.push(new win.File([blob], names[n], { type: 'image/png' }));
+        }
+      } finally {
+        goPage(back, true, true);
+        scroller.scrollTop = top;
+        end();
+      }
+      if (files.length) await deliver(files);
     }
 
     // --- saving as a note in the margin -------------------------------------------------
@@ -1110,10 +1379,11 @@
       }
       return { v: 1, h: from.noteH, s, i };
     }
-    /** The board as a note, its pictures made smaller until it fits NOTE_MAX; null if it never does. */
+    /** The page on screen as a note, its pictures made smaller until it fits NOTE_MAX; null if it never does. */
     async function boardForNote() {
-      // the board as it is now: what changes on screen while pictures shrink is not in this note
-      const from = { ...snapshot(board), noteH: Math.ceil(Math.min(board.h, Math.max(200, bounds(board, heights()) + 24))) };
+      // the page as it is now: what changes on screen while pictures shrink is not in this note
+      const rows = snapshot({ s: pageStrokes(), i: pageItems() });
+      const from = { s: rows.s, i: rows.i, noteH: Math.ceil(Math.min(page().h, Math.max(200, bounds(rows, heights()) + 24))) };
       for (const f of [1, 0.7, 0.5, 0.35, 0.25]) {
         const b = await noteBoard(f, from);
         if (JSON.stringify(b).length <= NOTE_MAX) return b;
@@ -1130,14 +1400,16 @@
       // another paper opens, the board on screen can still be the old one: then nothing.
       const k = key, pk = paperKey();
       if (!pk || k !== 'board:' + pk) { status('The scratch pad is still opening this paper\'s board. Try again in a moment.'); return; }
-      if (!board.s.length && !board.i.length) { status('The board is empty: there is nothing to save as a note.'); return; }
+      if (!pageStrokes().length && !pageItems().length) { status((pages().length > 1 ? 'This page' : 'The board') + ' is empty: there is nothing to save as a note.'); return; }
+      // each page has its own note: page 1 ('p0') keeps the link boards had before pages
+      const pg = page().id;
       notingBoard = true;
       status('Saving the board as a note…');
       try {
         const data = await boardForNote();
         if (key !== k || paperKey() !== pk) { status('Another paper opened before the board was saved, so it was not saved as a note.'); return; }
         if (!data) { status('The board is too big to keep as a note. Take a picture or card off it, or use Save image.'); return; }
-        const link = NOTE_LINK + k;
+        const link = NOTE_LINK + k + (pg === FIRST_PAGE ? '' : '#' + pg);
         const was = fresh ? null : ls.get(link);
         const r = o.saveNote(data, was, pk);
         if (!r || r.error) { status((r && r.error) || 'The board could not be saved as a note.'); return; }
@@ -1151,6 +1423,7 @@
     let loading = 0;
     async function load() {
       const n = ++loading;
+      while (exportDone) { await exportDone; if (n !== loading) return; }
       const p = o.paper();
       const k = 'board:' + (p && p.key ? p.key : 'untitled');
       if (k !== key) {
@@ -1162,6 +1435,8 @@
         key = k;
         rev = null;
         history = [];
+        cur = FIRST_PAGE;
+        curIndex = 0;
         board = emptyBoard();
         draw();
       }
@@ -1214,9 +1489,13 @@
       isOpen: () => !panel.hidden,
       board: () => board,
       exportBlob: render,
+      pages: () => pages().map((x) => x.id),
+      page: () => page().id,
+      key: () => key,
+      goPage,
       noteBoard: boardForNote,
     };
   }
 
-  return { attach, pathOf, nearStroke, cleanHtml, bounds, W, NOTE_MAX };
+  return { attach, pathOf, nearStroke, cleanHtml, bounds, normalize, pageRows, W, NOTE_MAX };
 });

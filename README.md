@@ -77,8 +77,8 @@
   note or the passage it belongs to, then jump back to that passage. Notes
   and their quoted passages can show rendered math.
 - **Work something out:** choose **Scratch pad** (in **…** on a phone). Add a
-  pinned result, write around it, and save a PNG or keep it as a note in the
-  paper's margin. Scratch pads stay on that device.
+  pinned result, write around it over as many pages as you need, and save a PNG
+  or keep a page as a note in the paper's margin. Scratch pads stay on that device.
 - **Present your reading:** choose **… → Present & export → Slides…** or
   **Make slides from this set…** on a pin set. Add your own text and math,
   and keep speaker notes separate from the audience view.
@@ -147,7 +147,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Search by structure**: every result that uses a lemma, an assumption or an equation, and not another ("Theorem 1 but not Assumption A").
 - **Hypothesis checker**: a cited lemma's hypotheses split out, each with a box to tick.
 - **Step through a proof** one sentence, equation or list item at a time, like a slide reveal.
-- **Scratch pad** beside the paper, left or right: write with an stylus (with palm rejection after the first pen stroke), a finger or the mouse in four colours with an eraser, bring in pinned theorems and equations with their maths drawn, paste pictures, and save the board as a PNG or as a note in the paper's margin. It stays on your device.
+- **Scratch pad** beside the paper, left or right, with as many pages as you need: write with a stylus (with palm rejection after the first pen stroke), a finger or the mouse in four colours with an eraser (tap it again for your pen, hold it with a finger while the pen rubs out, or use a pen's eraser end), bring in pinned theorems and equations with their maths drawn, paste pictures, and save a page as a PNG or as a note in the paper's margin. It stays on your device.
 - **Make slides** beside the paper: drag paragraphs, theorems, formulas, pins and notes onto 16:9 slides, type your own text and maths, move, resize and split boxes, then present full screen with speaker notes or print to PDF.
 - **Notation on hover** and a **notation index** of the paper's macros and defined symbols.
 - **Reading progress** per result and section, with **What should I read next?**
