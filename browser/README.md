@@ -39,8 +39,7 @@ Notes are local unless you turn on sync. For GitHub Gist sync, enable
 **Encrypt with a passphrase…** in **… → Sync notes with GitHub…** if your
 version offers it. Update every device and review any old readable Gists
 before relying on encryption. Slide sync is a separate option; scratch
-pads sync only as boards you save as notes (by GitHub sync, not the
-browser's own sync). See the [sync guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes)
+pads, and boards saved from them as notes, never sync. See the [sync guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes)
 and [browser extension privacy policy](https://klepo0.github.io/TeXglass/privacy.html).
 
 ## What the extension adds

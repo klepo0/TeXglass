@@ -9,8 +9,8 @@
  * The board stays on this device (IndexedDB, one board per paper) and is never
  * synced. "Save image" draws it as a PNG: the share sheet on a phone or
  * tablet, a download elsewhere. "Save as a note" keeps a copy of it as a note
- * in the paper's margin (src/margin.js), which syncs with the reader's other
- * notes: strokes as SVG paths, cards as their HTML (no MathML), pictures shrunk
+ * in the paper's margin (src/margin.js), kept on this device with the
+ * reader's notes (left out of sync, see notes-sync.js localOnly): strokes as SVG paths, cards as their HTML (no MathML), pictures shrunk
  * to JPEG, the whole at most NOTE_MAX characters. Saving again updates that
  * note while it is there.
  *
@@ -43,7 +43,7 @@
   const COLOURS = [['ink', 'Black'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green']];
   const PEN_W = 2.4, ERASE_R = 12, MAX_UNDO = 30;
   const DB = 'texglass-scratch', STORE = 'boards';
-  const NOTE_MAX = 200000; // characters of a board kept as a note (notes sync through a gist)
+  const NOTE_MAX = 200000; // characters of a board kept as a note (notes live in localStorage)
   const NOTE_LINK = 'texglass:scratch-note:'; // + board key: the note it was last saved as
   const KEYS = { side: 'texglass:scratch-side', width: 'texglass:scratch-width', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger', colour: 'texglass:scratch-colour' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -309,14 +309,14 @@
         '<details class="tg-sp-add"><summary title="Add a pinned item, a picture or text from the clipboard">+ Add</summary><div class="tg-sp-menu" role="menu"></div></details>' +
         '<button type="button" class="tg-sp-icon" data-sp="export" aria-label="Save image" title="Save image: the board as a picture (PNG), to share from a phone or tablet or download on a computer">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-        (o.saveNote ? '<button type="button" class="tg-sp-icon" data-sp="note" aria-label="Save as a note" title="Save as a note: keep the board in the paper\'s margin, beside where you are reading; it syncs with your notes. Saving again updates that note.">' +
+        (o.saveNote ? '<button type="button" class="tg-sp-icon" data-sp="note" aria-label="Save as a note" title="Save as a note: keep the board in the paper\'s margin, beside where you are reading. Saving again updates that note.">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14v10l-5.5 6.5H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 20v-6.5H19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 8.5h7M8.5 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>' : '') +
         '<details class="tg-sp-more"><summary class="tg-sp-icon" aria-label="More scratch pad options" title="More">⋯</summary><div class="tg-sp-menu" role="menu">' +
           '<button type="button" role="menuitem" data-sp="side"></button>' +
           '<label class="tg-sp-finger"><input type="checkbox" data-sp="finger"> Fingers write too</label>' +
           (o.saveNote ? '<button type="button" role="menuitem" data-sp="note-new">Save as a new note</button>' : '') +
           '<button type="button" role="menuitem" data-sp="clear">Clear the board</button>' +
-          '<p class="tg-sp-about">The scratch pad stays on this device: it is not synced with your notes. Save it as a note to have it in the margin on your other devices, or as an image to keep or share it.</p>' +
+          '<p class="tg-sp-about">The scratch pad stays on this device: it is not synced, and neither are boards saved as notes. Save it as an image to keep or share it.</p>' +
         '</div></details>' +
         '<button type="button" class="tg-sp-close" data-sp="close" aria-label="Close the scratch pad" title="Close the scratch pad">×</button>' +
       '</div>' +

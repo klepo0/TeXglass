@@ -143,6 +143,28 @@ test('sync through a private gist: made once, found again, merged both ways', as
   assert.deepEqual(Object.keys(await laptop.read()).sort(), ['arxiv:1', 'tex:x.tex']);
 });
 
+test('scratch pad boards kept as notes stay on this device: never in the gist, never deleted by its absence', async () => {
+  const gh = fakeGitHub('t0k');
+  const laptop = S.gist('t0k', { fetch: gh.fetch });
+  const board = { v: 1, h: 300, s: [{ c: 'blue', w: 2.4, d: 'M0 0L10 10' }], i: [] };
+  const mine = S.track(S.empty('arxiv:1'), [note('a'), note('b', { note: '', board })], at('2026-02-01T00:00:00Z'));
+  const out = await laptop.sync('arxiv:1', mine);
+  assert.deepEqual(out.notes.map((x) => x.id).sort(), ['a', 'b'], 'kept here');
+  const stored = gh.gists.get(laptop.id()).files['texglass-notes.json'].content;
+  assert.ok(!stored.includes('"board"') && !stored.includes('"b"'), 'not in the gist');
+  // nothing new to write on the next sync, though the gist lacks the board
+  const before = gh.calls.filter((c) => c.startsWith('PATCH')).length;
+  const again = await laptop.sync('arxiv:1', out);
+  assert.equal(gh.calls.filter((c) => c.startsWith('PATCH')).length, before);
+  assert.ok(again.notes.some((x) => x.board));
+  // another device (an older viewer included) never sees it, so cannot delete it
+  const phone = S.gist('t0k', { fetch: gh.fetch });
+  const theirs = await phone.sync('arxiv:1', S.track(S.empty('arxiv:1'), [note('c')], at('2026-02-02T00:00:00Z')));
+  assert.deepEqual(theirs.notes.map((x) => x.id).sort(), ['a', 'c']);
+  assert.ok((await laptop.sync('arxiv:1', again)).notes.some((x) => x.id === 'b' && x.board));
+  assert.deepEqual(S.withoutLocalOnly({ k: again }).k.notes.map((x) => x.id), ['a']);
+});
+
 test('sync: a wrong token says so, and a deleted gist is made again', async () => {
   const gh = fakeGitHub('right');
   await assert.rejects(S.gist('wrong', { fetch: gh.fetch }).sync('k', S.empty('k')), (e) => e.auth && /Sign in again/.test(e.message));

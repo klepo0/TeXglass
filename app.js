@@ -2286,7 +2286,7 @@
     try {
       const got = (await extApi.storage.sync.get(item))[item];
       const merged = NotesSync.merge(record, got ? Object.assign({}, got, { paper: key }) : null);
-      // scratch pad boards kept as notes are too big for it (8 KB an item): they go by the gist only
+      // scratch pad boards kept as notes stay on this device (see NotesSync localOnly)
       const slim = { notes: merged.notes.filter((a) => !a.board), deleted: merged.deleted, progress: merged.progress, map: merged.map };
       if (!got || !NotesSync.equal(slim, Object.assign(NotesSync.empty(key), got))) {
         if (useBrowserCloud() && JSON.stringify(slim).length + item.length < EXT_ITEM_MAX) await extApi.storage.sync.set({ [item]: slim });

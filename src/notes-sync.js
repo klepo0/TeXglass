@@ -552,6 +552,24 @@
     return out;
   }
 
+  /**
+   * Notes that stay on this device: scratch pad boards kept as notes (`board`,
+   * src/margin.js). Viewers from before them would show one as an empty note,
+   * and saving or clearing that would delete it everywhere, so they are left
+   * out of what goes to the gist (plain or encrypted); a merge keeps the copy
+   * here, as a note missing from the gist is not a deleted one.
+   */
+  const localOnly = (n) => !!(n && n.board);
+  function withoutLocalOnly(papers) {
+    const out = {};
+    for (const [k, r] of Object.entries(papers || {})) {
+      out[k] = r && (r.notes || []).some(localOnly) ? Object.assign({}, r, { notes: r.notes.filter((n) => !localOnly(n)) }) : r;
+    }
+    return out;
+  }
+  /** The papers as they go to the gist: without notes that stay here, and in a plain gist without private papers. */
+  const forGist = (papers, encrypted) => (encrypted ? withoutLocalOnly(papers) : withoutPrivate(withoutLocalOnly(papers)));
+
   // --- end-to-end encryption -----------------------------------------------------------------
   // With encryption on, each file of the gist (texglass-notes.json, texglass-slides.json)
   // is kept as <name>.encrypted.json instead:
@@ -985,8 +1003,8 @@
     async function filesFor(papers, file) {
       const f = file || GIST_FILE;
       const encrypted = mode ? mode === 'encrypted' : !!lock;
-      if (!encrypted) return { [f]: { content: toStore(withoutPrivate(papers)) } };
-      const files = { [encryptedName(f)]: { content: await seal(lock, toStore(papers), f) } };
+      if (!encrypted) return { [f]: { content: toStore(forGist(papers, false)) } };
+      const files = { [encryptedName(f)]: { content: await seal(lock, toStore(forGist(papers, true)), f) } };
       if (plainThere.has(f)) files[f] = null;
       return files;
     }
@@ -1243,7 +1261,7 @@
       // whether the gist lacks something of `merged`: only what may go there counts
       // (in a plain gist, nothing about private papers), so that is not written again and again
       const differs = (k, merged) => {
-        const sent = mode === 'encrypted' ? merged : withoutPrivate({ [k]: merged })[k];
+        const sent = forGist({ [k]: merged }, mode === 'encrypted')[k];
         return !!sent && !equal(sent, all[k] || empty());
       };
       const out = {};
@@ -1417,7 +1435,7 @@
       for (const f of FILES) {
         if (f !== GIST_FILE && !gf[f] && !gf[encryptedName(f)]) continue;
         kept[f] = await papersOf(g, f, false, true);
-        files[f] = { content: toStore(withoutPrivate(kept[f])) };
+        files[f] = { content: toStore(forGist(kept[f], false)) };
         files[encryptedName(f)] = f === GIST_FILE ? { content: await seal(lock, '{"off":true}', f, true) } : null;
       }
       // Preserve every archive encrypted under a previous passphrase.
@@ -1454,5 +1472,5 @@
     };
   }
 
-  return { VERSION, GIST_FILE, SLIDES_FILE, PRIVATE, cleanupSummary, KDF_ITERATIONS, isPrivateKey, withoutPrivate, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
+  return { VERSION, GIST_FILE, SLIDES_FILE, PRIVATE, cleanupSummary, KDF_ITERATIONS, isPrivateKey, withoutPrivate, withoutLocalOnly, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
 });

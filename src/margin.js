@@ -57,8 +57,8 @@
  *
  * Scratch pad notes: the scratch pad (src/scratchpad.js) can keep its board
  * as a note (`board`, see boardHtml): pen strokes as paths, cards and shrunk
- * pictures, shown scaled to the margin and large when tapped. It syncs like
- * the other notes.
+ * pictures, shown scaled to the margin and large when tapped. For now it
+ * stays on the device: notes-sync.js leaves such notes out of the gist.
  *
  * The anchoring functions (describe, locate) work on plain strings and are
  * exported for tests.
