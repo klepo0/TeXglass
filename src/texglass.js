@@ -2000,7 +2000,7 @@
     'usetikzlibrary', 'tikzcdset', 'SelectTips', 'xyoption', 'pgfdeclarelayer', 'pgfsetlayers', 'CompileMatrices',
     'DeclareGraphicsExtensions', 'urlstyle', 'keywords', 'subjclass', 'address', 'email', 'curraddr',
     'dedicatory', 'translator', 'setcopyright', 'raisebox_', 'enlargethispage', 'looseness', 'spacing',
-    'DeclareFontEncoding', 'DeclareFontSubstitution', 'DeclareSymbolFont', 'SetSymbolFont', 'DeclareFontFamily',
+    'DeclareFontEncoding', 'DeclareFontSubstitution', 'DeclareFontFamily',
     'DeclareFontShape', 'DeclareMathAlphabet', 'SetMathAlphabet', 'DeclareSymbolFontAlphabet',
     'setuptodonotes', 'presetkeys',
     'ProvidesPackage', 'ProvidesClass', 'hyphenation', 'typeout',
@@ -2109,6 +2109,7 @@
       this.params = new Map(); // \tgparam by name (scanParams); values set by sliders in options.params
       this.liveValues = options.params || null;
       this.inPicture = 0; // inside a TikZ picture, whose maths goes with the picture
+      this.standardMathLetters = true; // LaTeX's default OML/cmm/m/it symbol font
       this.paired = Object.create(null); // \DeclarePairedDelimiter definitions
       this.triple = DEFAULT_TRIPLE.slice(); // delimiters drawn as three bars (\vvvert)
       this.envs = Object.create(null); // \newenvironment definitions
@@ -3463,6 +3464,12 @@
         case 'documentclass': {
           const o = readOpt(src, i);
           const a = readArg(src, o ? o.end : i);
+          // IOP cancels the class's display indent with \fl. The web
+          // renderer has no such indent; keep the formula in its own column.
+          if (a.content.trim() === 'iopart' && !this.macros.fl) {
+            this.macros.fl = { nargs: 0, def: null, body: '' };
+            this._katexMacros = null;
+          }
           if (/^(book|report|memoir|amsbook|scrbook|scrreprt)$/.test(a.content.trim())) {
             this.topLevel = 'chapter';
             this.counters.section.parent = 'chapter';
@@ -3614,6 +3621,49 @@
           };
           this._katexMacros = null;
           return res('', body.end);
+        }
+        case 'DeclareSymbolFont': case 'SetSymbolFont': {
+          const family = readArg(src, i);
+          let j = family.end;
+          if (name === 'SetSymbolFont') j = readArg(src, j).end; // math version
+          const args = [];
+          for (let k = 0; k < 4; k++) {
+            const arg = readArg(src, j);
+            args.push(arg.content.trim());
+            j = arg.end;
+          }
+          if (family.content.trim() === 'letters') {
+            // A replacement family can put unrelated signs at the same slots.
+            this.standardMathLetters = args.join('/') === 'OML/cmm/m/it';
+            if (!this.standardMathLetters) {
+              for (const key of Object.keys(this.macros)) {
+                if (this.macros[key].omlGreek) delete this.macros[key];
+              }
+            }
+            this._katexMacros = null;
+          }
+          return res('', j);
+        }
+        case 'DeclareMathSymbol': {
+          const sym = readArg(src, i);
+          const type = readArg(src, sym.end);
+          const family = readArg(src, type.end);
+          const arg = readArg(src, family.end);
+          const command = /^\\([A-Za-z@]+)$/.exec(sym.content.trim());
+          const slot = arg.content.trim();
+          const n = /^"[0-9a-f]+$/i.test(slot) ? parseInt(slot.slice(1), 16) :
+            /^'[0-7]+$/.test(slot) ? parseInt(slot.slice(1), 8) :
+            /^\d+$/.test(slot) ? Number(slot) : -1;
+          const greek = 'ΓΔΘΛΞΠΣΥΦΨΩ'[n];
+          if (!command || !greek || type.content.trim() !== '\\mathalpha' ||
+              family.content.trim() !== 'letters' || !this.standardMathLetters) break;
+          if (!this.lockedDef(command[1])) {
+            // Use the glyph, not \varGamma etc.: KaTeX's variant macros call
+            // back into \Gamma, which the paper can redefine to this symbol.
+            this.macros[command[1]] = { nargs: 0, def: null, body: '\\mathit{' + greek + '}', omlGreek: true };
+            this._katexMacros = null;
+          }
+          return res('', arg.end);
         }
         case 'DeclareMathDelimiter': {
           // \DeclareMathDelimiter{\cs}{type}{font}{slot}{largefont}{slot} on slot 152 of a fourier font

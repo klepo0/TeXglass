@@ -1785,3 +1785,57 @@ test('undefined glossary labels remain visible as rendering issues', () => {
   assert.match(html, /class="mord text" style="color:#cc0000;">[^]*?>\\gls</);
   assert.match(html, /unknown.+entry.+typo/);
 });
+
+test('default OML Greek symbols render even when the paper replaces KaTeX Greek commands', () => {
+  const source = String.raw`
+\DeclareSymbolFont{letters}{OML}{cmm}{m}{it}
+\DeclareMathSymbol{\Gammait}{\mathalpha}{letters}{"00}
+\DeclareMathSymbol{\Lambdait}{\mathalpha}{letters}{3}
+\DeclareMathSymbol{\Omegait}{\mathalpha}{letters}{'12}
+\let\Gamma\undefined
+\newcommand{\Gamma}{\Gammait}
+\begin{document}
+$\Gamma + \Lambdait + \Omegait$
+\end{document}`;
+  const { html, unknownCommands } = strictKatex(source);
+  noMathErrors(html);
+  assert.doesNotMatch(html, /color:#cc0000/);
+  const greek = html.match(/class="mord mathit">[ΓΛΩ]<\/span>/g) || [];
+  assert.equal(greek.length, 3);
+  assert.ok(!unknownCommands.includes('\\DeclareMathSymbol'));
+});
+
+test('math font slots outside the supported Greek mapping remain diagnosable', () => {
+  for (const declaration of [
+    String.raw`\DeclareMathSymbol{\mysymbol}{\mathalpha}{letters}{"20}`,
+    String.raw`\DeclareMathSymbol{\mysymbol}{\mathbin}{letters}{"00}`,
+    String.raw`\DeclareMathSymbol{\mysymbol}{\mathalpha}{operators}{"00}`,
+    String.raw`\DeclareSymbolFont{letters}{OML}{custom}{m}{it}
+\DeclareMathSymbol{\mysymbol}{\mathalpha}{letters}{"00}`,
+  ]) {
+    const result = strictKatex(declaration + String.raw`\begin{document}$\mysymbol$\end{document}`);
+    assert.ok(result.unknownCommands.includes('\\DeclareMathSymbol'), declaration);
+    assert.match(result.html, /math-error/, declaration);
+    assert.doesNotMatch(result.html, /class="mord mathit">Γ/);
+  }
+  const overridden = strictKatex(String.raw`
+\DeclareMathSymbol{\mysymbol}{\mathalpha}{letters}{"00}
+\SetSymbolFont{letters}{normal}{OML}{custom}{m}{it}
+\begin{document}$\mysymbol$\end{document}`);
+  assert.match(overridden.html, /math-error/);
+});
+
+test('IOP flush-left marker is scoped to iopart and paper definitions can override it', () => {
+  const formula = String.raw`\begin{document}
+\begin{eqnarray}\fl x&=&1\\\fl y&=&2\end{eqnarray}
+\end{document}`;
+  const prefix = String.raw`\documentclass[12pt]{iopart}`;
+  const result = strictKatex(prefix + formula);
+  noMathErrors(result.html);
+  assert.match(result.html, /<mi>x<\/mi>/);
+  assert.match(result.html, /<mi>y<\/mi>/);
+  assert.match(strictKatex(String.raw`\documentclass{article}` + formula).html, /math-error/);
+  const overridden = strictKatex(prefix + String.raw`\renewcommand{\fl}{\alpha}` + formula);
+  noMathErrors(overridden.html);
+  assert.match(overridden.html, /<mi>α<\/mi>/);
+});
