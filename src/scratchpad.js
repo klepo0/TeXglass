@@ -858,14 +858,17 @@
     }
     function viewTop() { return Math.max(0, scroller.scrollTop / scale); }
     /**
-     * Put an item on the board: on page `dest` (the page on screen when the
-     * paste or picture began), or the page on screen. An item for a page that
-     * was turned away from goes there, below what is on it; one for a page
-     * deleted meanwhile is not added. Returns its element, true (added to
-     * another page) or null (not added).
+     * Put an item on the board: on `dest` ({ key, pg }: the paper's board and
+     * page on screen when the paste or picture began), or the page on screen.
+     * An item for a page that was turned away from goes there, below what is
+     * on it; one for a page deleted meanwhile, or for another paper's board,
+     * is not added. Returns its element, true (added to another page) or null
+     * (not added).
      */
+    const here = () => ({ key, pg: page().id });
     function addItem(it, at, dest) {
-      const pg = dest || page().id;
+      if (dest && dest.key !== key) { status('Not added: another paper was opened before it was ready.'); return null; }
+      const pg = (dest && dest.pg) || page().id;
       const list = pages();
       if (!list.some((x) => x.id === pg)) { status('Not added: the page it was for has been deleted.'); return null; }
       if (pg !== page().id) {
@@ -932,7 +935,7 @@
     /** A picture, made no wider than 1400px so the board stays small. */
     function addImage(blob, at, dest) {
       if (!blob || !/^image\//.test(blob.type)) return Promise.resolve(false);
-      dest = dest || page().id; // reading the picture takes a moment: it goes to the page it was meant for
+      dest = dest || here(); // reading the picture takes a moment: it goes to the paper and page it was meant for
       return new Promise((res) => {
         const url = URL.createObjectURL(blob);
         const img = new win.Image();
@@ -959,7 +962,7 @@
     async function pasteFromClipboard() {
       const clip = win.navigator.clipboard;
       if (!clip) { status('Press Ctrl+V (⌘V) to paste.'); return; }
-      const dest = page().id; // the page on screen now, whatever is on screen when the clipboard answers
+      const dest = here(); // the paper and page on screen now, whatever is on screen when the clipboard answers
       try {
         if (clip.read) {
           const items = await clip.read();
@@ -1072,7 +1075,7 @@
         draw();
         status((pages().length > 1 ? 'Page' : 'Board') + ' cleared. Undo brings it back.');
       } else if (what === 'paste') { addMenu.open = false; pasteFromClipboard(); }
-      else if (what === 'image') { addMenu.open = false; fileDest = page().id; fileInput.click(); }
+      else if (what === 'image') { addMenu.open = false; fileDest = here(); fileInput.click(); }
     });
     // Hold the eraser button down with a finger (the other hand) and the pen
     // rubs out until the finger lets go: a stand-in for the Pencil's
@@ -1244,6 +1247,7 @@
       const at = n || list.indexOf(page()) + 1;
       return 'scratch-' + String(t).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + (list.length > 1 ? '-p' + at : '') + '.png';
     }
+    // names are taken when saving starts: another paper may open while the pictures are drawn
     const canShareFiles = (files) => {
       const nav = win.navigator;
       const coarse = win.matchMedia && win.matchMedia('(pointer: coarse)').matches;
@@ -1285,11 +1289,12 @@
     async function exportImage() {
       if (exporting || act || editStart) return;
       const end = startExport();
+      const name = fileName();
       status('Drawing the board…');
       try {
         const blob = await render();
         if (!blob) { status('The board could not be drawn as a picture.'); return; }
-        const file = new win.File([blob], fileName(), { type: 'image/png' });
+        const file = new win.File([blob], name, { type: 'image/png' });
         end();
         await deliver(file);
       } finally { if (exporting) end(); }
@@ -1302,12 +1307,13 @@
       const files = [];
       try {
         const list = pages();
+        const names = list.map((x, n) => fileName(n + 1));
         for (const [n, pg] of list.entries()) {
           status('Drawing page ' + (n + 1) + ' of ' + list.length + '…');
           goPage(pg.id, true, true);
           const blob = await render();
           if (!blob) { status('Page ' + (n + 1) + ' could not be drawn as a picture.'); return; }
-          files.push(new win.File([blob], fileName(n + 1), { type: 'image/png' }));
+          files.push(new win.File([blob], names[n], { type: 'image/png' }));
         }
       } finally {
         goPage(back, true, true);

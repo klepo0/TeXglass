@@ -515,3 +515,59 @@ test('pages: add, go between, delete with confirm and undo, old board kept, each
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('another paper opened while a paste or a Save image is pending: the paste is not put on its board, the picture keeps its own name', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    const openPaper = async (name) => {
+      await page.setInputFiles('#file-input', { name, mimeType: 'text/x-tex', buffer: Buffer.from(DOC.replace('Start', name)) });
+      await page.waitForFunction((n) => (document.querySelector('#preview').textContent || '').includes(n), name);
+    };
+    await openPaper('alpha-paper.tex');
+    await page.click('#scratch');
+    await page.waitForSelector('.tg-sp-board');
+    const keyA = await page.evaluate(() => window.TeXglassViewer.scratch().key());
+
+    // pictures and canvases take their time from here on
+    await page.evaluate(() => {
+      const Real = window.Image;
+      window.Image = function () {
+        const img = new Real();
+        let onload = null;
+        Object.defineProperty(img, 'onload', { set(fn) { onload = fn; }, get() { return onload; } });
+        img.addEventListener('load', () => setTimeout(() => onload && onload.call(img), 1200));
+        return img;
+      };
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) { return toBlob.call(this, (b) => setTimeout(() => cb(b), 1200), ...rest); };
+    });
+
+    // Save image on A, then B opens before the picture is ready
+    const download = page.waitForEvent('download');
+    await page.click('[data-sp="export"]');
+    // a paste on A, then B opens before the picture is read
+    await page.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 40; c.height = 30;
+      c.getContext('2d').fillRect(0, 0, 40, 30);
+      const blob = await new Promise((r) => HTMLCanvasElement.prototype.toBlob.call(c, r, 'image/png'));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'p.png', { type: 'image/png' }));
+      document.querySelector('.tg-sp-scroll').focus();
+      document.querySelector('.tg-sp').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+    });
+    await openPaper('beta-paper.tex');
+    const name = (await download).suggestedFilename();
+    assert.match(name, /alpha/i, 'the picture of A is named after A: ' + name);
+    await page.waitForFunction((k) => window.TeXglassViewer.scratch().key() !== k, keyA);
+    await page.waitForFunction(() => /another paper/.test(document.querySelector('.tg-sp-status').textContent), null, { timeout: 5000 });
+    assert.equal(await page.locator('.tg-sp-item').count(), 0, 'nothing of A\'s on B\'s board');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
