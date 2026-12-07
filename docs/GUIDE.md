@@ -1510,7 +1510,7 @@ All in the Command Palette under **TeXglass:**.
 | Previous Margin Note | <kbd>Shift+N</kbd> in the preview. |
 | Export Highlights and Notes… | Save them as a file. |
 | Import Highlights and Notes… | Add them from a file. |
-| Sync Highlights and Notes with GitHub | Private gist sync. |
+| Sync Highlights and Notes with GitHub | Sync with an unlisted GitHub Gist. Anyone with the link can read unencrypted data. |
 | Stop Syncing Highlights and Notes with GitHub | End it. |
 | Encrypt Synced Highlights and Notes… | Turn [end-to-end encryption](#your-own-highlights-and-notes) on or off, or enter the passphrase on this machine. |
 | Clear Notes in This Paper… | Clear your highlights, notes, pins and progress in this paper, everywhere it syncs (asks first). |

@@ -2661,7 +2661,7 @@
     }
     item.title = on
       ? syncStateLine() + '. Notes and bookmarks sync on their own; click for details or to sign out'
-      : 'Keep your highlights and notes in step on all your devices, through a private gist on your GitHub account. Sign in once; after that it is automatic';
+      : 'Keep your highlights and notes in step on all your devices, through an unlisted GitHub Gist. Anyone with the link can read unencrypted data.';
   }
   /**
    * Whether slide decks sync too: off until the reader ticks it in the sync
@@ -2679,8 +2679,8 @@
     state.textContent = syncStateLine();
     state.classList.toggle('failed', !!(on && err));
     $('notes-sync-about').innerHTML = on
-      ? 'Your highlights, notes, reading progress and bookmarks sync <strong>on their own</strong> with the private gist <code>texglass-notes.json</code> in your GitHub account: when you open a paper, a few seconds after each change, and when you come back to this tab. There is nothing more to do here.'
-      : 'Your highlights, notes, reading progress and bookmarks (with their tags) go to a private gist, <code>texglass-notes.json</code>, in your own GitHub account, and come back on every device where you sign in. Nothing passes through any other server. Notes made on two devices at once are merged. <strong>You sign in once</strong>: after that everything syncs automatically.';
+      ? 'Your highlights, notes, reading progress and bookmarks sync <strong>on their own</strong> with your unlisted GitHub Gist when you open a paper, after each change, and when you return to this tab. Anyone with the link can read unencrypted data.'
+      : 'Your highlights, notes, reading progress and bookmarks sync through an unlisted GitHub Gist. <strong>Anyone with the link can read unencrypted data.</strong> After signing in, you can protect future sync with a passphrase.';
     $('notes-sync-token-box').hidden = on;
     $('notes-sync-token').value = '';
     $('notes-sync-token').placeholder = 'ghp_… or github_pat_…';
@@ -2721,7 +2721,7 @@
         ? 'Your synced notes are now encrypted with another passphrase (it was changed on another device). Enter it once here.'
         : 'Your synced notes are end-to-end encrypted. Enter your passphrase once on this device: it keeps a key, never the passphrase, so you are not asked again here.';
     } else if (passAction === 'encrypt') {
-      about.textContent = 'Choose a passphrase (at least 8 characters). You type it once on each device. If you lose it, the copy on GitHub cannot be recovered; the notes on each device stay. Your notes move to a new private gist; the old one, whose history holds them in plain text, can be deleted once every device runs this version of TeXglass.';
+      about.textContent = 'Choose a passphrase (at least 8 characters). You type it once on each device. If you lose it, the copy on GitHub cannot be recovered; the notes on each device stay. Your notes move to a new unlisted Gist. The old Gist still has plain-text history. You can delete it after updating TeXglass on every device.';
     } else if (encrypted) {
       about.textContent = 'End-to-end encrypted: GitHub, and anyone who gets your token, sees only scrambled data. This device keeps the key, so there is nothing to type here. Bookmarks and notes of papers from private repositories sync too.';
     } else {
@@ -3372,7 +3372,7 @@
           if (mc) { writeCollections(Object.assign(Collections.emptyList(), mc), true); if (pinsPanel) pinsPanel.refresh(); }
         }
         // slide decks of every paper, one more record (src/outline.js store.list),
-        // only when the reader turned that on, and only into a private gist
+        // only when the reader turned that on, and only into an unlisted gist
         const decks = window.TeXglassOutline && TeXglassOutline.store;
         if (decks && syncDecksOn()) {
           const sentDecks = JSON.stringify(decks.list(window));

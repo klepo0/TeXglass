@@ -117,7 +117,7 @@
         <button id="progress-toggle" type="button" role="menuitemcheckbox" aria-checked="true" title="A marker by each theorem, lemma, definition and proof to note how far you have read it (unread, skimmed, read, understood, or ? to ask about); progress shows in Contents and on the map">Reading progress</button>
         <div class="more-sep" role="separator"></div>
         <div class="more-head" role="presentation">Your notes</div>
-        <button id="notes-sync" type="button" role="menuitem" title="Keep your highlights and notes in step on all your devices, through a private gist on your GitHub account">Sync notes with GitHub…</button>
+        <button id="notes-sync" type="button" role="menuitem" title="Keep your highlights and notes in step on all your devices, through an unlisted GitHub Gist">Sync notes with GitHub…</button>
         <button id="notes-export" type="button" role="menuitem" title="Download this paper's highlights and notes as a file (paper.texglass.json)">Export notes</button>
         <button id="notes-import" type="button" role="menuitem" title="Add the highlights and notes from an exported file to this paper">Import notes…</button>
         <div class="more-sep" role="separator"></div>
@@ -302,14 +302,14 @@
     <form id="notes-sync-form" method="dialog">
       <h2 id="notes-sync-title">Sync notes with GitHub</h2>
       <p id="notes-sync-state" class="notes-sync-state" role="status" hidden></p>
-      <p id="notes-sync-about" class="local-note">Your highlights, notes, reading progress, bookmarks and their tags go to a private gist, <code>texglass-notes.json</code>, in your own GitHub account, and come back on every device where you sign in. Nothing passes through any other server. Notes made on two devices at once are merged. <strong>You sign in once</strong>: after that everything syncs automatically.</p>
+      <p id="notes-sync-about" class="local-note">Your highlights, notes, reading progress and bookmarks sync through an unlisted GitHub Gist. <strong>Anyone with the link can read unencrypted data.</strong> After signing in, you can protect future sync with a passphrase.</p>
       <div id="notes-sync-token-box">
         <label for="notes-sync-token">A GitHub token that may use gists: <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=TeXglass%20notes" target="_blank" rel="noopener">make one</a> with only the <code>gist</code> scope, and paste it here. It is kept in this browser only.</label>
         <p class="local-note notes-sync-advice">Give it an expiry date, such as 90 days, rather than <em>No expiration</em>: when it runs out, TeXglass asks you to sign in again. The token can read and change all your gists, so on a shared computer, sign out when you are done.</p>
         <input id="notes-sync-token" type="password" autocomplete="off" spellcheck="false">
       </div>
       <label class="notes-sync-decks"><input type="checkbox" id="notes-sync-decks"> Also sync my slide decks</label>
-      <p class="local-note notes-sync-decks-about">Off unless you tick it. Each deck goes to the same private gist whole: its slides, your own text, passages copied from the paper (also from files on this computer) and your speaker notes. Decks for private GitHub papers never sync, and decks are not sent to a gist that is public. With encryption on, decks are encrypted too.</p>
+      <p class="local-note notes-sync-decks-about">Off unless you tick it. Each deck goes to the same unlisted Gist, including slides, copied passages and speaker notes. Anyone with the link can read unencrypted data. Decks for private GitHub papers never sync, and decks are not sent to a gist that is public. With encryption on, decks are encrypted too.</p>
       <p id="notes-sync-decks-error" class="arxiv-message" role="status"></p>
       <div id="notes-sync-lock" class="notes-sync-lock" hidden>
         <p id="notes-sync-lock-about" class="local-note"></p>
