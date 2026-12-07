@@ -13,7 +13,7 @@ try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 
-const MOCK = `<!doctype html><html><head>
+const page0 = (mainId) => `<!doctype html><html><head>
 <link rel="stylesheet" href="/ext/overleaf.css">
 <style>
   html, body { margin: 0; height: 100%; }
@@ -30,11 +30,13 @@ const MOCK = `<!doctype html><html><head>
   <div class="ide-redesign-body">
     <div class="ide-rail"><button id="tree-tab" onclick="document.querySelector('.file-tree').hidden = !document.querySelector('.file-tree').hidden">Files</button></div>
     <div class="file-tree"><ul role="tree"><li role="treeitem">main.tex</li></ul></div>
-    <section id="ide-redesign-editor-and-pdf-panel">editor and PDF</section>
+    <section id="${mainId}"><textarea id="source" aria-label="Source">x</textarea> PDF</section>
   </div>
 </div>
 <script src="/ext/overleaf.js"></script>
 </body></html>`;
+const MOCK = page0('ide-redesign-editor-and-pdf-panel');
+const MOCK_OTHER = page0('some-other-layout');
 
 /** A stand-in for the extension API: storage in memory, files from browser/src then the root. */
 function fakeApi() {
@@ -51,7 +53,7 @@ function fakeApi() {
   };
 }
 
-async function serve(page) {
+async function serve(page, html = MOCK) {
   const file = (rel) => [path.join(ROOT, 'browser/src', rel), path.join(ROOT, rel)].find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
   await page.route('https://panel.test/**', (route) => {
     const f = file(decodeURIComponent(new URL(route.request().url()).pathname.slice(1)));
@@ -64,7 +66,7 @@ async function serve(page) {
       const f = file(p.slice(5));
       return route.fulfill({ body: fs.readFileSync(f), contentType: TYPES[path.extname(f)] });
     }
-    return route.fulfill({ body: MOCK, contentType: 'text/html' });
+    return route.fulfill({ body: html, contentType: 'text/html' });
   });
 }
 
@@ -98,6 +100,14 @@ test('Full page covers the editor and PDF but not the toolbar or file tree, and 
     assert.equal(await button.getAttribute('aria-pressed'), 'true');
     assert.equal(await page.evaluate(() => window.__saved.overleafFull), true, 'remembered');
 
+    // The covered editor is out of reach: Tab from the file tree skips it.
+    assert.equal(await page.evaluate(() => document.getElementById('ide-redesign-editor-and-pdf-panel').inert), true);
+    await page.focus('#tree-tab');
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Tab');
+      assert.notEqual(await page.evaluate(() => document.activeElement.id), 'source', 'Tab never reaches the hidden source');
+    }
+
     // Overleaf's own file tree button still works and the panel follows it.
     await page.click('#tree-tab');
     await page.waitForTimeout(150);
@@ -111,6 +121,35 @@ test('Full page covers the editor and PDF but not the toolbar or file tree, and 
     assert.deepEqual(await box(), beside, 'back beside the editor');
     assert.equal(await button.getAttribute('aria-pressed'), 'false');
     assert.equal(await page.evaluate(() => window.__saved.overleafFull), false);
+    assert.equal(await page.evaluate(() => document.getElementById('ide-redesign-editor-and-pdf-panel').inert), false, 'editor usable again');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Full page stays beside the editor until it finds the editor and PDF box', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 700 } });
+    await page.addInitScript(fakeApi);
+    await serve(page, MOCK_OTHER);
+    await page.goto('https://www.overleaf.com/project/0123456789abcdef');
+    await page.click('#texglass-overleaf-tab');
+    const button = page.frameLocator('#texglass-overleaf-frame').locator('#full-page');
+    await button.click();
+    await page.waitForFunction(() => window.__saved.overleafFull === true);
+    await page.waitForTimeout(450);
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('texglass-ol-full')), false, 'still docked');
+    const hit = await page.evaluate(() => { const r = document.getElementById('tree-tab').getBoundingClientRect(); return document.elementFromPoint(r.left + 5, r.top + 5).id; });
+    assert.equal(hit, 'tree-tab', 'Overleaf controls stay reachable');
+
+    // Once Overleaf draws its editor, the panel moves over it.
+    await page.evaluate(() => { document.getElementById('some-other-layout').id = 'ide-redesign-editor-and-pdf-panel'; });
+    await page.waitForFunction(() => document.documentElement.classList.contains('texglass-ol-full'), null, { timeout: 3000 });
+    await page.waitForTimeout(450);
+    const r = await page.evaluate(() => { const b = document.getElementById('texglass-overleaf-panel').getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)]; });
+    assert.deepEqual(r, [248, 40]);
   } finally {
     await browser.close();
   }

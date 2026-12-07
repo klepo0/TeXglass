@@ -104,65 +104,70 @@
 
   // --- full page ---------------------------------------------------------------------
   //
-  // The panel takes the box of Overleaf's editor and PDF. In Overleaf's current
+  // The panel takes the box of Overleaf's editor and PDF: in Overleaf's current
   // editor that is #ide-redesign-editor-and-pdf-panel, right of the rail and
-  // whatever the rail has open (file tree, search, ...), below the toolbar. In
-  // an editor without it, the panel starts right of the file tree's column.
+  // whatever the rail has open (file tree, search, ...), below the toolbar.
+  // Until that box is found (Overleaf still loading, or a layout without it)
+  // the panel stays beside the editor, so it never covers Overleaf's controls.
+  // The covered box is made inert while covered, so Tab cannot reach the hidden
+  // editor and typing cannot change the source unseen; the editor stays alive.
 
-  /** The element the full-page panel covers, or what lies left of it, and its edges. */
-  function fullArea() {
+  /** Overleaf's editor-and-PDF box, when it is on screen. */
+  function editorBox() {
     const main = document.getElementById('ide-redesign-editor-and-pdf-panel') ||
       document.querySelector('[data-panel-id="ide-redesign-editor-and-pdf-panel"]');
-    if (main) {
-      const r = main.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) return { el: main, left: r.left, top: r.top };
+    if (!main) return null;
+    const r = main.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? { el: main, left: r.left, top: r.top } : null;
+  }
+
+  let covered = null; // the element made inert, and whether it was inert before
+  let coveredWasInert = false;
+  function cover(el) {
+    if (covered === el) return;
+    if (covered) covered.inert = coveredWasInert;
+    covered = el;
+    if (el) {
+      coveredWasInert = !!el.inert;
+      el.inert = true;
     }
-    // Older layouts: the widest box around the file tree that is still a side column.
-    const tree = document.querySelector('.file-tree [role="tree"], [role="tree"], .file-tree');
-    let col = null;
-    for (let el = tree; el && el !== document.body; el = el.parentElement) {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.width > window.innerWidth * 0.5 || r.left > 4) break;
-      col = el;
-    }
-    if (col) {
-      const r = col.getBoundingClientRect();
-      return { el: col, left: r.right, top: r.top };
-    }
-    return { el: null, left: 0, top: 0 };
   }
 
   let retry = 0;
   function placeFull() {
-    if (!open || !full) return;
-    const a = fullArea();
-    // Overleaf may not have drawn its editor yet: look again shortly.
     clearTimeout(retry);
-    if (!a.el) retry = setTimeout(placeFull, 1000);
-    const root = document.documentElement.style;
-    root.setProperty('--texglass-ol-left', Math.max(0, Math.round(a.left)) + 'px');
-    root.setProperty('--texglass-ol-top', Math.max(0, Math.round(a.top)) + 'px');
-    if (a.el !== watched) {
+    const want = open && full;
+    const box = want ? editorBox() : null;
+    // Overleaf may not have drawn its editor yet: look again shortly.
+    if (want && !box) retry = setTimeout(placeFull, 1000);
+    const root = document.documentElement;
+    if (box) {
+      root.style.setProperty('--texglass-ol-left', Math.max(0, Math.round(box.left)) + 'px');
+      root.style.setProperty('--texglass-ol-top', Math.max(0, Math.round(box.top)) + 'px');
+    }
+    const was = root.classList.contains('texglass-ol-full');
+    root.classList.toggle('texglass-ol-full', !!box);
+    cover(box ? box.el : null);
+    const el = box ? box.el : null;
+    if (el !== watched) {
       if (observer) observer.disconnect();
-      watched = a.el;
+      watched = el;
       if (watched && observer) observer.observe(watched);
+    }
+    if (!!box !== was) {
+      relayout();
+      // Overleaf lays out again once the page has its new width: measure once that is done.
+      if (box) {
+        requestAnimationFrame(() => requestAnimationFrame(placeFull));
+        setTimeout(placeFull, 400);
+      }
     }
   }
 
   /** Lay the panel over the editor and PDF (or beside them) as `full` says, and tell the panel. */
   function applyFull() {
-    const on = open && full;
-    document.documentElement.classList.toggle('texglass-ol-full', on);
-    if (on) {
-      if (!observer && typeof ResizeObserver === 'function') observer = new ResizeObserver(placeFull);
-      placeFull();
-      // Overleaf lays out again once the page is its full width: measure once that is done.
-      requestAnimationFrame(() => requestAnimationFrame(placeFull));
-      setTimeout(placeFull, 400);
-    } else if (observer) {
-      observer.disconnect();
-      watched = null;
-    }
+    if (open && full && !observer && typeof ResizeObserver === 'function') observer = new ResizeObserver(placeFull);
+    placeFull();
     tellPanel();
   }
 

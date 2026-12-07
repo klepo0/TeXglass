@@ -562,7 +562,7 @@ test('slide decks are never sent to a public gist', { skip: !chromium && 'Playwr
     await panel.waitFor();
     await panel.getByLabel('Deck title').fill('Kept off a public gist');
     await page.waitForFunction(() => localStorage.getItem('texglass:decks-sync-error'), null, { timeout: 10000 });
-    assert.match(await page.evaluate(() => localStorage.getItem('texglass:decks-sync-error')), /not private/);
+    assert.match(await page.evaluate(() => localStorage.getItem('texglass:decks-sync-error')), /unlisted GitHub Gist/);
     assert.ok(!patches.some((c) => c.includes('Kept off a public gist')));
     assert.ok(!gist.files['texglass-slides.json'], 'no slides file in a public gist');
   } finally {
