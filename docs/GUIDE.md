@@ -1410,6 +1410,12 @@ editor.
 - **Text width**: drag either edge of the text (double-click for the usual
   width; see [Looks](#looks-themes-handwritten-notes-zoom)); remembered apart
   from the viewer's. Drag the panel's left edge to resize the panel.
+- **Full page** (the four-corners button beside ×): hides Overleaf's editor
+  and PDF so the preview fills the page. Overleaf's toolbar and left sidebar
+  stay, so its file icon still opens or closes the file tree (the preview
+  widens or narrows to match), and picking a file there shows it. Click the
+  button again to put the editor back. Remembered for the next project you
+  open.
 - **Files** downloads the project's zip with your login and pulls in
   `\input` files, the main preamble, `.bib` references and figures (a
   snapshot; **Reload** refreshes it).

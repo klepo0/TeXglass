@@ -113,6 +113,10 @@ and [browser extension privacy policy](https://klepo0.github.io/TeXglass/privacy
   The panel only reads the project: the one thing it does to the editor is
   move the cursor when you click. Overleaf's PDF stays the final version.
   Drag the panel's left edge to resize it; the page narrows to make room.
+  **Full page** (the four-corners button in its toolbar) hides Overleaf's
+  editor and PDF so the preview fills the page; Overleaf's toolbar and left
+  sidebar stay, so the file tree still opens, closes and switches files.
+  Click it again to bring the editor back.
 
   How it reads the editor: `overleaf-page.js` runs in the page itself (a
   `"world": "MAIN"` content script, hence Chrome 111 or

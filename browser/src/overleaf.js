@@ -10,6 +10,12 @@
  * Open or close it with the "TeXglass" tab on the right edge of the page,
  * the toolbar button, or Alt+Shift+K. The page is narrowed to make room, so
  * Overleaf's editor and PDF stay visible beside it.
+ *
+ * "Full page" (a button in the panel) lays the panel over Overleaf's editor
+ * and PDF instead, leaving Overleaf's own toolbar and left sidebar (its rail
+ * of icons and the file tree) uncovered, so the file tree can still be
+ * opened, closed and used to switch files. The editor stays alive under the
+ * panel, so the preview keeps reading it.
  */
 (function () {
   'use strict';
@@ -27,6 +33,9 @@
   let tab = null;
   let width = Math.round(Math.min(560, window.innerWidth * 0.4));
   let open = false;
+  let full = false; // the panel covers Overleaf's editor and PDF
+  let watched = null; // the element whose box the full-page panel takes (ResizeObserver)
+  let observer = null;
 
   const clampWidth = (w) => Math.round(Math.max(MIN, Math.min(window.innerWidth - 320, w)));
 
@@ -53,6 +62,7 @@
     frame.allow = 'clipboard-write'; // click a formula to copy its LaTeX
     frame.src = api.runtime.getURL('overleaf.html');
     frame.dataset.open = '0';
+    frame.addEventListener('load', tellPanel);
 
     panel.append(grip, frame);
     // Beside <body>, not in it: the page is narrowed by narrowing <body> (see overleaf.css).
@@ -76,7 +86,7 @@
 
   function remember() {
     try {
-      if (store) store.set({ overleafOpen: open, overleafWidth: width });
+      if (store) store.set({ overleafOpen: open, overleafWidth: width, overleafFull: full });
     } catch (e) { /* the extension was updated since this page loaded */ }
   }
 
@@ -87,8 +97,88 @@
     if (frame) frame.dataset.open = open ? '1' : '0';
     if (tab) tab.hidden = open;
     document.documentElement.classList.toggle('texglass-ol-open', open);
+    applyFull();
     remember();
     relayout();
+  }
+
+  // --- full page ---------------------------------------------------------------------
+  //
+  // The panel takes the box of Overleaf's editor and PDF. In Overleaf's current
+  // editor that is #ide-redesign-editor-and-pdf-panel, right of the rail and
+  // whatever the rail has open (file tree, search, ...), below the toolbar. In
+  // an editor without it, the panel starts right of the file tree's column.
+
+  /** The element the full-page panel covers, or what lies left of it, and its edges. */
+  function fullArea() {
+    const main = document.getElementById('ide-redesign-editor-and-pdf-panel') ||
+      document.querySelector('[data-panel-id="ide-redesign-editor-and-pdf-panel"]');
+    if (main) {
+      const r = main.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return { el: main, left: r.left, top: r.top };
+    }
+    // Older layouts: the widest box around the file tree that is still a side column.
+    const tree = document.querySelector('.file-tree [role="tree"], [role="tree"], .file-tree');
+    let col = null;
+    for (let el = tree; el && el !== document.body; el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.width > window.innerWidth * 0.5 || r.left > 4) break;
+      col = el;
+    }
+    if (col) {
+      const r = col.getBoundingClientRect();
+      return { el: col, left: r.right, top: r.top };
+    }
+    return { el: null, left: 0, top: 0 };
+  }
+
+  let retry = 0;
+  function placeFull() {
+    if (!open || !full) return;
+    const a = fullArea();
+    // Overleaf may not have drawn its editor yet: look again shortly.
+    clearTimeout(retry);
+    if (!a.el) retry = setTimeout(placeFull, 1000);
+    const root = document.documentElement.style;
+    root.setProperty('--texglass-ol-left', Math.max(0, Math.round(a.left)) + 'px');
+    root.setProperty('--texglass-ol-top', Math.max(0, Math.round(a.top)) + 'px');
+    if (a.el !== watched) {
+      if (observer) observer.disconnect();
+      watched = a.el;
+      if (watched && observer) observer.observe(watched);
+    }
+  }
+
+  /** Lay the panel over the editor and PDF (or beside them) as `full` says, and tell the panel. */
+  function applyFull() {
+    const on = open && full;
+    document.documentElement.classList.toggle('texglass-ol-full', on);
+    if (on) {
+      if (!observer && typeof ResizeObserver === 'function') observer = new ResizeObserver(placeFull);
+      placeFull();
+      // Overleaf lays out again once the page is its full width: measure once that is done.
+      requestAnimationFrame(() => requestAnimationFrame(placeFull));
+      setTimeout(placeFull, 400);
+    } else if (observer) {
+      observer.disconnect();
+      watched = null;
+    }
+    tellPanel();
+  }
+
+  function setFull(on) {
+    full = !!on;
+    if (full && !open) { setOpen(true); return; }
+    applyFull();
+    remember();
+    relayout();
+  }
+
+  function tellPanel() {
+    if (!frame || !frame.contentWindow) return;
+    try {
+      frame.contentWindow.postMessage({ texglass: TAG, type: 'layout', full }, new URL(api.runtime.getURL('')).origin);
+    } catch (e) { /* the extension was updated since this page loaded */ }
   }
 
   function startResize(e) {
@@ -115,6 +205,7 @@
     const d = e.data;
     if (!frame || e.source !== frame.contentWindow || !d || d.texglass !== TAG) return;
     if (d.type === 'close') setOpen(false);
+    else if (d.type === 'full') setFull(d.on);
   });
 
   // The toolbar button and its keyboard shortcut.
@@ -130,19 +221,23 @@
 
   window.addEventListener('resize', () => {
     if (open && clampWidth(width) !== width) setWidth(width);
+    placeFull();
   });
+  // Opening or closing the file tree (or a dialog's layout change) may move the editor without a resize.
+  document.addEventListener('click', () => { if (open && full) setTimeout(placeFull, 50); }, true);
 
   function start() {
     makeTab();
     const begin = (saved) => {
       saved = saved || {};
       setWidth(saved.overleafWidth || width);
+      full = !!saved.overleafFull;
       if (saved.overleafOpen) setOpen(true);
       else tab.hidden = false;
     };
     try {
       if (store) {
-        store.get({ overleafOpen: false, overleafWidth: 0 }).then(begin, () => begin(null));
+        store.get({ overleafOpen: false, overleafWidth: 0, overleafFull: false }).then(begin, () => begin(null));
       } else begin(null);
     } catch (e) {
       begin(null);

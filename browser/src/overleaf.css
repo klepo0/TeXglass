@@ -21,6 +21,24 @@ html.texglass-ol-open > body {
   box-shadow: -2px 0 8px rgba(0, 0, 0, 0.08);
 }
 
+/* Full page: the panel lies over Overleaf's editor and PDF, below Overleaf's
+   toolbar and right of its sidebar (see overleaf.js), and the page keeps its width. */
+html.texglass-ol-open.texglass-ol-full > body {
+  width: auto !important;
+  transform: none;
+}
+
+html.texglass-ol-full #texglass-overleaf-panel {
+  left: var(--texglass-ol-left, 0px);
+  top: var(--texglass-ol-top, 0px);
+  width: auto;
+  box-shadow: none;
+}
+
+html.texglass-ol-full .texglass-ol-grip {
+  display: none;
+}
+
 #texglass-overleaf-panel[hidden] {
   display: none;
 }
