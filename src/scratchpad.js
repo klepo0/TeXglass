@@ -8,7 +8,11 @@
  *
  * The board stays on this device (IndexedDB, one board per paper) and is never
  * synced. "Save image" draws it as a PNG: the share sheet on a phone or
- * tablet, a download elsewhere.
+ * tablet, a download elsewhere. "Save as a note" keeps a copy of it as a note
+ * in the paper's margin (src/margin.js), kept on this device with the
+ * reader's notes (left out of sync, see notes-sync.js localOnly): strokes as SVG paths, cards as their HTML (no MathML), pictures shrunk
+ * to JPEG, the whole at most NOTE_MAX characters. Saving again updates that
+ * note while it is there.
  *
  * Palm rejection: once a pen has touched the board, fingers only scroll it and
  * move cards, and only the pen writes (the ⋯ menu can let fingers write again).
@@ -22,6 +26,7 @@
  *     prepare(node),         // optional: finish a copied block (draw lazily skipped maths)
  *     textHtml(text),        // optional: pasted text with $…$ maths as HTML
  *     onToggle(open), onLayout(), // optional: the panel opened or closed; it moved or resized the paper
+ *     saveNote(board, id, paperKey), // optional: keep the board as a note on that paper (in place of note id, if still there): → { id } or { error }
  *   });
  *   pad.open(); pad.close(); pad.toggle(); pad.isOpen(); pad.addBlock(el);
  *
@@ -38,6 +43,8 @@
   const COLOURS = [['ink', 'Black'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green']];
   const PEN_W = 2.4, ERASE_R = 12, MAX_UNDO = 30;
   const DB = 'texglass-scratch', STORE = 'boards';
+  const NOTE_MAX = 200000; // characters of a board kept as a note (notes live in localStorage)
+  const NOTE_LINK = 'texglass:scratch-note:'; // + board key: the note it was last saved as
   const KEYS = { side: 'texglass:scratch-side', width: 'texglass:scratch-width', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger', colour: 'texglass:scratch-colour' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -302,11 +309,14 @@
         '<details class="tg-sp-add"><summary title="Add a pinned item, a picture or text from the clipboard">+ Add</summary><div class="tg-sp-menu" role="menu"></div></details>' +
         '<button type="button" class="tg-sp-icon" data-sp="export" aria-label="Save image" title="Save image: the board as a picture (PNG), to share from a phone or tablet or download on a computer">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+        (o.saveNote ? '<button type="button" class="tg-sp-icon" data-sp="note" aria-label="Save as a note" title="Save as a note: keep the board in the paper\'s margin, beside where you are reading. Saving again updates that note.">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14v10l-5.5 6.5H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 20v-6.5H19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 8.5h7M8.5 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>' : '') +
         '<details class="tg-sp-more"><summary class="tg-sp-icon" aria-label="More scratch pad options" title="More">⋯</summary><div class="tg-sp-menu" role="menu">' +
           '<button type="button" role="menuitem" data-sp="side"></button>' +
           '<label class="tg-sp-finger"><input type="checkbox" data-sp="finger"> Fingers write too</label>' +
+          (o.saveNote ? '<button type="button" role="menuitem" data-sp="note-new">Save as a new note</button>' : '') +
           '<button type="button" role="menuitem" data-sp="clear">Clear the board</button>' +
-          '<p class="tg-sp-about">The scratch pad stays on this device: it is not synced with your notes. Save it as an image to keep or share it.</p>' +
+          '<p class="tg-sp-about">The scratch pad stays on this device: it is not synced, and neither are boards saved as notes. Save it as an image to keep or share it.</p>' +
         '</div></details>' +
         '<button type="button" class="tg-sp-close" data-sp="close" aria-label="Close the scratch pad" title="Close the scratch pad">×</button>' +
       '</div>' +
@@ -863,6 +873,8 @@
       if (what === 'close') close();
       else if (what === 'undo') undo();
       else if (what === 'export') exportImage();
+      else if (what === 'note') saveAsNote(false);
+      else if (what === 'note-new') { moreMenu.open = false; saveAsNote(true); }
       else if (what === 'share-ready') shareReady();
       else if (what === 'side') { setSide(side() === 'left' ? 'right' : 'left'); moreMenu.open = false; }
       else if (what === 'clear') {
@@ -1054,6 +1066,86 @@
       } finally { exporting = false; }
     }
 
+    // --- saving as a note in the margin -------------------------------------------------
+
+    /** A picture (data URL) at most maxW px wide (and 1600 high), as JPEG; '' if it cannot be read. */
+    async function shrink(src, maxW) {
+      if (!/^data:image\//.test(src || '')) return '';
+      const img = await loadImage(win, src);
+      if (!img || !img.naturalWidth) return '';
+      const k = Math.min(1, maxW / img.naturalWidth, 1600 / img.naturalHeight);
+      const c = doc.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k));
+      c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff'; // a JPEG has no transparency
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      let out = '';
+      try { out = c.toDataURL('image/jpeg', 0.72); } catch (e) { return ''; }
+      return k === 1 && /^data:image\/(png|jpeg);base64,/.test(src) && src.length < out.length ? src : out;
+    }
+    /** A card's HTML without what a note needs not keep: MathML (KaTeX draws it twice), data-* and ids. */
+    function slimHtml(html) {
+      const tpl = doc.createElement('template');
+      tpl.innerHTML = cleanHtml(html, doc);
+      for (const m of tpl.content.querySelectorAll('.katex-mathml')) m.remove();
+      for (const el of tpl.content.querySelectorAll('*')) {
+        for (const a of Array.from(el.attributes)) if (a.name.startsWith('data-') || a.name === 'id') el.removeAttribute(a.name);
+      }
+      const box = doc.createElement('div');
+      box.append(tpl.content);
+      return box.innerHTML;
+    }
+    /** The board as a note keeps it (see TeXglassMargin.boardHtml), pictures at most `factor` × 1.5 times their width on the board. */
+    async function noteBoard(factor, from) {
+      const s = from.s.filter((x) => x.p.length >= 2).map((x) => ({ c: x.c, w: x.w || PEN_W, d: pathOf(x.p) }));
+      const i = [];
+      for (const it of from.i) {
+        const base = { k: it.k, x: it.x, y: it.y, w: it.w, t: it.t };
+        if (it.k === 'img') {
+          const src = await shrink(it.src, Math.max(80, Math.round(it.w * 1.5 * factor)));
+          if (src) i.push({ ...base, src });
+        } else i.push({ ...base, h: slimHtml(it.h) });
+      }
+      return { v: 1, h: from.noteH, s, i };
+    }
+    /** The board as a note, its pictures made smaller until it fits NOTE_MAX; null if it never does. */
+    async function boardForNote() {
+      // the board as it is now: what changes on screen while pictures shrink is not in this note
+      const from = { ...snapshot(board), noteH: Math.ceil(Math.min(board.h, Math.max(200, bounds(board, heights()) + 24))) };
+      for (const f of [1, 0.7, 0.5, 0.35, 0.25]) {
+        const b = await noteBoard(f, from);
+        if (JSON.stringify(b).length <= NOTE_MAX) return b;
+        if (!b.i.some((it) => it.k === 'img')) break; // only pictures shrink
+      }
+      return null;
+    }
+    let notingBoard = false;
+    /** The paper on screen, as the key of its board. */
+    const paperKey = () => { const p = o.paper(); return p && p.key ? p.key : null; };
+    async function saveAsNote(fresh) {
+      if (notingBoard || !o.saveNote || !key) return;
+      // The board and the paper it belongs to, as they are when Save is tapped. While
+      // another paper opens, the board on screen can still be the old one: then nothing.
+      const k = key, pk = paperKey();
+      if (!pk || k !== 'board:' + pk) { status('The scratch pad is still opening this paper\'s board. Try again in a moment.'); return; }
+      if (!board.s.length && !board.i.length) { status('The board is empty: there is nothing to save as a note.'); return; }
+      notingBoard = true;
+      status('Saving the board as a note…');
+      try {
+        const data = await boardForNote();
+        if (key !== k || paperKey() !== pk) { status('Another paper opened before the board was saved, so it was not saved as a note.'); return; }
+        if (!data) { status('The board is too big to keep as a note. Take a picture or card off it, or use Save image.'); return; }
+        const link = NOTE_LINK + k;
+        const was = fresh ? null : ls.get(link);
+        const r = o.saveNote(data, was, pk);
+        if (!r || r.error) { status((r && r.error) || 'The board could not be saved as a note.'); return; }
+        ls.set(link, r.id);
+        status(was && r.id === was ? 'The note in the margin is updated.' : 'Saved as a note in the margin, beside where you are reading.');
+      } finally { notingBoard = false; }
+    }
+
     // --- open and close --------------------------------------------------------------
 
     let loading = 0;
@@ -1122,8 +1214,9 @@
       isOpen: () => !panel.hidden,
       board: () => board,
       exportBlob: render,
+      noteBoard: boardForNote,
     };
   }
 
-  return { attach, pathOf, nearStroke, cleanHtml, bounds, W };
+  return { attach, pathOf, nearStroke, cleanHtml, bounds, W, NOTE_MAX };
 });

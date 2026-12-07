@@ -151,6 +151,19 @@ test('plain text found in an encrypted gist is taken in and removed', async () =
   assert.equal(gh.only().files['texglass-notes.json'], undefined, 'plain copy removed');
 });
 
+test('scratch pad boards kept as notes stay on this device while the gist is encrypted too', async () => {
+  const gh = fakeGitHub('t');
+  const g = S.gist('t', { fetch: gh.fetch });
+  await g.sync('arxiv:1', rec('arxiv:1', ['a']));
+  await g.encrypt(await S.deriveLock('pass phrase'));
+  const board = { v: 1, h: 300, s: [{ c: 'red', w: 2.4, d: 'M0 0L10 10' }], i: [] };
+  const mine = S.track(S.empty('arxiv:1'), [note('a'), note('b', { note: '', board })], at('2026-02-03T00:00:00Z'));
+  const out = await g.sync('arxiv:1', mine);
+  assert.ok(out.notes.some((x) => x.board), 'kept here');
+  const back = await g.read();
+  assert.deepEqual(back['arxiv:1'].notes.map((x) => x.id), ['a'], 'not in the encrypted gist');
+});
+
 test('private papers go to the gist only while it is encrypted', async () => {
   const key = S.paperKey({ github: 'me/thesis/main.tex', private: true });
   assert.equal(key, 'private:github:me/thesis/main.tex');

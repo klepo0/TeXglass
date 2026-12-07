@@ -2228,6 +2228,8 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   border: 1px solid var(--rule); border-radius: 5px; color: var(--accent); background: var(--paper); font: inherit; cursor: pointer;
 }
 .tg-note-list-outline:first-of-type { margin-inline-start: 0; }
+/* a scratch pad board in the list opens large (above the row's Go to passage area) */
+.tg-note-list-content .tg-board { z-index: 1; }
 .tg-note-list-outline:hover { background: var(--accent-soft); }
 @media (pointer: coarse) {
   .tg-note-modes button { min-height: 40px; }
@@ -3862,8 +3864,9 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
   flex: 0 0 var(--tg-sp-width, 38%); min-width: 0; display: flex; flex-direction: column; order: 5;
   background: var(--bg); border-left: 1px solid var(--rule); overflow: hidden; font: 13.5px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
 }
-:root[data-theme="dark"] .tg-sp { --sp-ink: #e6e1d6; --sp-blue: #7fa8ff; --sp-red: #ff8a80; --sp-green: #7fd49b; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tg-sp { --sp-ink: #e6e1d6; --sp-blue: #7fa8ff; --sp-red: #ff8a80; --sp-green: #7fd49b; } }
+.tg-board { --sp-ink: #1d1d1f; --sp-blue: #1f5fd1; --sp-red: #c8332b; --sp-green: #23864a; }
+:root[data-theme="dark"] :is(.tg-sp, .tg-board) { --sp-ink: #e6e1d6; --sp-blue: #7fa8ff; --sp-red: #ff8a80; --sp-green: #7fd49b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.tg-sp, .tg-board) { --sp-ink: #e6e1d6; --sp-blue: #7fa8ff; --sp-red: #ff8a80; --sp-green: #7fd49b; } }
 .tg-sp[hidden], .tg-sp-resizer[hidden] { display: none; }
 .tg-sp-resizer { flex: 0 0 6px; order: 4; cursor: col-resize; background: var(--rule); opacity: .5; touch-action: none; }
 .tg-sp-resizer:hover, .tg-sp-resizer:focus-visible { opacity: 1; background: var(--accent); outline: none; }
@@ -3940,5 +3943,15 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
   .tg-sp .tg-sp-icon { width: 30px; }
   .tg-sp-tools { padding-right: 2px; }
 }
+/* a scratch pad board kept as a note (src/margin.js boardHtml): the board scaled to the card, large in a dialog */
+.tg-board { position: relative; width: 100%; overflow: hidden; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); cursor: zoom-in; }
+.tg-board-in { position: absolute; left: 0; top: 0; width: 600px; transform-origin: 0 0; pointer-events: none; }
+.tg-board .tg-sp-bar { cursor: inherit; }
+.tg-mcard .tg-board + .tg-ink-text, .tg-note-list-content .tg-board + .tg-ink-text { margin-top: 0.3em; }
+.tg-board-dialog { width: min(920px, 96vw); max-height: 92vh; overflow: auto; padding: 10px 14px 14px; border: 1px solid var(--rule); border-radius: 10px; background: var(--bg); color: var(--ink); }
+.tg-board-dialog::backdrop { background: rgb(0 0 0 / .45); }
+.tg-board-dialog .tg-board { cursor: default; }
+.tg-board-dialog-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font: 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.tg-board-close { margin-left: auto; min-width: 34px; min-height: 32px; font-size: 18px; line-height: 1; border: 1px solid var(--rule); border-radius: 7px; background: var(--paper); color: var(--ink); cursor: pointer; }
 /* papers from private repositories: no askAI (nothing of them leaves the device but by encrypted sync) */
 [data-private-paper] .tg-hlbar-ask { display: none; }
