@@ -75,7 +75,7 @@
 
   function post(msg) {
     // 'hello' carries nothing; everything else waits until Overleaf has spoken.
-    const origin = parentOrigin || (msg.type === 'hello' || msg.type === 'close' ? '*' : null);
+    const origin = parentOrigin || (msg.type === 'hello' || msg.type === 'close' || msg.type === 'full' ? '*' : null);
     if (origin && window.parent !== window) window.parent.postMessage(Object.assign({ texglass: TAG }, msg), origin);
   }
 
@@ -1055,6 +1055,19 @@
   }
   $('close').addEventListener('click', () => post({ type: 'close' }));
 
+  // Full page: the panel covers Overleaf's editor and PDF (overleaf.js lays it out
+  // and answers with 'layout', which also comes when the panel loads).
+  const fullButton = $('full-page');
+  function showFull(on) {
+    fullButton.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const label = on ? 'Beside the editor' : 'Full page';
+    fullButton.setAttribute('aria-label', label);
+    fullButton.title = on
+      ? "Beside the editor: show Overleaf's editor and PDF again"
+      : "Full page: hide Overleaf's editor and PDF so the preview fills the page (Overleaf's toolbar and file tree stay)";
+  }
+  fullButton.addEventListener('click', () => post({ type: 'full', on: fullButton.getAttribute('aria-pressed') !== 'true' }));
+
   // --- text width --------------------------------------------------------------------
   //
   // Grips on both edges of the text (src/textwidth.js, shared with the viewer and VS Code);
@@ -1101,6 +1114,8 @@
       markCursor();
     } else if (d.type === 'files' && d.zip) {
       gotFiles(d.zip);
+    } else if (d.type === 'layout') {
+      showFull(!!d.full);
     } else if (d.type === 'jump-failed') {
       say(`Could not open ${d.file} in Overleaf's editor`, true);
     } else if (d.type === 'files-error') {

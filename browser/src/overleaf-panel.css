@@ -19,6 +19,9 @@
 .ol-toolbar .icon-button svg { width: 16px; height: 16px; }
 .ol-toolbar .tb-iconic { padding: 3px 7px; }
 .ol-toolbar .tb-iconic .tb-icon { width: 16px; height: 16px; }
+#full-page .icon-shrink,
+#full-page[aria-pressed="true"] .icon-expand { display: none; }
+#full-page[aria-pressed="true"] .icon-shrink { display: inline; }
 
 /* The contents: a column beside the document when the panel is wide, a drawer when it is narrow (styles.css). */
 .toc-pane { flex-basis: var(--side-width, 250px); }
