@@ -824,6 +824,9 @@
   }
 
   function load(text, name, images, gh, arxiv) {
+    // Save a note still waiting for the pen's pause against the old paper,
+    // before changing its key, privacy state, or rendered passages.
+    margin?.finishHandwriting?.();
     clearTimeout(saveTimer);
     stopCompare();
     closeEditor(false);
