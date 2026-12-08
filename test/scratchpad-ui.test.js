@@ -571,3 +571,84 @@ test('another paper opened while a paste or a Save image is pending: the paste i
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('isScribble and scribbledOut: back and forth over writing, not handwriting', () => {
+  // back and forth across x = 0…60, drifting down 2 per pass
+  const zig = (passes, w = 60, drift = 2) => {
+    const p = [];
+    for (let k = 0; k <= passes; k++) for (let j = 0; j < 6; j++) {
+      const t = j / 6, x = k % 2 ? w * (1 - t) : w * t;
+      p.push(100 + x, 100 + (k + t) * drift);
+    }
+    return p;
+  };
+  assert.equal(S.isScribble(zig(6)), true, 'six passes across');
+  assert.equal(S.isScribble(zig(2)), false, 'there and back twice is not a scribble');
+  assert.equal(S.isScribble(zig(6, 6)), false, 'too small to be meant');
+  // vertical scribble
+  assert.equal(S.isScribble(zig(6).map((v, i, a) => (i % 2 ? a[i - 1] : a[i + 1]))), true, 'up and down works too');
+  // "mmmm": many turns, but every turn moves on
+  const m = [];
+  for (let k = 0; k < 12; k++) m.push(100 + k * 5, k % 2 ? 100 : 115);
+  assert.equal(S.isScribble(m), false, 'handwriting that turns but moves on');
+  assert.equal(S.isScribble([0, 0, 50, 0, 100, 0]), false, 'a line');
+
+  const word = { c: 'ink', w: 2.4, p: [110, 103, 130, 106, 150, 104] };
+  const far = { c: 'ink', w: 2.4, p: [400, 400, 420, 410] };
+  const long = { c: 'ink', w: 2.4, p: [150, 104, 300, 104, 400, 104, 500, 104, 600, 104] }; // only touched at one end
+  const sc = { c: 'ink', w: 2.4, p: zig(6) };
+  assert.deepEqual(S.scribbledOut([word, far, long, sc], sc), [word]);
+});
+
+test('scribble to erase: crosses writing out, Undo brings it back, ⋯ turns it off', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    const board = panel.locator('.tg-sp-board');
+    const paths = () => board.locator('.tg-sp-ink path').count();
+    async function line(x, y, dx) {
+      const b = await board.boundingBox();
+      await page.mouse.move(b.x + x, b.y + y);
+      await page.mouse.down();
+      await page.mouse.move(b.x + x + dx, b.y + y + 4, { steps: 6 });
+      await page.mouse.up();
+    }
+    async function scribbleOver(x, y) {
+      const b = await board.boundingBox();
+      await page.mouse.move(b.x + x - 10, b.y + y - 6);
+      await page.mouse.down();
+      for (let k = 1; k <= 7; k++) await page.mouse.move(b.x + x + (k % 2 ? 70 : -10), b.y + y - 6 + k * 2, { steps: 4 });
+      await page.mouse.up();
+    }
+    await line(100, 200, 60);
+    await line(100, 400, 60);
+    assert.equal(await paths(), 2);
+    await scribbleOver(100, 200);
+    assert.equal(await paths(), 1, 'the scribbled-over stroke and the scribble went');
+    assert.match(await panel.locator('.tg-sp-status').textContent(), /Scribbled out/);
+    await panel.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await paths(), 2, 'one Undo brings the stroke back, without the scribble');
+
+    // a scribble over nothing is ink
+    await scribbleOver(300, 600);
+    assert.equal(await paths(), 3, 'a scribble on a blank spot stays');
+
+    // turned off: a scribble is ink
+    await panel.locator('.tg-sp-more summary').click();
+    await panel.getByLabel('Scribble to erase').uncheck();
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:scratch-scribble')), '0');
+    await panel.locator('.tg-sp-more summary').click();
+    await scribbleOver(100, 400);
+    assert.equal(await paths(), 4, 'with Scribble to erase off, the scribble is drawn and nothing is rubbed out');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

@@ -1046,6 +1046,13 @@ Pencil and works with any pen, a finger or a mouse.
   it by itself. Safari does not pass the Apple Pencil's double-tap or squeeze
   on to web pages, so those still do what iPadOS does with them elsewhere and
   do not switch the scratch pad's eraser.
+- **Scribble to erase.** Scribble quickly back and forth over something you
+  wrote, as when crossing it out, and it is rubbed out with no eraser needed:
+  every stroke the scribble goes over (and that lies mostly under it) goes, and
+  so does the scribble. One **Undo** brings it all back. A scribble over a blank
+  spot stays as you drew it, and handwriting that only zigzags as it moves on
+  (like *mmm* or *www*) is not taken for one. It is on to start with; **⋯ →
+  Scribble to erase** turns it off and on, and the choice is kept on this device.
 - **Pages.** **+ Page** at the bottom of the scratch pad adds a blank page after
   the one you are on, and **‹** and **›** go between pages. **Delete page**
   removes the page on screen; if something is written on it, the button asks
@@ -1672,8 +1679,9 @@ view you have on (**Read pinned items**, **What does this use?**).
 **Scratch pad with a pen.** On an iPad, **Scratch pad** in the toolbar opens a
 board beside the paper to write on with an Apple Pencil, over as many pages as
 you need, with pinned results and pictures on it, while your palm rests on the
-screen. Tap the eraser again to get your pen back, or hold it with a finger
-while the Pencil rubs out (see [Scratch
+screen. Scribble back and forth over a mistake to rub it out, tap the eraser
+again to get your pen back, or hold it with a finger while the Pencil rubs out
+(see [Scratch
 pad](#scratch-pad-work-it-out-beside-the-paper)). On a phone it opens from the
 **…** menu as a sheet over the lower part of the screen.
 
