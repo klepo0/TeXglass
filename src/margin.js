@@ -2172,8 +2172,9 @@
     }
 
     pane.addEventListener('pointerdown', (e) => {
+      if (pen) return; // a second contact cannot replace the active stroke
       penBlocks = false;
-      if (e.pointerType !== 'pen' || !study) return;
+      if (e.pointerType !== 'pen' || e.button !== 0 || !study) return;
       if (!penSeen) {
         penSeen = true; // the margin opens, to write in
         layout();
@@ -2196,7 +2197,7 @@
       try { pane.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
       drawLive();
     }, true);
-    pane.addEventListener('pointermove', (e) => {
+    function movePen(e) {
       if (!pen || e.pointerId !== pen.id) return;
       e.preventDefault();
       const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
@@ -2206,16 +2207,24 @@
         if (Math.abs(x - pen.points[n - 2]) + Math.abs(y - pen.points[n - 1]) >= 1.5) pen.points.push(x, y);
       }
       drawLive();
-    });
-    const penUp = (e) => {
-      if (!pen || e.pointerId !== pen.id) return;
+    }
+    pane.addEventListener('pointermove', movePen);
+    function finishPen() {
+      if (!pen) return;
       inkLive.strokes.push(pen.points);
       pen = null;
+      penBlocks = false;
+    }
+    const penUp = (e) => {
+      if (!pen || e.pointerId !== pen.id) return;
+      if (e.type === 'pointerup') movePen(e);
+      finishPen();
       drawLive();
       inkLive.timer = setTimeout(commitInk, INK_PAUSE);
     };
     pane.addEventListener('pointerup', penUp);
     pane.addEventListener('pointercancel', penUp);
+    pane.addEventListener('lostpointercapture', penUp);
     // Pointer events come first: when that pen is writing, its touch must not scroll the page.
     pane.addEventListener('touchstart', (e) => { if (penBlocks) e.preventDefault(); }, { passive: false });
     pane.addEventListener('touchmove', (e) => { if (pen) e.preventDefault(); }, { passive: false });
@@ -2460,6 +2469,10 @@
       has: (id) => !!byId(id),
       // A new paper should not inherit another paper's search or margin view.
       resetNoteView: () => showNoteMode('passage'),
+      finishHandwriting() {
+        finishPen();
+        commitInk();
+      },
       pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts,
       /** Take a highlight away altogether (Undo of a pin that made it). */
       removeText: (id) => { if (byId(id)) remove(id); },
