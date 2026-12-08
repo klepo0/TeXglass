@@ -890,8 +890,12 @@
 
   // Where the open document came from on GitHub: { links: { view, edit, dev }, path }.
   const ghLink = $('gh-link');
+  const githubRefresh = $('github-refresh');
   function setGitHub(gh) {
     ghLink.hidden = !gh;
+    // Commit permalinks deliberately stay pinned. Never guess a branch for one.
+    const ref = window.TeXglassGitHub?.parseUrl(gh?.links?.view)?.rest[0];
+    if (githubRefresh) githubRefresh.hidden = !ref || /^[a-f0-9]{40}$/i.test(ref);
     if (gh) {
       ghLink.href = gh.links.edit;
       ghLink.title = `Open ${gh.path} on GitHub to edit and commit it. Or press "." there to edit it in github.dev.`;
@@ -5694,6 +5698,69 @@
     } finally {
       ghBusy = false;
       arxivGo.disabled = false;
+    }
+  }
+
+  githubRefresh?.addEventListener('click', refreshGitHubFile);
+
+  async function refreshGitHubFile() {
+    const current = opened;
+    const gh = current.gh;
+    if (!gh?.links?.view || githubRefresh.hidden || githubRefresh.disabled) return;
+    moreBtn.focus({ preventScroll: true });
+    clearTimeout(statusTimer);
+    statusTimer = null;
+    if (dirty) {
+      showStatus('Save your TeX edits before refreshing from GitHub.', true);
+      return;
+    }
+    const before = doc;
+    githubRefresh.disabled = true;
+    showStatus('Refreshing from GitHub…');
+    try {
+      let file;
+      if (gh.private) {
+        if (githubRestoring) await githubRestoring;
+        githubPastDeadline();
+        const session = githubSession;
+        if (opened !== current) return;
+        if (!session) throw new Error('Reconnect in Open → Browse my GitHub repositories, then retry.');
+        let result;
+        try {
+          result = await session.openLink(gh.links.view);
+        } catch (e) {
+          if (e.status === 401 && githubSession === session) dropGitHubSession();
+          if (e.auth) throw new Error(e.message + ' Go to Open → Browse my GitHub repositories.');
+          throw e;
+        }
+        if (!result || githubSession !== session) throw new Error('Connect a token with read access to this repository.');
+        file = result.file;
+      } else {
+        file = await TeXglassGitHub.importFile(gh.links.view, { fresh: true });
+      }
+      if (opened !== current) return;
+      if (dirty || before !== doc) {
+        showStatus('Refresh canceled to keep your TeX edits.', true);
+        return;
+      }
+      const path = `${file.owner}/${file.repo}/${file.opened || file.path}`;
+      if (path !== gh.path || file.links.view !== gh.links.view) throw new Error('GitHub did not return the same file and branch.');
+      const top = previewPane.scrollTop;
+      const title = fileName.title;
+      // Keep the same paper key and privacy settings. Offline copies are not
+      // overwritten; the reader can choose when to replace a saved snapshot.
+      fileHandle = null;
+      const shown = load(file.source, fileName.textContent, file.images, gh);
+      const refreshed = opened;
+      fileName.title = title;
+      await shown;
+      if (opened !== refreshed) return;
+      previewPane.scrollTop = top;
+      if (!preview.querySelector('.render-error')) flashStatus('Refreshed from GitHub');
+    } catch (e) {
+      if (opened === current) showStatus('Could not refresh from GitHub. ' + e.message, true);
+    } finally {
+      githubRefresh.disabled = false;
     }
   }
 
