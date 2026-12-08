@@ -643,3 +643,42 @@ test('the mobile toolbar is opaque and clears the system safe area on phone and 
     await browser.close();
   }
 });
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`tablet (${engine}): pending handwriting stays with its paper on a quick document switch`, { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+    let browser;
+    try { browser = await playwright[engine].launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+    try {
+      const { page, errors } = await open(browser, playwright.devices['iPad Mini']);
+      await page.evaluate(() => {
+        const pane = document.querySelector('#preview-pane');
+        const margin = document.querySelector('.tg-margin').getBoundingClientRect();
+        const authorNote = document.querySelector('.tg-mcard').getBoundingClientRect();
+        const x = margin.left + 20, y = authorNote.bottom + 60;
+        const fire = (type, id, dx, dy) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: id, pointerType: 'pen', button: type === 'pointermove' ? -1 : 0,
+          buttons: type === 'pointerdown' || type === 'pointermove' ? 1 : 0, clientX: x + dx, clientY: y + dy,
+        }));
+        fire('pointerdown', 201, 0, 0);
+        fire('pointerdown', 202, 20, 30); // a second contact cannot steal the first
+        fire('pointermove', 201, 10, 10);
+        fire('lostpointercapture', 201, 0, 0);
+        // Leave the first group before its timer can fire. Confirm the group has
+        // already been handed off from the active pointer to the saved-note queue.
+        const d = pane.querySelector('.tg-ink-live path')?.getAttribute('d');
+        if (!/l10 10$/.test(d)) throw new Error('Original stroke was not retained: ' + d);
+      });
+      await page.setInputFiles('#file-input', { name: 'different.tex', mimeType: 'text/x-tex',
+        buffer: Buffer.from(DOC.replace('Introduction', 'A different paper')) });
+      await page.waitForFunction(() => document.querySelector('#preview').textContent.includes('A different paper'));
+      assert.equal(await page.locator('.tg-ink-live, .tg-mcard-user .tg-ink').count(), 0, 'nothing leaked into the new paper');
+      const saved = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('texglass:notes:'))
+        .flatMap((k) => JSON.parse(localStorage.getItem(k)).notes).filter((a) => a.ink));
+      assert.equal(saved.length, 1, 'saved immediately when switching away from the old paper');
+      assert.match(saved[0].ink.d, /l10 10$/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}

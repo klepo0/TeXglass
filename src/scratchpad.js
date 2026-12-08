@@ -79,15 +79,35 @@
     return d + 'L' + p[p.length - 2] + ' ' + p[p.length - 1];
   }
 
-  /** Whether the point (x, y) is within r of the stroke's line. */
-  function nearStroke(s, x, y, r) {
-    const p = s.p, reach = r + (s.w || PEN_W) / 2;
-    if (p.length === 2) return Math.hypot(p[0] - x, p[1] - y) <= reach;
+  function distanceSq(x, y, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+    const t = len ? clamp(((x - ax) * dx + (y - ay) * dy) / len, 0, 1) : 0;
+    return (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2;
+  }
+
+  /** Whether the eraser's sweep from (px, py) to (x, y) comes within r of the stroke. */
+  function nearStroke(s, x, y, r, px = x, py = y) {
+    const p = s.p, reach = r + (s.w || PEN_W) / 2, reachSq = reach ** 2;
+    if (p.length === 2) return distanceSq(p[0], p[1], px, py, x, y) <= reachSq;
+    const left = Math.min(px, x) - reach, right = Math.max(px, x) + reach;
+    const top = Math.min(py, y) - reach, bottom = Math.max(py, y) + reach;
     for (let i = 0; i + 3 < p.length; i += 2) {
       const ax = p[i], ay = p[i + 1], bx = p[i + 2], by = p[i + 3];
-      const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
-      const t = len ? clamp(((x - ax) * dx + (y - ay) * dy) / len, 0, 1) : 0;
-      if (Math.hypot(ax + t * dx - x, ay + t * dy - y) <= reach) return true;
+      if ((ax < left && bx < left) || (ax > right && bx > right) ||
+          (ay < top && by < top) || (ay > bottom && by > bottom)) continue;
+      if (distanceSq(x, y, ax, ay, bx, by) <= reachSq) return true;
+      if (x === px && y === py) continue;
+      if (distanceSq(px, py, ax, ay, bx, by) <= reachSq ||
+          distanceSq(ax, ay, px, py, x, y) <= reachSq ||
+          distanceSq(bx, by, px, py, x, y) <= reachSq) return true;
+      // If the nearest points are both interior, the segments either cross
+      // or are parallel (the endpoint checks have already covered that case).
+      const dx = x - px, dy = y - py, ux = bx - ax, uy = by - ay;
+      const det = dx * uy - dy * ux;
+      if (!det) continue;
+      const t = ((ax - px) * uy - (ay - py) * ux) / det;
+      const u = ((ax - px) * dy - (ay - py) * dx) / det;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true;
     }
     return false;
   }
@@ -138,31 +158,46 @@
     return false;
   }
 
+  /** How much of the segment (ax, ay)–(bx, by) lies inside the box: its length there (Liang–Barsky clipping). */
+  function lengthInBox(ax, ay, bx, by, box) {
+    const dx = bx - ax, dy = by - ay;
+    let t0 = 0, t1 = 1;
+    for (const [p, q] of [[-dx, ax - box.x0], [dx, box.x1 - ax], [-dy, ay - box.y0], [dy, box.y1 - ay]]) {
+      if (!p) { if (q < 0) return 0; continue; }
+      const t = q / p;
+      if (p < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+      if (t0 > t1) return 0;
+    }
+    return (t1 - t0) * Math.hypot(dx, dy);
+  }
+
   /**
-   * The strokes a scribble crosses out: those it goes over, with at least
-   * 40% of their points inside the scribble's box (so a long line that a
-   * scribble only touches at one end stays).
+   * The strokes a scribble crosses out: those it goes over (its whole line,
+   * not only its sampled points), with at least 40% of their length inside
+   * the scribble's box, so a long line that a scribble only touches at one
+   * end stays, however finely the pen sampled it. A dot counts when it is in
+   * the box.
    */
   function scribbledOut(strokes, sc) {
-    const p = sc.p;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const p = sc.p, pad = 4, r = (sc.w || PEN_W) / 2;
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     for (let i = 0; i < p.length; i += 2) {
-      x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]);
-      y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]);
+      box.x0 = Math.min(box.x0, p[i] - pad); box.x1 = Math.max(box.x1, p[i] + pad);
+      box.y0 = Math.min(box.y0, p[i + 1] - pad); box.y1 = Math.max(box.y1, p[i + 1] + pad);
     }
-    const pad = 4, r = (sc.w || PEN_W) / 2;
+    const inBox = (x, y) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
     return strokes.filter((s) => {
       if (s === sc) return false;
       const q = s.p;
-      let inside = 0;
-      for (let i = 0; i < q.length; i += 2) if (q[i] >= x0 - pad && q[i] <= x1 + pad && q[i + 1] >= y0 - pad && q[i + 1] <= y1 + pad) inside++;
-      if (inside < (q.length / 2) * 0.4) return false;
-      for (let i = 0; i < p.length; i += 2) if (nearStroke(s, p[i], p[i + 1], r)) return true;
-      // the scribble's segments can pass between its sampled points
-      for (let i = 0; i + 3 < p.length; i += 2) {
-        const mx = (p[i] + p[i + 2]) / 2, my = (p[i + 1] + p[i + 3]) / 2;
-        if (nearStroke(s, mx, my, r)) return true;
+      let total = 0, inside = 0;
+      for (let i = 0; i + 3 < q.length; i += 2) {
+        total += Math.hypot(q[i + 2] - q[i], q[i + 3] - q[i + 1]);
+        inside += lengthInBox(q[i], q[i + 1], q[i + 2], q[i + 3], box);
       }
+      if (total > 0 ? inside < total * 0.4 : !inBox(q[0], q[1])) return false;
+      if (p.length === 2) return nearStroke(s, p[0], p[1], r);
+      // every segment of the scribble, swept as a whole
+      for (let i = 0; i + 3 < p.length; i += 2) if (nearStroke(s, p[i + 2], p[i + 3], r, p[i], p[i + 1])) return true;
       return false;
     });
   }
@@ -815,8 +850,7 @@
     let act = null; // what the pointer is doing now
     const touches = new Map();
     boardEl.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'pen' && !penSeen) { penSeen = true; ls.set(KEYS.pen, '1'); panel.classList.add('tg-sp-pen'); }
-      const item = e.target.closest('.tg-sp-item');
+      let item = e.target.closest('.tg-sp-item');
       if (e.target.closest('.tg-sp-x')) return;
       if (e.button > 0 && e.button !== 5) return;
       if (exporting) { e.preventDefault(); return; } // the board holds still while it is drawn as a picture
@@ -824,6 +858,22 @@
       // While the pen (or the mouse) writes, rubs out or moves a card, other
       // contacts are a resting hand: ignored until it lifts.
       if (act && !act.scroll && act.type !== 'touch') return;
+      if (e.pointerType === 'pen') {
+        if (!penSeen) { penSeen = true; ls.set(KEYS.pen, '1'); panel.classList.add('tg-sp-pen'); }
+        // A palm can land before the tip. Undo its unfinished drawing,
+        // erasing or card drag rather than folding it into the pen's edit.
+        if (act && act.type === 'touch' && editStart) {
+          board = normalize(editStart);
+          editStart = null;
+          draw();
+          const id = item?.dataset.id;
+          if (id) item = Array.from(itemsEl.children).find((el) => el.dataset.id === id);
+        }
+        act = null;
+        touches.clear();
+      } else if (act?.type === 'touch' && e.pointerType !== 'touch') {
+        return;
+      }
       if (e.pointerType === 'touch') touches.set(e.pointerId, e.clientY);
       // two fingers: scroll the board, whatever the first one started
       if (e.pointerType === 'touch' && touches.size > 1) {
@@ -854,7 +904,7 @@
       remember();
       if (own || holdErase) {
         // byHold: rubbing out only while the finger holds the eraser button
-        act = { id: e.pointerId, type: e.pointerType, erase: true, byHold: !own };
+        act = { id: e.pointerId, type: e.pointerType, erase: true, byHold: !own, last: at };
         eraseAt(at);
         return;
       }
@@ -865,13 +915,13 @@
       act = { id: e.pointerId, type: e.pointerType, stroke: s, el };
     });
     const avgY = () => { let t = 0; for (const y of touches.values()) t += y; return t / touches.size; };
-    function eraseAt(at) {
+    function eraseAt(at, from = at) {
       const before = board.s.length;
       const here = page().id, list = pages();
-      board.s = board.s.filter((s) => pageOf(board, s, list) !== here || !nearStroke(s, at.x, at.y, ERASE_R));
+      board.s = board.s.filter((s) => pageOf(board, s, list) !== here || !nearStroke(s, at.x, at.y, ERASE_R, from.x, from.y));
       if (board.s.length !== before) drawInk();
     }
-    boardEl.addEventListener('pointermove', (e) => {
+    function movePointer(e) {
       if (e.pointerType === 'touch' && touches.has(e.pointerId)) touches.set(e.pointerId, e.clientY);
       if (!act) return;
       if (act.scroll) {
@@ -898,20 +948,27 @@
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       for (const ev of evs.length ? evs : [e]) {
         const at = point(ev);
-        if (act.erase) { eraseAt(at); continue; }
+        if (act.erase) { eraseAt(at, act.last); act.last = at; continue; }
         if (!act.stroke) break; // a hold-to-erase that ended: nothing more until the pen lifts
         const p = act.stroke.p;
         if (Math.hypot(p[p.length - 2] - at.x, p[p.length - 1] - at.y) < 0.8) continue;
         p.push(at.x, at.y);
       }
       if (act.stroke) act.el.setAttribute('d', pathOf(act.stroke.p));
-    });
+    }
+    boardEl.addEventListener('pointermove', movePointer);
     function endPointer(e) {
-      touches.delete(e.pointerId);
+      const wasTouch = touches.delete(e.pointerId);
       if (!act) return;
       const was = act;
       if (!was.scroll && e.pointerId !== was.id) return; // the hand lifted; the pen carries on
-      if (was.scroll) { if (!touches.size) act = null; else act = { scroll: true, y: avgY(), top: scroller.scrollTop }; return; }
+      if (was.scroll) {
+        if (wasTouch) act = touches.size ? { scroll: true, y: avgY(), top: scroller.scrollTop } : null;
+        return;
+      }
+      // On quick flicks the lift can be the only sample after pointerdown.
+      // Cancellation/capture loss do not carry a usable final position.
+      if (e.type === 'pointerup' && (was.stroke || was.erase)) movePointer(e);
       act = null;
       if (was.endsHold) { holdErase = false; showErasing(); }
       if (was.item) {
@@ -935,6 +992,7 @@
     }
     boardEl.addEventListener('pointerup', endPointer);
     boardEl.addEventListener('pointercancel', endPointer);
+    boardEl.addEventListener('lostpointercapture', endPointer);
     // Touches on the board are handled above, as pointers: the browser makes no
     // mouse events or clicks of its own out of them (on some it then drops the
     // next tap's click elsewhere).
@@ -1562,6 +1620,16 @@
     }
     function close() {
       if (panel.hidden) return;
+      if (editStart) {
+        act?.el?.classList.remove('tg-sp-moving');
+        changed();
+      }
+      act = null;
+      touches.clear();
+      holdId = null;
+      clearTimeout(holdTimer);
+      holdErase = false;
+      showErasing();
       drain();
       panel.hidden = true;
       grip.hidden = true;

@@ -8,8 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const S = require('../src/scratchpad.js');
 
-let chromium = null, devices = {};
-try { ({ chromium, devices } = require('playwright')); } catch (e) { /* not installed */ }
+let chromium = null, webkit = null, devices = {};
+try { ({ chromium, webkit, devices } = require('playwright')); } catch (e) { /* not installed */ }
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -24,6 +24,9 @@ test('pathOf, nearStroke, bounds and cleanHtml', () => {
   const s = { c: 'ink', w: 2, p: [0, 0, 100, 0] };
   assert.equal(S.nearStroke(s, 50, 5, 5), true);
   assert.equal(S.nearStroke(s, 50, 20, 5), false);
+  assert.equal(S.nearStroke(s, 50, 20, 5, 50, -20), true, 'fast sweep crosses the stroke');
+  assert.equal(S.nearStroke(s, 90, 20, 5, 10, 20), false, 'parallel swipe does not erase distant ink');
+  assert.equal(S.nearStroke({ p: [50, 5] }, 90, 0, 5, 10, 0), true, 'fast sweep can erase a dot');
   assert.equal(S.nearStroke({ p: [10, 10] }, 12, 12, 5), true);
   assert.equal(S.bounds({ s: [s, { p: [0, 0, 5, 300] }], i: [{ id: 'a', y: 100 }] }, new Map([['a', 50]])), 300);
   assert.equal(S.bounds({ s: [], i: [{ id: 'a', y: 400 }] }, new Map([['a', 50]])), 450);
@@ -598,6 +601,22 @@ test('isScribble and scribbledOut: back and forth over writing, not handwriting'
   const long = { c: 'ink', w: 2.4, p: [150, 104, 300, 104, 400, 104, 500, 104, 600, 104] }; // only touched at one end
   const sc = { c: 'ink', w: 2.4, p: zig(6) };
   assert.deepEqual(S.scribbledOut([word, far, long, sc], sc), [word]);
+
+  // a long line grazed at one end stays, however finely it was sampled
+  const fast = { c: 'ink', w: 2.4, p: [] };
+  for (let k = 0; k <= 6; k++) fast.p.push(k % 2 ? 120 : 0, k * 3); // fast: only the turning points sampled
+  assert.equal(S.isScribble(fast.p), true);
+  const line = (n) => { const q = []; for (let k = 0; k <= n; k++) q.push(120 + (380 * k) / n, 15); return { c: 'ink', w: 2.4, p: q }; };
+  for (const n of [1, 4, 19, 380]) assert.deepEqual(S.scribbledOut([line(n)], fast), [], 'grazed line kept, sampled with ' + (n + 1) + ' points');
+  // the same short stroke, however it is sampled, is crossed out
+  for (const n of [1, 3, 10]) {
+    const q = []; for (let k = 0; k <= n; k++) q.push(30, 2 + (10 * k) / n);
+    const s = { c: 'ink', w: 2.4, p: q };
+    assert.deepEqual(S.scribbledOut([s], fast), [s], 'a stroke crossed between the scribble\'s samples (away from its ends and middle), ' + (n + 1) + ' points');
+  }
+  const dot = { c: 'ink', w: 2.4, p: [30, 9] };
+  assert.deepEqual(S.scribbledOut([dot], fast), [dot], 'a dot under the scribble');
+  assert.deepEqual(S.scribbledOut([{ c: 'ink', w: 2.4, p: [300, 9] }], fast), [], 'a dot outside it');
 });
 
 test('scribble to erase: crosses writing out, Undo brings it back, ⋯ turns it off', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
@@ -652,3 +671,58 @@ test('scribble to erase: crosses writing out, Undo brings it back, ⋯ turns it 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  test(`scratch pad (${engine}): a pen takes over from a resting hand and recovers from lost capture`, { skip: !browserType && 'Playwright is not installed' }, async (t) => {
+    let browser;
+    try { browser = await browserType.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+    try {
+      const page = await browser.newPage({ ...devices['iPad Pro 11 landscape'] });
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await serve(page);
+      await openDoc(page);
+      await page.tap('#scratch');
+      const paths = await page.locator('.tg-sp-board').evaluate((el) => {
+        el.setPointerCapture = () => {}; // multiple synthetic contacts, including capture loss
+        const box = el.getBoundingClientRect();
+        const fire = (type, id, pointerType, x, y) => el.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: id, pointerType, isPrimary: true,
+          button: type === 'pointermove' ? -1 : 0, buttons: /up|lost/.test(type) ? 0 : 1,
+          clientX: box.left + x, clientY: box.top + y,
+        }));
+        const strokePaths = () => [...el.querySelectorAll('.tg-sp-ink path')].map((p) => p.getAttribute('d'));
+        fire('pointerdown', 101, 'touch', 20, 250); // a finger can still ink before a pen is seen
+        fire('pointermove', 101, 'touch', 40, 260);
+        const before = strokePaths();
+        fire('pointerdown', 102, 'pen', 60, 160);
+        fire('pointermove', 101, 'touch', 20, 310);
+        fire('pointerup', 101, 'touch', 20, 310);
+        fire('pointerup', 102, 'pen', 110, 175); // no pen move: lift must supply the endpoint
+        const after = strokePaths();
+        fire('pointerdown', 103, 'pen', 60, 200);
+        fire('pointermove', 103, 'pen', 85, 215);
+        fire('lostpointercapture', 103, 'pen', 0, 0);
+        fire('pointerdown', 104, 'pen', 100, 250);
+        fire('pointerup', 104, 'pen', 110, 260);
+        const final = strokePaths();
+        el.closest('.tg-sp').querySelector('.tg-sp-eraser').click();
+        fire('pointerdown', 105, 'pen', 30, 168);
+        fire('pointerup', 105, 'pen', 145, 168);
+        return { before, after, final, erased: strokePaths() };
+      });
+      assert.equal(paths.before.length, 1, 'finger ink still works before using a pen');
+      assert.equal(paths.after.length, 1, 'unfinished palm mark is replaced by the pen stroke');
+      assert.match(paths.after[0], /^M[\d.]+ [\d.]+L[\d.]+ [\d.]+$/, 'includes the pen lift coordinate');
+      assert.notEqual(paths.after[0], paths.before[0]);
+      assert.equal(paths.final.length, 3, 'capture loss finishes the stroke and permits the next one');
+      assert.doesNotMatch(paths.final[1], /[QL]-/, 'capture loss does not append a stray coordinate');
+      assert.deepEqual(paths.erased, paths.final.slice(1), 'a quick sweep erases only the stroke it crossed');
+      await page.getByRole('button', { name: 'Undo' }).click();
+      assert.deepEqual(await page.locator('.tg-sp-ink path').evaluateAll((els) => els.map((el) => el.getAttribute('d')).sort()), paths.final.slice().sort());
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
