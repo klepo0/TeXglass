@@ -1818,7 +1818,10 @@
   const moreMenu = $('more-menu');
   const exportToggle = $('more-export-toggle');
   const exportOptions = $('more-export-options');
-  const menuItems = (group = moreMenu) => [...group.querySelectorAll('[role^="menuitem"]')].filter((b) => !b.hidden && !b.disabled && b.getClientRects().length);
+  // The compact toolbar keeps native buttons (including pressed states).
+  // They still participate in the More menu's arrow-key navigation.
+  const menuItems = (group = moreMenu) => [...group.querySelectorAll('[role^="menuitem"], #more-compact button, #more-compact a[href]')]
+    .filter((b) => !b.hidden && !b.disabled && b.getClientRects().length);
   function sizeMoreMenu() {
     if (moreMenu.hidden) return;
     const viewport = window.visualViewport;
@@ -1857,7 +1860,9 @@
   window.addEventListener('resize', sizeMoreMenu);
   window.visualViewport?.addEventListener('resize', sizeMoreMenu);
   window.visualViewport?.addEventListener('scroll', sizeMoreMenu);
-  moreBtn.addEventListener('click', () => setMenu(moreMenu.hidden, false));
+  // Native keyboard/AT activation enters the menu. The touch helper calls
+  // .click() too, but that synthetic event should not move keyboard focus.
+  moreBtn.addEventListener('click', (e) => setMenu(moreMenu.hidden, e.isTrusted && e.detail === 0));
   window.TeXglassTouch?.tap?.(moreBtn);
   moreBtn.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setMenu(true, true); }
@@ -3236,6 +3241,7 @@
   // --- the bookmark button and its little card (tags, remove)
   const bookmarkPop = $('bookmark-pop');
   let bookmarkPopKey = '';
+  const bookmarkOpener = () => narrow.matches ? moreBtn : $('bookmark');
   function hideBookmarkPop() {
     if (!bookmarkPop || bookmarkPop.hidden) return;
     bookmarkPop.hidden = true;
@@ -3247,22 +3253,30 @@
   }
   function placeBookmarkPop() {
     // under the bookmark; on a phone, where it sits in the … menu, under the … button
-    const b = $('bookmark');
-    let r = b && b.offsetParent && !b.closest('.more-menu') ? b.getBoundingClientRect() : null;
-    if (!r || !r.width) r = ($('more') || document.querySelector('.toolbar')).getBoundingClientRect();
-    const w = bookmarkPop.offsetWidth;
-    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
-    bookmarkPop.style.left = left + 'px';
-    bookmarkPop.style.top = Math.round(r.bottom + 6) + 'px';
+    if (bookmarkPop.hidden) return;
+    const r = bookmarkOpener().getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const x = viewport?.offsetLeft || 0;
+    const y = viewport?.offsetTop || 0;
+    const width = viewport?.width ?? window.innerWidth;
+    const height = viewport?.height ?? window.innerHeight;
+    bookmarkPop.style.maxWidth = Math.max(0, width - 16) + 'px';
+    bookmarkPop.style.maxHeight = Math.max(0, height - 16) + 'px';
+    const w = bookmarkPop.offsetWidth, h = bookmarkPop.offsetHeight;
+    const left = Math.max(x + 8, Math.min(x + width - w - 8, r.right - w));
+    const top = Math.max(y + 8, Math.min(y + height - h - 8, r.bottom + 6));
+    bookmarkPop.style.left = Math.round(left) + 'px';
+    bookmarkPop.style.top = Math.round(top) + 'px';
   }
   function showBookmarkPop(focusTags) {
     if (!bookmarkPop || !paper) return;
     bookmarkPopKey = paper.key;
     bookmarkPop.hidden = false;
     $('bookmark-pop-title').innerHTML = mathText(paperTitle() || 'Bookmarked');
-    renderTagEditor($('bookmark-tags'), paper.key, null, focusTags);
+    const tags = renderTagEditor($('bookmark-tags'), paper.key, placeBookmarkPop, false);
     updatePopOffline();
     placeBookmarkPop();
+    (focusTags ? tags : $('bookmark-done'))?.focus({ preventScroll: true });
     setTimeout(() => {
       if (bookmarkPop.hidden) return;
       placeBookmarkPop(); // the … menu has closed by now
@@ -3681,6 +3695,7 @@
       if (!paper) return;
       removeBookmark(paper.key);
       hideBookmarkPop();
+      bookmarkOpener().focus({ preventScroll: true });
       flashStatus('Bookmark removed');
     });
     $('bookmark-offline').addEventListener('click', async () => { await saveForOffline(); updatePopOffline(); });
@@ -3688,11 +3703,18 @@
       const input = bookmarkPop.querySelector('.tag-input');
       if (input && input.value.trim()) input.blur();
       hideBookmarkPop();
+      bookmarkOpener().focus({ preventScroll: true });
     });
     bookmarkPop.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideBookmarkPop(); $('bookmark').focus(); }
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      hideBookmarkPop();
+      bookmarkOpener().focus({ preventScroll: true });
     });
-    window.addEventListener('resize', () => { if (!bookmarkPop.hidden) placeBookmarkPop(); });
+    window.addEventListener('resize', placeBookmarkPop);
+    window.visualViewport?.addEventListener('resize', placeBookmarkPop);
+    window.visualViewport?.addEventListener('scroll', placeBookmarkPop);
     $('library-open').addEventListener('click', () => { setMenu(false); showLibrary(); });
     $('arxiv-library').hidden = false;
     $('arxiv-library').addEventListener('click', showLibrary);

@@ -711,6 +711,8 @@ button.tag-chip { cursor: pointer; }
 .library-tags > .tag-editor { flex: 1; }
 .library-tags .link-button { font-size: 12.5px; }
 .bookmark-pop { position: fixed; z-index: 60; width: min(320px, calc(100vw - 16px)); box-sizing: border-box; padding: 12px 14px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); font-size: 14px; }
+.bookmark-pop { overflow: auto; overscroll-behavior: contain; }
+@media (pointer: coarse) { .bookmark-pop .tag-input { font-size: 16px; } }
 .bookmark-pop[hidden] { display: none; }
 .bookmark-pop-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .bookmark-pop-head .link-button { font-size: 13px; }

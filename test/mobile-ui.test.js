@@ -643,3 +643,77 @@ test('the mobile toolbar is opaque and clears the system safe area on phone and 
     await browser.close();
   }
 });
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`phone (${engine}): More reaches zoom and bookmarks by keyboard, and the card returns focus`, { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+    let browser;
+    try { browser = await playwright[engine].launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+    try {
+      const { page, errors } = await open(browser, playwright.devices['iPhone 13']);
+      const active = () => page.evaluate(() => document.activeElement.id);
+      const reach = async (id) => {
+        for (let n = 0; n < 45 && await active() !== id; n++) await page.keyboard.press('ArrowDown');
+        assert.equal(await active(), id, '#' + id + ' is reachable by arrow keys');
+      };
+      await page.locator('#more').focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('#more-menu').evaluate(el => el.contains(document.activeElement)), true);
+      await reach('zoom-in');
+      const zoomBefore = await page.locator('#zoom-level').textContent();
+      await page.keyboard.press('Enter');
+      assert.notEqual(await page.locator('#zoom-level').textContent(), zoomBefore);
+      assert.equal(await page.locator('#more').getAttribute('aria-expanded'), 'true', 'zoom keeps the menu open');
+      await reach('bookmark');
+      await page.keyboard.press('Enter');
+      const input = page.locator('#bookmark-pop .tag-input');
+      assert.equal(await input.evaluate(el => el === document.activeElement), true);
+      await input.fill('Reading list');
+      await page.keyboard.press('Enter');
+      await page.locator('#bookmark-done').click();
+      assert.equal(await active(), 'more');
+      await page.keyboard.press('ArrowDown');
+      await reach('bookmark');
+      await page.keyboard.press('Enter');
+      assert.equal(await active(), 'bookmark-done', 'an existing bookmark opens without focusing the tag field');
+      await page.keyboard.press('Escape');
+      assert.equal(await active(), 'more');
+      assert.equal(await page.locator('#bookmark-pop').isHidden(), true);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+test('landscape phone: the bookmark card scrolls above a reduced visual viewport', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { page, errors } = await open(browser, { viewport: { width: 667, height: 375 }, isMobile: true, hasTouch: true });
+    await page.tap('#more');
+    await page.tap('#bookmark');
+    const card = page.locator('#bookmark-pop');
+    const tags = card.locator('.tag-input');
+    // Model the area visible above a landscape phone's software keyboard.
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport, 'height', { value: 145 });
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    });
+    for (let i = 1; i <= 3; i++) {
+      await tags.fill('Long tag ' + i + ' stays on its own line');
+      await tags.press('Enter');
+    }
+    const box = await card.evaluate((el) => ({
+      top: el.getBoundingClientRect().top,
+      bottom: el.getBoundingClientRect().bottom,
+      canScroll: el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto',
+    }));
+    assert.ok(box.top >= 7 && box.bottom <= 138 && box.canScroll, JSON.stringify(box));
+    await card.getByRole('button', { name: 'Done' }).tap();
+    assert.equal(await card.isHidden(), true);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'more');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
