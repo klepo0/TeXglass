@@ -220,6 +220,103 @@ const a85 = (buf) => {
   return out + '~>';
 };
 
+// Pack known LZW code words with their explicit bit widths. The first few
+// output bytes can be read from the SVG's uncompressed embedded PNG.
+const lzwWords = (words) => {
+  const bits = words.map(([word, width]) => word.toString(2).padStart(width, '0')).join('');
+  return Buffer.from(bits.padEnd(Math.ceil(bits.length / 8) * 8, '0').match(/.{8}/g).map((b) => parseInt(b, 2)));
+};
+
+const pngRow = (svg) => {
+  const png = Buffer.from(/href="data:image\/png;base64,([^"]+)"/.exec(svg)[1], 'base64');
+  const compressed = [];
+  for (let i = 8; i < png.length;) {
+    const n = png.readUInt32BE(i);
+    if (png.toString('ascii', i + 4, i + 8) === 'IDAT') compressed.push(png.subarray(i + 8, i + 8 + n));
+    i += n + 12;
+  }
+  return zlib.inflateSync(Buffer.concat(compressed)).subarray(1); // first row, after filter byte
+};
+
+test('indexed EPS reads the RGB palette and LZW image from one ASCII85 stream', () => {
+  // CLEAR, pixel 0, the next dictionary entry (00), pixel 1, and EOD.
+  const stream = lzwWords([256, 0, 258, 1, 257].map((c) => [c, 9]));
+  const data = a85(Buffer.concat([Buffer.from([255, 0, 0, 0, 255, 0]), stream]));
+  const eps = (bytes) => `%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 4 1
+{/T currentfile/ASCII85Decode filter def[/Indexed/DeviceRGB 1 T 6 string readstring pop]setcolorspace
+/F T/LZWDecode filter def
+<</ImageType 1/Width 4/Height 1/BitsPerComponent 8/ImageMatrix[1 0 0 -1 0 1]/Decode[0 255]/DataSource F>> image}
+exec
+${bytes}
+`;
+  const r = Eps.toSvg(eps(data));
+  assert.equal(r.partial, false);
+  assert.deepEqual(pngRow(r.svg), Buffer.from([255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255]));
+  const short = a85(Buffer.concat([Buffer.alloc(6), lzwWords([[256, 9], [0, 9], [257, 9]])]));
+  assert.equal(Eps.toSvg(eps(short)), null);
+});
+
+test('unsupported LZW colour masks do not yield a misleading standalone image', () => {
+  const src = `%!PS
+%%BoundingBox: 0 0 8 1
+{/f currentfile /ASCII85Decode filter /LZWDecode filter def
+  8 1 false [1 0 0 -1 0 1] f imagemask
+  0 1 0 setrgbcolor
+  8 1 false [1 0 0 -1 0 1] f imagemask}
+exec
+${a85(lzwWords([256, 0, 127, 257].map((c) => [c, 9])))}
+`;
+  assert.equal(Eps.toSvg(src), null);
+});
+
+test('LZW changes width at the declared EarlyChange and resets on CLEAR', () => {
+  for (const early of [0, 1]) {
+    // 254 literals make the default EarlyChange=1 decoder read 10 bits next;
+    // EarlyChange=0 uses 9 bits for one more literal. CLEAR returns to 9 bits.
+    const words = [[256, 9], ...Array.from({ length: 255 - early }, () => [96, 9]),
+      [255, 10], [256, 10], [127, 9], [257, 9]];
+    const width = (255 - early) + 2;
+    const r = Eps.toSvg(`%!PS
+%%BoundingBox: 0 0 ${width} 1
+${width} 1 8 [1 0 0 -1 0 1] currentfile /ASCII85Decode filter << /EarlyChange ${early} >> /LZWDecode filter image
+${a85(lzwWords(words))}
+`);
+    assert.equal(r.partial, false);
+    const pixels = pngRow(r.svg);
+    assert.equal(pixels.length, width * 4);
+    assert.deepEqual([...pixels.subarray(-12)], [96, 96, 96, 255, 255, 255, 255, 255, 127, 127, 127, 255]);
+  }
+});
+
+test('uncompressed ImageMagick PseudoClass EPS preserves palette colours', () => {
+  const src = `%!PS-Adobe-3.0 EPSF-3.0
+%%Creator: (ImageMagick)
+%%BoundingBox: 0 0 2 1
+DisplayImage
+0 0
+2 1
+12.000000
+2 1
+1
+0
+0
+2
+FFFFFF
+0010E0
+0001
+
+end
+%%PageTrailer
+%%Trailer
+%%EOF
+`;
+  const r = Eps.toSvg(src);
+  assert.equal(r.partial, false);
+  assert.deepEqual(pngRow(r.svg), Buffer.from([255, 255, 255, 255, 0, 16, 224, 255]));
+  assert.equal(Eps.toSvg(src.replace('0001', '00')), null);
+});
+
 test('FlateDecode image data, and an image with a 1-bit mask interleaved by rows (ImageType 3)', () => {
   // 4 × 2 grey picture; each row: 1 mask byte, then 4 grey bytes. Only the left half is shown.
   const rows = Buffer.from([0xc0, 0, 80, 160, 255, 0xc0, 255, 160, 80, 0]);

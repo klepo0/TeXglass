@@ -391,16 +391,7 @@
       const key = path.toLowerCase();
       folded.set(key, folded.has(key) ? null : path);
     }
-    return (name) => {
-      const clean = name.trim().replace(/^"([^"]+)"$/, '$1').replace(/^\.\//, '');
-      const candidates = [];
-      for (const d of dirs) {
-        const path = normalize(d + clean);
-        for (const e of exts) candidates.push(path + e);
-        // .pdf/.eps figures are often uploaded as .png too; try swapping the extension.
-        const stem = path.replace(/\.(pdf|eps|ps|epsi|epsf|mps)$/i, '');
-        if (stem !== path) for (const e of exts.slice(1)) candidates.push(stem + e);
-      }
+    const find = (candidates) => {
       for (const path of candidates) if (Object.hasOwn(urls, path) && urls[path]) return urls[path];
       // Archives sometimes use different case in the source and the filename.
       for (const path of candidates) {
@@ -414,6 +405,24 @@
         if (match && urls[match]) return urls[match];
       }
       return null;
+    };
+    return (name) => {
+      const clean = name.trim().replace(/^"([^"]+)"$/, '$1').replace(/^\.\//, '');
+      const candidates = [];
+      const converted = [];
+      for (const d of dirs) {
+        const path = normalize(d + clean);
+        for (const e of exts) candidates.push(path + e);
+        // .pdf/.eps figures are often uploaded as .png too; try swapping the extension.
+        const stem = path.replace(/\.(pdf|eps|ps|epsi|epsf|mps)$/i, '');
+        if (stem !== path) for (const e of exts.slice(1)) candidates.push(stem + e);
+        // Authors sometimes supply the PDF made by epstopdf, but the original
+        // EPS is missing or uses PostScript we cannot draw.
+        if (/\.eps$/i.test(path) || !/\.[^/]+$/.test(path)) {
+          converted.push(path.replace(/\.eps$/i, '') + '-eps-converted-to.pdf');
+        }
+      }
+      return find(candidates) || find(converted);
     };
   }
 

@@ -706,6 +706,38 @@
         return buf.length ? buf.shift() : -1;
       } });
     };
+    // PostScript Level 2 LZW, MSB-first, with a 12-bit dictionary. Read
+    // lazily so a large compressed stream is not expanded ahead of the
+    // image's existing pixel limit. A compressed code also spends fuel.
+    const lzwFile = (f, earlyChange) => {
+      const table = Array.from({ length: 256 }, (_, k) => String.fromCharCode(k));
+      let width = 9, next = 258, buffer = 0, bits = 0, prev = '', chunk = '', i = 0, done = false;
+      return { t: 'file', under: f, lzw: true, byte() {
+        while (!done && i >= chunk.length) {
+          if (--budget < 0) throw new Quit('budget');
+          while (bits < width) {
+            const b = f.byte();
+            if (b < 0) throw new Error('truncated LZW data');
+            buffer = (buffer << 8) | b;
+            bits += 8;
+          }
+          bits -= width;
+          const code = (buffer >>> bits) & ((1 << width) - 1);
+          if (code === 256) { width = 9; next = 258; prev = ''; continue; }
+          if (code === 257) { done = true; break; }
+          if (code < 256 || code < next) chunk = table[code];
+          else if (code === next && prev && next < 4096) chunk = prev + prev[0];
+          else throw new Error('invalid LZW code');
+          if (prev && next < 4096) {
+            table[next++] = prev + chunk[0];
+            if (width < 12 && next + earlyChange === (1 << width)) width++;
+          }
+          prev = chunk;
+          i = 0;
+        }
+        return done ? -1 : chunk.charCodeAt(i++);
+      } };
+    };
     /** zlib/deflate data (RFC 1950/1951) inflated at once: an array of bytes. */
     const inflate = (src) => {
       let pos = 0; let bit = 0; let bits = 0;
@@ -805,13 +837,19 @@
     };
     def('filter', () => {
       const n = pop().v;
-      if (os.length && os[os.length - 1] && os[os.length - 1].t === 'dict' && !/^(ASCIIHex|ASCII85|RunLength)Decode$/.test(n)) pop(); // parameters
+      const params = os.length && os[os.length - 1] && os[os.length - 1].t === 'dict' && !/^(ASCIIHex|ASCII85|RunLength)Decode$/.test(n) ? pop() : null;
       if (n === 'SubFileDecode') { pop(); pop(); }
       const f = asFile(pop());
       if (n === 'ASCIIHexDecode') os.push(hexFile(f));
       else if (n === 'ASCII85Decode') os.push(a85File(f));
       else if (n === 'RunLengthDecode') os.push(rleFile(f));
       else if (n === 'FlateDecode') os.push(flateFile(f));
+      else if (n === 'LZWDecode') {
+        const early = params?.m.get('/EarlyChange') ?? 1;
+        if (early !== 0 && early !== 1) throw new Error('invalid LZW EarlyChange');
+        if ((params?.m.get('/Predictor') ?? 1) !== 1) throw new Error('unsupported LZW predictor');
+        os.push(lzwFile(f, early));
+      }
       else if (n === 'DCTDecode') os.push({ t: 'file', byte: f.byte, dct: f, ends: f.ends, under: f });
       else if (n === 'SubFileDecode' || n === 'NullEncode') os.push(f);
       else throw new Error('unsupported filter ' + n);
@@ -880,6 +918,10 @@
     function paintImage(o) {
       const { w, h, bits } = o;
       if (!(w > 0 && h > 0) || w * h > MAX_PIXELS) { partial = true; return; }
+      // Some EPS writers paint many colour masks from the same LZW stream.
+      // We only support ordinary LZW rasters, rather than displaying the
+      // first mask and silently discarding the rest of the picture.
+      if ((o.mask || o.alpha) && (o.files.some((f) => f.lzw) || o.alpha?.file.lzw)) { partial = true; return; }
       if (o.files[0].dct) {
         // a JPEG: hand the bytes over as they are, from the start marker to the end marker
         const f = o.files[0].dct;
@@ -898,7 +940,11 @@
       const mask = [];
       for (let y = 0; y < h; y++) {
         if (o.alpha) mask.push(readBytes(o.alpha.file, mPerRow).padEnd(mPerRow, '\0'));
-        o.files.forEach((f, q) => parts[q].push(readBytes(f, perRow).padEnd(perRow, '\0')));
+        o.files.forEach((f, q) => {
+          const row = readBytes(f, perRow);
+          if (f.lzw && row.length !== perRow) throw new Error('truncated LZW image');
+          parts[q].push(row.padEnd(perRow, '\0'));
+        });
       }
       const shown = (y, x) => !o.alpha || ((mask[y].charCodeAt(x >> 3) >> (7 - (x & 7))) & 1) === o.alpha.on;
       const planes = parts.map((p) => p.join(''));
@@ -1071,7 +1117,24 @@
   function imageMagick(text) {
     if (!/^%%Creator: \(?ImageMagick/m.test(text)) return text;
     const m = /^DisplayImage\r?\n\s*([-\d.]+)\s+([-\d.]+)\s*\r?\n\s*([-\d.]+)\s+([-\d.]+)\s*\r?\n[^\n]*\n\s*(\d+)\s+(\d+)\s*\r?\n\s*0\s*\r?\n\s*0\s*\r?\n/m.exec(text);
-    if (!m) return text;
+    if (!m) {
+      // Old ImageMagick also emits uncompressed PseudoClass (indexed RGB).
+      // Accept only one complete raster with its palette and ordinary trailer.
+      const indexed = /^DisplayImage\r?\n[ \t]*([-\d.]+)[ \t]+([-\d.]+)[ \t]*\r?\n[ \t]*([-\d.]+)[ \t]+([-\d.]+)[ \t]*\r?\n[^\r\n]*\r?\n[ \t]*(\d+)[ \t]+(\d+)[ \t]*\r?\n[ \t]*1[ \t]*\r?\n[ \t]*0[ \t]*\r?\n[ \t]*0[ \t]*\r?\n[ \t]*(\d+)[ \t]*\r?\n/m.exec(text);
+      if (!indexed) return text;
+      const [, x, y, sx, sy, cols, rows, colors] = indexed;
+      const pixels = Number(cols) * Number(rows);
+      const paletteSize = Number(colors) * 6;
+      if (pixels < 1 || pixels > 4e6 || colors < 1 || colors > 256) return text;
+      const data = /^([\da-fA-F\s]+)\nend[ \t]*\r?\n%%PageTrailer[ \t]*\r?\n%%Trailer[ \t]*\r?\n%%EOF\s*$/.exec(text.slice(indexed.index + indexed[0].length));
+      if (!data) return text;
+      const hex = data[1].replace(/\s+/g, '');
+      if (hex.length !== paletteSize + pixels * 2) return text;
+      return `%!PS\ngsave ${x} ${y} translate ${sx} ${sy} scale\n` +
+        `[/Indexed /DeviceRGB ${Number(colors) - 1} <${hex.slice(0, paletteSize)}>] setcolorspace\n` +
+        `<< /ImageType 1 /Width ${cols} /Height ${rows} /BitsPerComponent 8 /ImageMatrix [${cols} 0 0 -${rows} 0 ${rows}]` +
+        ` /Decode [0 255] /DataSource currentfile /ASCIIHexDecode filter >> image\n${hex.slice(paletteSize)}>\ngrestore\n`;
+    }
     const [, x, y, sx, sy, cols, rows] = m;
     const rest = text.slice(m.index + m[0].length);
     const end = /^end\b/m.exec(rest);

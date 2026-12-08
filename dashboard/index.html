@@ -327,8 +327,8 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
     $('top').innerHTML =
       block('Maths KaTeX could not render', 'Undefined macros and other KaTeX errors, ranked by how many papers each one affects.', t.math, (e) => `${papers(e)} · ${e.count}×`) +
       block('Commands the viewer does not know', 'Text-mode commands the converter skipped.', t.command, (e) => `${papers(e)} · ${e.count}×`) +
-      block('Diagrams not drawn', 'Environments shown as a placeholder.', t.diagram, papers) +
-      block('Packages behind the most problems', 'Packages in at least 3 papers, ranked by how many papers with problems use them (out of all that use them).', t.packages, (e) => `${e.papers.length} of ${e.used}`) +
+      block('Diagrams not drawn', 'Environments or plot types shown as a placeholder, including unsupported TikZ and pgfplots.', t.diagram, papers) +
+      block('Packages used by papers with problems', 'Frequency, not cause: packages used in at least 3 papers, ranked by number of affected papers that use them.', t.packages, (e) => `${e.papers.length} of ${e.used}`) +
       block('Figures that did not show', 'By file type: what the viewer would need to show them.', t.figure, (e) => `${papers(e)} · ${e.count}×`) ||
       '<p class="muted">Nothing failed.</p>';
   }

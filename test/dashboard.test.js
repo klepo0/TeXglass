@@ -27,6 +27,23 @@ test('figures that did not show are counted by file type', () => {
   assert.equal(report.figureKind('(image did not load)'), '(image did not load)');
 });
 
+test('undrawn TikZ and pgfplots do not count as extensionless figures', () => {
+  const result = report.build([{
+    id: 'example', kind: 'tex', blocks: 3, tikzPartial: 1,
+    placeholders: [
+      'TikZ picture: this picture uses TikZ features that are not supported yet',
+      'TikZ picture: pgfplots plots are not rendered here',
+      '[image: plot]', '[image: plot.EPS]', '[axis diagram]',
+    ],
+  }], []);
+  assert.deepEqual(result.papers[0].problems.diagram, { tikzpicture: 1, pgfplots: 1, axis: 1 });
+  assert.deepEqual(result.papers[0].counts, { math: 0, figure: 2, diagram: 3, tikz: 1, command: 0 });
+  assert.deepEqual(result.top.figure.map(({ key, count }) => [key, count]), [
+    ['figures named without extension', 1], ['.eps figures', 1],
+  ]);
+  assert.deepEqual(result.top.diagram.map(({ key }) => key), ['tikzpicture', 'pgfplots', 'axis']);
+});
+
 test('papers are grouped by year, read from the corpus or the arXiv id', () => {
   assert.equal(report.yearOf({ id: '2609.02755' }), 2026);
   assert.equal(report.yearOf({ id: 'math/0403047' }), 2004);
@@ -145,6 +162,7 @@ test('a run in the browser notices maths, figures and diagrams the viewer could 
         'Fine: $x^2$. Not fine: $\\nosuchmacro{x}$ and \\frobnicate.',
         '\\includegraphics{missing-figure}',
         '\\begin{axis}\\addplot{x};\\end{axis}',
+        '\\begin{tikzpicture}\\begin{axis}\\addplot{x};\\end{axis}\\end{tikzpicture}',
         '\\end{document}',
       ].join('\n'),
     }));
@@ -157,7 +175,7 @@ test('a run in the browser notices maths, figures and diagrams the viewer could 
     assert.equal(p.status, 'issues', JSON.stringify(raw));
     assert.deepEqual(p.problems.math, { '\\nosuchmacro': 1 });
     assert.deepEqual(p.problems.figure, { 'missing-figure': 1 });
-    assert.deepEqual(p.problems.diagram, { axis: 1 });
+    assert.deepEqual(p.problems.diagram, { axis: 1, pgfplots: 1 });
     assert.deepEqual(p.problems.command, { '\\frobnicate': 1 });
     assert.deepEqual(p.packages, ['amsmath', 'pgfplots']);
     assert.ok(p.ms > 0 && p.ms < 30000);

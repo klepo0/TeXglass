@@ -826,6 +826,12 @@
   const group = (ctx) => tokText(ctx.consumeArgs(1)[0]);
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
 
+  // amsgen's test is on the supplied tokens, not their expansion.
+  MATH_MACROS['\\@ifempty'] = (ctx) => {
+    const [no, yes, test] = ctx.consumeArgs(3);
+    return { tokens: tokText(test).trim() ? no : yes, numArgs: 0 };
+  };
+
   // Plain TeX's \penalty takes a signed number and draws nothing. \index also
   // produces no output; its optional argument is the index's name (imakeidx).
   // amsmidx's two-argument \index{name}{entry} is set up in katexMacros, only
@@ -1446,6 +1452,55 @@
     };
   }
 
+  const YOUNG_LENGTH = /^(\d+(?:\.\d+)?|\.\d+)\s*(pt|em|ex)(?![a-z])/i;
+  const youngLength = (s) => {
+    const m = YOUNG_LENGTH.exec(s.trim());
+    if (!m) return null;
+    const em = Number(m[1]) * {pt: 0.1, em: 1, ex: 0.431}[m[2].toLowerCase()];
+    return em >= 0.15 && em <= 5 ? { em, chars: m[0].length } : null;
+  };
+
+  /** Recognize the AMS-style two-row operator over an arrow, not arbitrary TeX boxes. */
+  function arrowOperator(mac, definitions) {
+    if (mac.nargs || mac.delims) return null;
+    const outer = /^\\mathop\s*\{\s*\\mathpalette\s*\\([A-Za-z@]+)\s*\{\s*\\(left|right)arrowfill@\s*\\scriptscriptstyle\s*\}\s*\}\s*\\nmlimits@\s*$/.exec(mac.body.trim());
+    if (!outer) return null;
+    const helper = definitions[outer[1]];
+    // The AMS helper is supplied by the package even if absent from the source.
+    const pattern = /^\\vtop\s*\{\s*\\m@th\s*\\ialign\s*\{\s*##\s*\\cr\s*\\hfil\s*\$#1\s*\\operator@font\s+([A-Za-z]+)\s*\$\s*\\hfil\s*\\cr\s*\\noalign\s*\{\s*\\nointerlineskip\s*\\kern\s*[\d.]+\s*\\ex@\s*\}\s*#2\s*\\cr(?:\s*\\noalign\s*\{\s*\\nointerlineskip\s*\\kern\s*-\\ex@\s*\}\s*\\cr)?\s*\}\s*\}\s*$/;
+    const label = helper ? helper.nargs === 2 && pattern.exec(helper.body.trim())?.[1] : outer[1] === 'varlim@' && 'lim';
+    if (!label) return null;
+    return `\\mathop{\\under${outer[2]}arrow{\\mathrm{${label}}}}\\displaylimits`;
+  }
+
+  /** Recognize the delimited matrix helper that splits literal commas and semicolons. */
+  function delimitedMatrix(mac, definitions) {
+    if (mac.nargs !== 1 || mac.def !== null || mac.delims) return null;
+    const compact = (s) => s.replace(/\s+/g, '');
+    const match = /^\\begin\{(pmatrix|bmatrix|matrix|vmatrix|Bmatrix|Vmatrix)\}\\([A-Za-z@]+)@r#1;\\@bye;\\\2@r\\end\{\1\}$/.exec(compact(mac.body));
+    if (!match) return null;
+    const [, env, prefix] = match;
+    const cmd = '\\' + prefix + '@';
+    const expected = {
+      r: [';', `\\@bye#1${cmd}z\\@bye${cmd}s#1,\\@bye,`],
+      s: [',', `#1${cmd}t`],
+      t: [',', `\\@bye#1${cmd}y\\@bye\\@firstofone{&#1}${cmd}t`],
+      y: [cmd + 't', `\\\\${cmd}r`],
+      z: [cmd + 'r', ''],
+    };
+    for (const [suffix, [delimiter, body]] of Object.entries(expected)) {
+      const def = definitions[prefix + '@' + suffix];
+      if (def?.nargs !== 1 || def.delims?.join('') !== delimiter || compact(def.body) !== body) return null;
+    }
+    const bye = definitions['@bye'];
+    if (bye?.nargs !== 1 || bye.delims?.join('') !== '\\@bye' || bye.body.trim()) return null;
+    return (ctx) => {
+      const split = (s, sep) => splitTop(s, (t, k) => t[k] === sep ? 1 : 0);
+      const rows = split(group(ctx), ';').map((row) => split(row, ',').join('&')).join('\\\\');
+      return `\\begin{${env}}${rows}\\end{${env}}`;
+    };
+  }
+
   /**
    * A KaTeX macro for a user command that takes arguments. A plain string
    * body would not do: KaTeX counts the arguments from the #n it finds, so
@@ -1901,6 +1956,9 @@
     // TeX accepts a decimal comma in dimensions; KaTeX expects a decimal point.
     tex = tex.replace(/(\\(?:mskip|mkern|[hv]skip|hspace|kern)\s*(?:\{\s*)?[+-]?\d+),(\d+\s*(?:mu|pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex))/g, '$1.$2');
     tex = mathGlue(tex);
+    // Braced inline TikZ stays inside its math atom (often an operator or subscript).
+    // Leave unbraced and explicitly redefined forms to the ordinary parser.
+    tex = tex.replace(/(?<!\\)\\tikz(?![A-Za-z@])(?=\s*(?:\[[^\]]*\]\s*)?\{)/g, '\\texglassInlineTikz');
     // LaTeX accepts a braced delimiter argument; KaTeX expects a single token.
     tex = tex.replace(/(?<!\\)(\\(?:[bB]ig(?:g)?[lmr]?|left|middle|right)(?![A-Za-z@]))\s*\{\s*(\\(?:[A-Za-z@]+|[{}|])|[()[\]|./<>])\s*\}/g, '$1 $2 ');
     // Plain TeX moves an hbox by a size or a named length register. If the
@@ -2494,6 +2552,8 @@
           // KaTeX's own macros use \char (\neq does), so a paper's \char stays out of formulas
           if (name === 'char') continue;
           let mac = this.macros[name];
+          const structural = arrowOperator(mac, this.macros) || delimitedMatrix(mac, this.macros);
+          if (structural) { m['\\' + name] = structural; continue; }
           // a conditional or \else redefined by package code: keep ours
           if (CONDITIONAL_MACROS['\\' + name] !== undefined) continue;
           // \let\oldcirc\circ before \renewcommand{\circ}{…\oldcirc…} would loop
@@ -2558,6 +2618,50 @@
           const name = ctx.consumeArgs(1)[0].slice().reverse().map((t) => t.text).join('').trim();
           return this.treeMarker(name);
         };
+        if (this.youngtab) {
+          const key = '\\texglassYoungDim';
+          m[key] = String(this.youngBox ?? 1);
+          m['\\Yboxdim'] = (ctx) => {
+            const token = peekText(ctx);
+            let length = null;
+            if (token === '{') length = youngLength(group(ctx));
+            else if (token.startsWith('\\')) {
+              const def = this.macros[token.slice(1)];
+              length = def && !def.nargs && youngLength(def.body);
+              if (length) ctx.popToken();
+            } else {
+              let size = '';
+              while (/^[.0-9]$/.test(ctx.future().text) && size.length < 12) size += ctx.popToken().text;
+              ctx.consumeSpaces();
+              for (let i = 0; i < 2 && /^[a-z]$/i.test(ctx.future().text); i++) size += ctx.popToken().text;
+              length = youngLength(size);
+            }
+            if (length) { ctx.macros.set(key, String(length.em)); return ''; }
+            return '\\text{[unsupported Young diagram size]}';
+          };
+          m['\\yng'] = (ctx) => {
+            if (peekText(ctx) !== '(') return '\\text{[unsupported Young diagram]}';
+            ctx.popToken();
+            const rows = tokText(ctx.consumeArg([')']).tokens).trim();
+            const drawing = this.youngDiagram(rows, Number(ctx.macros.get(key)));
+            return drawing || '\\text{[unsupported Young diagram]}';
+          };
+        }
+        m['\\texglassInlineTikz'] = this.macros.tikz ? '\\tikz' : (ctx) => {
+          const opts = optBracket(ctx);
+          const raw = optGroup(ctx);
+          if (raw === null) return '\\tikz';
+          const fallback = '\\tikz' + (opts === null ? '' : '[' + opts + ']') + '{' + raw + '}';
+          if (this.inPicture || this.params.size || !tikz()) return fallback;
+          // Restrict inline math pictures to anonymous path drawings.
+          // Named nodes, labels, styles with TeX bodies, and nested pictures
+          // are left unsupported rather than rendered misleadingly.
+          if (!/^\s*\\(?:draw|filldraw|fill|path)(?![A-Za-z@])/.test(raw) ||
+              /[{}#$]/.test(raw) ||
+              /\\(?!draw\b|filldraw\b|fill\b|path\b)/.test(raw)) return fallback;
+          const options = opts?.replace(/(^|,)\s*baseline\s*(?=,|$)/g, '$1baseline=0pt');
+          return this.inlineTikzMarker((options != null ? '[' + options + ']' : '') + raw) || fallback;
+        };
         this._katexMacros = m;
       }
       // KaTeX only writes to the macros object for global definitions, so the
@@ -2586,13 +2690,15 @@
         if (end) body = body.slice(0, end.at);
       }
       this.setPreamble(pre);
-      // amsart, amsproc: an abstract written before \maketitle goes under the title
-      this.amsTitle = /\\documentclass\s*(?:\[[^\]]*\])?\s*\{\s*ams(?:art|proc)\s*\}/.test(pre) && /\\maketitle\b/.test(body);
+      // AMS and REVTeX classes print the abstract under the title, even if the
+      // source puts it before \maketitle.
+      this.holdAbstract = /\\documentclass\s*(?:\[[^\]]*\])?\s*\{\s*(?:ams(?:art|proc)|revtex4(?:-[12])?)\s*\}/.test(pre) && /\\maketitle\b/.test(body);
       this.heldAbstract = '';
       // cleveref's capitalise option: \cref says "Lemma 2.1", as \Cref does
       this.crefCap = /\\usepackage\s*\[[^\]]*\bcapitali[sz]e\b[^\]]*\]\s*\{[^}]*\bcleveref\b[^}]*\}/.test(pre);
       this.startParams(src);
       this.ulemEmph = /\\usepackage\s*(?:\[(?![^\]]*\bnormalem\b)[^\]]*\])?\s*\{[^}]*\bulem\b[^}]*\}/.test(pre);
+      this.youngtab = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{(?:[^{}]*,)?\s*youngtab\s*(?:,[^{}]*)?\}/.test(pre);
       // amsmidx: \index{name}{entry} takes two arguments
       this.amsmidx = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*amsmidx\s*(?:,[^{}]*)?\}/.test(pre);
       if (/\\chapter\b/.test(src)) {
@@ -3111,6 +3217,7 @@
       // TikZ styles and colours, kept for tikzpicture.
       if (name === 'tikzset') {
         const a = readArg(src, i);
+        this.inlineTikzCache = null;
         this.tikzStyles = (this.tikzStyles ? this.tikzStyles + ',' : '') + a.content;
         return res('', a.end);
       }
@@ -3118,6 +3225,7 @@
         const n = readArg(src, i);
         const m = name === 'definecolor' ? readArg(src, n.end) : null;
         const v = readArg(src, m ? m.end : n.end);
+        this.inlineTikzCache = null;
         (this.tikzColors || (this.tikzColors = {}))[n.content.trim()] = m ? [m.content.trim(), v.content.trim()] : ['alias', v.content.trim()];
         return res('', v.end);
       }
@@ -3125,6 +3233,13 @@
         // \unitlength, for the picture environments that follow
         const unit = /^\s*\{?\s*\\unitlength\s*\}?\s*\{([^{}]*)\}/.exec(src.slice(i, i + 80));
         if (unit) this.unitlength = this.nextUnit(this.unitlength, unit[1]);
+      }
+      if (name === 'email' && this.inInstitute && !this.macros[name]) {
+        const a = readArg(src, i);
+        const email = a.content.trim().replace(/\\_/g, '_');
+        return res(/^[\w.+%-]+@[A-Za-z0-9.-]+$/.test(email)
+          ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`
+          : this.flow(email, true), a.end);
       }
       if (DROP_ARGS.has(name)) return res('', dropArgs(src, i));
 
@@ -3334,7 +3449,8 @@
         case 'href': {
           const u = readArg(src, i);
           const t = readArg(src, u.end);
-          return res(`<a class="href" href="${escapeHtml(safeUrl(u.content))}">${this.flow(t.content, true)}</a>`, t.end);
+          const doi = this.inBibliography && !this.macros.doibase && /^\s*\\doibase\s*(10\.\d{4,9}\/\S+)\s*$/.exec(u.content);
+          return res(`<a class="href" href="${escapeHtml(safeUrl(doi ? 'https://doi.org/' + doi[1] : u.content))}">${this.flow(t.content, true)}</a>`, t.end);
         }
         case 'hyperref': {
           // \hyperref[label]{text}: link text to a \label, like \ref.
@@ -3413,11 +3529,33 @@
           else this.meta[name] = a.content;
           return res('', a.end);
         }
+        case 'institute': {
+          if (this.macros[name] || !['svjour3', 'llncs', 'aa'].includes(this.documentClass)) break;
+          const a = readArg(src, i);
+          this.meta.institute = a.content;
+          return res('', a.end);
+        }
+        case 'inst': {
+          if (this.macros[name] || !this.inAuthor || !['llncs', 'aa'].includes(this.documentClass)) break;
+          const a = readArg(src, i);
+          const marks = a.content.split(',').map((n) => n.trim());
+          if (marks.some((n) => !/^[1-9]\d*$/.test(n))) break;
+          return res(`<sup>${marks.join(',')}</sup>`, a.end);
+        }
+        case 'pacs': {
+          if (this.macros[name] || !this.revtex) break;
+          const a = readArg(src, i);
+          this.meta.pacs = a.content;
+          return res('', a.end);
+        }
         case 'maketitle': {
           this.titleShown = true;
           const held = this.heldAbstract || '';
           this.heldAbstract = '';
-          return res(this.titleBlock() + held, i, { block: true });
+          const pacs = this.showPacs && this.meta.pacs && this.meta.pacs.trim()
+            ? `<div class="keywords"><span class="keywords-head">PACS:</span> ${this.flow(this.meta.pacs, true)}</div>`
+            : '';
+          return res(this.titleBlock() + held + pacs, i, { block: true });
         }
         case 'thankstext': case 'tnotetext': case 'fntext': case 'cortext': {
           // imsart \thankstext{key}{text}, elsarticle \fntext[key]{text}: the
@@ -3467,6 +3605,11 @@
         case 'documentclass': {
           const o = readOpt(src, i);
           const a = readArg(src, o ? o.end : i);
+          this.documentClass = a.content.trim();
+          this.revtex = /^revtex4(?:-[12])?$/.test(this.documentClass);
+          // REVTeX 4.2 no longer prints PACS even with showpacs.
+          this.showPacs = this.revtex && this.documentClass !== 'revtex4-2' &&
+            (o?.content.split(',').map((s) => s.trim()).filter((s) => s === 'showpacs' || s === 'noshowpacs').at(-1) === 'showpacs');
           // IOP cancels the class's display indent with \fl. The web
           // renderer has no such indent; keep the formula in its own column.
           if (a.content.trim() === 'iopart' && !this.macros.fl) {
@@ -3479,6 +3622,26 @@
             for (const c of ['equation', 'figure', 'table']) this.counters[c].parent = 'chapter';
           }
           return res('', a.end);
+        }
+        case 'Yvcentermath':
+          if (this.youngtab && !this.macros[name]) {
+            const v = readArg(src, i);
+            if (/^[01]$/.test(v.content.trim())) {
+              this.youngCentered = v.content.trim() === '1';
+              return res('', v.end);
+            }
+          }
+          break;
+        case 'Yboxdim': {
+          if (!this.youngtab || this.macros[name]) break;
+          const a = readArg(src, i);
+          const def = a.content.startsWith('\\') && this.macros[a.content.slice(1)];
+          const direct = youngLength(src.slice(skipWhite(src, i)));
+          const length = direct || youngLength(def && !def.nargs ? def.body : a.content);
+          if (!length) break;
+          this.youngBox = length.em;
+          this._katexMacros = null;
+          return res('', direct ? skipWhite(src, i) + direct.chars : a.end);
         }
         case 'newmuskip': {
           const a = readArg(src, i);
@@ -3628,14 +3791,17 @@
         case 'DeclareSymbolFont': case 'SetSymbolFont': {
           const family = readArg(src, i);
           let j = family.end;
-          if (name === 'SetSymbolFont') j = readArg(src, j).end; // math version
+          const version = name === 'SetSymbolFont' ? readArg(src, j) : null;
+          if (version) j = version.end;
           const args = [];
           for (let k = 0; k < 4; k++) {
             const arg = readArg(src, j);
             args.push(arg.content.trim());
             j = arg.end;
           }
-          if (family.content.trim() === 'letters') {
+          // TeXglass renders normal math. A bold or custom version does not
+          // change the normal letter declarations, even in the same preamble.
+          if (family.content.trim() === 'letters' && (!version || version.content.trim() === 'normal')) {
             // A replacement family can put unrelated signs at the same slots.
             this.standardMathLetters = args.join('/') === 'OML/cmm/m/it';
             if (!this.standardMathLetters) {
@@ -3807,6 +3973,33 @@
         }
         case 'bibitem':
           return res('', readArg(src, readOpt(src, i) ? readOpt(src, i).end : i).end);
+        case 'bibinfo': case 'bibfield': case 'href@noop': {
+          if (!this.inBibliography || this.macros[name]) break;
+          // The first group is an internal field name (or unused link target).
+          const field = readArg(src, i);
+          const value = readArg(src, field.end);
+          return res(this.flow(value.content, true), value.end);
+        }
+        case 'natexlab': case 'bibnamefont': case 'bibfnamefont': case 'citenamefont': {
+          if (!this.inBibliography || this.macros[name]) break;
+          // Keep the year disambiguator and the actual names, not print styling.
+          const value = readArg(src, i);
+          return res(this.flow(value.content, true), value.end);
+        }
+        case 'BibitemOpen':
+          if (this.inBibliography && !this.macros[name]) return res('', i);
+          break;
+        case 'BibitemShut': {
+          if (!this.inBibliography || this.macros[name]) break;
+          const a = readArg(src, i);
+          if (a.content.trim() === 'NoStop') return res('.', a.end);
+          if (a.content.trim() === 'Stop') return res('', a.end);
+          break;
+        }
+        case 'Eprint': {
+          if (!this.inBibliography || this.macros[name]) break;
+          return this.command('href', src, i, inline);
+        }
       }
 
       if (name.startsWith('the') && this.counters[name.slice(3)]) return res(escapeHtml(this.fmt(name.slice(3))), i);
@@ -4134,12 +4327,26 @@
           const b = /^\\\\\*?(?:\s*\[[^\]]*\])?/.exec(t.slice(i, i + 40));
           return b ? b[0].length : 0;
         };
+        this.inAuthor = true;
         const authors = splitTop(m.author, commandSep('and')).map((a) => {
           const [name, ...lines] = splitTop(a.trim(), lineSep).map((l) => l.trim()).filter(Boolean);
           const affil = lines.map((l) => `<span class="affil">${this.flow(l, true)}</span>`).join('');
           return `<span class="author">${this.flow(name || '', true)}${affil}</span>`;
         });
+        this.inAuthor = false;
         html += `<div class="authors">${authors.join('')}</div>`;
+      }
+      if (m.institute) {
+        const and = commandSep('and'), at = commandSep('at');
+        const rows = splitTop(m.institute, and).filter((s) => s.trim());
+        const numbered = ['llncs', 'aa'].includes(this.documentClass) && rows.length > 1;
+        this.inInstitute = true;
+        const institutes = rows.map((s, j) => {
+          const body = splitTop(s, at).map((line) => this.flow(line.trim(), true)).join('<br>');
+          return (numbered ? `<sup>${j + 1}</sup> ` : '') + body;
+        });
+        this.inInstitute = false;
+        html += `<div class="keywords institutes" style="margin-top:0.4em">${institutes.join('<br><br>')}</div>`;
       }
       const date = m.date === null ? this.options.today || formatToday() : this.flow(m.date, true);
       if (date) html += `<div class="doc-date">${m.date === null ? escapeHtml(date) : date}</div>`;
@@ -4315,8 +4522,7 @@
         }
         case 'abstract': {
           const html = `<div class="abstract"><div class="abstract-title">Abstract</div>${this.flow(body, false)}</div>`;
-          // AMS classes want the abstract before \maketitle and print it under the title
-          if (this.amsTitle && !this.titleShown) {
+          if (this.holdAbstract && !this.titleShown) {
             this.heldAbstract = (this.heldAbstract || '') + html;
             return '';
           }
@@ -4493,6 +4699,8 @@
       const w = readArg(body, 0); // widest label
       const items = splitTop(body.slice(w.end), commandSep('bibitem')).slice(1);
       let k = 0;
+      const wasInBibliography = this.inBibliography;
+      this.inBibliography = true;
       const out = items.map((item) => {
         k++;
         const o = readOpt(item, 0);
@@ -4502,6 +4710,7 @@
         this.cites[key.content.trim()] = { label, id };
         return `<li id="${id}"><span class="bib-label">[${escapeHtml(label)}]</span><div class="bib-body">${this.flow(item.slice(key.end), true)}</div></li>`;
       });
+      this.inBibliography = wasInBibliography;
       const heading = this.topLevel === 'chapter' ? 'Bibliography' : 'References';
       return `<section class="bibliography"><h2>${heading}</h2><ol>${out.join('')}</ol></section>`;
     }
@@ -4716,13 +4925,51 @@
       return `\\textcolor{${t.color}}{\\rule[${t.raise}em]{${t.width}em}{${t.height}em}}`;
     }
 
+    /** Empty Young diagrams: retain the exact row lengths, including ragged edges. */
+    youngDiagram(rows, side) {
+      if (!/^\d+(?:\s*,\s*\d+)*$/.test(rows) || !Number.isFinite(side) || side < 0.15 || side > 5) return null;
+      const lengths = rows.split(',').map(Number);
+      if (!lengths.every((n) => n >= 1 && n <= 64) || lengths.reduce((sum, n) => sum + n, 0) > 128) return null;
+      const coord = (n) => (n * side).toFixed(4) + 'em';
+      const y = this.youngCentered ? -lengths.length * side / 2 - 0.25 : -lengths.length * side;
+      const baseline = `${y.toFixed(4)}em`;
+      const cells = [];
+      lengths.forEach((n, y) => {
+        for (let x = 0; x < n; x++) cells.push(`\\draw (${coord(x)},${coord(-y)}) rectangle (${coord(x + 1)},${coord(-y - 1)});`);
+      });
+      return this.inlineTikzMarker(`[baseline=${baseline}]${cells.join('')}`);
+    }
+
+    inlineTikzMarker(body) {
+      this.trees ||= { byName: Object.create(null), list: [] };
+      const cache = this.inlineTikzCache ||= new Map();
+      // A paper can repeat the same symbol hundreds of times, but never
+      // cache unbounded numbers of distinct pictures during a render.
+      if (!cache.has(body)) {
+        if (cache.size >= 128 || this.trees.list.length >= 65536) return null;
+        const picture = this.mathPicture(body);
+        if (picture) {
+          picture.color = `#a5${this.trees.list.length.toString(16).padStart(4, '0')}`;
+          this.trees.list.push(picture);
+        }
+        cache.set(body, picture);
+      }
+      const t = cache.get(body);
+      return t ? `\\textcolor{${t.color}}{\\rule[${t.raise}em]{${t.width}em}{${t.height}em}}` : null;
+    }
+
     /** Draw one \DeclareSymbol with the options of the document's own \DeclareSymbol, if it has one. */
     treePicture(sym) {
       let opts = 'baseline=#2,scale=0.15,draw=symbols,line join=round,line cap=round';
       const own = this.macros.DeclareSymbol && /\\tikz\s*\[([^\]]*#2[^\]]*)\]/.exec(this.macros.DeclareSymbol.body);
       if (own) opts = own[1];
       const baseline = /^[+-]?[\d.]+$/.test(sym.baseline) ? `${sym.baseline}pt` : sym.baseline;
-      const html = this.tikzpicture(`[${opts.replace(/#2/g, baseline)}]${sym.body}`);
+      return this.mathPicture(`[${opts.replace(/#2/g, baseline)}]${sym.body}`);
+    }
+
+    /** Measure a supported drawing using its actual TikZ bounding box. */
+    mathPicture(body) {
+      const html = this.tikzpicture(body);
       const m = /data-tikz="([^"]*)"/.exec(html);
       if (!m || /tikz-fallback|tikz-note/.test(html)) return null;
       let data;
