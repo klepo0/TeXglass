@@ -65,6 +65,7 @@ test('browse a private repository and open an included chapter from a pinned com
     const token = 'github_pat_mock_private_browse';
     const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
     const files = [];
+    let reviewHead = 'review-commit';
     let publicRaw = 0;
     await page.route('https://raw.githubusercontent.com/**', (route) => {
       publicRaw++;
@@ -80,7 +81,7 @@ test('browse a private repository and open an included chapter from a pinned com
       if (url.pathname === '/user/repos') return json([{ full_name: 'ada/private-notes', private: true, default_branch: 'main' }]);
       const endpoint = url.pathname.replace('/repos/ada/private-notes', '');
       if (endpoint === '') return json({ full_name: 'ada/private-notes', private: true, default_branch: 'main' });
-      if (endpoint === '/commits/draft%2Freview') return json({ sha: 'review-commit', commit: { tree: { sha: 'review-tree' } } });
+      if (endpoint === '/commits/draft%2Freview') return json({ sha: reviewHead, commit: { tree: { sha: 'review-tree' } } });
       if (endpoint === '/branches') return json([{ name: 'main', commit: { sha: 'main-commit' } }, { name: 'draft/review', commit: { sha: 'review-commit' } }]);
       if (endpoint === '/git/commits/main-commit') return json({ tree: { sha: 'main-tree' } });
       if (endpoint === '/git/commits/review-commit') return json({ tree: { sha: 'review-tree' } });
@@ -94,7 +95,7 @@ test('browse a private repository and open an included chapter from a pinned com
         // asked for metadata (does this file exist at that commit?), not the file itself
         if (req.headers().accept === 'application/vnd.github.object+json') return json({ type: 'file', path });
         files.push([path, url.searchParams.get('ref'), req.headers().accept]);
-        if (path === 'drafts/chapter 1.tex') return bytes('% !TEX root = paper.tex\n\\section{Private Chapter}A private paragraph.');
+        if (path === 'drafts/chapter 1.tex') return bytes('% !TEX root = paper.tex\n\\section{Private Chapter}A private paragraph.' + (url.searchParams.get('ref') === 'new-review-commit' ? '\n\nNew private revision.' : ''));
         if (path === 'drafts/paper.tex') return bytes('\\documentclass{article}\\begin{document}\n\\input{chapter 1}\\includegraphics{figure.png}\\bibliography{paper}\\end{document}');
         if (path === 'drafts/paper.bbl') return bytes('\\begin{thebibliography}{9}\\bibitem{private}Private citation.\\end{thebibliography}');
         if (path === 'drafts/figure.png') return bytes(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+rNioAAAAASUVORK5CYII=', 'base64'), 'image/png');
@@ -184,6 +185,22 @@ test('browse a private repository and open an included chapter from a pinned com
     const storedNotes = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /^texglass:(private-)?notes:/.test(k))));
     assert.equal(Object.keys(storedNotes).filter((key) => key.startsWith('texglass:notes:private:')).length, 0);
     assert.match(JSON.stringify(storedNotes), /texglass:private-notes:private:.*A private paragraph/);
+
+    // Refresh resolves the branch again, then reads every project asset from
+    // the new commit without a raw/public fallback or changing the paper key.
+    reviewHead = 'new-review-commit';
+    const previousReads = files.length;
+    await page.click('#more');
+    await page.getByRole('menuitem', { name: 'Refresh from GitHub' }).click();
+    await page.locator('#preview').getByText('New private revision.').waitFor();
+    assert.deepEqual(files.slice(previousReads).map(([path]) => path).sort(),
+      ['drafts/chapter 1.tex', 'drafts/figure.png', 'drafts/paper.bbl', 'drafts/paper.tex']);
+    assert.ok(files.slice(previousReads).every(([, commit]) => commit === reviewHead));
+    assert.equal(publicRaw, 0);
+    assert.equal(await page.locator('#share').isDisabled(), true);
+    assert.match(JSON.stringify(await page.evaluate(() => window.TeXglassViewer.notes())), /A private paragraph/);
+    assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /New private revision/);
+    assert.doesNotMatch(JSON.stringify(await page.evaluate(async () => (await window.TeXglassLibrary.openPrivate()).all())), /New private revision/);
 
     await page.click('#open');
     await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
@@ -894,6 +911,74 @@ test('phone: browse and filter all authorized repositories past the first GitHub
     assert.equal(await last.evaluate((el) => el === document.activeElement), true);
     await page.getByRole('button', { name: 'Close', exact: true }).tap();
     await cdp.detach();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('phone: refresh the exact public GitHub file and keep the current copy on failure or edits', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    await serve(page);
+    const paths = [];
+    let revision = 1, unavailable = false;
+    await page.route('https://raw.githubusercontent.com/**', (route) => {
+      const url = new URL(route.request().url());
+      const fresh = url.searchParams.has('texglass_refresh');
+      const current = fresh ? revision : 1;
+      paths.push([url.pathname, fresh]);
+      const reply = (body, status = 200, contentType = 'text/plain') => route.fulfill({ body, status, contentType, headers: CORS });
+      if (url.pathname.endsWith('/main.tex')) return reply('\\documentclass{article}\\begin{document}\\section{Same paper}\\input{intro}\\includegraphics{fig.svg}\\end{document}');
+      if (url.pathname.endsWith('/intro.tex')) return unavailable ? reply('', 503) : reply('Revision ' + current + ' text.');
+      if (url.pathname.endsWith('/fig.svg')) return reply('<svg xmlns="http://www.w3.org/2000/svg" width="' + current + '" height="1"/>', 200, 'image/svg+xml');
+      return reply('', 404);
+    });
+    let listings = 0;
+    await page.route('https://api.github.com/**', (route) => {
+      listings++;
+      return route.fulfill({ status: 404, headers: CORS });
+    });
+    const viewer = 'https://texglass.test/index.html?gh=';
+    const base = 'https://github.com/ada/notes/blob/';
+    await page.goto(viewer + encodeURIComponent(base + 'draft/review/chapters/main.tex'));
+    const preview = page.locator('#preview');
+    await preview.getByText('Revision 1 text.').waitFor();
+    await page.waitForFunction(() => document.querySelector('#preview img')?.naturalWidth === 1);
+    const pull = async () => {
+      await page.tap('#more');
+      await page.getByRole('menuitem', { name: 'Refresh from GitHub' }).tap();
+    };
+    const before = paths.length;
+    revision = 2;
+    await pull();
+    await preview.getByText('Revision 2 text.').waitFor();
+    await page.waitForFunction(() => document.querySelector('#preview img')?.naturalWidth === 2);
+    assert.equal(listings, 0);
+    assert.ok(paths.slice(before).every(([path, fresh]) => fresh && path.startsWith('/ada/notes/draft/review/chapters/')));
+    assert.equal(await page.locator('#more-menu').isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'more');
+
+    unavailable = true;
+    await pull();
+    await page.locator('#status').getByText(/Could not refresh from GitHub/).waitFor();
+    assert.equal(await preview.getByText('Revision 2 text.').count(), 1);
+
+    await page.evaluate(() => window.TeXglassViewer.setMode('edit'));
+    await preview.getByText('Revision 2 text.').tap();
+    const edit = page.locator('#preview textarea');
+    await edit.fill((await edit.inputValue()) + ' Local edits.');
+    const requests = paths.length;
+    await pull();
+    await page.locator('#status').getByText(/Save your TeX edits/).waitFor();
+    assert.equal(paths.length, requests);
+    assert.match(await page.evaluate(() => window.TeXglassViewer.source()), /Local edits/);
+
+    unavailable = false;
+    await page.goto(viewer + encodeURIComponent(base + 'a'.repeat(40) + '/chapters/main.tex'));
+    await preview.getByText('Revision 1 text.').waitFor();
+    assert.equal(await page.locator('#github-refresh').getAttribute('hidden'), '');
   } finally {
     await browser.close();
   }

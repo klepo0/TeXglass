@@ -1335,6 +1335,12 @@ can be bookmarked, saved offline, both or neither.
   (<kbd>Ctrl+Space</kbd>), closes `$`, `\(` and `\[` for you, and
   <kbd>Tab</kbd> steps out of brackets.
 - **Edit on GitHub** appears for a document opened from GitHub.
+- After committing changes, choose **… → Papers → Refresh from GitHub** to
+  reload the same file from the same branch, including its inputs, bibliography
+  and figures. TeXglass keeps your notes and pins and does not replace unsaved
+  TeX edits or your saved offline copy. For a private repository, use the same
+  GitHub connection as when opening the paper. A link to a specific commit stays
+  pinned to that commit.
 
 **The … menu**, in groups:
 

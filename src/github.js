@@ -232,7 +232,7 @@
 
   /**
    * Fetch a file, its inputs, bibliography and figures.
-   * options: { fetch, maxFiles (default 60), maxImages (default 40) }.
+   * options: { fetch, fresh, maxFiles (default 60), maxImages (default 40) }.
    * Returns { name, source, images: { path: Blob }, owner, repo, ref, path, links, files }.
    */
   /** The likeliest main files among texPaths (under prefix), at most 8, best first. */
@@ -253,11 +253,14 @@
     const selected = options.selected;
     const where = `${owner}/${repo}`;
 
-    const rawUrl = (ref, path) => `${RAW}/${owner}/${repo}/${encodePath(ref)}/${encodePath(path)}`;
+    // A manual refresh should bypass both the browser cache and the raw CDN's
+    // cached branch URL. Use the same cache key suffix for all files in this pull.
+    const fresh = options.fresh ? `?texglass_refresh=${Date.now()}` : '';
+    const rawUrl = (ref, path) => `${RAW}/${owner}/${repo}/${encodePath(ref)}/${encodePath(path)}${fresh}`;
     const get = async (url, as) => {
       let res;
       try {
-        res = await doFetch(url);
+        res = await doFetch(url, fresh ? { cache: 'no-store' } : undefined);
       } catch (e) {
         throw new Error(`Could not reach GitHub (${e.message}). Check your connection.`);
       }
@@ -403,7 +406,7 @@
     // .tex files by path in the repo: a promise of the text, or of null if there is none.
     const repoTexts = new Map([[mainPath, Promise.resolve(fix(mainText))]]);
     const fetchRepoTex = (p) => {
-      if (!repoTexts.has(p)) repoTexts.set(p, readFile(ref, p).then(fix, selected ? undefined : () => null));
+      if (!repoTexts.has(p)) repoTexts.set(p, readFile(ref, p).then(fix, selected || fresh ? undefined : () => null));
       return repoTexts.get(p);
     };
     const maxFiles = options.maxFiles || 60;
