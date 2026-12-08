@@ -168,7 +168,10 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   whose sizes TeXglass can't read says so under it and in the render
   warnings, instead of being drawn squashed. Pictures wider than
   the column shrink to fit. Tables span `\multirow` cells down their rows. `.eps` figures are drawn too, also ones with
-  compressed or masked images.
+  compressed (including LZW), masked or indexed-colour images; when an `.eps`
+  can't be drawn, the author's `-eps-converted-to.pdf` copy is shown instead.
+  Young diagrams from `youngtab` (`\yng(3,2,1)`) and small inline `\tikz`
+  drawings inside formulas are drawn too.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line (`\todo[inline]` stays in the line).
   - Drag the line between the text and the margin to resize it, or use
