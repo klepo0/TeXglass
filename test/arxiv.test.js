@@ -366,3 +366,17 @@ test('year-only search queries DataCite with no synthetic topic', async () => {
   assert.equal(f.calls.length, 1);
   assert.equal(new URL(f.calls[0]).searchParams.get('query'), 'publicationYear:[2025 TO 2026]');
 });
+
+test('arXiv resolves author-supplied epstopdf fallbacks after ordinary figure matches', () => {
+  const r = A.imageResolver({
+    'graphics/Fig4-eps-converted-to.pdf': 'blob:pdf',
+    'graphics/Fig5-eps-converted-to.pdf': 'blob:converted',
+    'graphics/Fig5.PNG': 'blob:png',
+    'other/Fig6-eps-converted-to.pdf': 'blob:other',
+  }, String.raw`\graphicspath{{graphics/}}`);
+  assert.equal(r('graphics/Fig4.eps'), 'blob:pdf');
+  assert.equal(r('fig4'), 'blob:pdf');
+  assert.equal(r('Fig5.eps'), 'blob:png');
+  assert.equal(r('Fig4.jpg'), null);
+  assert.equal(r('Fig6.eps'), null);
+});

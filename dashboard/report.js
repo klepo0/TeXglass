@@ -33,9 +33,14 @@ function classify(raw) {
   };
   for (const t of raw.mathErrors || []) add('math', mathErrorKey(t));
   for (const t of raw.placeholders || []) {
-    const d = /^\[([^\]]+?) diagram\]$/.exec(t.trim());
+    const label = t.trim();
+    const d = /^\[([^\]]+?) diagram\]$/.exec(label);
+    // A TikZ fallback is a diagram, not an extensionless image filename.
+    // Keep fully undrawn diagrams separate from the partial TikZ count below.
     if (d) add('diagram', d[1]);
-    else add('figure', t.trim().replace(/^\[image:\s*/, '').replace(/\]$/, ''));
+    else if (label === 'TikZ picture: pgfplots plots are not rendered here') add('diagram', 'pgfplots');
+    else if (label.startsWith('TikZ picture: ')) add('diagram', 'tikzpicture');
+    else add('figure', label.replace(/^\[image:\s*/, '').replace(/\]$/, ''));
   }
   for (let i = 0; i < (raw.brokenImages || 0); i++) add('figure', '(image did not load)');
   for (let i = 0; i < (raw.tikzPartial || 0); i++) add('tikz', 'TikZ not fully drawn');

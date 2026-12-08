@@ -1898,3 +1898,89 @@ test('IOP flush-left marker is scoped to iopart and paper definitions can overri
   noMathErrors(overridden.html);
   assert.match(overridden.html, /<mi>α<\/mi>/);
 });
+
+test('bold math font setup does not change normal OML letters in either declaration order', () => {
+  const bold = String.raw`\SetSymbolFont{letters}{bold}{OML}{cmm}{b}{it}`;
+  const decl = String.raw`\DeclareMathSymbol{\myGamma}{\mathalpha}{letters}{"00}`;
+  for (const pre of [bold + decl, decl + bold]) {
+    const { html } = strictKatex(pre + String.raw`\begin{document}$\myGamma$\end{document}`);
+    noMathErrors(html);
+    assert.match(html, /class="mord mathit">Γ/);
+  }
+});
+
+test('TeX arrow-under colimit operators retain their label and limits', () => {
+  const pre = String.raw`
+\newcommand{\colim@}[2]{\vtop{\m@th\ialign{##\cr
+  \hfil$#1\operator@font colim$\hfil\cr
+  \noalign{\nointerlineskip\kern1.5\ex@}#2\cr
+  \noalign{\nointerlineskip\kern-\ex@}\cr}}}
+\newcommand{\colim}{\mathop{\mathpalette\colim@{\rightarrowfill@\scriptscriptstyle}}\nmlimits@}`;
+  const formula = String.raw`\[\colim_{i\in I} X_i\]`;
+  const html = strictKatex(pre + formula).html;
+  noMathErrors(html);
+  assert.match(html, /<munder>/);
+  assert.match(html, /colim/);
+  assert.match(html, /→/);
+  assert.match(strictKatex(pre.replace('1.5\\ex@', '1pt') + formula).html, /math-error/);
+});
+
+test('recursive delimiter-based matrices preserve grouped commas and the matrix body', () => {
+  const pre = String.raw`
+\newcommand{\matrixExpr}[1]{\begin{pmatrix}\m@r #1;\@bye;\m@r\end{pmatrix}}
+\def\m@r #1;{\@bye #1\m@z\@bye\m@s #1,\@bye, }
+\def\m@s #1,{#1\m@t }
+\def\m@t #1,{\@bye #1\m@y\@bye\@firstofone {&#1}\m@t}
+\def\m@y #1\m@t{\\ \m@r }
+\def\m@z #1\m@r{}
+\def\@bye #1\@bye{}`;
+  const html = strictKatex(pre + String.raw`$\matrixExpr{{a,b},c;d,e}$`).html;
+  noMathErrors(html);
+  assert.equal((html.match(/<mtr>/g) || []).length, 2);
+  assert.equal((html.match(/<mtd>/g) || []).length, 4);
+  assert.match(html, /<mi>a<\/mi><mo[^>]*>,<\/mo><mi>b<\/mi>/);
+  const unaffected = strictKatex(String.raw`\newcommand{\matrixExpr}[1]{#1}$\matrixExpr{z}$`).html;
+  assert.doesNotMatch(unaffected, /<mtable>/);
+});
+
+test('amsgen ifempty selects an alignment token only in the nonempty branch', () => {
+  const source = String.raw`
+\newcommand{\entry}[1]{\begin{smallmatrix}a\@ifempty{#1}{}{&#1}\\ b\end{smallmatrix}}
+$\entry{c}$ $\entry{}$`;
+  const { html } = strictKatex(source);
+  noMathErrors(html);
+  assert.match(html, /<mi>c<\/mi>/);
+  assert.equal((html.match(/<mtable/g) || []).length, 2);
+});
+
+test('braced inline TikZ path drawings survive expansion as math operators', () => {
+  const src = String.raw`
+\newcommand{\ltlCircle}{\operatorname{\tikz[baseline]{\draw (0,0) circle (.8ex);}}}
+$A\ltlCircle B$ $C_{\ltlCircle}$`;
+  const { html } = realMath(src);
+  assert.doesNotMatch(html, /katex-error|math-error|color:#cc0000/);
+  assert.equal((html.match(/tg-diagram tg-tikz tg-tree/g) || []).length, 2);
+  assert.match(html, /data-tikz="/);
+  const unsupported = realMath(String.raw`$A\tikz{\node (n) at (0,0) {x};}B$`).html;
+  assert.match(unsupported, /color:#cc0000|katex-error|math-error/);
+  assert.doesNotMatch(unsupported, /data-tikz=/);
+  const defined = strictKatex(String.raw`\newcommand{\tikz}[1]{#1}$\tikz{z}$`).html;
+  assert.match(defined, /<mi>z<\/mi>/);
+});
+
+test('youngtab renders the actual ragged shape with local size changes in a macro', () => {
+  const src = String.raw`
+\usepackage{youngtab}
+\Yvcentermath1
+\def\fullsize{8pt}\Yboxdim\fullsize
+\def\smallyoung#1{\Yboxdim5pt\yng(#1)\Yboxdim\fullsize}
+\begin{document}
+$\yng(3,1,2)$ $Z^{\smallyoung{2,1}}$ $\yng(2,1)$
+\end{document}`;
+  const { html, unknownCommands } = realMath(src);
+  assert.doesNotMatch(html, /katex-error|math-error|unsupported Young diagram/);
+  assert.ok(!unknownCommands.includes('\\Yboxdim'));
+  const diagrams = [...html.matchAll(/data-tikz="([^"]+)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"')));
+  assert.deepEqual(diagrams.map((d) => d.paths.length), [6, 3, 3]);
+  assert.ok(diagrams[1].bbox[2] < diagrams[2].bbox[2]);
+});
