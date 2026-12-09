@@ -1554,6 +1554,11 @@
       if (e.target.matches('[data-sp="scribble"]')) setScribble(e.target.checked);
     });
     panel.addEventListener('keydown', (e) => {
+      // A held key must not supply the second, deliberate Delete page activation.
+      if (e.repeat && e.target === delPageBtn && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); undo(); }
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'e' || e.key === 'E') && !e.target.closest('input, textarea, summary, details')) { e.preventDefault(); toggleEraser(); }
       else if (e.key === 'Escape' && lassoOn && !menus.some((m) => m.open)) {
