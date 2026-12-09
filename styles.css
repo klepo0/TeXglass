@@ -2233,6 +2233,7 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 /* a scratch pad board in the list opens large (above the row's Go to passage area) */
 .tg-note-list-content .tg-board { z-index: 1; }
 :is(.tg-note-list-outline, .tg-note-list-delete):hover { background: var(--accent-soft); }
+.tg-note-list-delete.tg-note-list-confirm { border-color: #c8332b; color: #c8332b; font-weight: 600; }
 @media (pointer: coarse) {
   .tg-note-modes button { min-height: 40px; }
   .tg-notebook input { font-size: 16px; }
