@@ -624,6 +624,11 @@ test('isScribble and scribbledOut: back and forth over writing, not handwriting'
   assert.equal(S.isScribble(turn.p), true);
   const tip = { c: 'ink', w: 2.4, p: [140, 106] }, under = { c: 'ink', w: 2.4, p: [115, 103.5] };
   assert.deepEqual(S.scribbledOut([tip, under], turn), [under], 'only ink under the drawn curve goes');
+  // a very thick dot just outside the box whose ink meets a very thick scribble goes; one whose ink it does not meet stays
+  const thickTurn = { ...turn, w: 8 };
+  const edge = { c: 'ink', w: 8, p: [94, 100] }, apart = { c: 'ink', w: 8, p: [85, 100] };
+  assert.deepEqual(S.scribbledOut([edge, apart], thickTurn), [edge], 'thick ink that visibly overlaps the scribble');
+  assert.deepEqual(S.scribbledOut([{ c: 'ink', w: 2.4, p: [94, 100] }], turn), [], 'the same spot in fine ink does not touch a fine scribble');
   // flatten follows pathOf's curve within a quarter unit
   const flat = S.flatten(turn.p);
   for (let i = 0; i < flat.length; i += 2) assert.ok(flat[i] <= 130.01, 'the drawn line turns at x = 130, not 140: ' + flat[i]);
@@ -795,6 +800,31 @@ test('pen thickness: four presets, new strokes take it, old strokes keep theirs,
     await panel.getByRole('radio', { name: 'Fine' }).tap();
     await line(220);
     assert.deepEqual(await widths(), [2.4, 8, 1.2]);
+    // keyboard: opening puts focus on the checked thickness, arrows move and pick, Enter or Escape go back to the button
+    await thick.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement.textContent === 'Fine'); // the toggle event comes a moment later
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Medium');
+    assert.equal(await panel.getByRole('radio', { name: 'Medium' }).getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Very thick', 'arrows wrap round');
+    await page.keyboard.press('Enter');
+    assert.equal(await panel.locator('.tg-sp-thick').evaluate((d) => d.open), false);
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.tg-sp-thick summary')), true, 'focus back on the button after picking');
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Very thick');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement.textContent === 'Very thick');
+    await page.keyboard.press('Tab');
+    assert.notEqual(await page.evaluate(() => document.activeElement.textContent), 'Fine', 'one Tab stop in the group');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Very thick');
+    await page.keyboard.press('ArrowDown'); // wraps to Fine
+    await page.keyboard.press('Escape');
+    assert.equal(await panel.locator('.tg-sp-thick').evaluate((d) => d.open), false);
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.tg-sp-thick summary')), true, 'focus back on the button after Escape');
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Fine');
     // Medium is the default: choosing it again forgets the setting
     await thick.tap();
     await panel.getByRole('radio', { name: 'Medium' }).tap();

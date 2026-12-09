@@ -202,8 +202,9 @@
    * The strokes a scribble crosses out: those it goes over (its whole line,
    * not only its sampled points), with at least 40% of their length inside
    * the scribble's box, so a long line that a scribble only touches at one
-   * end stays, however finely the pen sampled it. A dot counts when it is in
-   * the box.
+   * end stays, however finely the pen sampled it. A dot counts when its ink
+   * reaches into the box (a very thick dot can overlap the scribble from
+   * just outside it); then, as for lines, the scribble must touch its ink.
    */
   function scribbledOut(strokes, sc) {
     // the lines as drawn (pathOf's curves), not the raw pen samples
@@ -213,7 +214,6 @@
       box.x0 = Math.min(box.x0, p[i] - pad); box.x1 = Math.max(box.x1, p[i] + pad);
       box.y0 = Math.min(box.y0, p[i + 1] - pad); box.y1 = Math.max(box.y1, p[i + 1] + pad);
     }
-    const inBox = (x, y) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
     return strokes.filter((orig) => {
       if (orig === sc) return false;
       const s = { ...orig, p: flatten(orig.p) }, q = s.p;
@@ -222,7 +222,8 @@
         total += Math.hypot(q[i + 2] - q[i], q[i + 3] - q[i + 1]);
         inside += lengthInBox(q[i], q[i + 1], q[i + 2], q[i + 3], box);
       }
-      if (total > 0 ? inside < total * 0.4 : !inBox(q[0], q[1])) return false;
+      const dr = (s.w || PEN_W) / 2 + r; // a dot: its ink and the scribble's may meet this far out
+      if (total > 0 ? inside < total * 0.4 : !(q[0] >= box.x0 - dr && q[0] <= box.x1 + dr && q[1] >= box.y0 - dr && q[1] <= box.y1 + dr)) return false;
       if (p.length === 2) return nearStroke(s, p[0], p[1], r);
       // every segment of the scribble, swept as a whole
       for (let i = 0; i + 3 < p.length; i += 2) if (nearStroke(s, p[i + 2], p[i + 3], r, p[i], p[i + 1])) return true;
@@ -570,7 +571,10 @@
     function setThick(w) {
       penW = w;
       ls.set(KEYS.thick, w === PEN_W ? null : String(w));
-      for (const b of thickMenu.querySelectorAll('[data-sp-thick]')) b.setAttribute('aria-checked', String(+b.dataset.spThick === w));
+      for (const b of thickMenu.querySelectorAll('[data-sp-thick]')) {
+        b.setAttribute('aria-checked', String(+b.dataset.spThick === w));
+        b.tabIndex = +b.dataset.spThick === w ? 0 : -1; // one stop in the radio group; arrows move within it
+      }
       const name = WIDTHS.find(([x]) => x === w)[1];
       const sum = thickMenu.querySelector('summary');
       sum.setAttribute('aria-label', 'Pen thickness: ' + name);
@@ -1236,16 +1240,44 @@
     const closeMenus = (but) => { for (const m of menus) if (m !== but) m.open = false; };
     addMenu.addEventListener('toggle', () => { if (addMenu.open) { closeMenus(addMenu); fillAddMenu(); } });
     moreMenu.addEventListener('toggle', () => { if (moreMenu.open) closeMenus(moreMenu); });
-    thickMenu.addEventListener('toggle', () => { if (thickMenu.open) closeMenus(thickMenu); });
+    const thickSummary = thickMenu.querySelector('summary');
+    const thickOptions = () => Array.from(thickMenu.querySelectorAll('[data-sp-thick]'));
+    let thickByKey = false; // opened with Enter or Space: the checked thickness gets the focus
+    thickSummary.addEventListener('click', (e) => { thickByKey = e.detail === 0; });
+    thickMenu.addEventListener('toggle', () => {
+      if (!thickMenu.open) return;
+      closeMenus(thickMenu);
+      if (thickByKey) (thickOptions().find((b) => b.getAttribute('aria-checked') === 'true') || thickOptions()[0]).focus();
+    });
+    /** Pick a thickness and close the picker; focus goes back to its button. */
+    function pickThick(w) {
+      setThick(w);
+      thickMenu.open = false;
+      thickSummary.focus();
+      if (colour === 'eraser') setColour(lastPen); // picking a pen width means writing next
+    }
+    thickMenu.querySelector('.tg-sp-menu').addEventListener('keydown', (e) => {
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      const list = thickOptions(), at = list.indexOf(e.target);
+      if (at < 0) return;
+      if (step) {
+        e.preventDefault();
+        const next = list[(at + step + list.length) % list.length];
+        setThick(+next.dataset.spThick);
+        if (colour === 'eraser') setColour(lastPen);
+        next.focus();
+      } else if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        const next = list[e.key === 'Home' ? 0 : list.length - 1];
+        setThick(+next.dataset.spThick);
+        if (colour === 'eraser') setColour(lastPen);
+        next.focus();
+      }
+    });
 
     panel.addEventListener('click', (e) => {
       const th = e.target.closest('[data-sp-thick]');
-      if (th) {
-        setThick(+th.dataset.spThick);
-        thickMenu.open = false;
-        if (colour === 'eraser') setColour(lastPen); // picking a pen width means writing next
-        return;
-      }
+      if (th) { pickThick(+th.dataset.spThick); return; }
       const sw = e.target.closest('[data-sp-colour]');
       if (sw) {
         if (sw.dataset.spColour !== 'eraser') setColour(sw.dataset.spColour);
@@ -1333,7 +1365,11 @@
     panel.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); undo(); }
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'e' || e.key === 'E') && !e.target.closest('input, textarea, summary, details')) { e.preventDefault(); toggleEraser(); }
-      else if (e.key === 'Escape' && menus.some((m) => m.open)) closeMenus();
+      else if (e.key === 'Escape' && menus.some((m) => m.open)) {
+        const back = thickMenu.open && thickMenu.contains(e.target);
+        closeMenus();
+        if (back) thickSummary.focus();
+      }
     });
     doc.addEventListener('pointerdown', (e) => {
       for (const m of menus) if (m.open && !m.contains(e.target)) m.open = false;

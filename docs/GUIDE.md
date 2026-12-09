@@ -1042,7 +1042,8 @@ Pencil and works with any pen, a finger or a mouse.
   pen's colour and thickness) opens **Fine**, **Medium**, **Thick** and **Very
   thick**. New strokes take the thickness you pick and what you already wrote
   keeps its own; picking one while on the eraser goes back to the pen. The
-  choice is kept on this device, like the colour.
+  choice is kept on this device, like the colour. On a keyboard, the arrow
+  keys move through the thicknesses and <kbd>Enter</kbd> or <kbd>Esc</kbd> closes the list.
 - **Switching to the eraser quickly.** Tap the eraser again to go back to the
   pen you had, so one tap switches each way. Hold the eraser button down with
   a finger of your other hand and the pen rubs out until you let go. On a
