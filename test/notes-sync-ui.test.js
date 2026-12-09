@@ -9,8 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-let chromium = null;
-try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
+let chromium, webkit;
+try { ({ chromium, webkit } = require('playwright')); } catch (e) { /* not installed */ }
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
@@ -181,3 +181,76 @@ test('notes in the web viewer: kept per paper, exported, imported and synced thr
     await browser.close();
   }
 });
+
+for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  test(name + ': editing a note does not restore unrelated notes deleted in a second tab', { skip: !engine && 'Playwright is not installed' }, async (t) => {
+    let browser;
+    try { browser = await engine.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+    try {
+      const NotesSync = require('../src/notes-sync.js');
+      const paper = NotesSync.paperKey({ name: 'bounds.tex', source: DOC });
+      const key = 'texglass:notes:' + paper;
+      const a = { id: 'a', note: 'Original A', anchor: { quote: 'main difficulty' } };
+      const b = { id: 'b', note: 'Delete B', anchor: { quote: 'second paragraph' } };
+      const c = { id: 'c', note: 'Delete C', pin: true, color: 'green', anchor: { quote: 'torus' } };
+      for (const keep of [true, false]) {
+        const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1260, height: 800 } });
+        try {
+          await serve(context);
+          await context.route(/^https?:\/\/(?!texglass\.test)/, (route) => route.fulfill({ status: 503, body: '' }));
+          const first = await context.newPage();
+          await openDoc(first);
+          const record = NotesSync.track(NotesSync.empty(paper), [a, b, c], new Date(2000, 0, 1));
+          await first.evaluate(({ key, record }) => localStorage.setItem(key, JSON.stringify(record)), { key, record });
+          await first.reload();
+          await first.waitForSelector('#preview h2');
+          const second = await context.newPage();
+          await openDoc(second);
+          await second.getByRole('button', { name: 'All my notes', exact: true }).click();
+          await first.bringToFront();
+          const input = first.locator('.tg-mcard-input');
+          await first.locator('.tg-mcard-user[data-id="a"] .tg-mcard-edit').evaluate((btn) => btn.click());
+          await input.fill('Updated A');
+          assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+
+          // Track the real event after the app's storage listener; no timing sleep
+          // or synthetic storage event. Keep the first tab's typing focus.
+          await first.evaluate((key) => {
+            window.addEventListener('storage', (e) => {
+              if (e.key !== key || !e.newValue) return;
+              const r = JSON.parse(e.newValue);
+              if (r.deleted.b && r.notes.some((a) => a.id === 'c' && !a.note)) {
+                document.body.dataset.testNotesReceived = 'yes';
+              }
+            });
+          }, key);
+          await second.evaluate(() => {
+            for (const id of ['b', 'c']) {
+              const btn = document.querySelector('[data-note-delete="' + id + '"]');
+              btn.click(); btn.click();
+            }
+          });
+          await first.waitForFunction(() => document.body.dataset.testNotesReceived === 'yes');
+          assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+          assert.equal(await input.inputValue(), 'Updated A');
+          await first.locator(keep ? '.tg-mnote-save' : '.tg-mnote-cancel').click();
+          await input.waitFor({ state: 'detached' });
+
+          const check = (result) => {
+            assert.deepEqual(result.notes.map(({ id, note, pin, color }) => [id, note, pin, color]).sort(), [
+              ['a', keep ? 'Updated A' : 'Original A', undefined, undefined],
+              ['c', undefined, true, 'green'],
+            ]);
+          };
+          assert.ok((await stored(first)).record.deleted.b, 'saving a different note must not clear the tombstone');
+          check((await stored(first)).record);
+          const notesInMargin = () => first.evaluate(() => window.TeXglassViewer.margin().notes());
+          check({ notes: await notesInMargin() });
+          await first.reload();
+          await first.waitForSelector('#preview h2');
+          check({ notes: await notesInMargin() });
+        } finally { await context.close(); }
+      }
+    } finally { await browser.close(); }
+  });
+}
