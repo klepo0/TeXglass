@@ -882,11 +882,28 @@ class Preview {
     panel.webview.options = { enableScripts: true, localResourceRoots: roots };
     panel.title = `Preview ${path.basename(this.uri.fsPath || this.uri.path)}`;
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon.svg');
+    // Each replacement webview owns its own render, source map, and notes.
+    this.documentVersion = (this.documentVersion || 0) + 1;
+    clearTimeout(this.timer);
+    clearTimeout(this.gistTimer);
     this.ready = false;
+    this.busy = false;
+    this.again = false;
     this.renderedText = null;
+    this.project = null;
+    this.deps = null;
+    this.compareBase = null;
+    this.pendingLine = null;
+    this.editedUri = null;
+    this.defs = null;
+    this.defsJson = null;
     this.cache = new Map();
     this.watchNotes();
     panel.webview.html = this.html();
+  }
+
+  isCurrentDocument(version) {
+    return !this.disposed && this.documentVersion === version;
   }
 
   // --- the reader's highlights and notes, in paper.texglass.json next to the .tex ---
@@ -913,31 +930,41 @@ class Preview {
   /** The key that names this paper on every machine (shared/notes-sync.js). */
   async paperKey() {
     if (this.notesKey) return this.notesKey;
+    const version = this.documentVersion;
+    const uri = this.uri;
     let text = '';
     const d = this.document;
     if (d) text = d.getText();
     else {
       try {
-        text = new TextDecoder().decode(await vscode.workspace.fs.readFile(this.uri));
+        text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
       } catch (e) {
         text = '';
       }
     }
-    this.notesKey = NotesSync.paperKey({ name: path.posix.basename(this.uri.path), source: text }) || 'tex:' + path.posix.basename(this.uri.path);
-    return this.notesKey;
+    const name = path.posix.basename(uri.path);
+    const key = NotesSync.paperKey({ name, source: text }) || 'tex:' + name;
+    if (this.isCurrentDocument(version)) this.notesKey = key;
+    return key;
   }
 
   async loadNotes() {
+    const version = this.documentVersion;
+    const read = this.notesRead = (this.notesRead || 0) + 1;
     let text = '';
+    let missing = false;
     try {
       text = new TextDecoder().decode(await vscode.workspace.fs.readFile(notesUri(this.uri)));
     } catch (e) {
-      text = '';
+      // A temporarily unreachable file system is not a delete request.
+      if (e?.code !== 'FileNotFound') return;
+      missing = true;
     }
-    if (this.disposed || text === this.notesText) return; // our own write coming back
-    const removed = !text && !!this.notesText; // the reader deleted the file: their notes go too
-    this.notesText = text;
+    if (!this.isCurrentDocument(version) || read !== this.notesRead || text === this.notesText) return;
     const key = await this.paperKey();
+    if (!this.isCurrentDocument(version) || read !== this.notesRead || text === this.notesText) return;
+    const removed = missing && !!this.notesText;
+    this.notesText = text;
     if (removed && this.notesRecord) {
       this.notesRecord = Object.assign({}, this.notesRecord, { progress: {} });
       this.post({ type: 'annotations', list: [] });
@@ -1088,6 +1115,7 @@ class Preview {
 
   /** A note's text as HTML, with its maths, using the document's own macros. */
   async renderNote(id, text) {
+    const version = this.documentVersion;
     let html = null;
     try {
       const doc = this.project ? this.project.text : '';
@@ -1098,7 +1126,7 @@ class Preview {
     } catch (e) {
       html = null;
     }
-    this.post({ type: 'note-html', id, html });
+    if (this.isCurrentDocument(version)) this.post({ type: 'note-html', id, html });
   }
 
   /** Show another document in this panel. */
@@ -1188,29 +1216,34 @@ ${INK_FILTERS}
       this.again = true;
       return;
     }
-    const seq = this.editSeq || 0; // the edits this render includes (see followEditor)
-    const project = await this.assembleProject();
-    if (this.disposed || !project) return;
-    if (project.error) {
-      this.post({ type: 'error', text: project.error });
-      return;
-    }
-    if (project.text === this.renderedText) {
-      this.followEditor(seq);
-      return;
-    }
     this.busy = true;
-    const text = project.text;
-    const virtual = isVirtual(this.uri);
-    const isFile = !virtual && this.uri.scheme === 'file';
-    const dir = isFile ? path.dirname(this.uri.fsPath) : null;
-    const base = isFile ? this.panel.webview.asWebviewUri(vscode.Uri.file(dir)).toString() : null;
-    const slow = setTimeout(() => this.post({ type: 'status', text: 'Rendering…' }), 400);
+    const version = this.documentVersion;
+    const seq = this.editSeq || 0; // the edits this render includes (see followEditor)
+    let slow;
     try {
-      const uri = this.uri.toString();
+      const project = await this.assembleProject();
+      if (!this.isCurrentDocument(version) || !this.ready || !project) return;
+      if (project.deps) this.deps = new Set(project.deps);
+      if (project.error) {
+        this.post({ type: 'error', text: project.error });
+        return;
+      }
+      if (project.text === this.renderedText) {
+        this.followEditor(seq);
+        return;
+      }
+      const text = project.text;
+      const virtual = isVirtual(this.uri);
+      const isFile = !virtual && this.uri.scheme === 'file';
+      const dir = isFile ? path.dirname(this.uri.fsPath) : null;
+      const base = isFile ? this.panel.webview.asWebviewUri(vscode.Uri.file(dir)).toString() : null;
+      slow = setTimeout(() => {
+        if (this.isCurrentDocument(version)) this.post({ type: 'status', text: 'Rendering…' });
+      }, 400);
       const figures = virtual ? await this.findFigures(text) : undefined;
+      if (!this.isCurrentDocument(version) || !this.ready) return;
       const m = await this.converter.render(virtual ? { text, figures } : { text, dir, base });
-      if (this.disposed || uri !== this.uri.toString() || !this.ready) return;
+      if (!this.isCurrentDocument(version) || !this.ready) return;
       if (m.error) {
         this.post({ type: 'error', text: m.error });
       } else {
@@ -1249,10 +1282,12 @@ ${INK_FILTERS}
       }
     } finally {
       clearTimeout(slow);
-      this.busy = false;
-      if (this.again && !this.disposed) {
-        this.again = false;
-        this.render();
+      if (this.isCurrentDocument(version)) {
+        this.busy = false;
+        if (this.again) {
+          this.again = false;
+          this.render();
+        }
       }
     }
   }
@@ -1262,11 +1297,13 @@ ${INK_FILTERS}
    * assembled project (see assembleDocument), labels { old, new } name both.
    */
   async startCompare(older, labels) {
+    const version = this.documentVersion;
+    const comparison = this.comparison = (this.comparison || 0) + 1;
     const isFile = !isVirtual(this.uri) && this.uri.scheme === 'file';
     const dir = isFile ? path.dirname(this.uri.fsPath) : null;
     const base = isFile ? this.panel.webview.asWebviewUri(vscode.Uri.file(dir)).toString() : null;
     const m = await this.converter.render(isFile ? { text: older.text, dir, base } : { text: older.text });
-    if (this.disposed) return;
+    if (!this.isCurrentDocument(version) || comparison !== this.comparison) return;
     if (m.error) {
       vscode.window.showWarningMessage(`TeXglass could not render ${labels.old}: ${m.error}`);
       return;
@@ -1277,6 +1314,7 @@ ${INK_FILTERS}
   }
 
   stopCompare() {
+    this.comparison = (this.comparison || 0) + 1;
     if (!this.compareBase) return;
     this.compareBase = null;
     this.renderedText = null;
@@ -1294,10 +1332,8 @@ ${INK_FILTERS}
   }
 
   /** The document with its \\input files and bibliography (see assembleDocument). */
-  async assembleProject() {
-    const project = await assembleDocument(this.uri, this.cache);
-    if (project && project.deps) this.deps = new Set(project.deps);
-    return project;
+  assembleProject() {
+    return assembleDocument(this.uri, this.cache);
   }
 
   /** Figures on a virtual file system: { \\includegraphics name: webview URL }. */
@@ -1391,6 +1427,7 @@ ${INK_FILTERS}
         this.context.globalState.update('texglass.coachSeen', true);
         break;
       case 'ready': {
+        const version = this.documentVersion;
         this.ready = true;
         this.post({ type: 'doc', uri: this.uri.toString() });
         this.post({
@@ -1424,6 +1461,7 @@ ${INK_FILTERS}
         this.renderedText = null;
         this.defsJson = null;
         this.render().then(() => {
+          if (!this.isCurrentDocument(version)) return;
           if (this.pendingLine) return this.flushLine();
           const ed = this.editor();
           if (ed && ed.visibleRanges.length) this.syncFromEditor(ed);
@@ -2225,6 +2263,8 @@ function activate(context) {
     }),
     vscode.commands.registerCommand('texglass.compareWithFile', async () => {
       if (!preview) return vscode.window.showInformationMessage('Open the TeXglass preview first.');
+      const target = preview;
+      const version = target.documentVersion;
       const picked = await vscode.window.showOpenDialog({
         canSelectMany: false,
         openLabel: 'Compare',
@@ -2232,7 +2272,7 @@ function activate(context) {
         filters: { LaTeX: ['tex', 'ltx', 'latex'] },
         defaultUri: preview.uri.scheme === 'file' ? vscode.Uri.file(path.dirname(preview.uri.fsPath)) : undefined,
       });
-      if (!picked || !picked.length) return;
+      if (!picked?.length || !target.isCurrentDocument(version)) return;
       const other = picked[0];
       let older;
       if (other.scheme === 'file' && !WEB) older = assemble(other.fsPath, readSource);
@@ -2240,8 +2280,9 @@ function activate(context) {
         const text = await readText(other);
         older = text == null ? null : { text: text.replace(/\r\n?/g, '\n') };
       }
+      if (!target.isCurrentDocument(version)) return;
       if (!older) return vscode.window.showWarningMessage(`TeXglass could not read ${other.path}.`);
-      await preview.startCompare(older, { old: path.posix.basename(other.path), new: path.posix.basename(preview.uri.path) });
+      await target.startCompare(older, { old: path.posix.basename(other.path), new: path.posix.basename(target.uri.path) });
     }),
     vscode.commands.registerCommand('texglass.stopCompare', () => preview && preview.stopCompare()),
     vscode.commands.registerCommand('texglass.goTo', () => preview && preview.post({ type: 'find', mode: 'goto' })),
@@ -2570,8 +2611,9 @@ function activate(context) {
         preview.syncFromEditor(ed);
         return;
       }
+      const target = preview;
       const root = await rootOf(ed.document.uri, ed.document.getText());
-      if (preview) preview.setDocument(root);
+      if (preview === target && vscode.window.activeTextEditor === ed) target.setDocument(root);
     }),
     vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
       if (preview && preview.fileIndex(e.textEditor.document.uri) >= 0) preview.syncFromEditor(e.textEditor);

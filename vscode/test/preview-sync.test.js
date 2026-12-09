@@ -10,7 +10,7 @@ const Module = require('module');
 // --- a minimal vscode module -----------------------------------------------------------
 const config = { scrollSync: true, enabled: false }; // (enabled: the reader's LaTeX, off)
 const window = { activeTextEditor: null, visibleTextEditors: [] };
-const uriOf = (s) => ({ scheme: 'file', fsPath: s.replace(/^file:\/\//, ''), path: s.replace(/^file:\/\//, ''), toString: () => s });
+const uriOf = (s) => ({ scheme: 'file', fsPath: s.replace(/^file:\/\//, ''), path: s.replace(/^file:\/\//, ''), with: ({ path }) => uriOf('file://' + path), toString: () => s });
 const vscode = {
   window,
   workspace: {
@@ -141,4 +141,129 @@ test('the webview tells the reader\'s scrolls from a redraw\'s', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'media', 'preview.js'), 'utf8');
   assert.match(src, /postMessage\(\{ type: 'scroll', line: at\.line, file: at\.file, user: scrollByReader \}\)/);
   assert.match(require('fs').readFileSync(require('path').join(__dirname, '..', 'extension.js'), 'utf8'), /this\.syncFromPreview\(m\.line, m\.file \|\| 0, !!m\.user\)/);
+});
+
+const secondPaper = () => uriOf('file:///other/second.tex');
+function setupPanel(p) {
+  p.context.extensionUri = uriOf('file:///extension');
+  p.html = () => '<html></html>';
+}
+
+test('switching papers during project assembly never posts the old paper to the new preview', async () => {
+  const { p, sent } = makePreview();
+  setupPanel(p);
+  let releaseFirst;
+  p.assembleProject = () => {
+    const path = p.uri.path;
+    const project = { text: path, files: [path], texts: { [path]: path }, warnings: [] };
+    if (path === '/paper/main.tex') return new Promise((resolve) => { releaseFirst = () => resolve(project); });
+    return Promise.resolve(project);
+  };
+  const converted = [];
+  p.converter.render = async ({ text }) => {
+    converted.push(text);
+    return { result: { blocks: [], toc: [], labels: {}, warnings: [], defs: null } };
+  };
+  const firstRender = p.render();
+  p.setDocument(secondPaper());
+  p.ready = true; // the replacement webview sent ready
+  const secondRender = p.render();
+  releaseFirst();
+  await Promise.all([firstRender, secondRender]);
+  await tick();
+  assert.deepEqual(converted, ['/other/second.tex']);
+  assert.deepEqual(sent.filter((m) => m.type === 'render').map((m) => m.files), [['second.tex']]);
+  assert.equal(p.project.text, '/other/second.tex');
+});
+
+test('a paper switch clears comparisons and ignores one still rendering', async () => {
+  const { p, release } = makePreview();
+  setupPanel(p);
+  p.compareBase = { text: 'Previous draft' };
+  const comparing = p.startCompare({ text: 'Older draft' }, { old: 'Earlier', new: 'Now' });
+  p.setDocument(secondPaper());
+  assert.equal(p.compareBase, null, 'the new document is not compared with an unrelated draft');
+  release();
+  await comparing;
+  assert.equal(p.compareBase, null, 'an older compare request cannot restart after switching');
+});
+
+function setupNotes(p) {
+  setupPanel(p);
+  const stored = {};
+  p.context.globalState = {
+    get: (key, fallback) => key in stored ? stored[key] : fallback,
+    update: async (key, value) => { stored[key] = value; },
+  };
+  p.syncGist = () => {};
+  return stored;
+}
+const sampleNote = { id: 'old', note: 'A note that belongs only to the first paper', anchor: { quote: 'A passage' } };
+
+test('a sidecar read that finishes after switching papers cannot show or store the old notes', async () => {
+  const { p, sent } = makePreview();
+  const stored = setupNotes(p);
+  let releaseRead;
+  vscode.workspace.textDocuments = [];
+  vscode.workspace.fs = {
+    readFile: (uri) => uri.path.endsWith('main.texglass.json')
+      ? new Promise((resolve) => { releaseRead = () => resolve(Buffer.from(JSON.stringify([sampleNote]))); })
+      : Promise.resolve(Buffer.from('')),
+  };
+  const pending = p.loadNotes();
+  p.setDocument(secondPaper());
+  releaseRead();
+  await pending;
+  assert.equal(p.notesRecord, null);
+  assert.equal(p.notesKey, null);
+  assert.deepEqual(sent.filter((m) => m.type === 'annotations'), []);
+  assert.equal(stored['texglass.notes'], undefined);
+});
+
+test('a transient sidecar read error preserves notes; a real file deletion still clears them', async () => {
+  const { p, sent } = makePreview();
+  setupNotes(p);
+  const key = 'tex:main.tex';
+  p.notesKey = key;
+  p.notesText = JSON.stringify([sampleNote]);
+  p.notesRecord = { paper: key, notes: [sampleNote], deleted: {}, progress: {}, map: {} };
+  let code = 'Unavailable';
+  vscode.workspace.fs = { readFile: async () => { throw Object.assign(new Error(code), { code }); } };
+  let written = 0;
+  p.writeNotes = async () => { written++; };
+  await p.loadNotes();
+  assert.deepEqual(p.notesRecord.notes, [sampleNote]);
+  assert.deepEqual(sent, []);
+  assert.equal(written, 0);
+
+  code = 'FileNotFound';
+  await p.loadNotes();
+  clearTimeout(p.gistTimer);
+  assert.deepEqual(p.notesRecord.notes, []);
+  assert.ok(p.notesRecord.deleted.old);
+  assert.equal(written, 1);
+});
+
+test('a cancelled comparison stays closed when the worker finishes', async () => {
+  const { p, release } = makePreview();
+  p.render = () => assert.fail('the cancelled comparison must not rerender');
+  const comparing = p.startCompare({ text: 'Older draft' }, { old: 'Earlier', new: 'Now' });
+  p.stopCompare();
+  release();
+  await comparing;
+  assert.equal(p.compareBase, undefined);
+});
+
+test('note math from the previous webview cannot answer a new editor with the same request id', async () => {
+  const { p, sent, waiting } = makePreview();
+  setupPanel(p);
+  const pending = p.renderNote(1, '$x$');
+  p.setDocument(secondPaper());
+  waiting.shift()({ result: { html: '<p>Old note</p>' } });
+  await pending;
+  assert.deepEqual(sent.filter((m) => m.type === 'note-html'), []);
+  const current = p.renderNote(1, '$y$');
+  waiting.shift()({ result: { html: '<p>New note</p>' } });
+  await current;
+  assert.deepEqual(sent.filter((m) => m.type === 'note-html'), [{ type: 'note-html', id: 1, html: '<p>New note</p>' }]);
 });
