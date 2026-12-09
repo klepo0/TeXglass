@@ -1038,6 +1038,11 @@ Pencil and works with any pen, a finger or a mouse.
 - **Write** with the pen in black, blue, red or green; the **eraser** rubs out
   a stroke when you go over it. **Undo** (or <kbd>Ctrl+Z</kbd> on the board)
   takes back the last stroke, move, removal, or added or deleted page.
+- **Pen thickness.** The button after the eraser (a squiggle drawn in your
+  pen's colour and thickness) opens **Fine**, **Medium**, **Thick** and **Very
+  thick**. New strokes take the thickness you pick and what you already wrote
+  keeps its own; picking one while on the eraser goes back to the pen. The
+  choice is kept on this device, like the colour.
 - **Switching to the eraser quickly.** Tap the eraser again to go back to the
   pen you had, so one tap switches each way. Hold the eraser button down with
   a finger of your other hand and the pen rubs out until you let go. On a

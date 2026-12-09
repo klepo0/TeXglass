@@ -737,3 +737,70 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     }
   });
 }
+
+test('pen thickness: four presets, new strokes take it, old strokes keep theirs, kept on this device, picking one leaves the eraser', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ipad = devices['iPad Pro 11 landscape'] || { viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true };
+    const context = await browser.newContext(ipad);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    await page.tap('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    const board = panel.locator('.tg-sp-board');
+    const box = await board.boundingBox();
+    const cdp = await context.newCDPSession(page);
+    const pen = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen' });
+    const line = async (y) => {
+      const x0 = box.x + 60, y0 = box.y + y;
+      await pen('mousePressed', x0, y0);
+      for (let k = 1; k <= 6; k++) await pen('mouseMoved', x0 + k * 10, y0);
+      await pen('mouseReleased', x0 + 60, y0);
+    };
+    const widths = () => board.locator('.tg-sp-ink path').evaluateAll((ps) => ps.map((p) => +p.getAttribute('stroke-width')));
+
+    const thick = panel.locator('.tg-sp-thick summary');
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Medium');
+    await line(100);
+    await thick.tap();
+    const choices = panel.getByRole('radiogroup', { name: 'Pen thickness' }).getByRole('radio');
+    assert.deepEqual(await choices.allInnerTexts(), ['Fine', 'Medium', 'Thick', 'Very thick']);
+    assert.equal(await panel.getByRole('radio', { name: 'Medium' }).getAttribute('aria-checked'), 'true');
+    // on the eraser, picking a thickness goes back to the pen
+    await page.keyboard.press('Escape');
+    await panel.getByRole('radio', { name: 'Eraser' }).tap();
+    await thick.tap();
+    await panel.getByRole('radio', { name: 'Very thick' }).tap();
+    assert.equal(await panel.locator('.tg-sp-thick').evaluate((d) => d.open), false, 'the menu closes');
+    assert.equal(await panel.getByRole('radio', { name: 'Black pen' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Very thick');
+    await line(160);
+    assert.deepEqual(await widths(), [2.4, 8], 'the new stroke is thick, the old one is not');
+
+    // kept on this device: a reload opens with the same thickness, and the strokes keep theirs
+    await page.waitForTimeout(800);
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:scratch-thick')), '8');
+    await openDoc(page);
+    if (!(await panel.isVisible())) await page.tap('#scratch');
+    await panel.waitFor();
+    await board.locator('.tg-sp-ink path').nth(1).waitFor({ state: 'attached' });
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Very thick');
+    assert.deepEqual(await widths(), [2.4, 8]);
+    await thick.tap();
+    await panel.getByRole('radio', { name: 'Fine' }).tap();
+    await line(220);
+    assert.deepEqual(await widths(), [2.4, 8, 1.2]);
+    // Medium is the default: choosing it again forgets the setting
+    await thick.tap();
+    await panel.getByRole('radio', { name: 'Medium' }).tap();
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:scratch-thick')), null);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
