@@ -923,7 +923,10 @@ Overleaf panel).
   Notes with a missing anchor stay readable under **Passage not found** and
   don't jump to an approximate line. Boards saved from the [scratch
   pad](#scratch-pad-work-it-out-beside-the-paper) show here and in the margin
-  too (tap one, or its **Open board** button, to see it large). **This passage** returns to the regular
+  too (tap one, or its **Open board** button, to see it large). Choose
+  **Delete** on a row and confirm to remove that reading note without leaving
+  the list. An attached highlight or pin stays, and deleting a board note
+  doesn't clear the original scratch pad. **This passage** returns to the regular
   margin, with the author's notes and todos. Plain highlights and notes on Pins
   aren't included in this list.
 - Each paper's notes are one small file, `paper.texglass.json`, keyed by the

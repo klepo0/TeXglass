@@ -126,6 +126,60 @@ test('desktop: the list stays open beside the passage it jumps to, and keyboard 
   });
 });
 
+for (const [name, engine] of [['Chromium phone', chromium], ['WebKit phone', webkit]]) {
+  test(name + ': All my notes: confirm or cancel Delete, keep reading position and search, preserve attached pin and highlight', { skip: !engine && 'Playwright is not installed' }, async (t) => {
+    const records = RECORDS.map((a) => a.id === 'one' ? { ...a, color: 'yellow', pin: true } : a);
+    await withReader(t, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, async (page, notebook) => {
+      const search = notebook.getByRole('searchbox', { name: 'Search my notes' });
+      const active = () => page.evaluate(() => document.activeElement.dataset.noteDelete);
+      const stored = () => page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith('texglass:notes:'))[1]));
+      const pos = () => page.locator('#preview-pane').evaluate((el) => el.scrollTop);
+      const initialPos = await pos();
+      const ask = async (trigger, accept) => {
+        const seen = page.waitForEvent('dialog').then(async (dialog) => {
+          const info = [dialog.type(), dialog.message()];
+          await (accept ? dialog.accept() : dialog.dismiss());
+          return info;
+        });
+        const [info] = await Promise.all([seen, trigger()]);
+        return info;
+      };
+      const lost = notebook.getByRole('button', { name: /Delete note: This question outlived/ });
+      const attached = notebook.getByRole('button', { name: /Delete note: Context for the opening/ });
+      const ink = notebook.getByRole('button', { name: 'Delete note: Handwritten note' });
+      assert.deepEqual(await ask(() => lost.tap(), false), ['confirm', 'Delete this reading note?']);
+      assert.equal(await lost.count(), 1);
+      assert.equal(await active(), 'lost', 'cancel returns focus to the same Delete button');
+      assert.equal(await ask(() => lost.tap(), true).then(([type]) => type), 'confirm');
+      assert.equal(await lost.count(), 0, 'missing-passage note can be removed');
+      assert.equal(await active(), 'two', 'focus moves to the previous visible note');
+
+      await search.fill('opening argument');
+      assert.equal(await notebook.getByRole('listitem').count(), 1);
+      assert.deepEqual(await ask(() => attached.press('Enter'), true), ['confirm', 'Delete this reading note? Its highlight or pin will stay.']);
+      assert.equal(await search.inputValue(), 'opening argument');
+      assert.equal(await search.evaluate((el) => el === document.activeElement), true);
+      assert.match(await notebook.getByRole('status').textContent(), /No notes match/);
+      const retained = (await stored()).notes.find((a) => a.id === 'one');
+      assert.equal(retained.color, 'yellow');
+      assert.equal(retained.pin, true);
+      assert.equal(retained.note, undefined);
+      assert.equal((await stored()).deleted.one, undefined, 'the annotation survives; only the note is removed');
+
+      await search.fill('');
+      await ask(() => ink.tap(), true);
+      assert.equal(await ink.count(), 0);
+      assert.equal(await active(), 'two', 'focus moves to the next visible note');
+      const result = await stored();
+      assert.equal(result.notes.some((a) => a.id === 'ink'), false);
+      assert.ok(result.deleted.ink, 'the normal delete is tracked for sync');
+      assert.equal(result.notes.some((a) => a.id === 'highlight' && a.pin && a.color === 'green'), true);
+      assert.equal(await notebook.isVisible(), true);
+      assert.equal(await pos(), initialPos, 'deleting never jumps to the note passage');
+    }, { records, engine });
+  });
+}
+
 const LONG = 'A deliberately long selection that runs on past the shortened excerpt shown in the list, ' +
   'so the last words only live in the saved quote: zygomorphic conclusion.';
 const PROOF_TEX = '\\documentclass{article}\n\\newtheorem{theorem}{Theorem}\n\\begin{document}\n\\section{Folding}\n' +

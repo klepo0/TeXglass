@@ -675,13 +675,13 @@
         quote.innerHTML = r.quoteHtml;
         row.append(quote);
       }
+      const summary = (r.a.note?.trim() || (r.a.board ? 'Scratch pad board' : 'Handwritten note')).replace(/\s+/g, ' ').slice(0, 64);
       if (r.found) {
         const go = page.createElement('button');
         go.type = 'button';
         go.className = 'tg-note-list-jump';
         go.dataset.noteJump = r.a.id;
         go.textContent = 'Go to passage';
-        const summary = (r.a.note || (r.a.board ? 'Scratch pad board' : 'Handwritten note')).replace(/\s+/g, ' ').trim().slice(0, 64);
         go.setAttribute('aria-label', 'Go to passage: ' + r.where + ' — ' + summary);
         row.append(go);
       }
@@ -703,6 +703,13 @@
         add.setAttribute('aria-label', 'Add to slide: ' + r.a.note.replace(/\s+/g, ' ').trim().slice(0, 64));
         row.append(add);
       }
+      const del = page.createElement('button');
+      del.type = 'button';
+      del.className = 'tg-note-list-delete';
+      del.dataset.noteDelete = r.a.id;
+      del.textContent = 'Delete';
+      del.setAttribute('aria-label', 'Delete note: ' + summary);
+      row.append(del);
       return row;
     }
 
@@ -740,6 +747,28 @@
       return true;
     }
     noteList.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-note-delete]');
+      if (del) {
+        const a = byId(del.dataset.noteDelete);
+        if (!a || !hasReadingNote(a)) return;
+        const message = 'Delete this reading note?' + (a.color || a.pin ? ' Its highlight or pin will stay.' : '');
+        if (!win.confirm(message)) {
+          del.focus({ preventScroll: true });
+          return;
+        }
+        const shown = notebookRows.filter((r) => !r.el.hidden);
+        const at = shown.findIndex((r) => r.a.id === a.id);
+        const nextId = (shown[at + 1] || shown[at - 1])?.a.id;
+        if (a.color || a.pin) {
+          // The annotation can also own a highlight or pin. Delete only the reading note.
+          delete a.note;
+          delete a.ink;
+          delete a.board;
+          changed();
+        } else remove(a.id);
+        focusNotebookControl('[data-note-delete]', nextId);
+        return;
+      }
       const board = e.target.closest('[data-note-board], .tg-board');
       if (board) {
         const row = board.closest('.tg-note-list-row');
@@ -997,6 +1026,7 @@
       const modeFocus = noteModes.contains(active) ? active : null;
       const jumpFocus = noteList.contains(active) ? active.dataset.noteJump : null;
       const outlineFocus = noteList.contains(active) ? active.dataset.noteOutline : null;
+      const deleteFocus = noteList.contains(active) ? active.dataset.noteDelete : null;
       const listScroll = noteList.scrollTop;
       // Swap the cards only: the rail (with the list of notes, which can be long)
       // stays where it is, as taking it out and back costs a whole layout.
@@ -1025,6 +1055,7 @@
       if (modeFocus && !noteModes.hidden) modeFocus.focus({ preventScroll: true });
       if (jumpFocus) focusNotebookControl('[data-note-jump]', jumpFocus);
       if (outlineFocus) focusNotebookControl('[data-note-outline]', outlineFocus);
+      if (deleteFocus && rowEls.has(deleteFocus)) focusNotebookControl('[data-note-delete]', deleteFocus);
       if (editFocus) cards.find((c) => c.id === editFocus)?.el.querySelector('.tg-mcard-edit')?.focus({ preventScroll: true });
     }
 
