@@ -327,3 +327,61 @@ test('the assistant: an answer stops when a new document opens under the same no
     await browser.close();
   }
 });
+
+test('the assistant: an answer stops when the file is reloaded from disk; the chat goes on', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    let release;
+    const held = new Promise((r) => { release = r; });
+    const calls = [];
+    const replies = [
+      async () => { await held; return [{ type: 'tool_use', id: 'h1', name: 'add_note', input: { target: 'Lemma 2.1', text: 'Written into the reloaded text?' } }]; },
+      () => [{ type: 'text', text: 'Read the new version.' }],
+    ];
+    await page.route('https://api.anthropic.com/**', async (route) => {
+      calls.push(JSON.parse(route.request().postData()));
+      const content = await replies.shift()();
+      route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json',
+        body: JSON.stringify({ content, stop_reason: content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn' }) });
+    });
+    await page.addInitScript(() => {
+      sessionStorage.setItem('texglass:ai-key:anthropic', 'sk-ant-test');
+      localStorage.setItem('texglass:coach', '1');
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    // a watched file (File System Access handle), as Open gives in Chrome
+    await page.evaluate((text) => {
+      window.disk = { text, mod: 1 };
+      return window.TeXglassViewer.openHandle({ name: 'bumps.tex', getFile: async () => new File([window.disk.text], 'bumps.tex', { lastModified: window.disk.mod }) });
+    }, DOC);
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+    await page.click('.tg-ai-fab');
+    await page.fill('.tg-ai-input', 'Note the lemma.');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForFunction(() => document.querySelector('.tg-ai-wait'));
+    // the file changes on disk; the viewer reloads it
+    await page.evaluate((text) => { window.disk = { text, mod: 2 }; }, DOC.replace('Positive mass', 'Revised lemma'));
+    await page.waitForFunction(() => /Revised lemma/.test(document.getElementById('preview').textContent), null, { timeout: 5000 });
+    release();
+    await page.waitForFunction(() => !document.querySelector('.tg-ai-wait'));
+    await page.waitForTimeout(200);
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), [], 'nothing written into the reloaded text');
+    assert.equal(calls.length, 1, 'no follow-up request');
+    assert.match(await page.textContent('.tg-ai-log'), /the paper changed/);
+    // the same chat goes on, about the new text
+    await page.fill('.tg-ai-input', 'Try again.');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForFunction(() => /Read the new version/.test(document.querySelector('.tg-ai-log').textContent));
+    assert.match(await page.textContent('.tg-ai-log'), /Note the lemma\./, 'the chat was not cleared');
+    assert.deepEqual(calls[1].messages.map((m) => m.content), ['Try again.'], 'the stopped question was dropped, the new one sent');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

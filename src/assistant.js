@@ -20,6 +20,7 @@
  *   });
  *   ai.setEnabled(true | false); ai.open(); ai.close(); ai.isOpen();
  *   ai.paperChanged();                  // another paper opened: stops the answer, starts a new chat
+ *   ai.paperRevised();                  // the same paper's source changed (reloaded from disk): stops the answer, the chat goes on
  *
  * A question is bound to the paper open when it was sent: if another paper is
  * opened (or the paper may not be sent), the answer stops before the next
@@ -353,6 +354,17 @@
       log.innerHTML = '';
       chips.hidden = false;
     }
+    /**
+     * The open paper's source changed (reloaded from disk, or the host showed a
+     * new version): paper().key has changed with it, so an answer in progress
+     * stops at its next step; the chat goes on about the new text.
+     */
+    function paperRevised() {
+      if (!allowed()) { if (running) running.abort(); close(); return; }
+      if (chatKey !== undefined && !running) chatKey = paperKey();
+      else if (running) revisedDuringTurn = true;
+    }
+    let revisedDuringTurn = false;
     /** Another paper was opened: stop, and start a new chat about it. */
     function paperChanged() {
       if (!allowed()) { if (running) running.abort(); close(); }
@@ -382,7 +394,7 @@
         const key = turnKey;
         b.addEventListener('click', () => {
           try {
-            if (paperKey() !== key) throw new Error('That change was made in another paper; open it again to undo by hand.');
+            if (paperKey() !== key) throw new Error('That change was made in another paper or an earlier version of this one; undo it by hand.');
             undo();
             b.textContent = 'Undone';
             b.disabled = true;
@@ -450,6 +462,7 @@
       if (id !== chatProvider) newChat(); // the formats differ between providers
       if (chatKey !== undefined && chatKey !== paperKey()) newChat(); // a chat is about one paper
       chatKey = turnKey = paperKey();
+      revisedDuringTurn = false;
       const p = PROVIDERS[id], api = API[p.kind];
       chips.hidden = true;
       line('tg-ai-user', '').textContent = text;
@@ -490,7 +503,9 @@
         } else if (e instanceof Stale) {
           stale = true;
           running.abort();
-          line('tg-ai-error', paperKey() === turnKey ? 'Stopped: this paper may not be sent to an AI provider.' : 'Stopped: another paper was opened, so nothing more was done in this one.');
+          line('tg-ai-error', paperKey() === turnKey ? 'Stopped: this paper may not be sent to an AI provider.'
+            : revisedDuringTurn ? 'Stopped: the paper changed (it was reloaded), so nothing more was done. Ask again about the new version.'
+              : 'Stopped: another paper was opened, so nothing more was done in this one.');
           history = trimTo(history, text, api);
         } else if (!signal.aborted) {
           let msg = String(e.message || e);
@@ -508,6 +523,7 @@
           line('tg-ai-error', 'Stopped.');
           history = trimTo(history, text, api);
         }
+        if (serial === chatSerial && revisedDuringTurn && allowed()) chatKey = paperKey(); // same paper, new text: the chat goes on
         running = null;
         $('.tg-ai-send').hidden = false;
         $('.tg-ai-stop').hidden = true;
@@ -569,7 +585,7 @@
       if (!enabled) { if (running) running.abort(); panel.hidden = true; doc.body.classList.remove('tg-ai-open'); fab.setAttribute('aria-expanded', 'false'); }
     }
 
-    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, panel, button: fab };
+    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, paperRevised, send, panel, button: fab };
   }
 
   return { attach, answerHtml, systemPrompt, PROVIDERS, API };

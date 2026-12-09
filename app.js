@@ -1738,7 +1738,13 @@
   // unless there are edits made here that would be lost.
   const reshow = (text) => {
     closeEditor(false);
-    doc = text.replace(/\r\n?/g, '\n');
+    const next = text.replace(/\r\n?/g, '\n');
+    if (next !== doc) {
+      // changed source: an AI answer about the earlier text stops before it acts in this one
+      docGen++;
+      if (assistant) assistant.paperRevised();
+    }
+    doc = next;
     render();
     store.set('texglass:last', doc);
   };
