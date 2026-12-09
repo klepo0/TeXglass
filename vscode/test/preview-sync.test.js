@@ -10,7 +10,7 @@ const Module = require('module');
 // --- a minimal vscode module -----------------------------------------------------------
 const config = { scrollSync: true, enabled: false }; // (enabled: the reader's LaTeX, off)
 const window = { activeTextEditor: null, visibleTextEditors: [] };
-const uriOf = (s) => ({ scheme: 'file', fsPath: s.replace(/^file:\/\//, ''), path: s.replace(/^file:\/\//, ''), toString: () => s });
+const uriOf = (s) => ({ scheme: 'file', fsPath: s.replace(/^file:\/\//, ''), path: s.replace(/^file:\/\//, ''), with: ({ path }) => uriOf('file://' + path), toString: () => s });
 const vscode = {
   window,
   workspace: {
@@ -141,4 +141,237 @@ test('the webview tells the reader\'s scrolls from a redraw\'s', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'media', 'preview.js'), 'utf8');
   assert.match(src, /postMessage\(\{ type: 'scroll', line: at\.line, file: at\.file, user: scrollByReader \}\)/);
   assert.match(require('fs').readFileSync(require('path').join(__dirname, '..', 'extension.js'), 'utf8'), /this\.syncFromPreview\(m\.line, m\.file \|\| 0, !!m\.user\)/);
+});
+
+const secondPaper = () => uriOf('file:///other/second.tex');
+function setupPanel(p) {
+  p.context.extensionUri = uriOf('file:///extension');
+  p.html = () => '<html></html>';
+}
+
+test('switching papers during project assembly never posts the old paper to the new preview', async () => {
+  const { p, sent } = makePreview();
+  setupPanel(p);
+  let releaseFirst;
+  p.assembleProject = () => {
+    const path = p.uri.path;
+    const project = { text: path, files: [path], texts: { [path]: path }, warnings: [] };
+    if (path === '/paper/main.tex') return new Promise((resolve) => { releaseFirst = () => resolve(project); });
+    return Promise.resolve(project);
+  };
+  const converted = [];
+  p.converter.render = async ({ text }) => {
+    converted.push(text);
+    return { result: { blocks: [], toc: [], labels: {}, warnings: [], defs: null } };
+  };
+  const firstRender = p.render();
+  p.setDocument(secondPaper());
+  p.ready = true; // the replacement webview sent ready
+  const secondRender = p.render();
+  releaseFirst();
+  await Promise.all([firstRender, secondRender]);
+  await tick();
+  assert.deepEqual(converted, ['/other/second.tex']);
+  assert.deepEqual(sent.filter((m) => m.type === 'render').map((m) => m.files), [['second.tex']]);
+  assert.equal(p.project.text, '/other/second.tex');
+});
+
+test('a paper switch clears comparisons and ignores one still rendering', async () => {
+  const { p, release } = makePreview();
+  setupPanel(p);
+  p.compareBase = { text: 'Previous draft' };
+  const comparing = p.startCompare({ text: 'Older draft' }, { old: 'Earlier', new: 'Now' });
+  p.setDocument(secondPaper());
+  assert.equal(p.compareBase, null, 'the new document is not compared with an unrelated draft');
+  release();
+  await comparing;
+  assert.equal(p.compareBase, null, 'an older compare request cannot restart after switching');
+});
+
+function setupNotes(p, stubGist = true) {
+  setupPanel(p);
+  const stored = {};
+  p.context.globalState = {
+    get: (key, fallback) => key in stored ? stored[key] : fallback,
+    update: async (key, value) => { stored[key] = value; },
+  };
+  if (stubGist) p.syncGist = () => {};
+  vscode.workspace.textDocuments = [];
+  vscode.window.showWarningMessage = async () => undefined;
+  return stored;
+}
+const sampleNote = { id: 'old', note: 'A note that belongs only to the first paper', anchor: { quote: 'A passage' } };
+
+test('a sidecar read that finishes after switching papers cannot show or store the old notes', async () => {
+  const { p, sent } = makePreview();
+  const stored = setupNotes(p);
+  let releaseRead;
+  vscode.workspace.textDocuments = [];
+  vscode.workspace.fs = {
+    readFile: (uri) => uri.path.endsWith('main.texglass.json')
+      ? new Promise((resolve) => { releaseRead = () => resolve(Buffer.from(JSON.stringify([sampleNote]))); })
+      : Promise.resolve(Buffer.from('')),
+  };
+  const pending = p.loadNotes();
+  await tick();
+  p.setDocument(secondPaper());
+  releaseRead();
+  await pending;
+  assert.equal(p.notesRecord, null);
+  assert.equal(p.noteSession().key, null);
+  assert.deepEqual(sent.filter((m) => m.type === 'annotations'), []);
+  assert.equal(stored['texglass.notes'], undefined);
+});
+
+test('a transient sidecar read error preserves notes; a real file deletion still clears them', async () => {
+  const { p, sent } = makePreview();
+  setupNotes(p);
+  const key = 'tex:main.tex';
+  const state = p.noteSession();
+  state.key = key;
+  state.text = JSON.stringify([sampleNote]);
+  state.record = { paper: key, notes: [sampleNote], deleted: {}, progress: {}, map: {} };
+  let code = 'Unavailable';
+  vscode.workspace.fs = { readFile: async () => { throw Object.assign(new Error(code), { code }); } };
+  let written = 0;
+  p.writeNotes = async () => { written++; };
+  await p.loadNotes();
+  assert.deepEqual(p.notesRecord.notes, [sampleNote]);
+  assert.deepEqual(sent, []);
+  assert.equal(written, 0);
+
+  code = 'FileNotFound';
+  await p.loadNotes();
+  clearTimeout(state.gistTimer);
+  assert.deepEqual(p.notesRecord.notes, []);
+  assert.ok(p.notesRecord.deleted.old);
+  assert.equal(written, 1);
+});
+
+test('a cancelled comparison stays closed when the worker finishes', async () => {
+  const { p, release } = makePreview();
+  p.render = () => assert.fail('the cancelled comparison must not rerender');
+  const comparing = p.startCompare({ text: 'Older draft' }, { old: 'Earlier', new: 'Now' });
+  p.stopCompare();
+  release();
+  await comparing;
+  assert.equal(p.compareBase, undefined);
+});
+
+test('note math from the previous webview cannot answer a new editor with the same request id', async () => {
+  const { p, sent, waiting } = makePreview();
+  setupPanel(p);
+  const pending = p.renderNote(1, '$x$');
+  p.setDocument(secondPaper());
+  waiting.shift()({ result: { html: '<p>Old note</p>' } });
+  await pending;
+  assert.deepEqual(sent.filter((m) => m.type === 'note-html'), []);
+  const current = p.renderNote(1, '$y$');
+  waiting.shift()({ result: { html: '<p>New note</p>' } });
+  await current;
+  assert.deepEqual(sent.filter((m) => m.type === 'note-html'), [{ type: 'note-html', id: 1, html: '<p>New note</p>' }]);
+});
+
+test('a cold note save and pending progress write stay with their original paper', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { p } = makePreview();
+  const stored = setupNotes(p);
+  let resume;
+  const reads = [];
+  const writes = new Map();
+  vscode.workspace.fs = {
+    readFile: (uri) => {
+      reads.push(uri.path);
+      if (uri.path === '/paper/main.tex') return new Promise((resolve) => { resume = resolve; });
+      if (uri.path === '/paper/main.texglass.json') return Promise.resolve(Buffer.from(JSON.stringify([{ ...sampleNote, id: 'unseen' }])));
+      return Promise.resolve(Buffer.from(''));
+    },
+    writeFile: async (uri, bytes) => { writes.set(uri.path, JSON.parse(new TextDecoder().decode(bytes))); },
+  };
+  const first = p.noteSession();
+  const saving = p.saveNotes([sampleNote]);
+  const progress = p.saveProgress({ lemma: { s: 'read', t: '2026-01-01T00:00:00.000Z' } });
+  await Promise.resolve();
+  assert.equal(typeof resume, 'function');
+  const retired = p.documentVersion ?? 0;
+  p.setDocument(secondPaper());
+  const second = p.noteSession();
+  await p.saveNotes([{ ...sampleNote, id: 'second', note: 'This belongs to the second paper' }]);
+  p.onMessage({ type: 'annotations', documentVersion: retired, list: [sampleNote] });
+  resume(Buffer.from(''));
+  await Promise.all([saving, progress]);
+  await second.work;
+  assert.deepEqual(reads, ['/paper/main.tex', '/other/second.tex', '/other/second.texglass.json', '/paper/main.texglass.json']);
+  assert.deepEqual(writes.get('/paper/main.texglass.json').notes.map((n) => n.id), ['old', 'unseen']);
+  assert.equal(writes.get('/paper/main.texglass.json').progress.lemma.s, 'read');
+  assert.deepEqual(writes.get('/other/second.texglass.json').notes.map((n) => n.id), ['second']);
+  assert.deepEqual(stored['texglass.notes']['tex:main.tex'].notes.map((n) => n.id), ['old', 'unseen']);
+  assert.deepEqual(stored['texglass.notes']['tex:second.tex'].notes.map((n) => n.id), ['second']);
+  assert.notEqual(first, second);
+});
+
+test('switching before the Gist debounce still syncs the paper that was saved', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { p, sent } = makePreview();
+  const stored = setupNotes(p, false);
+  stored['texglass.gistSync'] = true;
+  vscode.authentication = { getSession: async () => ({ accessToken: 'mock-test-token' }) };
+  const NotesSync = require('../shared/notes-sync.js');
+  const calls = [];
+  t.mock.method(NotesSync, 'gist', () => ({
+    sync: async (key, record) => {
+      calls.push([key, record.notes.map((n) => n.id)]);
+      return NotesSync.merge(record, { notes: [{ ...sampleNote, id: 'from-gist', note: 'Only on the first paper' }] });
+    },
+    id: () => 'fixture', turnedOff: () => false, encrypted: () => false,
+  }));
+  vscode.workspace.fs = { readFile: async () => Buffer.from(''), writeFile: async () => {} };
+  const first = p.noteSession();
+  await p.saveNotes([sampleNote]);
+  p.setDocument(secondPaper());
+  p.ready = true;
+  t.mock.timers.tick(2499);
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(1);
+  await p.gistSyncing;
+  assert.deepEqual(calls, [['tex:main.tex', ['old']]]);
+  assert.deepEqual(first.record.notes.map((n) => n.id), ['old', 'from-gist']);
+  assert.equal(p.notesRecord, null);
+  assert.deepEqual(sent.filter((m) => m.type === 'annotations'), []);
+});
+
+test('unreadable sidecar shows cached notes, offers Retry, and later merges the readable file', async () => {
+  const { p, sent } = makePreview();
+  const stored = setupNotes(p);
+  stored['texglass.notes'] = { 'tex:main.tex': { notes: [sampleNote] } };
+  const onDisk = { ...sampleNote, id: 'disk', note: 'Stored only in the sidecar' };
+  let readable = false;
+  let clickRetry;
+  const writes = [];
+  vscode.window.showWarningMessage = (message, action) => {
+    assert.match(message, /Showing any cached notes/);
+    assert.equal(action, 'Retry');
+    return new Promise((resolve) => { clickRetry = () => resolve('Retry'); });
+  };
+  vscode.workspace.fs = {
+    readFile: async (uri) => {
+      if (!uri.path.endsWith('.json')) return Buffer.from('');
+      if (!readable) throw Object.assign(new Error('Offline'), { code: 'Unavailable' });
+      return Buffer.from(JSON.stringify([onDisk]));
+    },
+    writeFile: async (uri, bytes) => { writes.push(JSON.parse(new TextDecoder().decode(bytes))); },
+  };
+  await p.loadNotes();
+  const state = p.noteSession();
+  assert.deepEqual(sent.find((m) => m.type === 'annotations').list.map((n) => n.id), ['old']);
+  await p.saveNotes([{ ...sampleNote, note: 'Edited the cached note' }]);
+  clearTimeout(state.gistTimer);
+  assert.deepEqual(writes, [], 'do not replace an unreadable sidecar');
+  readable = true;
+  const warning = state.warning;
+  clickRetry();
+  await warning;
+  assert.deepEqual(p.notesRecord.notes.map((n) => n.id), ['disk', 'old']);
+  assert.equal(writes[0].notes.find((n) => n.id === 'old').note, 'Edited the cached note');
+  assert.equal(state.unavailable, false);
 });

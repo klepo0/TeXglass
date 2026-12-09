@@ -27,7 +27,7 @@ function webviewPage() {
     .replace(/\$\{INK_FILTERS\}/, '')
     .replace(/\$\{nonce\}/g, 'n')
     .replace(/\$\{look\.(\w+)\}/g, '')
-    .replace('<body>', '<body><script>window.__sent=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>window.__sent.push(m),getState:()=>window.__state,setState:(s)=>{window.__state=s;}});</script>');
+    .replace(/<body[^>]*>/, '<body><script>window.__sent=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>window.__sent.push(m),getState:()=>window.__state,setState:(s)=>{window.__state=s;}});</script>');
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-sync-')), 'preview.html');
   fs.writeFileSync(out, html);
   return out;
