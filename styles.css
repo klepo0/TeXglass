@@ -1912,6 +1912,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   .uses-btn, .uses-bar, .rp-marks, .tg-pin-btn { display: none !important; }
   .tg-coach-veil, .tg-coach-spot, .tg-coach-card { display: none !important; } /* the first-run tour */
   .tg-sp, .tg-sp-resizer, .tg-sp-grab { display: none !important; } /* the scratch pad */
+  .tg-ai-fab, .tg-ai { display: none !important; } /* the AI assistant */
   .pick-view :is(.pick-sel, .pick-guess) { outline: none !important; }
   .pick-view .pick-ref { background: none !important; }
   /* Print what the view shows: in Show only these (src/pick.js), hidden blocks
@@ -3974,3 +3975,105 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 .tg-board-close { margin-left: auto; min-width: 34px; min-height: 32px; font-size: 18px; line-height: 1; border: 1px solid var(--rule); border-radius: 7px; background: var(--paper); color: var(--ink); cursor: pointer; }
 /* papers from private repositories: no askAI (nothing of them leaves the device but by encrypted sync) */
 [data-private-paper] .tg-hlbar-ask { display: none; }
+
+/* The AI assistant (src/assistant.js): a droid button in the lower right corner,
+   where the note pad sat; the note pad moves up above it. */
+.tg-ai-fab {
+  position: fixed;
+  right: 14px;
+  bottom: 40px;
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  opacity: 0.9;
+}
+.tg-ai-fab:hover, .tg-ai-fab:focus-visible, .tg-ai-fab[aria-expanded="true"] { opacity: 1; border-color: var(--accent); }
+.tg-ai-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tg-ai-fab[hidden], [data-private-paper] .tg-ai-fab, [data-private-paper] .tg-ai { display: none; }
+body.tg-ai-on .tg-note-dock { bottom: 88px; }
+.tg-ai {
+  position: fixed;
+  right: 14px;
+  bottom: 88px;
+  z-index: 59;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 16px));
+  height: min(600px, calc(100dvh - 120px));
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  font: 13.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.tg-ai[hidden] { display: none; }
+body.tg-ai-open .tg-note-dock { visibility: hidden; }
+.tg-ai-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--rule); }
+.tg-ai-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); }
+.tg-ai-title svg { width: 18px; height: 18px; color: var(--accent); }
+.tg-ai-model { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.tg-ai-head button { font: inherit; font-size: 12px; min-height: 28px; padding: 2px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; }
+.tg-ai-head button:hover, .tg-ai-head button[aria-pressed="true"] { border-color: var(--accent); }
+.tg-ai-head .tg-ai-close { font-size: 17px; line-height: 1; min-width: 28px; justify-content: center; }
+.tg-ai-log { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.tg-ai-log[hidden], .tg-ai-chips[hidden], .tg-ai-ask[hidden] { display: none; }
+.tg-ai-msg { max-width: 100%; overflow-wrap: anywhere; }
+.tg-ai-msg p { margin: 0 0 0.5em; }
+.tg-ai-msg p:last-child { margin-bottom: 0; }
+.tg-ai-msg ul, .tg-ai-msg ol { margin: 0.2em 0 0.5em; padding-left: 1.3em; }
+.tg-ai-msg .katex-display { margin: 0.4em 0; overflow-x: auto; overflow-y: hidden; }
+.tg-ai-user { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 12px 12px 3px 12px; background: color-mix(in srgb, var(--accent) 14%, var(--paper)); white-space: pre-wrap; }
+.tg-ai-bot { align-self: stretch; }
+.tg-ai-act { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.tg-ai-tick { color: var(--accent); }
+.tg-ai-undo { margin-left: auto; font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.tg-ai-undo:disabled { opacity: 0.6; cursor: default; }
+.tg-ai-why { margin: -4px 0 0 20px; font-size: 12px; color: var(--muted); }
+.tg-ai-confirm { padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; }
+.tg-ai-confirm p { margin: 0 0 6px; }
+.tg-ai-confirm button, .tg-ai-ask button, .tg-ai-setup button, .tg-ai-chips button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.tg-ai :is(button.primary) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tg-ai-confirm button:disabled { opacity: 0.55; cursor: default; }
+.tg-ai-error { font-size: 12.5px; color: #b3261e; }
+:root[data-theme="dark"] .tg-ai-error, body.theme-dark .tg-ai-error { color: #f2b8b5; }
+.tg-ai-dots { display: inline-flex; gap: 4px; padding: 4px 0; }
+.tg-ai-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: tg-ai-dot 1.2s infinite ease-in-out; }
+.tg-ai-dots i:nth-child(2) { animation-delay: 0.2s; }
+.tg-ai-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes tg-ai-dot { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tg-ai-dots i { animation: none; opacity: 0.6; } }
+.tg-ai-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+.tg-ai-chips button { font-size: 12.5px; padding: 3px 10px; border-radius: 14px; }
+.tg-ai-chips button:hover { border-color: var(--accent); }
+.tg-ai-ask { display: flex; gap: 6px; align-items: flex-end; padding: 8px; border-top: 1px solid var(--rule); }
+.tg-ai-input { flex: 1; min-height: 38px; max-height: 140px; resize: vertical; box-sizing: border-box; font: inherit; padding: 7px 9px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.tg-ai-input:focus { outline: none; border-color: var(--accent); }
+.tg-ai-ask button[hidden] { display: none; }
+.tg-ai-setup { flex: 1; overflow-y: auto; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+.tg-ai-setup[hidden] { display: none; }
+.tg-ai-setup p { margin: 0; color: var(--muted); font-size: 12.5px; }
+/* room kept for the model lookup's line, so Save does not move under the pointer */
+.tg-ai-setup .tg-ai-models-say { min-height: 2.8em; }
+.tg-ai-setup label { display: flex; flex-direction: column; gap: 3px; font-weight: 500; }
+.tg-ai-setup label[hidden] { display: none; }
+.tg-ai-setup .tg-ai-check { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; }
+.tg-ai-setup :is(select, input:not([type="checkbox"])) { font: inherit; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); }
+.tg-ai-setup-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.tg-ai-setup-foot button[hidden] { display: none; }
+@media (max-width: 760px) {
+  .tg-ai-fab { right: 10px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  body.tg-ai-on .tg-note-dock { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .tg-ai { left: 0; right: 0; bottom: 0; width: 100%; height: 72dvh; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+}

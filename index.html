@@ -7,7 +7,7 @@
        storage) away from any script that is not the site's own. A new host the viewer
        fetches from must be added to connect-src; test/csp.test.js checks. The browser
        extension drops this tag and keeps its own policy (browser/build.js). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' blob: data: https://arxiv.org https://api.github.com https://raw.githubusercontent.com https://gist.githubusercontent.com https://api.datacite.org https://api.crossref.org https://api.openalex.org https://api.semanticscholar.org https://texglass.goatcounter.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' blob: data: https://arxiv.org https://api.github.com https://raw.githubusercontent.com https://gist.githubusercontent.com https://api.datacite.org https://api.crossref.org https://api.openalex.org https://api.semanticscholar.org https://texglass.goatcounter.com https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://openrouter.ai http://localhost:11434 http://127.0.0.1:11434; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>TeXglass</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -46,6 +46,8 @@
   <script defer src="src/copytex.js"></script>
   <script defer src="src/margin.js"></script>
   <script defer src="src/askai.js"></script>
+  <script defer src="src/agent-tools.js"></script>
+  <script defer src="src/assistant.js"></script>
   <script defer src="src/notes-sync.js"></script>
   <script defer src="src/library.js"></script>
   <script defer src="src/collections.js"></script>

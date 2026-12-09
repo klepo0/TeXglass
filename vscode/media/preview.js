@@ -1504,6 +1504,7 @@
   const contrast = Contrast ? Contrast.attach({ doc: document, level: document.documentElement.dataset.contrast }) : null;
   const settingsPanel = Features
     ? Features.panel({
+      web: false, // the AI assistant is not in VS Code
       contrast: contrast ? {
         levels: Contrast.LEVELS,
         get: () => contrast.get(),

@@ -51,10 +51,15 @@ test('a feature is off while one it works through is off', () => {
   assert.equal(Features.on({}, 'handwriting'), false);
 });
 
-test('every feature has a VS Code setting', () => {
+test('every feature but the web-only ones has a VS Code setting', () => {
   const pkg = require('../vscode/package.json');
   const props = pkg.contributes.configuration.properties || Object.assign({}, ...[].concat(pkg.contributes.configuration).map((c) => c.properties));
+  assert.deepEqual(Features.LIST.filter((f) => f.web).map((f) => f.id), ['assistant']);
   for (const f of Features.LIST) {
+    if (f.web) {
+      assert.equal(f.vscode, undefined, f.id);
+      continue;
+    }
     assert.ok(f.vscode, f.id);
     assert.ok(props['texglass.' + f.vscode], 'texglass.' + f.vscode);
   }

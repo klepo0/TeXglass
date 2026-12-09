@@ -670,6 +670,7 @@ function featureSettings() {
   const config = vscode.workspace.getConfiguration('texglass');
   const out = {};
   for (const f of TeXglassFeatures.LIST) {
+    if (!f.vscode && f.id !== 'handwriting') continue; // web-only (the AI assistant)
     if (f.id === 'handwriting') out[f.id] = config.get('previewStyle', 'standard') === 'handwritten';
     else out[f.id] = config.get(f.vscode, true) !== false;
   }
@@ -679,7 +680,7 @@ function featureSettings() {
 /** Change one reading aid's setting (from the preview's Settings panel). */
 function setFeatureSetting(id, on) {
   const f = TeXglassFeatures.LIST.find((x) => x.id === id);
-  if (!f) return undefined;
+  if (!f || (!f.vscode && id !== 'handwriting')) return undefined;
   if (id === 'handwriting') return setConfig('previewStyle', on ? 'handwritten' : 'standard');
   return setConfig(f.vscode, !!on);
 }

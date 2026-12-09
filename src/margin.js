@@ -2527,6 +2527,57 @@
         goTo(a.id);
         return a.id;
       },
+      /**
+       * Write a note without the editor (the AI assistant, src/assistant.js):
+       * on the passage `quote` (first match inside block `el`, or anywhere when
+       * there is no el), else beside the first words of `el`. Its id, or null
+       * (study tools off, a note being written, nothing to anchor it to).
+       */
+      writeNote(o) {
+        const text = String((o && o.text) || '').trim();
+        if (!study || editing || !text) return null;
+        const ix = getIndex();
+        const el = o.el && doc.contains(o.el) ? o.el : null;
+        let start = -1, end = -1;
+        const quote = String(o.quote || '').replace(/\s+/g, ' ').trim();
+        if (quote) {
+          const flat = ix.text.replace(/\s/g, ' ');
+          let from = 0;
+          if (el) {
+            const first = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
+            if (first) from = first.start;
+          }
+          let i = flat.indexOf(quote, from);
+          if (i < 0) i = flat.indexOf(quote);
+          if (i >= 0) { start = i; end = i + quote.length; }
+        }
+        if (start < 0 && el) {
+          const node = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
+          if (node) { start = node.start; end = Math.min(node.end, node.start + 80); }
+        }
+        if (start < 0) return null;
+        const fields = { note: text };
+        if (o.color && COLORS.includes(o.color)) fields.color = o.color;
+        const a = add(start, end, fields);
+        changed();
+        return a.id;
+      },
+      /** Change the text of note `id` (the AI assistant): false if there is no such note. */
+      setNoteText(id, text) {
+        const a = byId(id);
+        if (!a || editing === id) return false;
+        a.note = String(text || '');
+        changed();
+        return true;
+      },
+      /** Put a note back as it was (Undo of an assistant's change), or add it again. */
+      restoreNote(record) {
+        if (!record || !record.id) return;
+        list = list.filter((a) => a.id !== record.id).concat([Object.assign({}, record)]);
+        changed();
+      },
+      /** Take note `id` away (the AI assistant, after the reader agreed). */
+      removeNote: (id) => { if (byId(id)) remove(id); },
       /** Whether note `id` is still in the margin. */
       has: (id) => !!byId(id),
       // A new paper should not inherit another paper's search or margin view.

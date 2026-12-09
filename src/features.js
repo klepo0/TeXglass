@@ -13,6 +13,7 @@
  *     get: () => prefs,                                  // the current values
  *     set: (id, on) => { ... },                          // the reader changed one
  *     ids: [...],                                        // optional: only these (default: all)
+ *     web: false,                                        // optional: leave out the web-only ones (VS Code)
  *     footer: element,                                   // optional: added under the list
  *     contrast: {                                        // optional: the Contrast slider (src/contrast.js)
  *       levels: TeXglassContrast.LEVELS,                 //   [{ id, n, label }], softest first
@@ -84,6 +85,10 @@
     { id: 'handwriting', group: 'Page', label: 'Handwritten notes look', off: true,
       hint: 'Notes on squared paper, or chalk on a board in the dark theme. Also the pen button.',
       key: 'texglass:look', yes: 'notes', no: 'standard', vscode: 'previewStyle' },
+
+    // web: only in the web viewer and the browser extension's viewer (no VS Code setting)
+    { id: 'assistant', group: 'AI assistant', label: 'AI assistant', web: true,
+      hint: 'The droid button in the lower right corner: a chat with your own AI account (API key or Ollama) that reads the paper and can write notes and slides. Off hides the button.' },
   ];
   const BY_ID = new Map(LIST.map((f) => [f.id, f]));
 
@@ -148,7 +153,7 @@
   /** The Settings dialog. See the top of the file. */
   function panel(o) {
     const doc = o.document || document;
-    const ids = o.ids ? LIST.filter((f) => o.ids.includes(f.id)) : LIST;
+    const ids = o.ids ? LIST.filter((f) => o.ids.includes(f.id)) : LIST.filter((f) => !(f.web && o.web === false));
     const dialog = doc.createElement('dialog');
     dialog.className = 'features-dialog';
     dialog.setAttribute('aria-labelledby', 'features-title');

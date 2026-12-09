@@ -32,6 +32,7 @@ read <kbd>Cmd</kbd> for <kbd>Ctrl</kbd> throughout.
 - [Comparing versions](#comparing-versions)
 - [Your own highlights and notes](#your-own-highlights-and-notes)
 - [Scratch pad: work it out beside the paper](#scratch-pad-work-it-out-beside-the-paper)
+- [AI assistant: chat with your own AI account](#ai-assistant-chat-with-your-own-ai-account)
 - [Looks: themes, handwritten notes, zoom](#looks-themes-handwritten-notes-zoom)
 - [Settings: switching features on or off](#settings-switching-features-on-or-off)
 - [Web viewer](#web-viewer)
@@ -1112,6 +1113,65 @@ Pencil and works with any pen, a finger or a mouse.
   browser and never synced; save it as an image to keep or share it. **⋯ → Clear this page** empties the page on screen
   (Undo brings it back). The scratch pad and the slide builder take turns beside the paper.
 
+## AI assistant: chat with your own AI account
+
+*Web viewer and browser extension.* The **droid** button in the lower right
+corner opens a chat about the open paper. The assistant reads the paper itself
+(sections, results with their proofs, what each result uses, the passage on
+your screen and any text you selected) and can act in TeXglass for you:
+
+- **go to** a result, equation or section;
+- **write, change or delete margin notes** (deleting asks you first);
+- **pin or unpin** results and equations;
+- **make a slide deck** or add slides to one, which opens in the slide builder;
+- **switch settings** and the light or dark theme;
+- **open another arXiv paper**.
+
+Each change shows a line in the chat with an **Undo** button. Undo puts back
+only what that change did, and refuses (saying why) if you or something else
+changed the same note, deck or setting since. A chat belongs to one paper: if
+you open another paper while the assistant is answering, it stops before doing
+anything more, and the next question starts a new chat about the new paper. If
+the paper’s text changes, because you edit it in the reader or the file is
+reloaded from disk with changes, the answer stops the same way and
+the chat goes on about the new version. The chips under an
+empty chat start common requests: summarise the section on screen, explain
+what is on screen, notes on the main results, slides from your pins. **New
+chat** starts over; **Stop** ends an answer in progress; <kbd>Enter</kbd> sends
+and <kbd>Shift+Enter</kbd> starts a new line.
+
+**Your own account.** The first time, the key button in the assistant's header
+asks for a provider, an API key and a model:
+
+| Provider | What you need |
+| --- | --- |
+| Anthropic (Claude) | An API key from the Claude Console. |
+| OpenAI | An API key from the OpenAI platform. |
+| Google Gemini | An API key from Google AI Studio. |
+| OpenRouter | One key for many providers' models. |
+| Ollama | Ollama running on your computer with a model that can use tools, started with `OLLAMA_ORIGINS` set to the viewer's address (for example `OLLAMA_ORIGINS=https://klepo0.github.io`). No key, and nothing leaves your computer. |
+
+An API key is billed by the provider for what you use. It is not the same as a
+ChatGPT Plus or Claude Pro subscription: those can't be used inside other apps
+(to use them, copy a prompt with [askAI](#your-own-highlights-and-notes)
+instead). TeXglass runs no server: the page sends your messages, and the
+parts of the paper the assistant reads, straight to the provider you chose.
+Your own **notes, pins and slide decks** are not sent unless you agree: the
+first time in a chat that the assistant asks to read one of them, the chat
+asks you to **Share** or **Don't share**.
+
+**Where the key is kept.** Only for this tab's session, unless you tick
+**Remember the key on this device**. On the web viewer, a remembered key sits
+in the browser's storage for klepo0.github.io, where the site's other pages
+could read it, so give the key a spending limit. In the browser extension it
+stays inside the extension. **Forget key** removes it. Keys are never part of
+synced notes.
+
+The assistant is not offered for papers opened from private GitHub
+repositories. To hide the droid, switch **AI assistant** off in
+[Settings](#settings-switching-features-on-or-off). With the assistant on, the
+[note pad](#your-own-highlights-and-notes) sits just above the droid.
+
 ## Looks: themes, handwritten notes, zoom
 
 - **Light and dark**: the moon button. It follows your system until you choose.
@@ -1179,6 +1239,7 @@ notes* has **Clear notes in this paper…** and **Clear all TeXglass notes…** 
 | | Step through proofs | The **Step through** button by each proof. |
 | Page | Click a formula to copy its LaTeX | |
 | | Handwritten notes look | Same as the pen button. |
+| AI assistant | AI assistant | The droid button and its chat (web viewer and browser extension only). Off hides the button. |
 
 Under the switches, **Contrast** is a slider from **Softer** to **Higher** (five
 steps, **Standard** in the middle) for the text against the page, in every theme
@@ -1804,7 +1865,12 @@ text still works as usual.
   share it.
 - Rendering local source does not upload it. Optional sharing and sync can
   send annotations or copied excerpts, and askAI can send selected text
-  with context to the service you choose.
+  with context to the service you choose. The
+  [AI assistant](#ai-assistant-chat-with-your-own-ai-account) sends your
+  messages and the parts of the paper it reads to the AI provider you set up,
+  with your key (or to Ollama on your own computer), and your own notes, pins
+  or slide decks only after you agree in the chat; switch it off in Settings
+  to hide it.
   Citation previews ask DataCite and Crossref about a citation only when you
   hover it; switch **Look up cited papers online** off in
   [Settings](#settings-switching-features-on-or-off) to stop that. Optional
@@ -1820,7 +1886,9 @@ text still works as usual.
   VS Code extension and the command line count nothing.
 - The public website runs only its own scripts, and its Content-Security-Policy
   lets it fetch data only from the services listed above (arXiv, GitHub,
-  DataCite, Crossref, OpenAlex, Semantic Scholar and GoatCounter). Images are
+  DataCite, Crossref, OpenAlex, Semantic Scholar and GoatCounter) and the AI
+  assistant's providers (Anthropic, OpenAI, Google Gemini, OpenRouter, and
+  Ollama on your own computer). Images are
   the exception: a paper's figures and previews may load from any `https`
   address. In VS Code, notes sync uses VS Code's own GitHub sign-in, so
   TeXglass keeps no token there.
