@@ -126,6 +126,88 @@ test('desktop: the list stays open beside the passage it jumps to, and keyboard 
   });
 });
 
+for (const [name, engine] of [['Chromium phone', chromium], ['WebKit phone', webkit]]) {
+  test(name + ': All my notes: Delete asks on the button, keeps reading position and search, preserve attached pin and highlight', { skip: !engine && 'Playwright is not installed' }, async (t) => {
+    const records = RECORDS.map((a) => a.id === 'one' ? { ...a, color: 'yellow', pin: true } : a);
+    await withReader(t, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, async (page, notebook) => {
+      const search = notebook.getByRole('searchbox', { name: 'Search my notes' });
+      const active = () => page.evaluate(() => document.activeElement.dataset.noteDelete);
+      const stored = () => page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith('texglass:notes:'))[1]));
+      const pos = () => page.locator('#preview-pane').evaluate((el) => el.scrollTop);
+      const initialPos = await pos();
+      let dialogs = 0;
+      page.on('dialog', (dialog) => { dialogs++; dialog.dismiss().catch(() => {}); });
+      const status = () => notebook.getByRole('status').textContent();
+      const lost = notebook.locator('[data-note-delete="lost"]');
+      const attached = notebook.locator('[data-note-delete="one"]');
+      const ink = notebook.locator('[data-note-delete="ink"]');
+      assert.match(await lost.getAttribute('aria-label'), /^Delete note: This question outlived/);
+      assert.equal(await ink.getAttribute('aria-label'), 'Delete note: Handwritten note');
+      // first tap asks on the button itself (VS Code's webview shows no confirm())
+      await lost.tap();
+      assert.equal(await lost.textContent(), 'Delete note?');
+      assert.match(await status(), /^Choose Delete note\? again to delete this reading note\.$/);
+      assert.equal(await lost.count(), 1);
+      // asking about another note takes the first question back
+      await ink.tap();
+      assert.equal(await lost.textContent(), 'Delete');
+      assert.match(await lost.getAttribute('aria-label'), /^Delete note: This question outlived/);
+      await lost.tap();
+      assert.equal(await ink.textContent(), 'Delete');
+      await lost.tap();
+      assert.equal(await lost.count(), 0, 'missing-passage note can be removed');
+      assert.equal(await active(), 'two', 'focus moves to the previous visible note');
+
+      await search.fill('opening argument');
+      assert.equal(await notebook.getByRole('listitem').count(), 1);
+      await attached.press('Enter');
+      assert.match(await attached.getAttribute('aria-label'), /Its highlight or pin will stay\.$/);
+      await attached.press('Enter');
+      assert.equal(await search.inputValue(), 'opening argument');
+      assert.equal(await search.evaluate((el) => el === document.activeElement), true);
+      assert.match(await status(), /No notes match/);
+      const retained = (await stored()).notes.find((a) => a.id === 'one');
+      assert.equal(retained.color, 'yellow');
+      assert.equal(retained.pin, true);
+      assert.equal(retained.note, undefined);
+      assert.equal((await stored()).deleted.one, undefined, 'the annotation survives; only the note is removed');
+
+      await search.fill('');
+      const shownStatus = await status();
+      // the question goes away by itself, and the status shows the count again
+      await ink.tap();
+      assert.match(await status(), /^Choose Delete note/);
+      await page.waitForFunction(() => document.querySelector('[data-note-delete="ink"]').textContent === 'Delete', null, { timeout: 6000 });
+      assert.equal(await status(), shownStatus);
+      assert.equal(await ink.getAttribute('aria-label'), 'Delete note: Handwritten note');
+      // a held Enter (repeated keydowns) asks but does not delete
+      await ink.focus();
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      assert.equal(await ink.count(), 1, 'holding Enter does not answer the question');
+      assert.equal(await ink.textContent(), 'Delete note?');
+      // blur takes the question back too
+      await search.focus();
+      assert.equal(await ink.textContent(), 'Delete');
+      assert.equal(await status(), shownStatus);
+      await ink.focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      assert.equal(await ink.count(), 0);
+      assert.equal(await active(), 'two', 'focus moves to the next visible note');
+      const result = await stored();
+      assert.equal(result.notes.some((a) => a.id === 'ink'), false);
+      assert.ok(result.deleted.ink, 'the normal delete is tracked for sync');
+      assert.equal(result.notes.some((a) => a.id === 'highlight' && a.pin && a.color === 'green'), true);
+      assert.equal(await notebook.isVisible(), true);
+      assert.equal(await pos(), initialPos, 'deleting never jumps to the note passage');
+      assert.equal(dialogs, 0, 'no browser dialog');
+    }, { records, engine });
+  });
+}
+
 const LONG = 'A deliberately long selection that runs on past the shortened excerpt shown in the list, ' +
   'so the last words only live in the saved quote: zygomorphic conclusion.';
 const PROOF_TEX = '\\documentclass{article}\n\\newtheorem{theorem}{Theorem}\n\\begin{document}\n\\section{Folding}\n' +
