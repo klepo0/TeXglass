@@ -3902,7 +3902,7 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 .tg-sp-menu button { text-align: left; }
 .tg-sp-menu-head { margin: 6px 2px 0; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .tg-sp-about { margin: 4px 2px 0; font-size: 12.5px; color: var(--muted); max-width: 20em; }
-.tg-sp-finger { display: flex; gap: 6px; align-items: center; padding: 4px 2px; }
+.tg-sp-finger, .tg-sp-check { display: flex; gap: 6px; align-items: center; padding: 4px 2px; }
 .tg-sp:not(.tg-sp-pen) .tg-sp-finger { display: none; }
 .tg-sp-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; background: var(--bg); }
 .tg-sp-sizer { position: relative; overflow: hidden; }

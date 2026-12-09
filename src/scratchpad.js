@@ -23,6 +23,11 @@
  * Pencil's own setting), holding it down with a finger rubs out with the pen
  * until you let go, and E switches on a keyboard.
  *
+ * Scribble to erase (on unless ⋯ → Scribble to erase is turned off): a pen
+ * stroke that goes quickly back and forth over writing (isScribble) rubs out
+ * the strokes under it (scribbledOut) and leaves no ink of its own; one Undo
+ * brings them back. A scribble over nothing stays as drawn.
+ *
  * Pages: a board has one or more pages ({id, o, h} in board.p, ordered by o);
  * every stroke and item names its page (pg). Boards from before pages have no
  * board.p: they are one page, 'p0', whose strokes and items carry no pg.
@@ -41,7 +46,7 @@
  *   pad.open(); pad.close(); pad.toggle(); pad.isOpen(); pad.addBlock(el);
  *
  * Pure parts for tests: pathOf(points), nearStroke(stroke, x, y, r), cleanHtml(html), bounds(board),
- * normalize(board), pageRows(board, pageId).
+ * normalize(board), pageRows(board, pageId), isScribble(points), scribbledOut(strokes, scribble), flatten(points).
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -56,7 +61,7 @@
   const DB = 'texglass-scratch', STORE = 'boards';
   const NOTE_MAX = 200000; // characters of a board kept as a note (notes live in localStorage)
   const NOTE_LINK = 'texglass:scratch-note:'; // + board key: the note it was last saved as
-  const KEYS = { side: 'texglass:scratch-side', width: 'texglass:scratch-width', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger', colour: 'texglass:scratch-colour' };
+  const KEYS = { side: 'texglass:scratch-side', width: 'texglass:scratch-width', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger', colour: 'texglass:scratch-colour', scribble: 'texglass:scratch-scribble' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const r1 = (v) => Math.round(v * 10) / 10;
@@ -72,6 +77,31 @@
       d += 'Q' + p[i] + ' ' + p[i + 1] + ' ' + mx + ' ' + my;
     }
     return d + 'L' + p[p.length - 2] + ' ' + p[p.length - 1];
+  }
+
+  /**
+   * The line pathOf draws through the points, as a polyline: each quadratic
+   * piece cut into straight bits that stray at most FLAT_ERR from the curve
+   * (a quadratic cut into n equal steps strays at most |P0 − 2P1 + P2| / 8n²).
+   * Hit tests on it match the ink on screen, not the raw pen samples, which
+   * at a quick turn can lie well outside the drawn curve.
+   */
+  const FLAT_ERR = 0.25;
+  function flatten(p) {
+    if (!p || p.length < 6) return p ? p.slice() : [];
+    const out = [p[0], p[1]];
+    let x0 = p[0], y0 = p[1];
+    for (let i = 2; i < p.length - 2; i += 2) {
+      const cx = p[i], cy = p[i + 1], ex = r1((p[i] + p[i + 2]) / 2), ey = r1((p[i + 1] + p[i + 3]) / 2);
+      const n = Math.max(1, Math.ceil(Math.sqrt(Math.hypot(x0 - 2 * cx + ex, y0 - 2 * cy + ey) / (8 * FLAT_ERR))));
+      for (let k = 1; k <= n; k++) {
+        const t = k / n, u = 1 - t;
+        out.push(u * u * x0 + 2 * u * t * cx + t * t * ex, u * u * y0 + 2 * u * t * cy + t * t * ey);
+      }
+      x0 = ex; y0 = ey;
+    }
+    out.push(p[p.length - 2], p[p.length - 1]);
+    return out;
   }
 
   function distanceSq(x, y, ax, ay, bx, by) {
@@ -113,6 +143,89 @@
     for (const s of board.s) for (let i = 1; i < s.p.length; i += 2) bottom = Math.max(bottom, s.p[i]);
     for (const it of board.i) bottom = Math.max(bottom, it.y + ((heights && heights.get(it.id)) || 60));
     return bottom;
+  }
+
+  /**
+   * Whether the points [x0, y0, x1, y1, …] are a scribble: quick strokes back
+   * and forth over the same place, as when crossing something out. Along one
+   * axis the line turns round at least SCRIBBLE_TURNS times, each pass going
+   * most of the way across, while it moves on little along the other axis
+   * (so handwriting such as "mmm" or "www", which turns as often but moves on
+   * with every turn, is not one).
+   */
+  const SCRIBBLE_PASSES = 4, SCRIBBLE_MIN = 10;
+  function isScribble(p) {
+    if (!p || p.length < 2 * (SCRIBBLE_PASSES + 2)) return false;
+    for (const ax of [0, 1]) {
+      let lo = Infinity, hi = -Infinity, olo = Infinity, ohi = -Infinity;
+      for (let i = 0; i < p.length; i += 2) {
+        lo = Math.min(lo, p[i + ax]); hi = Math.max(hi, p[i + ax]);
+        olo = Math.min(olo, p[i + 1 - ax]); ohi = Math.max(ohi, p[i + 1 - ax]);
+      }
+      const extent = hi - lo;
+      if (extent < SCRIBBLE_MIN) continue;
+      // the passes: runs one way along this axis, turning only after going back T
+      const T = Math.max(3, extent * 0.3);
+      const passes = [];
+      let dir = 0, start = p[ax], peak = p[ax];
+      for (let i = ax; i < p.length; i += 2) {
+        const v = p[i];
+        if (!dir) { if (Math.abs(v - start) >= T) { dir = Math.sign(v - start); peak = v; } continue; }
+        if ((v - peak) * dir > 0) peak = v;
+        else if ((peak - v) * dir >= T) { passes.push(Math.abs(peak - start)); start = peak; peak = v; dir = -dir; }
+      }
+      if (dir) passes.push(Math.abs(peak - start));
+      const long = passes.filter((d) => d >= extent * 0.5);
+      if (long.length < SCRIBBLE_PASSES || long.length < passes.length * 0.7) continue;
+      const mean = long.reduce((a, b) => a + b, 0) / long.length;
+      if ((ohi - olo) / passes.length <= mean * 0.2) return true;
+    }
+    return false;
+  }
+
+  /** How much of the segment (ax, ay)–(bx, by) lies inside the box: its length there (Liang–Barsky clipping). */
+  function lengthInBox(ax, ay, bx, by, box) {
+    const dx = bx - ax, dy = by - ay;
+    let t0 = 0, t1 = 1;
+    for (const [p, q] of [[-dx, ax - box.x0], [dx, box.x1 - ax], [-dy, ay - box.y0], [dy, box.y1 - ay]]) {
+      if (!p) { if (q < 0) return 0; continue; }
+      const t = q / p;
+      if (p < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+      if (t0 > t1) return 0;
+    }
+    return (t1 - t0) * Math.hypot(dx, dy);
+  }
+
+  /**
+   * The strokes a scribble crosses out: those it goes over (its whole line,
+   * not only its sampled points), with at least 40% of their length inside
+   * the scribble's box, so a long line that a scribble only touches at one
+   * end stays, however finely the pen sampled it. A dot counts when it is in
+   * the box.
+   */
+  function scribbledOut(strokes, sc) {
+    // the lines as drawn (pathOf's curves), not the raw pen samples
+    const p = flatten(sc.p), pad = 4, r = (sc.w || PEN_W) / 2;
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (let i = 0; i < p.length; i += 2) {
+      box.x0 = Math.min(box.x0, p[i] - pad); box.x1 = Math.max(box.x1, p[i] + pad);
+      box.y0 = Math.min(box.y0, p[i + 1] - pad); box.y1 = Math.max(box.y1, p[i + 1] + pad);
+    }
+    const inBox = (x, y) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
+    return strokes.filter((orig) => {
+      if (orig === sc) return false;
+      const s = { ...orig, p: flatten(orig.p) }, q = s.p;
+      let total = 0, inside = 0;
+      for (let i = 0; i + 3 < q.length; i += 2) {
+        total += Math.hypot(q[i + 2] - q[i], q[i + 3] - q[i + 1]);
+        inside += lengthInBox(q[i], q[i + 1], q[i + 2], q[i + 3], box);
+      }
+      if (total > 0 ? inside < total * 0.4 : !inBox(q[0], q[1])) return false;
+      if (p.length === 2) return nearStroke(s, p[0], p[1], r);
+      // every segment of the scribble, swept as a whole
+      for (let i = 0; i + 3 < p.length; i += 2) if (nearStroke(s, p[i + 2], p[i + 3], r, p[i], p[i + 1])) return true;
+      return false;
+    });
   }
 
   const FIRST_PAGE = 'p0';
@@ -365,6 +478,7 @@
         '<details class="tg-sp-more"><summary class="tg-sp-icon" aria-label="More scratch pad options" title="More">⋯</summary><div class="tg-sp-menu" role="menu">' +
           '<button type="button" role="menuitem" data-sp="side"></button>' +
           '<label class="tg-sp-finger"><input type="checkbox" data-sp="finger"> Fingers write too</label>' +
+          '<label class="tg-sp-check" title="Go quickly back and forth over writing to rub it out, as when crossing something out. Undo brings it back."><input type="checkbox" data-sp="scribble"> Scribble to erase</label>' +
           '<button type="button" role="menuitem" data-sp="export-all" hidden>Save all pages as images</button>' +
           (o.saveNote ? '<button type="button" role="menuitem" data-sp="note-new">Save as a new note</button>' : '') +
           '<button type="button" role="menuitem" data-sp="clear">Clear this page</button>' +
@@ -418,6 +532,7 @@
     let holdErase = false; // a finger holds the eraser button down: the pen rubs out
     let penSeen = ls.get(KEYS.pen) === '1';
     let fingerWrites = ls.get(KEYS.finger) === '1';
+    let scribbleErases = ls.get(KEYS.scribble) !== '0'; // on unless turned off
     let history = [];
     let scale = 1;
     let saveTimer = 0;
@@ -455,6 +570,12 @@
       panel.querySelector('[data-sp="finger"]').checked = on;
     }
     setFinger(fingerWrites);
+    function setScribble(on) {
+      scribbleErases = on;
+      ls.set(KEYS.scribble, on ? null : '0');
+      panel.querySelector('[data-sp="scribble"]').checked = on;
+    }
+    setScribble(scribbleErases);
     const fingersWrite = () => fingerWrites || !penSeen;
 
     // --- drawing the board ----------------------------------------------------
@@ -759,6 +880,7 @@
       if (e.target.closest('.tg-sp-x')) return;
       if (e.button > 0 && e.button !== 5) return;
       if (exporting) { e.preventDefault(); return; } // the board holds still while it is drawn as a picture
+      if (statusEl.textContent === SCRIBBLED) status('');
       // While the pen (or the mouse) writes, rubs out or moves a card, other
       // contacts are a resting hand: ignored until it lifts.
       if (act && !act.scroll && act.type !== 'touch') return;
@@ -880,7 +1002,19 @@
         changed();
         return;
       }
+      if (was.stroke && e.type === 'pointerup') scribbleOut(was.stroke);
       changed();
+    }
+    const SCRIBBLED = 'Scribbled out. Undo brings it back.';
+    /** A scribble over writing rubs it out and leaves no ink; over nothing it stays. */
+    function scribbleOut(sc) {
+      if (!scribbleErases || !isScribble(sc.p)) return;
+      const here = page().id, list = pages();
+      const gone = new Set(scribbledOut(board.s.filter((s) => s !== sc && pageOf(board, s, list) === here), sc));
+      if (!gone.size) return;
+      board.s = board.s.filter((s) => s !== sc && !gone.has(s));
+      drawInk();
+      status(SCRIBBLED);
     }
     boardEl.addEventListener('pointerup', endPointer);
     boardEl.addEventListener('pointercancel', endPointer);
@@ -1160,7 +1294,10 @@
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) eraserBtn.addEventListener(t, letGo);
     eraserBtn.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    panel.addEventListener('change', (e) => { if (e.target.matches('[data-sp="finger"]')) setFinger(e.target.checked); });
+    panel.addEventListener('change', (e) => {
+      if (e.target.matches('[data-sp="finger"]')) setFinger(e.target.checked);
+      if (e.target.matches('[data-sp="scribble"]')) setScribble(e.target.checked);
+    });
     panel.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); undo(); }
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'e' || e.key === 'E') && !e.target.closest('input, textarea, summary, details')) { e.preventDefault(); toggleEraser(); }
@@ -1550,5 +1687,5 @@
     };
   }
 
-  return { attach, pathOf, nearStroke, cleanHtml, bounds, normalize, pageRows, W, NOTE_MAX };
+  return { attach, pathOf, flatten, nearStroke, isScribble, scribbledOut, cleanHtml, bounds, normalize, pageRows, W, NOTE_MAX };
 });

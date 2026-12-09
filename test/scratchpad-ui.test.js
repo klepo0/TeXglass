@@ -575,6 +575,114 @@ test('another paper opened while a paste or a Save image is pending: the paste i
   } finally { await browser.close(); }
 });
 
+test('isScribble and scribbledOut: back and forth over writing, not handwriting', () => {
+  // back and forth across x = 0…60, drifting down 2 per pass
+  const zig = (passes, w = 60, drift = 2) => {
+    const p = [];
+    for (let k = 0; k <= passes; k++) for (let j = 0; j < 6; j++) {
+      const t = j / 6, x = k % 2 ? w * (1 - t) : w * t;
+      p.push(100 + x, 100 + (k + t) * drift);
+    }
+    return p;
+  };
+  assert.equal(S.isScribble(zig(6)), true, 'six passes across');
+  assert.equal(S.isScribble(zig(2)), false, 'there and back twice is not a scribble');
+  assert.equal(S.isScribble(zig(6, 6)), false, 'too small to be meant');
+  // vertical scribble
+  assert.equal(S.isScribble(zig(6).map((v, i, a) => (i % 2 ? a[i - 1] : a[i + 1]))), true, 'up and down works too');
+  // "mmmm": many turns, but every turn moves on
+  const m = [];
+  for (let k = 0; k < 12; k++) m.push(100 + k * 5, k % 2 ? 100 : 115);
+  assert.equal(S.isScribble(m), false, 'handwriting that turns but moves on');
+  assert.equal(S.isScribble([0, 0, 50, 0, 100, 0]), false, 'a line');
+
+  const word = { c: 'ink', w: 2.4, p: [110, 103, 130, 106, 150, 104] };
+  const far = { c: 'ink', w: 2.4, p: [400, 400, 420, 410] };
+  const long = { c: 'ink', w: 2.4, p: [150, 104, 300, 104, 400, 104, 500, 104, 600, 104] }; // only touched at one end
+  const sc = { c: 'ink', w: 2.4, p: zig(6) };
+  assert.deepEqual(S.scribbledOut([word, far, long, sc], sc), [word]);
+
+  // a long line grazed at one end stays, however finely it was sampled
+  const fast = { c: 'ink', w: 2.4, p: [] };
+  for (let k = 0; k <= 6; k++) fast.p.push(k % 2 ? 120 : 0, k * 3); // fast: only the turning points sampled
+  assert.equal(S.isScribble(fast.p), true);
+  const line = (n) => { const q = []; for (let k = 0; k <= n; k++) q.push(120 + (380 * k) / n, 15); return { c: 'ink', w: 2.4, p: q }; };
+  for (const n of [1, 4, 19, 380]) assert.deepEqual(S.scribbledOut([line(n)], fast), [], 'grazed line kept, sampled with ' + (n + 1) + ' points');
+  // the same short stroke, however it is sampled, is crossed out
+  for (const n of [1, 3, 10]) {
+    const q = []; for (let k = 0; k <= n; k++) q.push(30, 2 + (10 * k) / n);
+    const s = { c: 'ink', w: 2.4, p: q };
+    assert.deepEqual(S.scribbledOut([s], fast), [s], 'a stroke crossed between the scribble\'s samples (away from its ends and middle), ' + (n + 1) + ' points');
+  }
+  const dot = { c: 'ink', w: 2.4, p: [30, 6] }; // where the drawn curve passes x = 30
+  assert.deepEqual(S.scribbledOut([dot], fast), [dot], 'a dot under the scribble');
+  assert.deepEqual(S.scribbledOut([{ c: 'ink', w: 2.4, p: [300, 9] }], fast), [], 'a dot outside it');
+
+  // hit tests follow the drawn (smoothed) line, not the raw samples: at a quick
+  // turn a sample is a control point outside the curve on screen
+  const turn = { c: 'ink', w: 2.4, p: [100, 100, 140, 102, 100, 104, 140, 106, 100, 108, 140, 110, 100, 112] };
+  assert.equal(S.isScribble(turn.p), true);
+  const tip = { c: 'ink', w: 2.4, p: [140, 106] }, under = { c: 'ink', w: 2.4, p: [115, 103.5] };
+  assert.deepEqual(S.scribbledOut([tip, under], turn), [under], 'only ink under the drawn curve goes');
+  // flatten follows pathOf's curve within a quarter unit
+  const flat = S.flatten(turn.p);
+  for (let i = 0; i < flat.length; i += 2) assert.ok(flat[i] <= 130.01, 'the drawn line turns at x = 130, not 140: ' + flat[i]);
+  assert.deepEqual(S.flatten([1, 2, 3, 4]), [1, 2, 3, 4]);
+});
+
+test('scribble to erase: crosses writing out, Undo brings it back, ⋯ turns it off', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    const board = panel.locator('.tg-sp-board');
+    const paths = () => board.locator('.tg-sp-ink path').count();
+    async function line(x, y, dx) {
+      const b = await board.boundingBox();
+      await page.mouse.move(b.x + x, b.y + y);
+      await page.mouse.down();
+      await page.mouse.move(b.x + x + dx, b.y + y + 4, { steps: 6 });
+      await page.mouse.up();
+    }
+    async function scribbleOver(x, y) {
+      const b = await board.boundingBox();
+      await page.mouse.move(b.x + x - 10, b.y + y - 6);
+      await page.mouse.down();
+      for (let k = 1; k <= 7; k++) await page.mouse.move(b.x + x + (k % 2 ? 70 : -10), b.y + y - 6 + k * 2, { steps: 4 });
+      await page.mouse.up();
+    }
+    await line(100, 200, 60);
+    await line(100, 400, 60);
+    assert.equal(await paths(), 2);
+    await scribbleOver(100, 200);
+    assert.equal(await paths(), 1, 'the scribbled-over stroke and the scribble went');
+    assert.match(await panel.locator('.tg-sp-status').textContent(), /Scribbled out/);
+    await panel.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await paths(), 2, 'one Undo brings the stroke back, without the scribble');
+
+    // a scribble over nothing is ink
+    await scribbleOver(300, 600);
+    assert.equal(await paths(), 3, 'a scribble on a blank spot stays');
+
+    // turned off: a scribble is ink
+    await panel.locator('.tg-sp-more summary').click();
+    await panel.getByLabel('Scribble to erase').uncheck();
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:scratch-scribble')), '0');
+    await panel.locator('.tg-sp-more summary').click();
+    await scribbleOver(100, 400);
+    assert.equal(await paths(), 4, 'with Scribble to erase off, the scribble is drawn and nothing is rubbed out');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
 for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
   test(`scratch pad (${engine}): a pen takes over from a resting hand and recovers from lost capture`, { skip: !browserType && 'Playwright is not installed' }, async (t) => {
     let browser;
