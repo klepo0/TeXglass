@@ -2275,18 +2275,22 @@
   }
 
   /** Bring in notes from elsewhere (another tab, device or file) for the open paper. */
-  function takeNotes(record) {
+  function takeNotes(record, fromStorage = false) {
     if (!paper || !record) return;
     const merged = NotesSync.merge(paper.record, record);
     if (NotesSync.equal(merged, paper.record)) return;
     paper.record = merged;
-    writeNotes(paper.key, merged);
+    // A storage event already has this record persisted. Echoing it can
+    // overwrite a newer change made by the other tab in the meantime.
+    if (!fromStorage || !NotesSync.equal(merged, record) ||
+        Object.entries(merged.deleted).some(([id, t]) => t !== record.deleted?.[id])) {
+      writeNotes(paper.key, merged);
+    }
     if (progress) progress.setMap(merged.progress);
     if (insight) insight.refreshEdits();
-    // Not while a note is being written: try again a little later.
-    const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('.tg-mcard-input');
-    if (typing) setTimeout(() => paper && showNotes(), 4000);
-    else showNotes();
+    // The margin queues incoming notes while its editor is open. Give it the
+    // latest list now so Save or Cancel cannot apply to a stale snapshot.
+    showNotes();
   }
 
   // The browser extension: the browser's own sync, one item per paper.
@@ -2316,7 +2320,7 @@
     });
   }
   window.addEventListener('storage', (e) => {
-    if (paper && e.key === notesStorageKey(paper.key)) takeNotes(readNotes(paper.key));
+    if (paper && e.key === notesStorageKey(paper.key)) takeNotes(readNotes(paper.key), true);
   });
 
   let staleSaid = false;
