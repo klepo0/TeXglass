@@ -1127,7 +1127,11 @@ your screen and any text you selected) and can act in TeXglass for you:
 - **switch settings** and the light or dark theme;
 - **open another arXiv paper**.
 
-Each change shows a line in the chat with an **Undo** button. The chips under an
+Each change shows a line in the chat with an **Undo** button. Undo puts back
+only what that change did, and refuses (saying why) if you or something else
+changed the same note, deck or setting since. A chat belongs to one paper: if
+you open another paper while the assistant is answering, it stops before doing
+anything more, and the next question starts a new chat about the new paper. The chips under an
 empty chat start common requests: summarise the section on screen, explain
 what is on screen, notes on the main results, slides from your pins. **New
 chat** starts over; **Stop** ends an answer in progress; <kbd>Enter</kbd> sends
@@ -1149,6 +1153,9 @@ ChatGPT Plus or Claude Pro subscription: those can't be used inside other apps
 (to use them, copy a prompt with [askAI](#your-own-highlights-and-notes)
 instead). TeXglass runs no server: the page sends your messages, and the
 parts of the paper the assistant reads, straight to the provider you chose.
+Your own **notes, pins and slide decks** are not sent unless you agree: the
+first time in a chat that the assistant asks to read one of them, the chat
+asks you to **Share** or **Don't share**.
 
 **Where the key is kept.** Only for this tab's session, unless you tick
 **Remember the key on this device**. On the web viewer, a remembered key sits
@@ -1858,7 +1865,8 @@ text still works as usual.
   with context to the service you choose. The
   [AI assistant](#ai-assistant-chat-with-your-own-ai-account) sends your
   messages and the parts of the paper it reads to the AI provider you set up,
-  with your key (or to Ollama on your own computer); switch it off in Settings
+  with your key (or to Ollama on your own computer), and your own notes, pins
+  or slide decks only after you agree in the chat; switch it off in Settings
   to hide it.
   Citation previews ask DataCite and Crossref about a citation only when you
   hover it; switch **Look up cited papers online** off in

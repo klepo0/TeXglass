@@ -10,7 +10,11 @@
  *
  * result goes back to the model (JSON); done is the line the reader sees
  * ("Added a note at Theorem 2.1"), and undo() takes the change back. A tool
- * with confirm() asks the reader before it runs (it deletes something).
+ * with confirm() asks the reader before it runs (it deletes something). A
+ * tool with personal: { kind, what } reads the reader's own study data
+ * (notes, pins, decks): the assistant asks the reader before the first such
+ * answer is sent to the AI provider. undo() throws (with the reason) rather
+ * than overwrite something that changed since the tool ran.
  *
  * host, from the viewer (app.js):
  *   root                      the rendered paper
@@ -37,6 +41,9 @@
   const BLOCKS = 'h1, h2, h3, h4, h5, h6, p, li, .theorem, .proof, .math-display, figure, blockquote, .abstract, table';
   const cut = (s, n = MAX) => (s.length > n ? s.slice(0, n) + `\n[… ${s.length - n} more characters left out]` : s);
   const one = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  /** A deck as stored, without its 'updated' stamp: to tell whether it changed since. */
+  const snap = (d) => (d ? JSON.stringify(Object.assign({}, d, { updated: undefined })) : null);
+  const changedSince = (what) => new Error(`${what} has changed since, so Undo left it as it is.`);
   const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2));
 
   const str = (description) => ({ type: 'string', description });
@@ -227,8 +234,9 @@
       },
       {
         name: 'list_notes',
-        description: 'The reader’s highlights and margin notes in this paper, with their ids.',
+        description: 'The reader’s highlights and margin notes in this paper, with their ids. The reader is asked before they are shared with you; only call it when the task needs their notes.',
         input_schema: obj({}),
+        personal: { kind: 'notes', what: 'your highlights and margin notes in this paper' },
         run() {
           needPaper();
           const m = host.margin();
@@ -240,8 +248,9 @@
       },
       {
         name: 'list_pins',
-        description: 'What the reader has pinned (results and equations) and their saved pin sets.',
+        description: 'What the reader has pinned (results and equations) and their saved pin sets. The reader is asked before they are shared with you.',
         input_schema: obj({}),
+        personal: { kind: 'pins', what: 'your pins and pin sets in this paper' },
         run() {
           needPaper();
           const ins = host.insight();
@@ -253,8 +262,9 @@
       },
       {
         name: 'list_slide_decks',
-        description: 'The reader’s slide decks for this paper, with the title of each slide.',
+        description: 'The reader’s slide decks for this paper, with the title of each slide. The reader is asked before they are shared with you.',
         input_schema: obj({}),
+        personal: { kind: 'decks', what: 'your slide decks for this paper' },
         run() {
           needPaper();
           const decks = host.slides ? host.slides.decks() : [];
@@ -300,7 +310,13 @@
           const id = m.writeNote({ el, quote: input.quote, text: input.text, color: input.color });
           if (!id) throw new Error('Could not place the note there (is a note open for editing, or are notes switched off in Settings?).');
           if (el) host.jumpTo(el);
-          return { result: { ok: true, id }, done: `Added a note at ${nameOf(el) || 'the passage'}`, undo: () => m.removeNote(id) };
+          const written = m.notes().find((a) => a.id === id);
+          return { result: { ok: true, id }, done: `Added a note at ${nameOf(el) || 'the passage'}`, undo: () => {
+            const now = m.notes().find((a) => a.id === id);
+            if (!now) return;
+            if (now.note !== written.note || now.color !== written.color) throw changedSince('The note');
+            m.removeNote(id);
+          } };
         },
       },
       {
@@ -314,7 +330,14 @@
           const before = m.notes().find((a) => a.id === input.id);
           if (!before) throw new Error('There is no note with that id.');
           if (!m.setNoteText(input.id, input.text)) throw new Error('That note is open for editing; ask the reader to close it first.');
-          return { result: { ok: true }, done: 'Changed a note', undo: () => m.restoreNote(before) };
+          const written = String(input.text || '');
+          return { result: { ok: true }, done: 'Changed a note', undo: () => {
+            // only the text this change wrote is put back, and only if it is still there
+            const now = m.notes().find((a) => a.id === input.id);
+            if (!now) throw new Error('The note has been deleted since.');
+            if (now.note !== written) throw changedSince('The note');
+            if (!m.setNoteText(input.id, before.note || '')) throw new Error('The note is open for editing; close it and try again.');
+          } };
         },
       },
       {
@@ -333,7 +356,10 @@
           const before = m.notes().find((a) => a.id === input.id);
           if (!before) throw new Error('There is no note with that id.');
           m.removeNote(input.id);
-          return { result: { ok: true }, done: 'Deleted a note', undo: () => m.restoreNote(before) };
+          return { result: { ok: true }, done: 'Deleted a note', undo: () => {
+            if (m.notes().some((a) => a.id === input.id)) return; // back already
+            m.restoreNote(before);
+          } };
         },
       },
       {
@@ -348,7 +374,11 @@
           if (!ins || !ins.keyOfEl || !ins.keyOfEl(el)) throw new Error(`${nameOf(el)} cannot be pinned (only results and numbered equations can).`);
           const was = ins.isPinned(el);
           if (was !== !!input.on) ins.togglePin(el);
-          return { result: { ok: true, pinned: !!input.on }, done: `${input.on ? 'Pinned' : 'Unpinned'} ${nameOf(el)}`, undo: was === !!input.on ? null : () => ins.togglePin(el) };
+          return { result: { ok: true, pinned: !!input.on }, done: `${input.on ? 'Pinned' : 'Unpinned'} ${nameOf(el)}`, undo: was === !!input.on ? null : () => {
+            if (!rootEl.contains(el)) throw new Error('The paper has been redrawn since; pin or unpin it by hand.');
+            if (ins.isPinned(el) !== !!input.on) return; // already as it was
+            ins.togglePin(el);
+          } };
         },
       },
       {
@@ -364,7 +394,13 @@
           const deck = { id: newId(), set: '', title: one(input.title) || 'Untitled deck', slides };
           host.slides.save(deck);
           host.slides.open(deck.id, 0);
-          return { result: { ok: true, id: deck.id, slides: slides.length }, done: `Made the deck “${deck.title}” (${slides.length} slides)`, undo: () => host.slides.remove(deck.id) };
+          const after = snap(deckOf(deck.id)); // as laid out by the slide builder
+          return { result: { ok: true, id: deck.id, slides: slides.length }, done: `Made the deck “${deck.title}” (${slides.length} slides)`, undo: () => {
+            const now = deckOf(deck.id);
+            if (!now) return;
+            if (snap(now) !== after) throw changedSince('The deck');
+            host.slides.remove(deck.id);
+          } };
         },
       },
       {
@@ -387,7 +423,14 @@
           deck.slides.splice(at, 0, ...slides);
           host.slides.save(deck);
           host.slides.open(deck.id, at);
-          return { result: { ok: true, slides: deck.slides.length }, done: `Added ${slides.length} slide${slides.length > 1 ? 's' : ''} to “${deck.title}”`, undo: () => { host.slides.save(before); host.slides.open(before.id, 0); } };
+          const after = snap(deckOf(deck.id));
+          return { result: { ok: true, slides: deck.slides.length }, done: `Added ${slides.length} slide${slides.length > 1 ? 's' : ''} to “${deck.title}”`, undo: () => {
+            const now = deckOf(deck.id);
+            if (!now) throw new Error('The deck has been deleted since.');
+            if (snap(now) !== after) throw changedSince('The deck');
+            host.slides.save(before);
+            host.slides.open(before.id, 0);
+          } };
         },
       },
       {
@@ -418,7 +461,10 @@
           if (!deck) throw new Error(`There is no deck “${input.deck}”.`);
           const before = JSON.parse(JSON.stringify(deck));
           host.slides.remove(deck.id);
-          return { result: { ok: true }, done: `Deleted the deck “${deck.title}”`, undo: () => host.slides.save(before) };
+          return { result: { ok: true }, done: `Deleted the deck “${deck.title}”`, undo: () => {
+            if (deckOf(before.id)) return; // back already
+            host.slides.save(before);
+          } };
         },
       },
       {
@@ -431,19 +477,26 @@
             const was = host.theme.get();
             const v = input.value === 'dark' || (input.value == null && input.on) ? 'dark' : 'light';
             host.theme.set(v);
-            return { result: { ok: true, theme: v }, done: `Switched to the ${v} theme`, undo: () => host.theme.set(was) };
+            return { result: { ok: true, theme: v }, done: `Switched to the ${v} theme`, undo: () => {
+              if (host.theme.get() !== v) throw changedSince('The theme');
+              host.theme.set(was);
+            } };
           }
           if (input.setting === 'assistant') throw new Error('The reader switches the assistant itself off in Settings.');
           const s = host.settings.list().find((x) => x.id === input.setting);
           if (!s) throw new Error(`There is no setting “${input.setting}”.`);
           if (typeof input.on !== 'boolean') throw new Error('Say on: true or false.');
           host.settings.set(s.id, input.on);
-          return { result: { ok: true }, done: `${input.on ? 'Turned on' : 'Turned off'} “${s.label}”`, undo: () => host.settings.set(s.id, s.on) };
+          return { result: { ok: true }, done: `${input.on ? 'Turned on' : 'Turned off'} “${s.label}”`, undo: () => {
+            const now = host.settings.list().find((x) => x.id === s.id);
+            if (now && now.on !== input.on) throw changedSince('That setting');
+            host.settings.set(s.id, s.on);
+          } };
         },
       },
       {
         name: 'open_arxiv_paper',
-        description: 'Open an arXiv paper in TeXglass in place of the open one (the chat goes on about the new paper).',
+        description: 'Open an arXiv paper in TeXglass in place of the open one. This ends the chat: the reader goes on in a new chat about that paper, so do it last.',
         input_schema: obj({ id: str('The arXiv id or link, e.g. 2301.00001.') }, ['id']),
         write: true,
         async run(input) {

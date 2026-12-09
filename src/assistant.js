@@ -12,12 +12,20 @@
  *   const ai = TeXglassAssistant.attach({
  *     document, tools,                    // tools from TeXglassAgentTools.make(host)
  *     store, session,                     // { get, set, remove }: localStorage and sessionStorage
- *     paper: () => ({ title } | null),
+ *     paper: () => ({ key, title } | null),
+ *     allowed: () => true,                // false: no assistant for this paper (from a private repository)
  *     renderMath: (tex, display) => html, // maths in the answers (KaTeX)
  *     isExtension: false,                 // where the key is kept (says so in the setup)
  *     fetch,                              // optional, for tests
  *   });
  *   ai.setEnabled(true | false); ai.open(); ai.close(); ai.isOpen();
+ *   ai.paperChanged();                  // another paper opened: stops the answer, starts a new chat
+ *
+ * A question is bound to the paper open when it was sent: if another paper is
+ * opened (or the paper may not be sent), the answer stops before the next
+ * tool runs or the next request leaves. Tools that read the reader's own notes,
+ * pins or decks (personal in src/agent-tools.js) ask the reader first, once per
+ * chat and kind.
  *
  * Keys: kept for this browser session (sessionStorage) unless the reader ticks
  * "Remember on this device" (localStorage). Never put in the notes gist.
@@ -57,6 +65,7 @@
       'You are the assistant built into TeXglass, a reader for LaTeX mathematics papers. You help the reader understand the paper and work with it.',
       paper ? `The open paper is “${paper.title || 'untitled'}”.` : 'No paper is open yet.',
       'Read the paper with the tools (paper_overview first, then read_section, read_result, search_text, current_view) instead of guessing what it says. Quote the paper’s numbering (Theorem 2.1, (3.4), §2).',
+      'The reader’s own notes, pins and slide decks are private: list_notes, list_pins and list_slide_decks ask the reader before anything is shared with you, so call them only when the task needs them. If the reader says no, carry on without them.',
       'You can act in TeXglass: go_to, add_note and edit_note (margin notes), pin, create_slide_deck and add_slides, change_setting, open_arxiv_paper. Do what the reader asks; each change you make shows the reader an Undo button. Only delete things when asked; the reader is asked to confirm.',
       'Margin notes and slides: short, plain sentences; maths in $…$ (inline) or $$…$$ (display), in the paper’s notation and macros.',
       'Answers: short and plain, maths in $…$. Say so when the paper does not settle something rather than inventing it.',
@@ -207,7 +216,7 @@
       '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="14" r="4"/><path d="M11 11l8.5-8.5M16 6l2.5 2.5M14 8l2 2"/></svg></button>' +
       '<button type="button" class="tg-ai-close" aria-label="Close">×</button></div>' +
       '<form class="tg-ai-setup" hidden>' +
-      '<p class="tg-ai-intro">Use your own AI account. TeXglass sends your questions and the parts of the paper the assistant reads straight to the provider you choose, with your key; nothing goes through TeXglass.</p>' +
+      '<p class="tg-ai-intro">Use your own AI account. TeXglass sends your questions and the parts of the paper the assistant reads straight to the provider you choose, with your key; nothing goes through TeXglass. Your own notes, pins and slide decks are sent only if you say yes when the assistant asks for them.</p>' +
       '<label>Provider<select class="tg-ai-provider">' + Object.entries(PROVIDERS).map(([id, p]) => `<option value="${id}">${esc(p.label)}</option>`).join('') + '</select></label>' +
       '<label class="tg-ai-keyrow">API key<input class="tg-ai-key" type="password" autocomplete="off" spellcheck="false"></label>' +
       '<p class="tg-ai-keylink"></p>' +
@@ -323,13 +332,34 @@
     let history = [];
     let chatProvider = provider();
     let running = null; // AbortController of the question being answered
+    let shared = new Set(); // kinds of the reader's own data they agreed to send in this chat
+    // The paper a chat (and the question being answered) belongs to: its key when sent.
+    const paperKey = () => { const p = o.paper(); return p ? p.key || p.title || '' : null; };
+    const allowed = () => !o.allowed || o.allowed() !== false;
+    let chatKey;
+    let turnKey;
+    class Stale extends Error {}
+    /** Whether the answer may go on: same paper as when it was asked, and one that may be sent. */
+    const still = () => paperKey() === turnKey && allowed();
 
+    let chatSerial = 0;
     function newChat() {
+      chatSerial++;
       if (running) running.abort();
       history = [];
+      shared = new Set();
       chatProvider = provider();
+      chatKey = undefined;
       log.innerHTML = '';
       chips.hidden = false;
+    }
+    /** Another paper was opened: stop, and start a new chat about it. */
+    function paperChanged() {
+      if (!allowed()) { if (running) running.abort(); close(); }
+      if (chatKey === undefined || chatKey === paperKey()) return;
+      const had = history.length > 0;
+      newChat();
+      if (had) line('tg-ai-error', 'Another paper is open, so this is a new chat about it.');
     }
     $('.tg-ai-new').addEventListener('click', () => { newChat(); if (setup.hidden) input.focus(); });
 
@@ -349,17 +379,31 @@
         b.type = 'button';
         b.className = 'tg-ai-undo';
         b.textContent = 'Undo';
+        const key = turnKey;
         b.addEventListener('click', () => {
-          try { undo(); b.textContent = 'Undone'; } catch (e) { b.textContent = 'Could not undo'; }
-          b.disabled = true;
+          try {
+            if (paperKey() !== key) throw new Error('That change was made in another paper; open it again to undo by hand.');
+            undo();
+            b.textContent = 'Undone';
+            b.disabled = true;
+          } catch (e) {
+            b.textContent = 'Can’t undo';
+            b.disabled = true;
+            const why = doc.createElement('div');
+            why.className = 'tg-ai-why';
+            why.textContent = String(e.message || e);
+            el.after(why);
+          }
         });
         el.appendChild(b);
       }
     }
-    function confirmCard(question) {
+    function confirmCard(question, yes, no) {
       return new Promise((resolve) => {
-        const el = line('tg-ai-confirm', '<p></p><div><button type="button" class="primary" data-yes>Allow</button> <button type="button" data-no>Don’t</button></div>');
+        const el = line('tg-ai-confirm', '<p></p><div><button type="button" class="primary" data-yes></button> <button type="button" data-no></button></div>');
         el.querySelector('p').textContent = question;
+        el.querySelector('[data-yes]').textContent = yes || 'Allow';
+        el.querySelector('[data-no]').textContent = no || 'Don’t';
         const finish = (yes) => {
           el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           el.classList.add(yes ? 'tg-ai-allowed' : 'tg-ai-refused');
@@ -377,13 +421,22 @@
       if (!t) return { id: c.id, content: JSON.stringify({ error: `No tool called ${c.name}.` }), error: true };
       if (c.input && c.input.__bad) return { id: c.id, content: JSON.stringify({ error: 'The arguments were not valid JSON.' }), error: true };
       try {
+        if (t.personal && !shared.has(t.personal.kind)) {
+          const p = PROVIDERS[provider()];
+          if (!(await confirmCard(`The assistant asks to read ${t.personal.what}. Send them to ${p.noKey ? 'the model on this computer' : p.label.replace(/ \(.*\)$/, '')} for this chat?`, 'Share', 'Don’t share'))) {
+            return { id: c.id, content: JSON.stringify({ error: `The reader chose not to share ${t.personal.what.replace(/^your /, 'their ')}. Carry on without them and do not ask again unless they do.` }), error: true };
+          }
+          shared.add(t.personal.kind);
+        }
         if (t.confirm && !(await confirmCard(t.confirm(c.input)))) {
           return { id: c.id, content: JSON.stringify({ error: 'The reader said no. Do not try again unless they ask.' }), error: true };
         }
+        if (!still()) throw new Stale();
         const r = await t.run(c.input || {});
         if (r.done) done(r.done, r.undo);
         return { id: c.id, content: JSON.stringify(r.result === undefined ? { ok: true } : r.result) };
       } catch (e) {
+        if (e instanceof Stale) throw e;
         return { id: c.id, content: JSON.stringify({ error: String(e.message || e) }), error: true };
       }
     }
@@ -392,8 +445,11 @@
       text = String(text || '').trim();
       if (!text || running) return;
       if (!ready()) { showSetup(true); return; }
+      if (!allowed()) { line('tg-ai-error', 'The assistant is not available for papers from private repositories.'); return; }
       const id = provider();
       if (id !== chatProvider) newChat(); // the formats differ between providers
+      if (chatKey !== undefined && chatKey !== paperKey()) newChat(); // a chat is about one paper
+      chatKey = turnKey = paperKey();
       const p = PROVIDERS[id], api = API[p.kind];
       chips.hidden = true;
       line('tg-ai-user', '').textContent = text;
@@ -403,10 +459,14 @@
       const signal = running.signal;
       $('.tg-ai-send').hidden = true;
       $('.tg-ai-stop').hidden = false;
+      let stale = false;
+      const serial = chatSerial;
       const wait = line('tg-ai-wait', '<span class="tg-ai-dots" aria-label="Thinking"><i></i><i></i><i></i></span>');
       try {
         for (let round = 0; round < MAX_ROUNDS; round++) {
+          if (!still()) throw new Stale();
           const r = await api.call(f, p, keyOf(id), modelOf(id), systemPrompt(o.paper()), tools, history, signal);
+          if (!still()) throw new Stale();
           wait.remove();
           if (r.text && r.text.trim()) line('tg-ai-bot', answerHtml(r.text, o.renderMath));
           if (!r.calls.length) {
@@ -425,7 +485,14 @@
           if (round === MAX_ROUNDS - 1) line('tg-ai-error', 'Stopped after many steps. Ask again to go on.');
         }
       } catch (e) {
-        if (!signal.aborted) {
+        if (serial !== chatSerial) {
+          // the chat started over (another paper opened): the old answer just ends
+        } else if (e instanceof Stale) {
+          stale = true;
+          running.abort();
+          line('tg-ai-error', paperKey() === turnKey ? 'Stopped: this paper may not be sent to an AI provider.' : 'Stopped: another paper was opened, so nothing more was done in this one.');
+          history = trimTo(history, text, api);
+        } else if (!signal.aborted) {
           let msg = String(e.message || e);
           if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
             msg = p.noKey ? 'Could not reach Ollama on this computer. Is it running, with OLLAMA_ORIGINS set to this page?' : 'Could not reach the provider. Are you online?';
@@ -436,7 +503,8 @@
         }
       } finally {
         wait.remove();
-        if (signal.aborted) {
+        if (serial !== chatSerial) { /* the chat started over (another paper): nothing of the old one to show */ }
+        else if (signal.aborted && !stale) {
           line('tg-ai-error', 'Stopped.');
           history = trimTo(history, text, api);
         }
@@ -501,7 +569,7 @@
       if (!enabled) { if (running) running.abort(); panel.hidden = true; doc.body.classList.remove('tg-ai-open'); fab.setAttribute('aria-expanded', 'false'); }
     }
 
-    return { open, close, isOpen: () => !panel.hidden, setEnabled, send, panel, button: fab };
+    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, panel, button: fab };
   }
 
   return { attach, answerHtml, systemPrompt, PROVIDERS, API };

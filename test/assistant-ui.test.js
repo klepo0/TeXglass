@@ -171,12 +171,26 @@ test('the assistant: droid in the corner, own key, notes and slides with Undo, S
     });
     assert.equal(left, 0);
 
-    // deleting asks first; Don't keeps the note
+    // Undo never overwrites a newer edit: the reader rewrote the note since
+    await page.evaluate(() => {
+      const m = window.TeXglassViewer.margin();
+      m.setNoteText(m.notes()[0].id, 'My own words.');
+    });
+    await page.locator('.tg-ai-act', { hasText: 'Added a note' }).locator('.tg-ai-undo').click();
+    assert.equal(await page.textContent('.tg-ai-act .tg-ai-undo >> nth=0'), 'Can’t undo');
+    assert.match(await page.textContent('.tg-ai-why'), /changed since/);
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes().map((n) => n.note)), ['My own words.']);
+
+    // the reader's notes go to the provider only once they agree; deleting asks too
     await page.fill('.tg-ai-input', 'Delete that note.');
     await page.click('.tg-ai-send');
     await page.waitForSelector('.tg-ai-confirm');
-    assert.match(await page.textContent('.tg-ai-confirm p'), /Delete the note “Mass is positive/);
-    await page.click('.tg-ai-confirm [data-no]');
+    assert.match(await page.textContent('.tg-ai-confirm p'), /asks to read your highlights and margin notes in this paper\. Send them to Anthropic for this chat\?/);
+    assert.equal(await page.textContent('.tg-ai-confirm [data-yes]'), 'Share');
+    await page.click('.tg-ai-confirm [data-yes]');
+    await page.waitForSelector('.tg-ai-confirm >> nth=1');
+    assert.match(await page.textContent('.tg-ai-confirm >> nth=1 >> p'), /Delete the note “My own words/);
+    await page.click('.tg-ai-confirm >> nth=1 >> [data-no]');
     await page.waitForFunction(() => /Kept it/.test(document.querySelector('.tg-ai-log').textContent));
     const refused = calls[calls.length - 1].body.messages.at(-1).content[0];
     assert.equal(refused.is_error, true);
@@ -196,6 +210,74 @@ test('the assistant: droid in the corner, own key, notes and slides with Undo, S
     await page.reload();
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
     assert.equal(await page.isVisible('.tg-ai-fab'), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the assistant: an answer stops when another paper opens; notes are not shared without a yes', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    let release;
+    const held = new Promise((r) => { release = r; });
+    const calls = [];
+    const replies = [
+      // held while the reader opens another paper
+      async () => { await held; return [{ type: 'tool_use', id: 'h1', name: 'add_note', input: { target: 'Lemma 2.1', text: 'Written into the wrong paper?' } }]; },
+      () => [{ type: 'tool_use', id: 'n1', name: 'list_notes', input: {} }],
+      () => [{ type: 'text', text: 'All right, without your notes.' }],
+    ];
+    await page.route('https://api.anthropic.com/**', async (route) => {
+      const body = JSON.parse(route.request().postData());
+      calls.push(body);
+      const content = await replies.shift()(body);
+      route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json',
+        body: JSON.stringify({ content, stop_reason: content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn' }) });
+    });
+    await page.addInitScript(() => {
+      sessionStorage.setItem('texglass:ai-key:anthropic', 'sk-ant-test');
+      localStorage.setItem('texglass:coach', '1');
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+    // a note of the reader's own in paper A
+    await page.evaluate(() => window.TeXglassViewer.margin().writeNote({ el: document.querySelector('#preview .theorem'), text: 'Secret study note.' }));
+
+    await page.click('.tg-ai-fab');
+    await page.fill('.tg-ai-input', 'Note the lemma.');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForFunction(() => document.querySelector('.tg-ai-wait'));
+    // paper B opens while the answer is on its way
+    const OTHER = DOC.replace('Smooth bumps', 'Other paper').replace('Positive mass', 'Other lemma');
+    await page.setInputFiles('#file-input', { name: 'other.tex', mimeType: 'text/x-tex', buffer: Buffer.from(OTHER) });
+    await page.waitForFunction(() => document.title.startsWith('Other paper'));
+    release();
+    await page.waitForFunction(() => !document.querySelector('.tg-ai-wait'));
+    await page.waitForTimeout(200);
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), [], 'nothing written into paper B');
+    assert.equal(calls.length, 1, 'no second request with the old history');
+    assert.match(await page.textContent('.tg-ai-log'), /Another paper is open/);
+
+    // a new chat about B: notes asked for, the reader says no, nothing of them leaves
+    await page.fill('.tg-ai-input', 'Explain this lemma.');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForSelector('.tg-ai-confirm');
+    await page.click('.tg-ai-confirm [data-no]');
+    await page.waitForFunction(() => /without your notes/.test(document.querySelector('.tg-ai-log').textContent));
+    assert.equal(calls[1].messages.length, 1, 'the new chat has only its own question');
+    assert.match(calls[1].system, /Other paper/);
+    const refused = calls[2].messages.at(-1).content[0];
+    assert.equal(refused.is_error, true);
+    assert.match(refused.content, /chose not to share/);
+    assert.doesNotMatch(JSON.stringify(calls), /Secret study note/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

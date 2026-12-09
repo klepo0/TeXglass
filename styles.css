@@ -4040,6 +4040,7 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
 .tg-ai-tick { color: var(--accent); }
 .tg-ai-undo { margin-left: auto; font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--paper); color: var(--ink); cursor: pointer; }
 .tg-ai-undo:disabled { opacity: 0.6; cursor: default; }
+.tg-ai-why { margin: -4px 0 0 20px; font-size: 12px; color: var(--muted); }
 .tg-ai-confirm { padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; }
 .tg-ai-confirm p { margin: 0 0 6px; }
 .tg-ai-confirm button, .tg-ai-ask button, .tg-ai-setup button, .tg-ai-chips button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }

@@ -2255,6 +2255,7 @@
     updateProgress();
     if (insight) insight.refreshEdits();
     if (paper) syncNotes(true);
+    if (assistant) assistant.paperChanged(); // an answer about another paper stops here
   }
 
   /** Put the open paper's notes in the margin. */
@@ -5083,7 +5084,9 @@
       textOf: (el) => outlineExcerptText(el),
       jumpTo: (el) => jumpTo(el),
       view: () => {
-        const sel = String(window.getSelection() || '').trim();
+        // the selection, only when it is in the paper (not in a note being written)
+        const range = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0) : null;
+        const sel = range && preview.contains(range.commonAncestorContainer) ? String(range).trim() : '';
         return { el: readingBlock(), section: sectionHere(), selection: sel.length > 4000 ? sel.slice(0, 4000) + '…' : sel };
       },
       margin: () => (margin && featureOn('notes') ? margin : null),
@@ -5113,7 +5116,9 @@
       tools,
       store,
       session,
-      paper: () => (paper ? { title: paperTitle() } : null),
+      paper: () => (paper ? { key: paper.key, title: paperTitle() } : null),
+      // papers from private repositories are never sent (as askAI)
+      allowed: () => !opened.gh?.private,
       renderMath: (tex, display) => outlineMath(tex, display),
       isExtension: /^(chrome|moz|safari-web)-extension:$/.test(location.protocol),
     });
