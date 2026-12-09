@@ -48,7 +48,7 @@ const PRECACHE = [
   'vendor/katex/katex.min.js',
   'vendor/katex/katex.min.css',
   ...KATEX_FONTS,
-  ...['arxiv', 'askai', 'bib', 'blockheights', 'cite', 'cited', 'coach', 'copytex', 'diagrams', 'diff', 'editor', 'epub', 'eps', 'export', 'features', 'find', 'github', 'hypotheses', 'insight', 'library', 'collections', 'contrast', 'local', 'openai-math',
+  ...['agent-tools', 'arxiv', 'askai', 'assistant', 'bib', 'blockheights', 'cite', 'cited', 'coach', 'copytex', 'diagrams', 'diff', 'editor', 'epub', 'eps', 'export', 'features', 'find', 'github', 'hypotheses', 'insight', 'library', 'collections', 'contrast', 'local', 'openai-math',
     'margin', 'pick', 'pins', 'outline', 'slidebuilder', 'scratchpad', 'notes-sync', 'params', 'pdf', 'popover', 'progress', 'reader', 'steps', 'render-worker', 'scroll', 'share', 'stats', 'texfallback', 'texglass', 'textwidth', 'tikz', 'touch', 'widemath', 'zoom'].map((f) => `src/${f}.js`),
 ];
 

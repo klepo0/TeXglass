@@ -1,0 +1,203 @@
+'use strict';
+// The AI assistant (src/assistant.js + src/agent-tools.js): the droid in the
+// corner, the reader's own key, and a model that reads the paper and acts in
+// TeXglass (notes, slides, settings) with Undo. The provider is faked here.
+// Browser part skipped where Playwright is missing.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { answerHtml, API, PROVIDERS } = require('../src/assistant.js');
+
+let chromium = null;
+try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.md': 'text/markdown' };
+
+test('answers: paragraphs, lists, bold, code and maths', () => {
+  const html = answerHtml('First **bold** and `x` with $a<b$.\n\n- one\n- two $$M>0$$', (tex, d) => `[${d ? 'D' : 'I'}:${tex}]`);
+  assert.match(html, /<p>First <strong>bold<\/strong> and <code>x<\/code> with \[I:a<b\]\.<\/p>/);
+  assert.match(html, /<ul><li>one<\/li><li>two \[D:M>0\]<\/li><\/ul>/);
+  assert.doesNotMatch(answerHtml('<img src=x onerror=alert(1)>'), /<img/);
+});
+
+test('OpenAI-style providers: tool calls and results in their format', async () => {
+  const history = [{ role: 'user', content: 'hi' }];
+  const seen = [];
+  const f = async (url, init) => {
+    seen.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    return { ok: true, json: async () => ({ choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null,
+      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'go_to', arguments: '{"target":"Lemma 1"}' } }] } }] }) };
+  };
+  const tools = [{ name: 'go_to', description: 'Go', input_schema: { type: 'object', properties: {} } }];
+  const r = await API.openai.call(f, PROVIDERS.openrouter, 'k', 'm', 'sys', tools, history);
+  assert.equal(seen[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(seen[0].headers.authorization, 'Bearer k');
+  assert.deepEqual(seen[0].body.messages[0], { role: 'system', content: 'sys' });
+  assert.equal(seen[0].body.tools[0].function.name, 'go_to');
+  assert.deepEqual(r.calls, [{ id: 'c1', name: 'go_to', input: { target: 'Lemma 1' } }]);
+  r.push([{ id: 'c1', content: '{"ok":true}' }]);
+  assert.deepEqual(history.slice(1), [
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'go_to', arguments: '{"target":"Lemma 1"}' } }] },
+    { role: 'tool', tool_call_id: 'c1', content: '{"ok":true}' },
+  ]);
+  // Ollama needs no key
+  assert.equal(API.openai.headers('').authorization, undefined);
+});
+
+const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{definition}[lemma]{Definition}\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n\\maketitle\n\\section{Setting}\n' +
+  'Throughout, let $\\Lambda$ denote the height of the bump.\n' +
+  '\\begin{definition}\\label{def:nice} A function $g\\colon \\R \\to \\R$ is nice if $g > 0$ everywhere.\\end{definition}\n' +
+  '\\begin{equation}\\label{eq:mass} M = \\int_\\R g \\end{equation}\n' +
+  '\\section{Bounds}\n\\begin{lemma}[Positive mass]\\label{lem:mass} If $g$ is nice (Definition~\\ref{def:nice}), then $M > 0$.\\end{lemma}\n' +
+  '\\begin{proof} The integrand is positive, so by \\eqref{eq:mass} the mass is a positive number bounded below by $\\Lambda$.\\end{proof}\n\\end{document}';
+
+async function serve(page) {
+  await page.route('http://texglass.test/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+    const file = path.join(ROOT, p);
+    if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+  });
+}
+
+/** A fake Anthropic API: each call to /v1/messages gets the next of `replies` (a function of the request body). */
+async function fakeClaude(page, replies, calls) {
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+    const cors = { 'access-control-allow-origin': '*' };
+    if (req.url().includes('/v1/models')) {
+      return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'claude-opus-5-5' }, { id: 'claude-haiku-5-5' }] }) });
+    }
+    const body = JSON.parse(req.postData());
+    calls.push({ body, headers: req.headers() });
+    const next = replies.shift();
+    const content = next ? next(body) : [{ type: 'text', text: 'Nothing more.' }];
+    const stop = content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn';
+    route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', content, stop_reason: stop }) });
+  });
+}
+
+test('the assistant: droid in the corner, own key, notes and slides with Undo, Settings hides it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    const calls = [];
+    const replies = [
+      // 1: read the paper, then 2: write a note and 3: make a deck, then 4: answer
+      () => [{ type: 'text', text: 'Let me look.' }, { type: 'tool_use', id: 't1', name: 'read_result', input: { result: 'Lemma 2.1' } }],
+      () => [{ type: 'tool_use', id: 't2', name: 'add_note', input: { target: 'Lemma 2.1', text: 'Mass is positive: $M>0$.' } },
+        { type: 'tool_use', id: 't3', name: 'create_slide_deck', input: { title: 'Bumps talk', slides: [{ title: 'Setting', text: '- $g>0$\n- $M = \\int g$' }, { title: 'Lemma 2.1', text: '$M > 0$' }] } }],
+      () => [{ type: 'text', text: 'Done: a note on **Lemma 2.1** and a deck. $M>0$.' }],
+      // second question: delete the note, which the reader refuses
+      () => [{ type: 'tool_use', id: 't5', name: 'list_notes', input: {} }],
+      (body) => {
+        const last = body.messages[body.messages.length - 1].content[0];
+        const id = JSON.parse(last.content)[0].id;
+        return [{ type: 'tool_use', id: 't6', name: 'delete_note', input: { id } }];
+      },
+      () => [{ type: 'text', text: 'Kept it.' }],
+    ];
+    await fakeClaude(page, replies, calls);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+
+    // the droid sits in the lower right corner, the note pad above it
+    const fab = await page.locator('.tg-ai-fab').boundingBox();
+    assert.ok(fab && fab.x + fab.width > 1280 - 70 && fab.y + fab.height > 800 - 90, JSON.stringify(fab));
+    const pad = await page.locator('.tg-note-dock').boundingBox();
+    if (pad) assert.ok(pad.y + pad.height <= fab.y, 'the note pad is above the droid');
+
+    // first time: the provider form
+    await page.click('.tg-ai-fab');
+    await page.waitForSelector('.tg-ai-setup:not([hidden])');
+    assert.equal(await page.inputValue('.tg-ai-provider'), 'anthropic');
+    assert.equal(await page.inputValue('.tg-ai-modelname'), 'claude-opus-5-5');
+    await page.fill('.tg-ai-key', 'sk-ant-test');
+    await page.dispatchEvent('.tg-ai-key', 'change');
+    await page.waitForFunction(() => /2 models/.test(document.querySelector('.tg-ai-models-say').textContent));
+    await page.click('.tg-ai-setup button[type="submit"]');
+    await page.waitForSelector('.tg-ai-ask:not([hidden])');
+    // not remembered: only for this session
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:ai-key:anthropic')), null);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('texglass:ai-key:anthropic')), 'sk-ant-test');
+    assert.equal(await page.textContent('.tg-ai-model'), 'claude-opus-5-5');
+
+    await page.fill('.tg-ai-input', 'Write a note on the lemma and make me slides.');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForSelector('.tg-ai-bot strong');
+    const req = calls[0];
+    assert.equal(req.headers['x-api-key'], 'sk-ant-test');
+    assert.equal(req.headers['anthropic-dangerous-direct-browser-access'], 'true');
+    assert.equal(req.body.model, 'claude-opus-5-5');
+    assert.match(req.body.system, /Smooth bumps/);
+    assert.ok(req.body.tools.some((x) => x.name === 'add_note') && req.body.tools.some((x) => x.name === 'create_slide_deck'));
+    // the tool read the lemma and its proof
+    const read = JSON.parse(calls[1].body.messages[2].content[0].content);
+    assert.match(read.name, /Lemma 2\.1/);
+    assert.match(read.statement, /\$M > 0\$/);
+    assert.match(read.proof, /integrand is positive/);
+    assert.ok(read.uses.some((u) => /Definition 1\.1/.test(u)), JSON.stringify(read.uses));
+    // both results went back in one message
+    const results = calls[2].body.messages[4].content;
+    assert.deepEqual(results.map((r) => r.tool_use_id), ['t2', 't3']);
+    assert.ok(results.every((r) => !r.is_error), JSON.stringify(results));
+
+    // the note is in the margin, the deck in the slide builder
+    assert.equal(await page.locator('.tg-ai-act').count(), 2);
+    const notes = await page.evaluate(() => window.TeXglassViewer.notes().map((n) => n.note));
+    assert.deepEqual(notes, ['Mass is positive: $M>0$.']);
+    await page.waitForSelector('.tg-sb:not([hidden])');
+    const decks = await page.evaluate(() => {
+      const k = Object.keys(localStorage).find((x) => x.startsWith('texglass:slide-outlines:'));
+      return JSON.parse(localStorage.getItem(k));
+    });
+    assert.equal(decks.find((d) => d.title === 'Bumps talk').slides.length, 2);
+    assert.ok(await page.locator('.tg-ai-bot .katex').count() >= 1, 'maths in the answer');
+
+    // Undo the deck
+    await page.locator('.tg-ai-act', { hasText: 'Bumps talk' }).locator('.tg-ai-undo').click();
+    const left = await page.evaluate(() => {
+      const k = Object.keys(localStorage).find((x) => x.startsWith('texglass:slide-outlines:'));
+      return JSON.parse(localStorage.getItem(k) || '[]').filter((d) => d.title === 'Bumps talk').length;
+    });
+    assert.equal(left, 0);
+
+    // deleting asks first; Don't keeps the note
+    await page.fill('.tg-ai-input', 'Delete that note.');
+    await page.click('.tg-ai-send');
+    await page.waitForSelector('.tg-ai-confirm');
+    assert.match(await page.textContent('.tg-ai-confirm p'), /Delete the note “Mass is positive/);
+    await page.click('.tg-ai-confirm [data-no]');
+    await page.waitForFunction(() => /Kept it/.test(document.querySelector('.tg-ai-log').textContent));
+    const refused = calls[calls.length - 1].body.messages.at(-1).content[0];
+    assert.equal(refused.is_error, true);
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.notes().length), 1);
+    // and the history kept the right shape: user, assistant, user(tool results)…
+    const roles = calls[calls.length - 1].body.messages.map((m) => m.role).join(',');
+    assert.equal(roles, 'user,assistant,user,assistant,user,assistant,user,assistant,user,assistant,user');
+
+    // Escape closes; Settings hides the droid, and it stays hidden
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.tg-ai', { state: 'hidden' });
+    await page.click('#settings');
+    await page.locator('.features-dialog [data-id="assistant"]').uncheck();
+    await page.click('.features-done');
+    assert.equal(await page.isVisible('.tg-ai-fab'), false);
+    assert.equal(await page.evaluate(() => document.body.classList.contains('tg-ai-on')), false);
+    await page.reload();
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    assert.equal(await page.isVisible('.tg-ai-fab'), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

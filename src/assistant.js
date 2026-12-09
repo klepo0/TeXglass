@@ -1,0 +1,508 @@
+/*
+ * The AI assistant: a droid button in the lower right corner of the viewer
+ * that opens a chat about the open paper. The reader brings their own AI
+ * account: an API key for Anthropic, OpenAI, Google Gemini or OpenRouter, or a
+ * model running on their own computer with Ollama. TeXglass runs no server:
+ * the page talks to the provider directly, with the reader's key.
+ *
+ * The model can read the paper and act in TeXglass through the tools of
+ * src/agent-tools.js (go to a result, write margin notes, pin, make slides,
+ * change settings). Each change shows a line with Undo; deleting asks first.
+ *
+ *   const ai = TeXglassAssistant.attach({
+ *     document, tools,                    // tools from TeXglassAgentTools.make(host)
+ *     store, session,                     // { get, set, remove }: localStorage and sessionStorage
+ *     paper: () => ({ title } | null),
+ *     renderMath: (tex, display) => html, // maths in the answers (KaTeX)
+ *     isExtension: false,                 // where the key is kept (says so in the setup)
+ *     fetch,                              // optional, for tests
+ *   });
+ *   ai.setEnabled(true | false); ai.open(); ai.close(); ai.isOpen();
+ *
+ * Keys: kept for this browser session (sessionStorage) unless the reader ticks
+ * "Remember on this device" (localStorage). Never put in the notes gist.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TeXglassAssistant = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const PROVIDERS = {
+    anthropic: { label: 'Anthropic (Claude)', kind: 'anthropic', base: 'https://api.anthropic.com/v1', model: 'claude-opus-5-5',
+      keyUrl: 'https://console.anthropic.com/settings/keys', keyHint: 'sk-ant-…' },
+    openai: { label: 'OpenAI (ChatGPT models)', kind: 'openai', base: 'https://api.openai.com/v1', model: '',
+      keyUrl: 'https://platform.openai.com/api-keys', keyHint: 'sk-…' },
+    gemini: { label: 'Google Gemini', kind: 'openai', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '',
+      keyUrl: 'https://aistudio.google.com/apikey', keyHint: 'AIza…' },
+    openrouter: { label: 'OpenRouter (many models)', kind: 'openai', base: 'https://openrouter.ai/api/v1', model: '',
+      keyUrl: 'https://openrouter.ai/keys', keyHint: 'sk-or-…' },
+    ollama: { label: 'Ollama (on this computer)', kind: 'openai', base: 'http://localhost:11434/v1', model: '', noKey: true,
+      keyUrl: 'https://ollama.com/download' },
+  };
+  // Anthropic models that take the server-side fallback on a refusal
+  const FALLBACKS = /^claude-(fable-5-[12]|opus-5(-5)?|sonnet-5-5)$/;
+  const MAX_ROUNDS = 16; // model calls for one question
+  const K = 'texglass:ai-';
+
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const DROID = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M12 3v2.2"/><circle cx="12" cy="2.6" r="0.9" fill="currentColor" stroke="none"/>' +
+    '<rect x="4.5" y="5.5" width="15" height="11" rx="4.5"/><circle cx="9.3" cy="11" r="1.4" fill="currentColor" stroke="none"/><circle cx="14.7" cy="11" r="1.4" fill="currentColor" stroke="none"/>' +
+    '<path d="M2.6 10v3M21.4 10v3M8.5 19.5h7M10 16.5v3M14 16.5v3"/></svg>';
+
+  function systemPrompt(paper) {
+    return [
+      'You are the assistant built into TeXglass, a reader for LaTeX mathematics papers. You help the reader understand the paper and work with it.',
+      paper ? `The open paper is “${paper.title || 'untitled'}”.` : 'No paper is open yet.',
+      'Read the paper with the tools (paper_overview first, then read_section, read_result, search_text, current_view) instead of guessing what it says. Quote the paper’s numbering (Theorem 2.1, (3.4), §2).',
+      'You can act in TeXglass: go_to, add_note and edit_note (margin notes), pin, create_slide_deck and add_slides, change_setting, open_arxiv_paper. Do what the reader asks; each change you make shows the reader an Undo button. Only delete things when asked; the reader is asked to confirm.',
+      'Margin notes and slides: short, plain sentences; maths in $…$ (inline) or $$…$$ (display), in the paper’s notation and macros.',
+      'Answers: short and plain, maths in $…$. Say so when the paper does not settle something rather than inventing it.',
+    ].join('\n');
+  }
+
+  // --- the two kinds of API -------------------------------------------------------
+
+  async function errorOf(res) {
+    let msg = '';
+    try { const j = await res.json(); msg = (j.error && (j.error.message || j.error)) || j.message || ''; } catch (e) { /* not JSON */ }
+    if (res.status === 401 || res.status === 403) return new Error('The provider refused the key' + (msg ? ': ' + msg : '.'));
+    if (res.status === 429) return new Error('The provider says too many requests or no credit left' + (msg ? ': ' + msg : '.'));
+    return new Error(`The provider answered ${res.status}` + (msg ? ': ' + msg : '.'));
+  }
+
+  /** One model call. history is in the provider's own format; returns { text, calls: [{ id, name, input }], push(results) }. */
+  const API = {
+    anthropic: {
+      headers: (key) => ({ 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }),
+      async call(f, p, key, model, system, tools, history, signal) {
+        const body = { model, max_tokens: 16000, system, messages: history,
+          tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })) };
+        const headers = API.anthropic.headers(key);
+        let res;
+        if (FALLBACKS.test(model)) {
+          // a refusal is answered by another model in the same call
+          res = await f(p.base + '/messages', { method: 'POST', signal, headers: Object.assign({ 'anthropic-beta': 'server-side-fallback-2026-07-01' }, headers),
+            body: JSON.stringify(Object.assign({ fallbacks: 'default' }, body)) });
+          if (res.status === 400) res = null; // not on this account: ask again without it
+        }
+        if (!res) res = await f(p.base + '/messages', { method: 'POST', signal, headers, body: JSON.stringify(body) });
+        if (!res.ok) throw await errorOf(res);
+        const data = await res.json();
+        history.push({ role: 'assistant', content: data.content });
+        const text = data.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
+        const calls = data.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input || {} }));
+        return {
+          text: data.stop_reason === 'refusal' && !text ? 'The model declined to answer this.' : text,
+          calls,
+          cut: data.stop_reason === 'max_tokens',
+          push(results) {
+            history.push({ role: 'user', content: results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.content, is_error: !!r.error })) });
+          },
+        };
+      },
+      user: (text) => ({ role: 'user', content: text }),
+      async models(f, p, key) {
+        const res = await f(p.base + '/models?limit=100', { headers: API.anthropic.headers(key) });
+        if (!res.ok) throw await errorOf(res);
+        return ((await res.json()).data || []).map((m) => m.id);
+      },
+    },
+    openai: {
+      headers: (key) => Object.assign({ 'content-type': 'application/json' }, key ? { authorization: 'Bearer ' + key } : {}),
+      async call(f, p, key, model, system, tools, history, signal) {
+        const body = { model, messages: [{ role: 'system', content: system }].concat(history),
+          tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
+        const res = await f(p.base + '/chat/completions', { method: 'POST', signal, headers: API.openai.headers(key), body: JSON.stringify(body) });
+        if (!res.ok) throw await errorOf(res);
+        const data = await res.json();
+        const choice = (data.choices || [])[0] || {};
+        const m = choice.message || { role: 'assistant', content: '' };
+        const keep = { role: 'assistant', content: m.content || '' };
+        if (m.tool_calls && m.tool_calls.length) keep.tool_calls = m.tool_calls;
+        history.push(keep);
+        const calls = (m.tool_calls || []).map((c) => {
+          let input = {};
+          try { input = JSON.parse((c.function && c.function.arguments) || '{}') || {}; } catch (e) { input = { __bad: true }; }
+          return { id: c.id, name: c.function && c.function.name, input };
+        });
+        return {
+          text: typeof m.content === 'string' ? m.content : '',
+          calls,
+          cut: choice.finish_reason === 'length',
+          push(results) {
+            for (const r of results) history.push({ role: 'tool', tool_call_id: r.id, content: r.content });
+          },
+        };
+      },
+      user: (text) => ({ role: 'user', content: text }),
+      async models(f, p, key) {
+        const res = await f(p.base + '/models', { headers: API.openai.headers(key) });
+        if (!res.ok) throw await errorOf(res);
+        return ((await res.json()).data || []).map((m) => String(m.id).replace(/^models\//, ''));
+      },
+    },
+  };
+
+  /** Answers as HTML: paragraphs, "- " lists, **bold**, `code`, and maths. */
+  function answerHtml(text, renderMath) {
+    const maths = [];
+    let s = String(text || '').replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g, (all, d1, d2, i1, i2) => {
+      const display = d1 != null || d2 != null;
+      const tex = d1 ?? d2 ?? i1 ?? i2;
+      let html;
+      try { html = renderMath ? renderMath(tex, display) : esc(all); } catch (e) { html = '<code>' + esc(all) + '</code>'; }
+      maths.push(html);
+      return `\u0000${maths.length - 1}\u0000`;
+    });
+    s = esc(s)
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    const out = [];
+    for (const para of s.split(/\n{2,}/)) {
+      const lines = para.split('\n');
+      if (lines.every((l) => /^\s*([-*•]|\d+\.)\s/.test(l))) {
+        const ordered = /^\s*\d+\./.test(lines[0]);
+        out.push(`<${ordered ? 'ol' : 'ul'}>` + lines.map((l) => '<li>' + l.replace(/^\s*([-*•]|\d+\.)\s+/, '') + '</li>').join('') + `</${ordered ? 'ol' : 'ul'}>`);
+      } else if (/^#{1,4}\s/.test(para)) {
+        out.push('<p><strong>' + para.replace(/^#{1,4}\s+/, '') + '</strong></p>');
+      } else if (para.trim()) {
+        out.push('<p>' + lines.join('<br>') + '</p>');
+      }
+    }
+    return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => maths[+i]);
+  }
+
+  function attach(o) {
+    const doc = o.document || document;
+    const win = doc.defaultView || window;
+    const f = o.fetch || ((...a) => win.fetch(...a));
+    const tools = o.tools || [];
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    const store = o.store, session = o.session || o.store;
+
+    // --- the button and the panel ----------------------------------------------------
+
+    const fab = doc.createElement('button');
+    fab.type = 'button';
+    fab.className = 'tg-ai-fab';
+    fab.title = 'AI assistant';
+    fab.setAttribute('aria-label', 'AI assistant');
+    fab.setAttribute('aria-expanded', 'false');
+    fab.innerHTML = DROID;
+    fab.hidden = true;
+
+    const panel = doc.createElement('section');
+    panel.className = 'tg-ai';
+    panel.hidden = true;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'AI assistant');
+    panel.innerHTML =
+      '<div class="tg-ai-head"><span class="tg-ai-title">' + DROID + '<span>Assistant</span></span>' +
+      '<span class="tg-ai-model"></span>' +
+      '<button type="button" class="tg-ai-new" title="New chat" aria-label="New chat">New chat</button>' +
+      '<button type="button" class="tg-ai-gear" title="Provider and key" aria-label="Provider and key" aria-pressed="false">' +
+      '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="14" r="4"/><path d="M11 11l8.5-8.5M16 6l2.5 2.5M14 8l2 2"/></svg></button>' +
+      '<button type="button" class="tg-ai-close" aria-label="Close">×</button></div>' +
+      '<form class="tg-ai-setup" hidden>' +
+      '<p class="tg-ai-intro">Use your own AI account. TeXglass sends your questions and the parts of the paper the assistant reads straight to the provider you choose, with your key; nothing goes through TeXglass.</p>' +
+      '<label>Provider<select class="tg-ai-provider">' + Object.entries(PROVIDERS).map(([id, p]) => `<option value="${id}">${esc(p.label)}</option>`).join('') + '</select></label>' +
+      '<label class="tg-ai-keyrow">API key<input class="tg-ai-key" type="password" autocomplete="off" spellcheck="false"></label>' +
+      '<p class="tg-ai-keylink"></p>' +
+      '<label>Model<input class="tg-ai-modelname" list="tg-ai-models" autocomplete="off" spellcheck="false" placeholder="Pick or type a model"></label>' +
+      '<datalist id="tg-ai-models"></datalist>' +
+      '<p class="tg-ai-models-say" aria-live="polite"></p>' +
+      '<label class="tg-ai-check"><input type="checkbox" class="tg-ai-remember"> Remember the key on this device</label>' +
+      '<p class="tg-ai-where"></p>' +
+      '<div class="tg-ai-setup-foot"><button type="button" class="tg-ai-forget">Forget key</button><button type="submit" class="primary">Save</button></div>' +
+      '</form>' +
+      '<div class="tg-ai-log" aria-live="polite"></div>' +
+      '<div class="tg-ai-chips"></div>' +
+      '<form class="tg-ai-ask"><textarea class="tg-ai-input" rows="2" placeholder="Ask about the paper, or ask for notes or slides…" aria-label="Message"></textarea>' +
+      '<button type="submit" class="tg-ai-send primary">Send</button><button type="button" class="tg-ai-stop" hidden>Stop</button></form>';
+    (o.container || doc.body).append(fab, panel);
+
+    const $ = (s) => panel.querySelector(s);
+    const log = $('.tg-ai-log'), setup = $('.tg-ai-setup'), ask = $('.tg-ai-ask'), input = $('.tg-ai-input');
+    const providerSel = $('.tg-ai-provider'), keyIn = $('.tg-ai-key'), modelIn = $('.tg-ai-modelname'), remember = $('.tg-ai-remember');
+    const chips = $('.tg-ai-chips');
+    const CHIPS = [
+      ['Summarise the section on screen', 'Summarise the section I am reading, in a few sentences.'],
+      ['Explain what is on screen', 'Explain the result or passage on my screen: what it says, why it matters, and the idea of the proof.'],
+      ['Notes on the main results', 'Find the main results of the paper and write a short margin note on each saying what it says in plain words.'],
+      ['Slides from my pins', 'Make a short slide deck from what I have pinned (or, if nothing is pinned, from the main results), one result per slide.'],
+    ];
+    chips.innerHTML = CHIPS.map(([label], i) => `<button type="button" data-chip="${i}">${esc(label)}</button>`).join('');
+
+    // --- settings: provider, key, model ------------------------------------------------
+
+    const provider = () => (PROVIDERS[store.get(K + 'provider')] ? store.get(K + 'provider') : 'anthropic');
+    const keyOf = (id) => session.get(K + 'key:' + id) || store.get(K + 'key:' + id) || '';
+    const modelOf = (id) => store.get(K + 'model:' + id) || PROVIDERS[id].model;
+    const ready = () => { const id = provider(); return !!modelOf(id) && (PROVIDERS[id].noKey || !!keyOf(id)); };
+
+    function fillSetup(id) {
+      const p = PROVIDERS[id];
+      providerSel.value = id;
+      keyIn.value = keyOf(id);
+      keyIn.placeholder = p.keyHint || '';
+      $('.tg-ai-keyrow').hidden = !!p.noKey;
+      remember.closest('label').hidden = !!p.noKey;
+      $('.tg-ai-forget').hidden = !!p.noKey;
+      remember.checked = !!store.get(K + 'key:' + id);
+      modelIn.value = modelOf(id);
+      $('.tg-ai-keylink').innerHTML = p.noKey
+        ? `Install <a href="${p.keyUrl}" target="_blank" rel="noopener">Ollama</a>, pull a model that can use tools, and start it with <code>OLLAMA_ORIGINS=${esc(win.location.origin)}</code> so this page may reach it. Nothing leaves your computer.`
+        : `<a href="${p.keyUrl}" target="_blank" rel="noopener">Get a key</a>. You pay the provider for what you use.`;
+      $('.tg-ai-where').textContent = p.noKey ? '' : o.isExtension
+        ? 'Without “Remember”, the key is forgotten when you close the browser. Remembered keys stay in this extension only.'
+        : 'Without “Remember”, the key is forgotten when you close this tab. A remembered key is kept in this browser, where other pages of this site could read it; give it a spending limit.';
+      $('.tg-ai-models-say').textContent = '';
+      $('#tg-ai-models').innerHTML = '';
+      loadModels(id);
+    }
+    let modelsAsk = 0;
+    async function loadModels(id) {
+      const p = PROVIDERS[id];
+      const key = keyIn.value.trim();
+      if (!p.noKey && !key) return;
+      const n = ++modelsAsk;
+      const say = $('.tg-ai-models-say');
+      say.textContent = 'Looking up models…';
+      try {
+        const list = await API[p.kind].models(f, p, key);
+        if (n !== modelsAsk) return;
+        $('#tg-ai-models').innerHTML = list.map((m) => `<option value="${esc(m)}">`).join('');
+        say.textContent = list.length ? `${list.length} models available.` : '';
+        if (!modelIn.value && list.length) modelIn.value = list[0];
+      } catch (e) {
+        if (n !== modelsAsk) return;
+        say.textContent = p.noKey ? 'Ollama did not answer. Is it running, with OLLAMA_ORIGINS set?' : e.message;
+      }
+    }
+    providerSel.addEventListener('change', () => fillSetup(providerSel.value));
+    keyIn.addEventListener('change', () => loadModels(providerSel.value));
+    setup.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = providerSel.value;
+      store.set(K + 'provider', id);
+      const key = keyIn.value.trim();
+      session.remove(K + 'key:' + id);
+      store.remove(K + 'key:' + id);
+      if (key && !PROVIDERS[id].noKey) (remember.checked ? store : session).set(K + 'key:' + id, key);
+      if (modelIn.value.trim()) store.set(K + 'model:' + id, modelIn.value.trim());
+      if (!ready()) { $('.tg-ai-models-say').textContent = PROVIDERS[id].noKey ? 'Choose a model.' : 'Add a key and choose a model.'; return; }
+      if (provider() !== chatProvider) newChat();
+      showSetup(false);
+      input.focus();
+    });
+    $('.tg-ai-forget').addEventListener('click', () => {
+      const id = providerSel.value;
+      session.remove(K + 'key:' + id);
+      store.remove(K + 'key:' + id);
+      keyIn.value = '';
+      remember.checked = false;
+      $('.tg-ai-models-say').textContent = 'The key is forgotten on this device.';
+    });
+    function showSetup(on) {
+      setup.hidden = !on;
+      log.hidden = chips.hidden = ask.hidden = on;
+      $('.tg-ai-gear').setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on) { fillSetup(provider()); (PROVIDERS[provider()].noKey ? modelIn : keyIn).focus(); }
+      else { showModel(); chips.hidden = history.length > 0; }
+    }
+    function showModel() {
+      $('.tg-ai-model').textContent = ready() ? modelOf(provider()) : '';
+    }
+    $('.tg-ai-gear').addEventListener('click', () => showSetup(setup.hidden));
+
+    // --- the conversation --------------------------------------------------------------
+
+    let history = [];
+    let chatProvider = provider();
+    let running = null; // AbortController of the question being answered
+
+    function newChat() {
+      if (running) running.abort();
+      history = [];
+      chatProvider = provider();
+      log.innerHTML = '';
+      chips.hidden = false;
+    }
+    $('.tg-ai-new').addEventListener('click', () => { newChat(); if (setup.hidden) input.focus(); });
+
+    function line(cls, html) {
+      const el = doc.createElement('div');
+      el.className = 'tg-ai-msg ' + cls;
+      el.innerHTML = html;
+      log.appendChild(el);
+      log.scrollTop = log.scrollHeight;
+      return el;
+    }
+    function done(text, undo) {
+      const el = line('tg-ai-act', '<span class="tg-ai-tick" aria-hidden="true">✓</span> <span></span>');
+      el.querySelector('span:last-child').textContent = text;
+      if (undo) {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'tg-ai-undo';
+        b.textContent = 'Undo';
+        b.addEventListener('click', () => {
+          try { undo(); b.textContent = 'Undone'; } catch (e) { b.textContent = 'Could not undo'; }
+          b.disabled = true;
+        });
+        el.appendChild(b);
+      }
+    }
+    function confirmCard(question) {
+      return new Promise((resolve) => {
+        const el = line('tg-ai-confirm', '<p></p><div><button type="button" class="primary" data-yes>Allow</button> <button type="button" data-no>Don’t</button></div>');
+        el.querySelector('p').textContent = question;
+        const finish = (yes) => {
+          el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+          el.classList.add(yes ? 'tg-ai-allowed' : 'tg-ai-refused');
+          resolve(yes);
+        };
+        el.querySelector('[data-yes]').addEventListener('click', () => finish(true));
+        el.querySelector('[data-no]').addEventListener('click', () => finish(false));
+        el.querySelector('[data-yes]').focus();
+        if (running) running.signal.addEventListener('abort', () => finish(false));
+      });
+    }
+
+    async function runTool(c) {
+      const t = byName.get(c.name);
+      if (!t) return { id: c.id, content: JSON.stringify({ error: `No tool called ${c.name}.` }), error: true };
+      if (c.input && c.input.__bad) return { id: c.id, content: JSON.stringify({ error: 'The arguments were not valid JSON.' }), error: true };
+      try {
+        if (t.confirm && !(await confirmCard(t.confirm(c.input)))) {
+          return { id: c.id, content: JSON.stringify({ error: 'The reader said no. Do not try again unless they ask.' }), error: true };
+        }
+        const r = await t.run(c.input || {});
+        if (r.done) done(r.done, r.undo);
+        return { id: c.id, content: JSON.stringify(r.result === undefined ? { ok: true } : r.result) };
+      } catch (e) {
+        return { id: c.id, content: JSON.stringify({ error: String(e.message || e) }), error: true };
+      }
+    }
+
+    async function send(text) {
+      text = String(text || '').trim();
+      if (!text || running) return;
+      if (!ready()) { showSetup(true); return; }
+      const id = provider();
+      if (id !== chatProvider) newChat(); // the formats differ between providers
+      const p = PROVIDERS[id], api = API[p.kind];
+      chips.hidden = true;
+      line('tg-ai-user', '').textContent = text;
+      history.push(api.user(text));
+      input.value = '';
+      running = new AbortController();
+      const signal = running.signal;
+      $('.tg-ai-send').hidden = true;
+      $('.tg-ai-stop').hidden = false;
+      const wait = line('tg-ai-wait', '<span class="tg-ai-dots" aria-label="Thinking"><i></i><i></i><i></i></span>');
+      try {
+        for (let round = 0; round < MAX_ROUNDS; round++) {
+          const r = await api.call(f, p, keyOf(id), modelOf(id), systemPrompt(o.paper()), tools, history, signal);
+          wait.remove();
+          if (r.text && r.text.trim()) line('tg-ai-bot', answerHtml(r.text, o.renderMath));
+          if (!r.calls.length) {
+            if (r.cut) line('tg-ai-error', 'The answer was cut short (too long for one reply).');
+            break;
+          }
+          const results = [];
+          for (const c of r.calls) {
+            if (signal.aborted) break;
+            results.push(await runTool(c));
+          }
+          if (signal.aborted) break;
+          r.push(results);
+          log.appendChild(wait);
+          log.scrollTop = log.scrollHeight;
+          if (round === MAX_ROUNDS - 1) line('tg-ai-error', 'Stopped after many steps. Ask again to go on.');
+        }
+      } catch (e) {
+        if (!signal.aborted) {
+          let msg = String(e.message || e);
+          if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
+            msg = p.noKey ? 'Could not reach Ollama on this computer. Is it running, with OLLAMA_ORIGINS set to this page?' : 'Could not reach the provider. Are you online?';
+          }
+          line('tg-ai-error', '').textContent = msg;
+          // drop the question that failed, so the conversation stays well formed
+          history = trimTo(history, text, api);
+        }
+      } finally {
+        wait.remove();
+        if (signal.aborted) {
+          line('tg-ai-error', 'Stopped.');
+          history = trimTo(history, text, api);
+        }
+        running = null;
+        $('.tg-ai-send').hidden = false;
+        $('.tg-ai-stop').hidden = true;
+        const at = doc.activeElement;
+        if (!panel.hidden && (!at || at === doc.body || panel.contains(at))) input.focus({ preventScroll: true });
+      }
+    }
+    /** History up to (not with) the last question `text`, or up to a complete answer after it. */
+    function trimTo(h, text, api) {
+      const q = JSON.stringify(api.user(text));
+      for (let i = h.length - 1; i >= 0; i--) {
+        if (JSON.stringify(h[i]) === q) return h.slice(0, i);
+      }
+      return h;
+    }
+
+    ask.addEventListener('submit', (e) => { e.preventDefault(); send(input.value); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); }
+    });
+    $('.tg-ai-stop').addEventListener('click', () => { if (running) running.abort(); });
+    chips.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-chip]');
+      if (b) send(CHIPS[+b.dataset.chip][1]);
+    });
+
+    // --- open, close, on, off ----------------------------------------------------------
+
+    let enabled = false;
+    function open() {
+      if (!enabled) return;
+      panel.hidden = false;
+      fab.setAttribute('aria-expanded', 'true');
+      doc.body.classList.add('tg-ai-open');
+      if (!ready()) showSetup(true);
+      else { showSetup(false); input.focus(); }
+    }
+    function close() {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      fab.setAttribute('aria-expanded', 'false');
+      doc.body.classList.remove('tg-ai-open');
+      fab.focus({ preventScroll: true });
+    }
+    fab.addEventListener('click', () => (panel.hidden ? open() : close()));
+    $('.tg-ai-close').addEventListener('click', close);
+    // Escape closes it while the focus is in the panel (or nowhere, after a button there went away)
+    doc.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || panel.hidden) return;
+      const at = doc.activeElement;
+      if (at && at !== doc.body && !panel.contains(at)) return;
+      e.preventDefault();
+      close();
+    });
+    function setEnabled(on) {
+      enabled = !!on;
+      fab.hidden = !enabled;
+      doc.body.classList.toggle('tg-ai-on', enabled);
+      if (!enabled) { if (running) running.abort(); panel.hidden = true; doc.body.classList.remove('tg-ai-open'); fab.setAttribute('aria-expanded', 'false'); }
+    }
+
+    return { open, close, isOpen: () => !panel.hidden, setEnabled, send, panel, button: fab };
+  }
+
+  return { attach, answerHtml, systemPrompt, PROVIDERS, API };
+});

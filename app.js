@@ -83,6 +83,7 @@
   let steps = null; // stepping through a proof (src/steps.js)
   let slides = null; // the slide builder beside the paper (src/slidebuilder.js)
   let scratch = null; // the scratch pad beside the paper (src/scratchpad.js)
+  let assistant = null; // the AI assistant, the droid in the corner (src/assistant.js)
   let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
   let picker = null; // "Show pinned results" (src/pick.js)
   let pinsButton = null; // the toolbar's pin: everything pinned (src/pins.js)
@@ -4834,6 +4835,7 @@
     updateStudy();
     updateProgress();
     if (steps) steps.setEnabled(featureOn('proofSteps') && mode !== 'edit');
+    if (assistant) assistant.setEnabled(featureOn('assistant'));
     if (typeof setHandwritten === 'function' && (rootEl.dataset.look === 'notes') !== featureOn('handwriting')) setHandwritten(featureOn('handwriting'), false);
     if (popoverLink && !popover.hidden && Features && !featureOn(Features.previewKind(popoverLink))) hidePopover();
     if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
@@ -5054,6 +5056,68 @@
   }
   handButton.addEventListener('click', () => setHandwritten(rootEl.dataset.look !== 'notes', true));
   setHandwritten(store.get('texglass:look') === 'notes', false);
+
+  // --- the AI assistant ------------------------------------------------------------
+  // A chat with the reader's own AI account (src/assistant.js) that reads the
+  // paper and acts in TeXglass through src/agent-tools.js. Settings hides it.
+  if (window.TeXglassAssistant && window.TeXglassAgentTools) {
+    const outlinePaper = () => paper && { key: paper.key, title: paperTitle(), localOnly: !!opened.gh?.private };
+    const Outline = window.TeXglassOutline;
+    const session = {
+      get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+      set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } },
+      remove(k) { try { sessionStorage.removeItem(k); } catch (e) { /* storage unavailable */ } },
+    };
+    const writeDecks = (change, edit) => {
+      const p = outlinePaper();
+      if (!p || !Outline) throw new Error('Open a paper first.');
+      const list = edit(Outline.store.read(window, p).slice());
+      if (!Outline.store.write(window, p, list, null, change)) throw new Error('The browser’s storage is full; the deck could not be kept.');
+      if (slides) slides.reload([p.key]);
+    };
+    const tools = TeXglassAgentTools.make({
+      root: preview,
+      find: window.TeXglassFind || null,
+      paper: () => (paper ? { key: paper.key, title: paperTitle() } : null),
+      toc: () => lastToc.map((t) => ({ id: t.id, num: String(t.num || '').replace(/<[^>]*>/g, ''), title: String(t.title || t.text || '').replace(/<[^>]*>/g, ''), level: t.level })),
+      textOf: (el) => outlineExcerptText(el),
+      jumpTo: (el) => jumpTo(el),
+      view: () => {
+        const sel = String(window.getSelection() || '').trim();
+        return { el: readingBlock(), section: sectionHere(), selection: sel.length > 4000 ? sel.slice(0, 4000) + '…' : sel };
+      },
+      margin: () => (margin && featureOn('notes') ? margin : null),
+      insight: () => insight,
+      slides: slides && Outline ? {
+        decks: () => { const p = outlinePaper(); return p ? Outline.store.read(window, p) : []; },
+        save: (deck) => writeDecks({ save: [deck.id] }, (list) => {
+          const i = list.findIndex((d) => d.id === deck.id);
+          if (i >= 0) list[i] = deck; else list.push(deck);
+          return list;
+        }),
+        remove: (id) => writeDecks({ remove: [id] }, (list) => list.filter((d) => d.id !== id)),
+        open: (id, index) => { if (scratch) scratch.close(); slides.open(null, id, index || 0); },
+      } : null,
+      settings: {
+        list: () => (Features ? Features.LIST.filter((f) => f.id !== 'assistant').map((f) => ({ id: f.id, label: f.label, on: featureOn(f.id), about: f.hint })) : []),
+        set: (id, on) => setFeature(id, on),
+      },
+      theme: {
+        get: () => (isDark() ? 'dark' : 'light'),
+        set: (v) => { rootEl.dataset.theme = v; store.set('texglass:theme', v); updateThemeButton(); },
+      },
+      openArxiv: (id) => importArxiv(id),
+    });
+    assistant = TeXglassAssistant.attach({
+      document,
+      tools,
+      store,
+      session,
+      paper: () => (paper ? { title: paperTitle() } : null),
+      renderMath: (tex, display) => outlineMath(tex, display),
+      isExtension: /^(chrome|moz|safari-web)-extension:$/.test(location.protocol),
+    });
+  }
   applyFeatures();
 
   // --- start -----------------------------------------------------------------

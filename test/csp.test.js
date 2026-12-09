@@ -23,6 +23,8 @@ const LINK_ONLY = new Set([
   'github.com', 'gist.github.com', 'github.dev', 'doi.org', 'klepo0.github.io', 'buymeacoffee.com',
   'www.goatcounter.com', 'cdn.jsdelivr.net', 'www.w3.org',
   'claude.ai', 'chatgpt.com', // askAI opens them in a new tab (src/askai.js)
+  // the AI assistant's "Get a key" links (src/assistant.js)
+  'console.anthropic.com', 'platform.openai.com', 'aistudio.google.com', 'ollama.com',
 ]);
 
 test('index.html has a Content-Security-Policy', () => {
