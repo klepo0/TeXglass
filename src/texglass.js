@@ -2254,7 +2254,8 @@
 
     lookup(key) {
       const table = this.known ? this.known.labels : this.labels;
-      return table[key.trim()];
+      const label = key.trim();
+      return Object.prototype.hasOwnProperty.call(table, label) ? table[label] : undefined;
     }
 
     refHtml(cmd, keys) {
@@ -2451,7 +2452,7 @@
         // natbib's parenthetical and textual citation forms in a formula
         for (const name of ['citep', 'citet']) m['\\' + name] = m['\\cite'];
         if (Object.keys(this.glossary).length) {
-          m['\\gls'] = (ctx) => {
+          const glossaryName = (ctx, addOnly) => {
             optStar(ctx);
             optBracket(ctx);
             const key = group(ctx).trim();
@@ -2460,9 +2461,12 @@
               const safe = key.replace(/([{}\\#$%&_^~])/g, '\\$1');
               // Use the same red command marker as an undefined KaTeX
               // macro so unresolved entries remain visible to the dashboard.
-              const missing = `\\textcolor{#cc0000}{\\text{\\textbackslash gls}}\\text{[unknown entry: ${safe}]}`;
+              const command = addOnly ? 'glsadd' : 'gls';
+              const missing = `\\textcolor{#cc0000}{\\text{\\textbackslash ${command}}}\\text{[unknown entry: ${safe}]}`;
               return ctx.mode === 'text' ? '$' + missing + '$' : missing;
             }
+            // Indexing a glossary entry does not typeset anything in LaTeX.
+            if (addOnly) return '';
             if (ctx.mode === 'text') return label;
             // Don't force an explicitly mathematical name into a text box:
             // keep its math style (for example in a subscript).
@@ -2470,6 +2474,8 @@
             if (at && readGroup(label, at[0].length - 1).end === label.length) return label;
             return `\\text{${label}}`;
           };
+          m['\\gls'] = (ctx) => glossaryName(ctx, false);
+          m['\\glsadd'] = (ctx) => glossaryName(ctx, true);
         }
         // figures in a formula, also from a macro: drawn after KaTeX (see mathImage). These and
         // the references below come before the paper's macros, which may define them itself.
@@ -5836,7 +5842,7 @@
       toc: second.toc,
       // Math definitions for the notation index (src/insight.js) and renderSnippets.
       defs: {
-        macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary,
+        macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary, envs: second.envs,
         taylorDiagrams: second.taylorDiagrams, diagramArrows: second.diagramArrows,
       },
       warnings,
@@ -5848,13 +5854,16 @@
    * Render small formulas with a document's macros (render(...).defs), such
    * as the symbols of its notation index. Returns one piece of HTML per formula.
    * Set options.displayMode for display equations instead of inline math.
+   * Pass options.labels (render(...).labels) to resolve paper references.
    */
   function renderSnippets(defs, texs, options) {
-    const r = new Renderer(options || {}, { labels: Object.create(null), toc: [], cites: Object.create(null) });
+    const labels = options?.labels || Object.create(null);
+    const r = new Renderer(options || {}, { labels, toc: [], cites: Object.create(null) });
     if (defs) {
       Object.assign(r.macros, defs.macros || {});
       Object.assign(r.paired, defs.paired || {});
       Object.assign(r.glossary, defs.glossary || {});
+      Object.assign(r.envs, defs.envs || {});
       if (defs.triple) r.triple = defs.triple.slice();
       r.taylorDiagrams = defs.taylorDiagrams === true;
       if (defs.diagramArrows) r.diagramArrows = Object.assign(Object.create(null), defs.diagramArrows);

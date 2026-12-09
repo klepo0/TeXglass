@@ -20,9 +20,9 @@
       // the pins changed: the pin list and the Pins tab follow (through insight), and Read pinned items
       onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); if (slides) slides.update(); } catch (e) { /* not set up yet */ } },
       renderNote: window.TeXglassOutline?.mathHtml
-        ? (text) => TeXglassOutline.mathHtml(text, renderNoteMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
+        ? (text) => TeXglassOutline.mathHtml(text, renderPaperMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
         : undefined,
-      noteRenderKey: () => noteMathDefs,
+      noteRenderKey: () => paperMathScope,
       // the margin's width, once its divider was dragged (stored below)
       onWidth: (w) => store.set('texglass:margin-width', w == null ? '' : String(w)),
       // folded away with its button, or not (stored below)
@@ -229,21 +229,23 @@
     });
   }
 
-  let noteMathDefs = null;
-  let noteMathDefsKey = '';
-  function setNoteMathDefs(defs) {
-    const key = JSON.stringify(defs || null);
-    if (key !== noteMathDefsKey) {
-      noteMathDefsKey = key;
-      noteMathDefs = defs || null;
+  let paperMathScope = null;
+  let paperMathScopeKey = '';
+  function setPaperMathScope(defs, labels) {
+    const scope = defs ? { defs, labels } : null;
+    const key = JSON.stringify(scope);
+    if (key !== paperMathScopeKey) {
+      paperMathScopeKey = key;
+      paperMathScope = scope;
     }
   }
-  function renderNoteMath(tex, displayMode) {
-    const [html] = TeXglass.renderSnippets(noteMathDefs, [tex], {
+  function renderPaperMath(tex, displayMode) {
+    const [html] = TeXglass.renderSnippets(paperMathScope?.defs, [tex], {
+      labels: paperMathScope?.labels,
       displayMode,
       renderMath: (src, display, macros) => katex.renderToString(src, { displayMode: display, macros, throwOnError: true, trust: false, strict: 'ignore' }),
     });
-    // Incomplete or unsupported formulas should stay as typed.
+    // Let note and slide previews keep incomplete formulas as typed.
     if (!html.includes('class="katex"')) throw new Error('Could not render note math');
     return html;
   }
@@ -277,7 +279,7 @@
           parserWarnings = [];
           status.removeAttribute('title');
           showStatus('Render failed', true);
-          setNoteMathDefs(null);
+          setPaperMathScope(null);
           showBlocks([`<pre class="render-error">${TeXglass.escapeHtml(e.stack || e.message || String(e))}</pre>`], source);
         }
       )
@@ -292,7 +294,7 @@
 
   function showResult(result, source) {
     if ($('convert-tex')) $('convert-tex').hidden = !isTeXmark();
-    setNoteMathDefs(result.defs);
+    setPaperMathScope(result.defs, result.labels);
     if (insight) insight.setDefinitions(result.defs);
     lastLabels = result.labels;
     lastToc = result.toc;
@@ -4494,22 +4496,11 @@
     setItems: outlineSetItems,
     sources: outlineSources,
     paperFont: () => getComputedStyle(preview).fontFamily,
-    renderMath: (tex, displayMode) => outlineMath(tex, displayMode),
+    renderMath: renderPaperMath,
     download: (content, name) => outlineDownload(content, name),
     // a reading note added from All my notes: the slide builder shows it on its slide
     afterLink: (deck, index, back) => { if (slides) slides.open(null, deck, index, back); },
   });
-  function outlineMath(tex, displayMode) {
-    try {
-      return katex.renderToString(tex, { displayMode, throwOnError: true, trust: false });
-    } catch (e) {
-      // Reuse the paper's preamble for commands defined there, just as notes do.
-      const source = latexOf(doc);
-      const at = source.indexOf('\\begin{document}');
-      if (at < 0) throw e;
-      return TeXglass.renderLive(source.slice(0, at + '\\begin{document}'.length), { tex, display: displayMode });
-    }
-  }
   function outlineDownload(content, name) {
     const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
     const a = document.createElement('a');
@@ -4552,7 +4543,7 @@
     setItems: outlineSetItems,
     sources: outlineSources,
     paperFont: () => getComputedStyle(preview).fontFamily,
-    renderMath: (tex, display) => outlineMath(tex, display),
+    renderMath: renderPaperMath,
     download: (content, name) => outlineDownload(content, name),
     block: slideBlock,
     excerpt: slideExcerpt,
@@ -4616,7 +4607,7 @@
       card: () => {
         if (x.kind === 'notation' && x.tex) {
           const span = document.createElement('p');
-          try { span.innerHTML = outlineMath(x.tex, false); } catch (e) { span.textContent = x.tex; }
+          try { span.innerHTML = renderPaperMath(x.tex, false); } catch (e) { span.textContent = x.tex; }
           return { title: 'Notation ' + (x.code || x.name), node: span };
         }
         const c = x.el && scratchCardOf(x.kind === 'equation' ? x.el.closest('.math-display') || x.el : x.el);
@@ -4652,7 +4643,7 @@
     block: scratchCardOf,
     prepare: (box) => { fillMath(box); },
     textHtml: window.TeXglassOutline?.mathHtml
-      ? (text) => TeXglassOutline.mathHtml(text, outlineMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
+      ? (text) => TeXglassOutline.mathHtml(text, renderPaperMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
       : undefined,
     onToggle: (on) => {
       $('scratch').setAttribute('aria-pressed', String(on));
@@ -5135,7 +5126,7 @@
       paper: () => (paper ? { key: `${paper.key}#${docGen}`, rev: sourceRev(), title: paperTitle() } : null),
       // papers from private repositories are never sent (as askAI)
       allowed: () => !opened.gh?.private,
-      renderMath: (tex, display) => outlineMath(tex, display),
+      renderMath: renderPaperMath,
       isExtension: /^(chrome|moz|safari-web)-extension:$/.test(location.protocol),
     });
   }
