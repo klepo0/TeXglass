@@ -173,8 +173,28 @@ for (const [name, engine] of [['Chromium phone', chromium], ['WebKit phone', web
       assert.equal((await stored()).deleted.one, undefined, 'the annotation survives; only the note is removed');
 
       await search.fill('');
+      const shownStatus = await status();
+      // the question goes away by itself, and the status shows the count again
       await ink.tap();
-      await ink.tap();
+      assert.match(await status(), /^Choose Delete note/);
+      await page.waitForFunction(() => document.querySelector('[data-note-delete="ink"]').textContent === 'Delete', null, { timeout: 6000 });
+      assert.equal(await status(), shownStatus);
+      assert.equal(await ink.getAttribute('aria-label'), 'Delete note: Handwritten note');
+      // a held Enter (repeated keydowns) asks but does not delete
+      await ink.focus();
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      assert.equal(await ink.count(), 1, 'holding Enter does not answer the question');
+      assert.equal(await ink.textContent(), 'Delete note?');
+      // blur takes the question back too
+      await search.focus();
+      assert.equal(await ink.textContent(), 'Delete');
+      assert.equal(await status(), shownStatus);
+      await ink.focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
       assert.equal(await ink.count(), 0);
       assert.equal(await active(), 'two', 'focus moves to the next visible note');
       const result = await stored();

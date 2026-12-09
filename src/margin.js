@@ -754,8 +754,9 @@
         armedDelete.textContent = 'Delete';
         armedDelete.classList.remove('tg-note-list-confirm');
         armedDelete.setAttribute('aria-label', armedDelete.dataset.label);
+        armedDelete = null;
+        if (!notebook.hidden) paintNotebook(); // the count again, not the question
       }
-      armedDelete = null;
     }
     function armDelete(del, a) {
       disarmDelete();
@@ -768,6 +769,10 @@
       noteStatus.textContent = 'Choose Delete note? again to delete this reading note.' + keeps;
       armedTimer = setTimeout(disarmDelete, 4000);
     }
+    // A held Enter repeats its keydown, and each one clicks: only a fresh press may answer the question.
+    noteList.addEventListener('keydown', (e) => {
+      if (e.repeat && e.target.closest?.('[data-note-delete]')) e.preventDefault();
+    });
     noteList.addEventListener('focusout', (e) => {
       if (armedDelete && e.target === armedDelete && !armedDelete.contains(e.relatedTarget)) disarmDelete();
     });
