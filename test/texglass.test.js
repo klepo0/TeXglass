@@ -1984,3 +1984,52 @@ $\yng(3,1,2)$ $Z^{\smallyoung{2,1}}$ $\yng(2,1)$
   assert.deepEqual(diagrams.map((d) => d.paths.length), [6, 3, 3]);
   assert.ok(diagrams[1].bbox[2] < diagrams[2].bbox[2]);
 });
+
+test('legacy AMS calligraphic switches and mathtools left scripts render as math', () => {
+  const { html } = realMath(String.raw`\begin{document}
+  $ {\Cal AB} + C$ $g\prescript{a}{b}{\leftarrow}h$
+  \end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
+  assert.match(html, /<mi mathvariant="script">A<\/mi><mi mathvariant="script">B<\/mi>/);
+  assert.match(html, /<mi>C<\/mi>/);
+  assert.match(html, /<msubsup>[\s\S]*?<mi>b<\/mi><mi>a<\/mi><\/msubsup>[\s\S]*?←/);
+});
+
+test('mathtools compact matrices preserve fences, entries and local definitions', () => {
+  const { html } = realMath(String.raw`\usepackage{mathtools}
+  \newenvironment{bsmallmatrix}{\begin{smallmatrix}}{\end{smallmatrix}}
+  \begin{document}
+  $\begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}$
+  $\begin{bsmallmatrix}x&y\end{bsmallmatrix}$
+  $\begin{Bsmallmatrix}u&v\end{Bsmallmatrix}$
+  \end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
+  assert.equal((html.match(/<mtable\b/g) || []).length, 3);
+  assert.match(html, /<mo fence="true">\(<\/mo>/);
+  assert.match(html, /<mo fence="true">\{<\/mo>/);
+  assert.doesNotMatch(html, /<mo fence="true">\[/);
+  for (const v of 'abcdxyuv') assert.match(html, new RegExp('<mi>' + v + '</mi>'));
+});
+
+test('literal letter iterators define the author’s chosen letters and fonts', () => {
+  const { html } = realMath(String.raw`\def\stop{;}
+  \def\letterloop#1{%
+    \expandafter\def\csname list#1\endcsname##1{%
+      \def\cur{##1}\ifx\cur\stop
+      \def\again{\relax}\else
+      \csname #1\endcsname{##1}
+      \def\again{\csname list#1\endcsname}\fi\again}
+    \csname list#1\endcsname}
+  \def\scriptOf#1{\expandafter\def\csname a#1\endcsname{{\mathcal #1}}}
+  \def\sansOf#1{\expandafter\def\csname s#1\endcsname{{\sf #1}}}
+  \letterloop{scriptOf}ZQ;
+  \letterloop{sansOf}B;
+  \begin{document}$\aZ+\aQ+\sB$ body
+  \renewcommand\aZ{\mathbf{X}} $\aZ$
+  \end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000|ZQ;/);
+  for (const [variant, letter] of [['script', 'Z'], ['script', 'Q'], ['sans-serif', 'B'], ['bold', 'X']]) {
+    assert.ok(html.includes('<mi mathvariant="' + variant + '">' + letter + '</mi>'), variant + ' ' + letter);
+  }
+  assert.match(html, /body/);
+});

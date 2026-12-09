@@ -583,6 +583,10 @@
     '\\poly': '\\operatorname{poly}',
     '\\mathlarger': '{\\displaystyle #1}',
     '\\EuScript': '\\mathcal{#1}',
+    // AMS-TeX's declaration form, used in legacy plain TeX papers.
+    '\\Cal': '\\cal',
+    // mathtools: attach the left scripts at the height of the base.
+    '\\prescript': '\\mathop{}\\mathopen{\\vphantom{#3}}^{#1}_{#2}#3',
     '\\sc': '', // KaTeX has no small capitals
     '\\em': '\\it', // the old emphasis switch, as italics
     // plain TeX's pieces for long arrows (\relbar\joinrel\rightarrow)
@@ -1943,7 +1947,16 @@
         (_, cmd, sign, register, literal) => cmd + (literal ? literal.replace(/\s/g, '') : (sign || '') + widths[register] + 'mu'));
   }
 
+  // Mathtools' centered fenced variants use the same script-size matrix
+  // content and automatic fences. Leave the starred alignment variants to
+  // the normal parser rather than discarding their explicit layout.
+  const SMALL_MATRIX_FENCES = { p: ['(', ')'], b: ['[', ']'], B: ['\\{', '\\}'], v: ['\\lvert', '\\rvert'], V: ['\\lVert', '\\rVert'] };
   function plainTexMath(tex, display) {
+    tex = tex.replace(/(?<!\\)\\(begin|end)\s*\{([pbBvV])smallmatrix\}/g, (_, action, shape) => {
+      const pair = SMALL_MATRIX_FENCES[shape];
+      return action === 'begin' ? '\\left' + pair[0] + ' \\begin{smallmatrix}'
+        : '\\end{smallmatrix}\\right' + pair[1] + ' ';
+    });
     // Plain TeX's \aligned … \endaligned spelling for an AMS sub-display.
     tex = tex.replace(/(?<!\\)\\aligned(?![A-Za-z@])([\s\S]*?)(?<!\\)\\endaligned(?![A-Za-z@])/g, '\\begin{aligned}$1\\end{aligned}');
     if (/\\vcenter\s*\{\s*\\offinterlineskip\s*\\halign/.test(tex)) tex = vcenterHalign(tex);
@@ -4024,6 +4037,8 @@
         // or \let\eps\varepsilon: that command, reading its own arguments
         const alias = !mac.nargs && !mac.delims && /^\s*\\([A-Za-z@]+)\s*$/.exec(mac.body);
         if (alias && alias[1] !== name && !this.isMathBody(mac.body, 0) && !this.macros[alias[1]] && !this.isCond(alias[1])) return this.command(alias[1], src, i, inline);
+        const listEnd = this.defineLetterList(mac, src, i);
+        if (listEnd !== null) return res('', listEnd);
         return this.expandMacro(mac, src, i, inline);
       }
 
@@ -4199,6 +4214,30 @@
       }
       const expanded = expand(name);
       return valid ? expanded : name;
+    }
+
+    defineLetterList(iterator, src, i) {
+      // A delimited literal-list iterator used by old math preambles. Match
+      // the whole idiom, not the macro's name; no arbitrary \csname, loop, or
+      // macro body is evaluated. All other macros follow the normal path.
+      if (iterator.nargs !== 1 || iterator.def !== null || iterator.delims || !/\\csname\s+[A-Za-z@]+#1/.test(iterator.body)) return null;
+      const template = /^\\expandafter\\def\\csname(?<prefix>[A-Za-z@]+)#1\\endcsname##1\{\\def\\(?<item>[A-Za-z@]+)\{##1\}\\ifx\\\k<item>\\(?<stop>[A-Za-z@]+)\\def\\(?<next>[A-Za-z@]+)\{\\relax\}\\else\\csname#1\\endcsname\{##1\}\\def\\\k<next>\{\\csname\k<prefix>#1\\endcsname\}\\fi\\\k<next>\}\\csname\k<prefix>#1\\endcsname$/;
+      const form = template.exec(iterator.body.replace(/\s+/g, ''));
+      const stop = form && this.macros[form.groups.stop];
+      if (!stop || stop.nargs || stop.delims || stop.body.trim() !== ';') return null;
+      const call = readArg(src, i);
+      const list = /^\s*([A-Za-z]{1,52});/.exec(src.slice(call.end, call.end + 128));
+      const apply = /^[A-Za-z@]+$/.test(call.content.trim()) && this.macros[call.content.trim()];
+      if (!list || !apply || apply.nargs !== 1 || apply.def !== null || apply.delims) return null;
+      const spec = /^\\expandafter\\def\\csname([A-Za-z@]+)#1\\endcsname\{\{\\(mathcal|mathbb|mathbf|mathsf|mathfrak|mathrm|mathit|cal|bf|sf)#1\}\}$/.exec(apply.body.replace(/\s+/g, ''));
+      if (!spec) return null;
+      const font = ({ cal: 'mathcal', bf: 'mathbf', sf: 'mathsf' })[spec[2]] || spec[2];
+      for (const ch of list[1]) {
+        const name = spec[1] + ch;
+        if (!this.lockedDef(name) && !TG_COMMANDS.has(name)) this.macros[name] = { nargs: 0, def: null, body: '\\' + font + '{' + ch + '}' };
+      }
+      this._katexMacros = null;
+      return call.end + list[0].length;
     }
 
     expandMacro(m, src, i, inline) {
