@@ -746,16 +746,42 @@
       if (control) control.scrollIntoView({ block: 'nearest' });
       return true;
     }
+    let armedDelete = null; // the Delete button waiting for its second tap
+    let armedTimer = 0;
+    function disarmDelete() {
+      clearTimeout(armedTimer);
+      if (armedDelete) {
+        armedDelete.textContent = 'Delete';
+        armedDelete.classList.remove('tg-note-list-confirm');
+        armedDelete.setAttribute('aria-label', armedDelete.dataset.label);
+      }
+      armedDelete = null;
+    }
+    function armDelete(del, a) {
+      disarmDelete();
+      armedDelete = del;
+      del.dataset.label = del.getAttribute('aria-label');
+      const keeps = a.color || a.pin ? ' Its highlight or pin will stay.' : '';
+      del.textContent = 'Delete note?';
+      del.classList.add('tg-note-list-confirm');
+      del.setAttribute('aria-label', 'Delete this reading note? Choose again to delete.' + keeps);
+      noteStatus.textContent = 'Choose Delete note? again to delete this reading note.' + keeps;
+      armedTimer = setTimeout(disarmDelete, 4000);
+    }
+    noteList.addEventListener('focusout', (e) => {
+      if (armedDelete && e.target === armedDelete && !armedDelete.contains(e.relatedTarget)) disarmDelete();
+    });
     noteList.addEventListener('click', (e) => {
       const del = e.target.closest('[data-note-delete]');
       if (del) {
         const a = byId(del.dataset.noteDelete);
         if (!a || !hasReadingNote(a)) return;
-        const message = 'Delete this reading note?' + (a.color || a.pin ? ' Its highlight or pin will stay.' : '');
-        if (!win.confirm(message)) {
-          del.focus({ preventScroll: true });
+        // Ask once more on the button itself: VS Code's webview does not show confirm().
+        if (armedDelete !== del) {
+          armDelete(del, a);
           return;
         }
+        disarmDelete();
         const shown = notebookRows.filter((r) => !r.el.hidden);
         const at = shown.findIndex((r) => r.a.id === a.id);
         const nextId = (shown[at + 1] || shown[at - 1])?.a.id;
