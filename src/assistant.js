@@ -12,7 +12,8 @@
  *   const ai = TeXglassAssistant.attach({
  *     document, tools,                    // tools from TeXglassAgentTools.make(host)
  *     store, session,                     // { get, set, remove }: localStorage and sessionStorage
- *     paper: () => ({ key, title } | null), // key: changes whenever another document is opened
+ *     paper: () => ({ key, rev, title } | null), // key: changes when another document is opened;
+ *                                         // rev: when its source changes (editor, reload from disk)
  *     allowed: () => true,                // false: no assistant for this paper (from a private repository)
  *     renderMath: (tex, display) => html, // maths in the answers (KaTeX)
  *     isExtension: false,                 // where the key is kept (says so in the setup)
@@ -20,10 +21,10 @@
  *   });
  *   ai.setEnabled(true | false); ai.open(); ai.close(); ai.isOpen();
  *   ai.paperChanged();                  // another paper opened: stops the answer, starts a new chat
- *   ai.paperRevised();                  // the same paper's source changed (reloaded from disk): stops the answer, the chat goes on
  *
- * A question is bound to the paper open when it was sent: if another paper is
- * opened (or the paper may not be sent), the answer stops before the next
+ * A question is bound to the paper open when it was sent, and to its source
+ * text: if another paper is opened, the source is edited or reloaded (the
+ * chat then goes on), or the paper may not be sent, the answer stops before the next
  * tool runs or the next request leaves. Tools that read the reader's own notes,
  * pins or decks (personal in src/agent-tools.js) ask the reader first, once per
  * chat and kind.
@@ -336,12 +337,13 @@
     let shared = new Set(); // kinds of the reader's own data they agreed to send in this chat
     // The paper a chat (and the question being answered) belongs to: its key when sent.
     const paperKey = () => { const p = o.paper(); return p ? p.key || p.title || '' : null; };
+    const paperRev = () => { const p = o.paper(); return p ? p.rev || '' : null; };
     const allowed = () => !o.allowed || o.allowed() !== false;
     let chatKey;
-    let turnKey;
+    let turnKey, turnRev;
     class Stale extends Error {}
     /** Whether the answer may go on: same paper as when it was asked, and one that may be sent. */
-    const still = () => paperKey() === turnKey && allowed();
+    const still = () => paperKey() === turnKey && paperRev() === turnRev && allowed();
 
     let chatSerial = 0;
     function newChat() {
@@ -354,17 +356,6 @@
       log.innerHTML = '';
       chips.hidden = false;
     }
-    /**
-     * The open paper's source changed (reloaded from disk, or the host showed a
-     * new version): paper().key has changed with it, so an answer in progress
-     * stops at its next step; the chat goes on about the new text.
-     */
-    function paperRevised() {
-      if (!allowed()) { if (running) running.abort(); close(); return; }
-      if (chatKey !== undefined && !running) chatKey = paperKey();
-      else if (running) revisedDuringTurn = true;
-    }
-    let revisedDuringTurn = false;
     /** Another paper was opened: stop, and start a new chat about it. */
     function paperChanged() {
       if (!allowed()) { if (running) running.abort(); close(); }
@@ -462,7 +453,7 @@
       if (id !== chatProvider) newChat(); // the formats differ between providers
       if (chatKey !== undefined && chatKey !== paperKey()) newChat(); // a chat is about one paper
       chatKey = turnKey = paperKey();
-      revisedDuringTurn = false;
+      turnRev = paperRev();
       const p = PROVIDERS[id], api = API[p.kind];
       chips.hidden = true;
       line('tg-ai-user', '').textContent = text;
@@ -503,9 +494,9 @@
         } else if (e instanceof Stale) {
           stale = true;
           running.abort();
-          line('tg-ai-error', paperKey() === turnKey ? 'Stopped: this paper may not be sent to an AI provider.'
-            : revisedDuringTurn ? 'Stopped: the paper changed (it was reloaded), so nothing more was done. Ask again about the new version.'
-              : 'Stopped: another paper was opened, so nothing more was done in this one.');
+          line('tg-ai-error', paperKey() !== turnKey ? 'Stopped: another paper was opened, so nothing more was done in this one.'
+            : paperRev() !== turnRev ? 'Stopped: the paper’s text changed (edited or reloaded), so nothing more was done. Ask again about the new version.'
+              : 'Stopped: this paper may not be sent to an AI provider.');
           history = trimTo(history, text, api);
         } else if (!signal.aborted) {
           let msg = String(e.message || e);
@@ -523,7 +514,6 @@
           line('tg-ai-error', 'Stopped.');
           history = trimTo(history, text, api);
         }
-        if (serial === chatSerial && revisedDuringTurn && allowed()) chatKey = paperKey(); // same paper, new text: the chat goes on
         running = null;
         $('.tg-ai-send').hidden = false;
         $('.tg-ai-stop').hidden = true;
@@ -585,7 +575,7 @@
       if (!enabled) { if (running) running.abort(); panel.hidden = true; doc.body.classList.remove('tg-ai-open'); fab.setAttribute('aria-expanded', 'false'); }
     }
 
-    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, paperRevised, send, panel, button: fab };
+    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, panel, button: fab };
   }
 
   return { attach, answerHtml, systemPrompt, PROVIDERS, API };

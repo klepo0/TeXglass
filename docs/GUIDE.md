@@ -1132,7 +1132,8 @@ only what that change did, and refuses (saying why) if you or something else
 changed the same note, deck or setting since. A chat belongs to one paper: if
 you open another paper while the assistant is answering, it stops before doing
 anything more, and the next question starts a new chat about the new paper. If
-the file is reloaded from disk with changes, the answer stops the same way and
+the paper’s text changes, because you edit it in the reader or the file is
+reloaded from disk with changes, the answer stops the same way and
 the chat goes on about the new version. The chips under an
 empty chat start common requests: summarise the section on screen, explain
 what is on screen, notes on the main results, slides from your pins. **New

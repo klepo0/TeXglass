@@ -1738,13 +1738,7 @@
   // unless there are edits made here that would be lost.
   const reshow = (text) => {
     closeEditor(false);
-    const next = text.replace(/\r\n?/g, '\n');
-    if (next !== doc) {
-      // changed source: an AI answer about the earlier text stops before it acts in this one
-      docGen++;
-      if (assistant) assistant.paperRevised();
-    }
-    doc = next;
+    doc = text.replace(/\r\n?/g, '\n');
     render();
     store.set('texglass:last', doc);
   };
@@ -5120,13 +5114,25 @@
       },
       openArxiv: (id) => importArxiv(id),
     });
+    let revOf = null, rev = '';
+    /** A short fingerprint of the source shown (FNV-1a and the length), worked out again only when it changed. */
+    const sourceRev = () => {
+      if (revOf !== doc) {
+        let h = 0x811c9dc5;
+        for (let i = 0; i < doc.length; i++) h = Math.imul(h ^ doc.charCodeAt(i), 0x01000193);
+        revOf = doc;
+        rev = (h >>> 0).toString(36) + ':' + doc.length;
+      }
+      return rev;
+    };
     assistant = TeXglassAssistant.attach({
       document,
       tools,
       store,
       session,
-      // key: this opened document (its notes key and its generation), to bind each answer to it
-      paper: () => (paper ? { key: `${paper.key}#${docGen}`, title: paperTitle() } : null),
+      // key: this opened document (its notes key and its generation); rev: its source as it is
+      // now (changed by the editor, a reload from disk or the host). An answer stops when either changes.
+      paper: () => (paper ? { key: `${paper.key}#${docGen}`, rev: sourceRev(), title: paperTitle() } : null),
       // papers from private repositories are never sent (as askAI)
       allowed: () => !opened.gh?.private,
       renderMath: (tex, display) => outlineMath(tex, display),

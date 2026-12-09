@@ -373,13 +373,61 @@ test('the assistant: an answer stops when the file is reloaded from disk; the ch
     await page.waitForTimeout(200);
     assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), [], 'nothing written into the reloaded text');
     assert.equal(calls.length, 1, 'no follow-up request');
-    assert.match(await page.textContent('.tg-ai-log'), /the paper changed/);
+    assert.match(await page.textContent('.tg-ai-log'), /text changed/);
     // the same chat goes on, about the new text
     await page.fill('.tg-ai-input', 'Try again.');
     await page.press('.tg-ai-input', 'Enter');
     await page.waitForFunction(() => /Read the new version/.test(document.querySelector('.tg-ai-log').textContent));
     assert.match(await page.textContent('.tg-ai-log'), /Note the lemma\./, 'the chat was not cleared');
     assert.deepEqual(calls[1].messages.map((m) => m.content), ['Try again.'], 'the stopped question was dropped, the new one sent');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the assistant: an answer stops when the source is edited in the reader', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    let release;
+    const held = new Promise((r) => { release = r; });
+    const calls = [];
+    await page.route('https://api.anthropic.com/**', async (route) => {
+      calls.push(JSON.parse(route.request().postData()));
+      await held;
+      const content = [{ type: 'tool_use', id: 'h1', name: 'add_note', input: { target: 'Lemma 2.1', text: 'About the old conclusion.' } }];
+      route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ content, stop_reason: 'tool_use' }) });
+    });
+    await page.addInitScript(() => {
+      sessionStorage.setItem('texglass:ai-key:anthropic', 'sk-ant-test');
+      localStorage.setItem('texglass:coach', '1');
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+    await page.click('.tg-ai-fab');
+    await page.fill('.tg-ai-input', 'Note the lemma.');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForFunction(() => document.querySelector('.tg-ai-wait'));
+    // the reader edits the lemma in Edit mode, then goes back to Preview
+    await page.evaluate(() => window.TeXglassViewer.setMode('edit'));
+    await page.locator('#preview .theorem', { hasText: 'Positive mass' }).click();
+    const edit = page.locator('#preview textarea');
+    await edit.fill((await edit.inputValue()).replace('then $M > 0$', 'then $M \\geq 0$'));
+    await page.waitForFunction(() => /M \\geq 0/.test(window.TeXglassViewer.source()));
+    await page.evaluate(() => window.TeXglassViewer.setMode('preview'));
+    release();
+    await page.waitForFunction(() => !document.querySelector('.tg-ai-wait'));
+    await page.waitForTimeout(200);
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), [], 'no note on the revised lemma');
+    assert.equal(calls.length, 1, 'no follow-up request');
+    assert.match(await page.textContent('.tg-ai-log'), /text changed/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
