@@ -188,14 +188,16 @@ test('a paper switch clears comparisons and ignores one still rendering', async 
   assert.equal(p.compareBase, null, 'an older compare request cannot restart after switching');
 });
 
-function setupNotes(p) {
+function setupNotes(p, stubGist = true) {
   setupPanel(p);
   const stored = {};
   p.context.globalState = {
     get: (key, fallback) => key in stored ? stored[key] : fallback,
     update: async (key, value) => { stored[key] = value; },
   };
-  p.syncGist = () => {};
+  if (stubGist) p.syncGist = () => {};
+  vscode.workspace.textDocuments = [];
+  vscode.window.showWarningMessage = async () => undefined;
   return stored;
 }
 const sampleNote = { id: 'old', note: 'A note that belongs only to the first paper', anchor: { quote: 'A passage' } };
@@ -211,11 +213,12 @@ test('a sidecar read that finishes after switching papers cannot show or store t
       : Promise.resolve(Buffer.from('')),
   };
   const pending = p.loadNotes();
+  await tick();
   p.setDocument(secondPaper());
   releaseRead();
   await pending;
   assert.equal(p.notesRecord, null);
-  assert.equal(p.notesKey, null);
+  assert.equal(p.noteSession().key, null);
   assert.deepEqual(sent.filter((m) => m.type === 'annotations'), []);
   assert.equal(stored['texglass.notes'], undefined);
 });
@@ -224,9 +227,10 @@ test('a transient sidecar read error preserves notes; a real file deletion still
   const { p, sent } = makePreview();
   setupNotes(p);
   const key = 'tex:main.tex';
-  p.notesKey = key;
-  p.notesText = JSON.stringify([sampleNote]);
-  p.notesRecord = { paper: key, notes: [sampleNote], deleted: {}, progress: {}, map: {} };
+  const state = p.noteSession();
+  state.key = key;
+  state.text = JSON.stringify([sampleNote]);
+  state.record = { paper: key, notes: [sampleNote], deleted: {}, progress: {}, map: {} };
   let code = 'Unavailable';
   vscode.workspace.fs = { readFile: async () => { throw Object.assign(new Error(code), { code }); } };
   let written = 0;
@@ -238,7 +242,7 @@ test('a transient sidecar read error preserves notes; a real file deletion still
 
   code = 'FileNotFound';
   await p.loadNotes();
-  clearTimeout(p.gistTimer);
+  clearTimeout(state.gistTimer);
   assert.deepEqual(p.notesRecord.notes, []);
   assert.ok(p.notesRecord.deleted.old);
   assert.equal(written, 1);
@@ -266,4 +270,108 @@ test('note math from the previous webview cannot answer a new editor with the sa
   waiting.shift()({ result: { html: '<p>New note</p>' } });
   await current;
   assert.deepEqual(sent.filter((m) => m.type === 'note-html'), [{ type: 'note-html', id: 1, html: '<p>New note</p>' }]);
+});
+
+test('a cold note save and pending progress write stay with their original paper', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { p } = makePreview();
+  const stored = setupNotes(p);
+  let resume;
+  const reads = [];
+  const writes = new Map();
+  vscode.workspace.fs = {
+    readFile: (uri) => {
+      reads.push(uri.path);
+      if (uri.path === '/paper/main.tex') return new Promise((resolve) => { resume = resolve; });
+      if (uri.path === '/paper/main.texglass.json') return Promise.resolve(Buffer.from(JSON.stringify([{ ...sampleNote, id: 'unseen' }])));
+      return Promise.resolve(Buffer.from(''));
+    },
+    writeFile: async (uri, bytes) => { writes.set(uri.path, JSON.parse(new TextDecoder().decode(bytes))); },
+  };
+  const first = p.noteSession();
+  const saving = p.saveNotes([sampleNote]);
+  const progress = p.saveProgress({ lemma: { s: 'read', t: '2026-01-01T00:00:00.000Z' } });
+  await Promise.resolve();
+  assert.equal(typeof resume, 'function');
+  const retired = p.documentVersion ?? 0;
+  p.setDocument(secondPaper());
+  const second = p.noteSession();
+  await p.saveNotes([{ ...sampleNote, id: 'second', note: 'This belongs to the second paper' }]);
+  p.onMessage({ type: 'annotations', documentVersion: retired, list: [sampleNote] });
+  resume(Buffer.from(''));
+  await Promise.all([saving, progress]);
+  await second.work;
+  assert.deepEqual(reads, ['/paper/main.tex', '/other/second.tex', '/other/second.texglass.json', '/paper/main.texglass.json']);
+  assert.deepEqual(writes.get('/paper/main.texglass.json').notes.map((n) => n.id), ['old', 'unseen']);
+  assert.equal(writes.get('/paper/main.texglass.json').progress.lemma.s, 'read');
+  assert.deepEqual(writes.get('/other/second.texglass.json').notes.map((n) => n.id), ['second']);
+  assert.deepEqual(stored['texglass.notes']['tex:main.tex'].notes.map((n) => n.id), ['old', 'unseen']);
+  assert.deepEqual(stored['texglass.notes']['tex:second.tex'].notes.map((n) => n.id), ['second']);
+  assert.notEqual(first, second);
+});
+
+test('switching before the Gist debounce still syncs the paper that was saved', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { p, sent } = makePreview();
+  const stored = setupNotes(p, false);
+  stored['texglass.gistSync'] = true;
+  vscode.authentication = { getSession: async () => ({ accessToken: 'mock-test-token' }) };
+  const NotesSync = require('../shared/notes-sync.js');
+  const calls = [];
+  t.mock.method(NotesSync, 'gist', () => ({
+    sync: async (key, record) => {
+      calls.push([key, record.notes.map((n) => n.id)]);
+      return NotesSync.merge(record, { notes: [{ ...sampleNote, id: 'from-gist', note: 'Only on the first paper' }] });
+    },
+    id: () => 'fixture', turnedOff: () => false, encrypted: () => false,
+  }));
+  vscode.workspace.fs = { readFile: async () => Buffer.from(''), writeFile: async () => {} };
+  const first = p.noteSession();
+  await p.saveNotes([sampleNote]);
+  p.setDocument(secondPaper());
+  p.ready = true;
+  t.mock.timers.tick(2499);
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(1);
+  await p.gistSyncing;
+  assert.deepEqual(calls, [['tex:main.tex', ['old']]]);
+  assert.deepEqual(first.record.notes.map((n) => n.id), ['old', 'from-gist']);
+  assert.equal(p.notesRecord, null);
+  assert.deepEqual(sent.filter((m) => m.type === 'annotations'), []);
+});
+
+test('unreadable sidecar shows cached notes, offers Retry, and later merges the readable file', async () => {
+  const { p, sent } = makePreview();
+  const stored = setupNotes(p);
+  stored['texglass.notes'] = { 'tex:main.tex': { notes: [sampleNote] } };
+  const onDisk = { ...sampleNote, id: 'disk', note: 'Stored only in the sidecar' };
+  let readable = false;
+  let clickRetry;
+  const writes = [];
+  vscode.window.showWarningMessage = (message, action) => {
+    assert.match(message, /Showing any cached notes/);
+    assert.equal(action, 'Retry');
+    return new Promise((resolve) => { clickRetry = () => resolve('Retry'); });
+  };
+  vscode.workspace.fs = {
+    readFile: async (uri) => {
+      if (!uri.path.endsWith('.json')) return Buffer.from('');
+      if (!readable) throw Object.assign(new Error('Offline'), { code: 'Unavailable' });
+      return Buffer.from(JSON.stringify([onDisk]));
+    },
+    writeFile: async (uri, bytes) => { writes.push(JSON.parse(new TextDecoder().decode(bytes))); },
+  };
+  await p.loadNotes();
+  const state = p.noteSession();
+  assert.deepEqual(sent.find((m) => m.type === 'annotations').list.map((n) => n.id), ['old']);
+  await p.saveNotes([{ ...sampleNote, note: 'Edited the cached note' }]);
+  clearTimeout(state.gistTimer);
+  assert.deepEqual(writes, [], 'do not replace an unreadable sidecar');
+  readable = true;
+  const warning = state.warning;
+  clickRetry();
+  await warning;
+  assert.deepEqual(p.notesRecord.notes.map((n) => n.id), ['disk', 'old']);
+  assert.equal(writes[0].notes.find((n) => n.id === 'old').note, 'Edited the cached note');
+  assert.equal(state.unavailable, false);
 });

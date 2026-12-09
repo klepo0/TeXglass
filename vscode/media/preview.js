@@ -7,7 +7,14 @@
 (function () {
   'use strict';
 
-  const vscode = acquireVsCodeApi();
+  const api = acquireVsCodeApi();
+  // A message from a replaced webview must not act on the next paper.
+  const documentVersion = Number(document.body.dataset.previewVersion);
+  const vscode = {
+    postMessage: (m) => api.postMessage(Number.isFinite(documentVersion) ? { ...m, documentVersion } : m),
+    getState: () => api.getState(),
+    setState: (state) => api.setState(state),
+  };
   // Settings (shared/features.js): which reading aids are on, from the texglass.* settings.
   const Features = window.TeXglassFeatures || null;
   let features = {};

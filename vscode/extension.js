@@ -283,13 +283,25 @@ function notesStore(context) {
   return Object.assign({}, context.globalState.get(NOTES_STATE, {}));
 }
 
-/** Keep one paper's notes in global state. */
+/** Read-modify-write global notes one at a time, even across different papers. */
+const notesStoreWrites = new WeakMap();
+function updateNotesStore(context, change) {
+  const write = () => {
+    const all = notesStore(context);
+    change(all);
+    return context.globalState.update(NOTES_STATE, all);
+  };
+  const next = (notesStoreWrites.get(context) || Promise.resolve()).then(write, write);
+  notesStoreWrites.set(context, next);
+  return next;
+}
+
 function keepNotes(context, key, record) {
   if (!key) return Promise.resolve();
-  const all = notesStore(context);
-  if (NotesSync.isEmpty(record)) delete all[key];
-  else all[key] = { title: record.title || undefined, notes: record.notes, deleted: record.deleted || {}, progress: record.progress || {}, map: record.map || {} };
-  return context.globalState.update(NOTES_STATE, all);
+  return updateNotesStore(context, (all) => {
+    if (NotesSync.isEmpty(record)) delete all[key];
+    else all[key] = { title: record.title || undefined, notes: record.notes, deleted: record.deleted || {}, progress: record.progress || {}, map: record.map || {} };
+  });
 }
 
 /** A GitHub session that may use gists: asked for (ask) or only if there already is one. */
@@ -595,13 +607,21 @@ async function notesSummary(context, open) {
  * open preview's paper is cleared in place. When GitHub sync is on and the gist
  * cannot be read, nothing is cleared: papers kept only there would come back.
  */
-async function clearAllNotes(context, parts, open) {
+function clearAllNotes(context, parts, open) {
+  const state = open?.noteSession();
+  // Don't race a background Gist push from the previous paper.
+  const run = () => clearAllNotesNow(context, parts, open, state);
+  return open ? open.queueGist(run) : run();
+}
+
+async function clearAllNotesNow(context, parts, open, state) {
   const now = new Date();
+  if (open) await Promise.allSettled(Array.from(open.noteSessions.values(), (s) => s.work));
   const local = notesStore(context);
   const g = await notesGist(context, false);
   const remote = g ? await g.read() : {};
-  const openKey = open ? await open.paperKey() : null;
-  if (open && open.notesRecord) local[openKey] = open.notesRecord;
+  const openKey = open ? await open.paperKey(state) : null;
+  if (state?.record) local[openKey] = state.record;
   const cleared = {};
   let papers = 0;
   for (const k of new Set([...Object.keys(local), ...Object.keys(remote)])) {
@@ -610,14 +630,23 @@ async function clearAllNotes(context, parts, open) {
     if (Object.values(NotesSync.counts(merged)).some(Boolean)) papers++;
     cleared[k] = Object.assign(NotesSync.clear(merged, parts, now), { paper: k });
   }
-  const all = notesStore(context);
-  for (const [k, r] of Object.entries(cleared)) {
-    all[k] = { title: r.title || undefined, notes: r.notes, deleted: r.deleted || {}, progress: r.progress || {}, map: r.map || {} };
-  }
-  await context.globalState.update(NOTES_STATE, all);
+  await updateNotesStore(context, (all) => {
+    for (const [k, r] of Object.entries(cleared)) {
+      const next = NotesSync.merge(r, all[k]);
+      all[k] = { title: next.title || undefined, notes: next.notes, deleted: next.deleted || {}, progress: next.progress || {}, map: next.map || {} };
+    }
+  });
   if (open) {
-    if (open.gistTimer) clearTimeout(open.gistTimer);
-    await open.showRecord(cleared[openKey] || NotesSync.clear(open.notesRecord || NotesSync.empty(openKey), parts, now));
+    for (const cached of open.noteSessions.values()) {
+      if (cached === state || !cleared[cached.key]) continue;
+      await open.queueNotes(cached, () => {
+        // Offscreen sidecars are reconciled on reopen, as before. Don't let
+        // the retained in-memory record upload pre-clear data in the meantime.
+        cached.record = NotesSync.merge(cleared[cached.key], cached.record);
+        cached.needsWrite = true;
+      });
+    }
+    await open.takeNotes(cleared[openKey] || NotesSync.clear(state.record || NotesSync.empty(openKey), parts, now), state);
   }
   const done = `Cleared ${papers} paper${papers === 1 ? '' : 's'}`;
   if (!g) return done + '.';
@@ -885,7 +914,6 @@ class Preview {
     // Each replacement webview owns its own render, source map, and notes.
     this.documentVersion = (this.documentVersion || 0) + 1;
     clearTimeout(this.timer);
-    clearTimeout(this.gistTimer);
     this.ready = false;
     this.busy = false;
     this.again = false;
@@ -908,16 +936,29 @@ class Preview {
 
   // --- the reader's highlights and notes, in paper.texglass.json next to the .tex ---
 
+  /**
+   * A preview can switch URI while a note is being read, saved, or synced.
+   * Each paper retains its own record, write queue and Gist debounce even
+   * when offscreen. Async operations capture this object before their first await.
+   */
+  noteSession() {
+    if (!this.noteSessions) this.noteSessions = new Map();
+    const uri = this.uri;
+    const id = uri.toString();
+    if (!this.noteSessions.has(id)) this.noteSessions.set(id, { uri, key: null, record: null });
+    return this.noteSessions.get(id);
+  }
+
+  get notesRecord() { return this.noteSession().record; }
+
   watchNotes() {
     if (this.notesWatcher) this.notesWatcher.dispose();
     this.notesWatcher = null;
-    this.notesText = undefined;
-    this.notesKey = null;
-    this.notesRecord = null;
+    const state = this.noteSession();
     try {
-      const file = notesUri(this.uri);
+      const file = notesUri(state.uri);
       const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(file, '..'), path.posix.basename(file.path)));
-      const reload = () => this.loadNotes();
+      const reload = () => this.loadNotes(state);
       w.onDidChange(reload);
       w.onDidCreate(reload);
       w.onDidDelete(reload);
@@ -928,158 +969,209 @@ class Preview {
   }
 
   /** The key that names this paper on every machine (shared/notes-sync.js). */
-  async paperKey() {
-    if (this.notesKey) return this.notesKey;
+  async paperKey(state = this.noteSession()) {
+    if (state.key) return state.key;
+    if (!state.keyPending) {
+      const uri = state.uri;
+      state.keyPending = (async () => {
+        let text = '';
+        const d = vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === uri.toString());
+        if (d) text = d.getText();
+        else {
+          try {
+            text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+          } catch (e) { /* use the filename if the source is unavailable */ }
+        }
+        const name = path.posix.basename(uri.path);
+        return state.key = NotesSync.paperKey({ name, source: text }) || 'tex:' + name;
+      })();
+    }
+    return state.keyPending;
+  }
+
+  /** Serialize local operations for one paper, without blocking a different paper. */
+  queueNotes(state, work) {
+    const next = (state.work || Promise.resolve()).then(work, work);
+    state.work = next;
+    return next;
+  }
+
+  postNotes(state) {
+    if (this.disposed || state !== this.noteSession() || !state.record || !this.ready) return;
+    this.post({ type: 'annotations', list: state.record.notes });
+    this.post({ type: 'progress', map: state.record.progress || {} });
+    this.post({ type: 'map-edits', map: state.record.map || {} });
+  }
+
+  async readSidecar(state) {
+    try {
+      const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(notesUri(state.uri)));
+      return { text, missing: false, unavailable: false };
+    } catch (e) {
+      const missing = e?.code === 'FileNotFound';
+      return { text: '', missing, unavailable: !missing };
+    }
+  }
+
+  recordFromSidecar(text, key) {
+    const empty = NotesSync.empty(key);
+    if (!text) return empty;
+    try {
+      return Object.assign(Object.values(NotesSync.parseFile(text, key))[0] || empty, { paper: key });
+    } catch (e) {
+      return Object.assign(empty, { notes: parseNotes(text) });
+    }
+  }
+
+  loadNotes(state = this.noteSession(), notify = false) {
     const version = this.documentVersion;
-    const uri = this.uri;
-    let text = '';
-    const d = this.document;
-    if (d) text = d.getText();
-    else {
-      try {
-        text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
-      } catch (e) {
-        text = '';
+    return this.queueNotes(state, async () => {
+      const active = () => this.isCurrentDocument(version) && state === this.noteSession();
+      if (!active()) return;
+      const file = notesUri(state.uri);
+      const { text, missing, unavailable } = await this.readSidecar(state);
+      if (!active()) return;
+      const key = await this.paperKey(state);
+      if (!active()) return;
+      const kept = notesStore(this.context)[key];
+      if (unavailable) {
+        const wasUnavailable = state.unavailable;
+        state.unavailable = true;
+        if (!state.record) {
+          state.record = NotesSync.merge(NotesSync.empty(key), kept);
+          this.postNotes(state);
+        }
+        if ((!wasUnavailable || notify) && !state.warning) {
+          state.warning = Promise.resolve(vscode.window.showWarningMessage(
+            `TeXglass could not read ${path.posix.basename(file.path)}. Showing any cached notes; the file was not changed.`,
+            'Retry'
+          )).then((choice) => {
+            state.warning = null;
+            if (choice === 'Retry' && active()) {
+              return this.loadNotes(state, true);
+            }
+          });
+        }
+        return;
       }
-    }
-    const name = path.posix.basename(uri.path);
-    const key = NotesSync.paperKey({ name, source: text }) || 'tex:' + name;
-    if (this.isCurrentDocument(version)) this.notesKey = key;
-    return key;
+      state.unavailable = false;
+      if (text === state.text && state.record && !state.needsWrite) return; // our own write coming back
+      const removed = missing && !!state.text;
+      state.text = text;
+      if (removed && state.record) {
+        state.record = NotesSync.track(Object.assign({}, state.record, { progress: {}, map: {} }), []);
+        this.postNotes(state);
+        await this.persistNotes(state, key);
+        this.scheduleGist(state);
+        return;
+      }
+      const rec = this.recordFromSidecar(text, key);
+      // Merge Settings Sync and edits kept in the cache while the file was unreadable.
+      const merged = NotesSync.merge(rec, kept ? Object.assign({}, kept, { paper: key }) : null);
+      state.record = merged;
+      this.postNotes(state);
+      if (!NotesSync.equal(merged, rec) && !NotesSync.isEmpty(merged)) await this.writeNotes(merged, state);
+      else state.needsWrite = false;
+      await keepNotes(this.context, key, merged);
+      this.syncGist(false, state);
+    });
   }
 
-  async loadNotes() {
-    const version = this.documentVersion;
-    const read = this.notesRead = (this.notesRead || 0) + 1;
-    let text = '';
-    let missing = false;
-    try {
-      text = new TextDecoder().decode(await vscode.workspace.fs.readFile(notesUri(this.uri)));
-    } catch (e) {
-      // A temporarily unreachable file system is not a delete request.
-      if (e?.code !== 'FileNotFound') return;
-      missing = true;
-    }
-    if (!this.isCurrentDocument(version) || read !== this.notesRead || text === this.notesText) return;
-    const key = await this.paperKey();
-    if (!this.isCurrentDocument(version) || read !== this.notesRead || text === this.notesText) return;
-    const removed = missing && !!this.notesText;
-    this.notesText = text;
-    if (removed && this.notesRecord) {
-      this.notesRecord = Object.assign({}, this.notesRecord, { progress: {} });
-      this.post({ type: 'annotations', list: [] });
-      this.post({ type: 'progress', map: {} });
-      this.post({ type: 'map-edits', map: {} });
-      this.notesRecord.map = {};
-      return this.saveNotes([]);
-    }
-    let rec = NotesSync.empty(key);
-    try {
-      if (text) rec = Object.assign(Object.values(NotesSync.parseFile(text, key))[0] || rec, { paper: key });
-    } catch (e) {
-      rec = Object.assign(NotesSync.empty(key), { notes: parseNotes(text) });
-    }
-    // Notes made on this paper on another machine (Settings Sync) come in too.
-    const kept = notesStore(this.context)[key];
-    const merged = NotesSync.merge(rec, kept ? Object.assign({}, kept, { paper: key }) : null);
-    this.notesRecord = merged;
-    this.post({ type: 'annotations', list: merged.notes });
-    this.post({ type: 'progress', map: merged.progress || {} });
-    this.post({ type: 'map-edits', map: merged.map || {} });
-    if (!NotesSync.equal(merged, rec) && !NotesSync.isEmpty(merged)) await this.writeNotes(merged);
-    await keepNotes(this.context, key, merged);
-    this.syncGist();
+  async persistNotes(state, key) {
+    await this.writeNotes(state.record, state);
+    await keepNotes(this.context, key, state.record);
   }
 
-  /** The reader changed the notes in the preview. */
-  async saveNotes(list) {
-    const key = await this.paperKey();
-    this.notesRecord = Object.assign(NotesSync.track(this.notesRecord || NotesSync.empty(key), Array.isArray(list) ? list : []), { paper: key });
-    await this.writeNotes(this.notesRecord);
-    await keepNotes(this.context, key, this.notesRecord);
-    clearTimeout(this.gistTimer);
-    this.gistTimer = setTimeout(() => this.syncGist(), 2500);
+  scheduleGist(state) {
+    clearTimeout(state.gistTimer);
+    state.gistTimer = setTimeout(() => {
+      state.gistTimer = null;
+      this.syncGist(false, state);
+    }, 2500);
   }
 
-  /** The reader changed a reading status in the preview (src/progress.js). */
-  async saveProgress(map) {
-    const key = await this.paperKey();
-    const rec = this.notesRecord || NotesSync.empty(key);
-    this.notesRecord = Object.assign({}, rec, { paper: key, progress: NotesSync.mergeProgress(rec.progress, map) });
-    await this.writeNotes(this.notesRecord);
-    await keepNotes(this.context, key, this.notesRecord);
-    clearTimeout(this.gistTimer);
-    this.gistTimer = setTimeout(() => this.syncGist(), 2500);
+  changeNotes(edit, state = this.noteSession()) {
+    return this.queueNotes(state, async () => {
+      const key = await this.paperKey(state);
+      const cold = !state.record;
+      if (cold) {
+        // A save can outlive the initial read when the reader switches papers.
+        // Start with the original paper's sidecar/cache, never an empty guess.
+        const { text, unavailable } = await this.readSidecar(state);
+        state.text = text;
+        state.unavailable = unavailable;
+        state.record = NotesSync.merge(this.recordFromSidecar(text, key), notesStore(this.context)[key]);
+      }
+      state.record = Object.assign(edit(state.record, cold), { paper: key });
+      await this.persistNotes(state, key);
+      this.scheduleGist(state);
+    });
   }
 
-  /** The reader changed the dependency map in the preview: kept with the notes, so it syncs with them. */
-  async saveMapEdits(map) {
-    const key = await this.paperKey();
-    const rec = this.notesRecord || NotesSync.empty(key);
-    this.notesRecord = Object.assign({}, rec, { paper: key, map: NotesSync.mergeMap(rec.map, map) });
-    await this.writeNotes(this.notesRecord);
-    await keepNotes(this.context, key, this.notesRecord);
-    clearTimeout(this.gistTimer);
-    this.gistTimer = setTimeout(() => this.syncGist(), 2500);
+  saveNotes(list) {
+    const next = Array.isArray(list) ? list : [];
+    return this.changeNotes((record, cold) => {
+      // The old webview cannot have deleted entries it never saw.
+      const unseen = cold ? record.notes.filter((a) => !next.some((b) => a.id === b.id)) : [];
+      return NotesSync.track(record, next.concat(unseen));
+    });
   }
 
-  /** The reader ticked (or unticked) a hypothesis: kept with the notes, so it syncs with them. */
-  async saveCheck(id, on, info) {
-    const key = await this.paperKey();
-    this.notesRecord = Object.assign(NotesSync.setCheck(this.notesRecord || NotesSync.empty(key), id, on, info), { paper: key });
-    await this.writeNotes(this.notesRecord);
-    await keepNotes(this.context, key, this.notesRecord);
-    clearTimeout(this.gistTimer);
-    this.gistTimer = setTimeout(() => this.syncGist(), 2500);
+  saveProgress(map) {
+    return this.changeNotes((record) => Object.assign({}, record, { progress: NotesSync.mergeProgress(record.progress, map) }));
   }
 
-  /** Bring in notes from elsewhere (a file, the gist) for this paper. */
-  async takeNotes(record) {
-    const key = await this.paperKey();
-    const before = this.notesRecord || NotesSync.empty(key);
-    const merged = NotesSync.merge(before, Object.assign({}, record, { paper: key }));
-    if (NotesSync.equal(merged, before)) return 0;
-    this.notesRecord = merged;
-    this.post({ type: 'annotations', list: merged.notes });
-    this.post({ type: 'progress', map: merged.progress || {} });
-    this.post({ type: 'map-edits', map: merged.map || {} });
-    await this.writeNotes(merged);
-    await keepNotes(this.context, key, merged);
-    return merged.notes.length - before.notes.length;
+  saveMapEdits(map) {
+    return this.changeNotes((record) => Object.assign({}, record, { map: NotesSync.mergeMap(record.map, map) }));
   }
 
-  /** Put a record on this paper that replaced its notes (cleared), in the preview and on disk. */
-  async showRecord(record) {
-    const key = await this.paperKey();
-    this.notesRecord = Object.assign({}, record, { paper: key });
-    this.post({ type: 'annotations', list: this.notesRecord.notes });
-    this.post({ type: 'progress', map: this.notesRecord.progress || {} });
-    this.post({ type: 'map-edits', map: this.notesRecord.map || {} });
-    await this.writeNotes(this.notesRecord);
-    await keepNotes(this.context, key, this.notesRecord);
+  saveCheck(id, on, info) {
+    return this.changeNotes((record) => NotesSync.setCheck(record, id, on, info));
   }
 
-  /** Clear what the reader made on this paper (parts: see NotesSync.clear), here and through sync. */
-  async clearNotes(parts) {
-    const key = await this.paperKey();
-    clearTimeout(this.gistTimer);
-    await this.showRecord(NotesSync.clear(this.notesRecord || NotesSync.empty(key), parts));
-    await this.syncGist();
+  /** Bring in notes from elsewhere (a file, the gist) for the captured paper. */
+  takeNotes(record, state = this.noteSession()) {
+    return this.queueNotes(state, async () => {
+      const key = await this.paperKey(state);
+      const before = state.record || NotesSync.empty(key);
+      const merged = NotesSync.merge(before, Object.assign({}, record, { paper: key }));
+      if (NotesSync.equal(merged, before)) return 0;
+      state.record = merged;
+      this.postNotes(state);
+      await this.persistNotes(state, key);
+      return merged.notes.length - before.notes.length;
+    });
+  }
+
+  async clearNotes(parts, state = this.noteSession()) {
+    await this.queueNotes(state, async () => {
+      const key = await this.paperKey(state);
+      clearTimeout(state.gistTimer);
+      state.record = NotesSync.clear(state.record || NotesSync.empty(key), parts);
+      this.postNotes(state);
+      await this.persistNotes(state, key);
+    });
+    await this.syncGist(false, state);
     const err = this.context.globalState.get('texglass.gistSync', false) ? this.context.globalState.get('texglass.gistError', '') : '';
     return err ? `Cleared here. GitHub sync failed (${err}); it clears there on the next sync.` : 'Cleared this paper.';
   }
 
-  /** Sync this paper's notes with the gist, if that is on. Quiet unless asked. */
-  syncGist(loud) {
-    const run = async () => {
-      if (this.disposed) return;
+  queueGist(run) {
+    this.gistSyncing = (this.gistSyncing || Promise.resolve()).then(run, run);
+    return this.gistSyncing;
+  }
+
+  /** Sync the captured paper even if the reader has moved on to another. */
+  syncGist(loud, state = this.noteSession()) {
+    return this.queueGist(async () => {
       const g = await notesGist(this.context, false);
       if (!g) return;
-      const key = await this.paperKey();
+      const key = await this.paperKey(state);
       try {
-        const rec = await g.sync(key, this.notesRecord || NotesSync.empty(key));
+        await state.work;
+        const rec = await g.sync(key, state.record || NotesSync.empty(key));
         await gistDone(this.context, g);
-        if (!this.disposed && key === this.notesKey) await this.takeNotes(rec);
+        await this.takeNotes(rec, state);
         await recordSync(this.context, '');
         if (loud) vscode.window.setStatusBarMessage('TeXglass: notes synced with GitHub', 3000);
       } catch (e) {
@@ -1087,28 +1179,28 @@ class Preview {
         await lockedState(this.context, e);
         if (!offerUnlock(e) && (loud || e.auth)) vscode.window.showWarningMessage(`TeXglass could not sync the notes: ${e.message || e}`);
       }
-    };
-    this.gistSyncing = (this.gistSyncing || Promise.resolve()).then(run, run);
-    return this.gistSyncing;
+    });
   }
 
-  /** Write paperk.texglass.json (or remove it once no notes are left). */
-  async writeNotes(record) {
-    const file = notesUri(this.uri);
+  /** Write that paper’s sidecar, never the currently visible paper’s by accident. */
+  async writeNotes(record, state) {
+    if (state.unavailable) { state.needsWrite = true; return; }
+    const file = notesUri(state.uri);
     try {
       if (NotesSync.isEmpty(Object.assign({}, record, { deleted: {} })) || NotesSync.isBlank(record)) {
-        // No notes or reading progress left (or all cleared): no file either (if there was one).
-        // The global state keeps what sync needs to know.
-        if (this.notesText) await vscode.workspace.fs.delete(file);
-        this.notesText = '';
+        // The cache keeps tombstones for sync when there is no longer a sidecar.
+        if (state.text) await vscode.workspace.fs.delete(file);
+        state.text = '';
+        state.needsWrite = false;
         return;
       }
       const text = NotesSync.toFile(record,
-        'Highlights and notes made in the TeXglass preview, anchored to the text of ' + path.posix.basename(this.uri.path) + '.');
-      if (text === this.notesText) return;
-      this.notesText = text;
-      await vscode.workspace.fs.writeFile(file, new TextEncoder().encode(text));
+        'Highlights and notes made in the TeXglass preview, anchored to the text of ' + path.posix.basename(state.uri.path) + '.');
+      if (text !== state.text) await vscode.workspace.fs.writeFile(file, new TextEncoder().encode(text));
+      state.text = text;
+      state.needsWrite = false;
     } catch (e) {
+      state.needsWrite = true;
       vscode.window.showWarningMessage(`TeXglass could not save the notes to ${path.posix.basename(file.path)}: ${e.message || e}`);
     }
   }
@@ -1163,7 +1255,7 @@ class Preview {
 <link rel="stylesheet" href="${res('media', 'preview.css')}">
 <link rel="stylesheet" href="${res('media', 'notes.css')}">
 </head>
-<body>
+<body data-preview-version="${this.documentVersion}">
 ${INK_FILTERS}
 <main class="panes"><nav class="toc-pane" id="toc-pane" aria-label="Table of contents" hidden><div class="toc-pane-head"><div class="toc-pane-title">Contents</div><button id="toc-side" class="toc-side" type="button" aria-label="Move the contents to the right" title="Move the contents to the right"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg></button><button id="toc-close" class="toc-close" type="button" aria-label="Close the side panel" title="Close the side panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><ol id="toc-list" class="toc-list"></ol></nav><section class="pane" id="preview-pane"><article id="preview" class="document"></article></section></main>
 <div id="ref-popover" class="ref-popover" hidden></div>
@@ -1400,6 +1492,7 @@ ${INK_FILTERS}
   }
 
   onMessage(m) {
+    if (this.disposed || (m.documentVersion != null && !this.isCurrentDocument(m.documentVersion))) return;
     switch (m.type) {
       case 'compare-stop': // the × on the bar of changes
         this.stopCompare();
@@ -1454,8 +1547,8 @@ ${INK_FILTERS}
         this.post({ type: 'click-to-copy', on: clickToCopy() });
         this.post({ type: 'study', on: studyTools() });
         this.post({ type: 'reading-progress', on: readingProgress() });
-        this.notesText = undefined;
-        this.loadNotes();
+        this.postNotes(this.noteSession());
+        this.loadNotes(this.noteSession(), true);
         this.post({ type: 'notation-hover', on: notationHover() });
         this.post({ type: 'features', prefs: featureSettings() });
         this.renderedText = null;
@@ -2329,12 +2422,14 @@ function activate(context) {
     // The reader's notes: to a file and back, and synced through an unlisted gist.
     vscode.commands.registerCommand('texglass.exportNotes', async () => {
       if (!preview) return vscode.window.showInformationMessage('Open a TeXglass preview first (Ctrl+K V in a .tex file).');
-      const key = await preview.paperKey();
-      const rec = preview.notesRecord || NotesSync.empty(key);
+      const target = preview;
+      const state = target.noteSession();
+      const key = await target.paperKey(state);
+      const rec = state.record || NotesSync.empty(key);
       if (NotesSync.isEmpty(rec)) return vscode.window.showInformationMessage('This paper has no highlights, notes or reading progress yet.');
-      const base = path.posix.basename(preview.uri.path).replace(/\.(tex|ltx|latex)$/i, '');
+      const base = path.posix.basename(state.uri.path).replace(/\.(tex|ltx|latex)$/i, '');
       const home = os && os.homedir ? os.homedir() : null;
-      const dir = home && fs && fs.existsSync(path.join(home, 'Downloads')) ? vscode.Uri.file(path.join(home, 'Downloads')) : vscode.Uri.joinPath(preview.uri, '..');
+      const dir = home && fs && fs.existsSync(path.join(home, 'Downloads')) ? vscode.Uri.file(path.join(home, 'Downloads')) : vscode.Uri.joinPath(state.uri, '..');
       const to = await vscode.window.showSaveDialog({
         defaultUri: vscode.Uri.joinPath(dir, `${base}-notes.texglass.json`),
         filters: { 'TeXglass notes': ['json'] },
@@ -2346,9 +2441,11 @@ function activate(context) {
     }),
     vscode.commands.registerCommand('texglass.importNotes', async () => {
       if (!preview) return vscode.window.showInformationMessage('Open a TeXglass preview first (Ctrl+K V in a .tex file).');
+      const target = preview;
+      const state = target.noteSession();
       const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { 'TeXglass notes': ['json'] }, openLabel: 'Import notes' });
       if (!picked || !picked[0]) return;
-      const key = await preview.paperKey();
+      const key = await target.paperKey(state);
       let papers;
       try {
         papers = NotesSync.parseFile(new TextDecoder().decode(await vscode.workspace.fs.readFile(picked[0])), key);
@@ -2365,8 +2462,8 @@ function activate(context) {
         }
       }
       const mine = keys.length === 1 ? papers[keys[0]] : papers[key];
-      const added = mine ? await preview.takeNotes(mine) : 0;
-      preview.syncGist();
+      const added = mine ? await target.takeNotes(mine, state) : 0;
+      target.syncGist(false, state);
       vscode.window.showInformationMessage(keys.length > 1
         ? `Imported notes for ${keys.length} papers, ${added} new in this one.`
         : `Imported ${added} new note${added === 1 ? '' : 's'}.`);
@@ -2374,14 +2471,16 @@ function activate(context) {
     // Clear the reader's notes (also from the preview's Settings panel).
     vscode.commands.registerCommand('texglass.clearPaperNotes', async () => {
       if (!preview) return vscode.window.showInformationMessage('Open a TeXglass preview first (Ctrl+K V in a .tex file).');
-      const summary = await notesSummary(context, preview);
+      const target = preview;
+      const state = target.noteSession();
+      const summary = await notesSummary(context, target);
       const yes = await vscode.window.showWarningMessage('Clear your highlights, notes, pins and reading progress in this paper?', {
         modal: true,
         detail: summary + ' This also clears them on your other devices that sync, and cannot be undone. Export them first to keep a copy. (The Settings panel in the preview lets you clear only some of them.)',
       }, 'Clear This Paper');
       if (yes !== 'Clear This Paper') return;
       try {
-        vscode.window.showInformationMessage('TeXglass: ' + await preview.clearNotes(null));
+        vscode.window.showInformationMessage('TeXglass: ' + await target.clearNotes(null, state));
       } catch (e) {
         vscode.window.showWarningMessage(`TeXglass could not clear the notes: ${e.message || e}`);
       }
