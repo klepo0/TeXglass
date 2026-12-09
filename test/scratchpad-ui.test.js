@@ -32,6 +32,13 @@ test('pathOf, nearStroke, bounds and cleanHtml', () => {
   assert.equal(S.bounds({ s: [], i: [{ id: 'a', y: 400 }] }, new Map([['a', 50]])), 450);
 });
 
+test('lasso geometry follows the outline rather than its bounding rectangle', () => {
+  const outline = [10, 10, 50, 10, 50, 20, 20, 20, 20, 50, 10, 50];
+  assert.equal(S.lassoHits(outline, [0, 15, 80, 15]), true, 'both stroke samples are outside but the ink crosses');
+  assert.equal(S.lassoHits(outline, [30, 30, 45, 45]), false, 'stroke inside the bounding box but outside the lasso');
+  assert.equal(S.lassoHits(outline, [15, 35]), true, 'a dot in the lasso');
+});
+
 async function serve(page) {
   await page.route('http://texglass.test/**', (route) => {
     const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
@@ -839,3 +846,80 @@ test('pen thickness: four presets, new strokes take it, old strokes keep theirs,
     await browser.close();
   }
 });
+
+for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  test('lasso (' + engine + '): moves ink and a note together, cancels safely, undoes and persists', { skip: !browserType && 'Playwright unavailable' }, async (t) => {
+    let browser;
+    try { browser = await browserType.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+    try {
+      const page = await browser.newPage(devices['iPad Pro 11 landscape']);
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await serve(page);
+      await openDoc(page);
+      await page.tap('#scratch');
+      const board = page.locator('.tg-sp-board');
+      const lasso = page.getByRole('button', { name: 'Lasso select' });
+      const loop = board.locator('.tg-sp-lasso-box');
+      const note = board.locator('.tg-sp-item');
+      await page.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', 'A note about this proof');
+        document.querySelector('.tg-sp').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+      });
+      await note.waitFor();
+      const gestures = async (points, end = 'pointerup', pointerType = 'pen') => {
+        await board.evaluate((el, { points, end, pointerType }) => {
+          el.setPointerCapture = () => {}; // the events here simulate a stylus
+          const m = el.querySelector('.tg-sp-ink').getScreenCTM();
+          const fire = (kind, [x, y]) => {
+            const pos = new DOMPoint(x, y).matrixTransform(m);
+            el.dispatchEvent(new PointerEvent(kind, { pointerId: 8, pointerType, isPrimary: true, bubbles: true,
+              cancelable: true, button: kind === 'pointermove' ? -1 : 0, buttons: kind === 'pointerup' ? 0 : 1, clientX: pos.x, clientY: pos.y }));
+          };
+          fire('pointerdown', points[0]);
+          for (const p of points.slice(1, -1)) fire('pointermove', p);
+          fire(end, points.at(-1));
+        }, { points, end, pointerType });
+      };
+      await gestures([[45, 130], [80, 131]]);
+      await gestures([[540, 130], [550, 130]]);
+      const state = () => board.evaluate((el) => ({
+        p: Array.from(el.querySelectorAll('.tg-sp-ink path'), (p) => p.getAttribute('d')),
+        x: el.querySelector('.tg-sp-item').style.left,
+        y: el.querySelector('.tg-sp-item').style.top
+      }));
+      const before = await state();
+      assert.equal(before.p.length, 2);
+      const { x, y } = await note.evaluate((el) => ({ x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight / 2 }));
+      const poly = [[30, Math.max(0, y - 30)], [x + 30, Math.max(0, y - 30)], [x + 30, 160], [30, 160]];
+      await lasso.tap();
+      assert.equal(await lasso.getAttribute('aria-pressed'), 'true');
+      await gestures(poly);
+      assert.equal(await loop.getAttribute('visibility'), 'visible');
+      assert.match(await page.locator('.tg-sp-status').textContent(), /^2 selected/);
+      const move = [[60, 130], [90, 160], [120, 190]];
+      await gestures(move, 'pointercancel');
+      assert.deepEqual(await state(), before, 'cancel changes no persisted geometry');
+      assert.equal(await board.locator('.tg-sp-ink path').first().getAttribute('transform'), 'translate(0 0)');
+      await gestures(move);
+      const after = await state();
+      assert.deepEqual(after, { p: ['M105 190L140 191', before.p[1]], x: parseFloat(before.x) + 60 + 'px', y: parseFloat(before.y) + 60 + 'px' });
+      await page.getByRole('button', { name: 'Undo', exact: true }).tap();
+      assert.deepEqual(await state(), before, 'one undo restores both');
+      await gestures(poly, 'pointerup', 'touch');
+      await gestures(move, 'pointerup', 'touch');
+      assert.deepEqual(await state(), after);
+      await lasso.focus();
+      await page.keyboard.press('Escape');
+      assert.equal(await lasso.getAttribute('aria-pressed'), 'false');
+      await page.waitForTimeout(550); // wait for the debounced IndexedDB save
+      await openDoc(page);
+      if (!(await lasso.isVisible())) await page.tap('#scratch');
+      await board.locator('.tg-sp-ink path').nth(1).waitFor({ state: 'attached' });
+      assert.deepEqual(await state(), after, 'transferred ink and note survive a reload');
+      assert.equal(await loop.getAttribute('visibility'), 'hidden');
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+  });
+}

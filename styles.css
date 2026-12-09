@@ -3918,6 +3918,13 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 .tg-sp-board.tg-sp-dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .tg-sp-ink { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .tg-sp-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.tg-sp [data-sp="lasso"][aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tg-sp-lasso-layer { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.tg-sp-lasso-loop, .tg-sp-lasso-box { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; }
+.tg-sp-lasso-on .tg-sp-item { pointer-events: none; }
+.tg-sp-lasso-box { cursor: grab; pointer-events: visible; }
+.tg-sp-item.tg-sp-selected { outline: 2px solid var(--accent); }
+.tg-sp-ink .tg-sp-selected { filter: drop-shadow(0 0 2px var(--accent)); }
 .tg-sp-items { position: absolute; inset: 0; }
 .tg-sp-empty { position: absolute; left: 40px; right: 40px; top: 60px; margin: 0; text-align: center; color: var(--muted); font-size: 15px; pointer-events: none; }
 .tg-sp-item { position: absolute; background: color-mix(in srgb, var(--paper) 92%, var(--accent-soft)); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 1px 4px rgb(0 0 0 / .08); }

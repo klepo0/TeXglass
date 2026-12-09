@@ -1059,6 +1059,12 @@ Pencil and works with any pen, a finger or a mouse.
   spot stays as you drew it, and handwriting that only zigzags as it moves on
   (like *mmm* or *www*) is not taken for one. It is on to start with; **⋯ →
   Scribble to erase** turns it off and on, and the choice is kept on this device.
+- **Move a group with Lasso select.** Tap the loop icon, then draw around
+  handwriting or the centers of cards, including text notes, pictures and
+  pinned results. Drag inside the dashed outline to move the group. **Undo**
+  moves it back in one step. Tap the loop again or press <kbd>Esc</kbd> to
+  return to writing. When the loop button has keyboard focus, the arrow keys
+  nudge the selected group. On a touch screen, two fingers still scroll.
 - **Pages.** **+ Page** at the bottom of the scratch pad adds a blank page after
   the one you are on, and **‹** and **›** go between pages. **Delete page**
   removes the page on screen; if something is written on it, the button asks
