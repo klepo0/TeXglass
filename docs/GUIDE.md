@@ -618,7 +618,9 @@ A slide is made of boxes:
   **Copy to edit** turns a linked box into your own editable copy.
 - **Your own text**: **+ Text box** adds an empty box. Type text and maths in
   it: `$x^2$` inline, `$$…$$` or `\[…\]` displayed, a blank line for a new
-  paragraph, and lines starting with `- ` for bullets. **+ Title** adds a
+  paragraph, and lines starting with `- ` for bullets. The maths uses the
+  paper's own macros, and `$\eqref{…}$` or `$\ref{…}$` gives the paper's
+  equation and result numbers. **+ Title** adds a
   title box when the slide has none. Double-click a box (or press
   <kbd>Enter</kbd> on it) to type in it again; **Done**, <kbd>Ctrl+Enter</kbd>
   or Escape ends typing.
@@ -909,7 +911,8 @@ Overleaf panel).
 - In a note, use `$…$` for inline maths and `$$…$$` for a display equation.
   `\(…\)` and `\[…\]` also work. The editor previews maths as you type, and
   saved maths renders in the margin and **All my notes**, using the paper's
-  own macros. <kbd>Ctrl+Enter</kbd>
+  own macros; `$\eqref{…}$` or `$\ref{…}$` gives the paper's equation and
+  result numbers. <kbd>Ctrl+Enter</kbd>
   saves, <kbd>Esc</kbd> cancels. The editor shows the nearby result or section
   and a short excerpt with its equations. On desktop it opens in the margin; on
   phones it opens as a bottom sheet above the keyboard. **Save** returns you to the passage.
