@@ -12,7 +12,7 @@
  *   const ai = TeXglassAssistant.attach({
  *     document, tools,                    // tools from TeXglassAgentTools.make(host)
  *     store, session,                     // { get, set, remove }: localStorage and sessionStorage
- *     paper: () => ({ key, title } | null),
+ *     paper: () => ({ key, title } | null), // key: changes whenever another document is opened
  *     allowed: () => true,                // false: no assistant for this paper (from a private repository)
  *     renderMath: (tex, display) => html, // maths in the answers (KaTeX)
  *     isExtension: false,                 // where the key is kept (says so in the setup)

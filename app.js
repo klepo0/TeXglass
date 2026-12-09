@@ -84,6 +84,7 @@
   let slides = null; // the slide builder beside the paper (src/slidebuilder.js)
   let scratch = null; // the scratch pad beside the paper (src/scratchpad.js)
   let assistant = null; // the AI assistant, the droid in the corner (src/assistant.js)
+  let docGen = 0; // counts documents opened, so an answer stays with the document it was asked about
   let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
   let picker = null; // "Show pinned results" (src/pick.js)
   let pinsButton = null; // the toolbar's pin: everything pinned (src/pins.js)
@@ -2255,7 +2256,9 @@
     updateProgress();
     if (insight) insight.refreshEdits();
     if (paper) syncNotes(true);
-    if (assistant) assistant.paperChanged(); // an answer about another paper stops here
+    // a new document, even one with the same notes key (same file name and title): an answer about the last one stops here
+    docGen++;
+    if (assistant) assistant.paperChanged();
   }
 
   /** Put the open paper's notes in the margin. */
@@ -5116,7 +5119,8 @@
       tools,
       store,
       session,
-      paper: () => (paper ? { key: paper.key, title: paperTitle() } : null),
+      // key: this opened document (its notes key and its generation), to bind each answer to it
+      paper: () => (paper ? { key: `${paper.key}#${docGen}`, title: paperTitle() } : null),
       // papers from private repositories are never sent (as askAI)
       allowed: () => !opened.gh?.private,
       renderMath: (tex, display) => outlineMath(tex, display),

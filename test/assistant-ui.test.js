@@ -283,3 +283,47 @@ test('the assistant: an answer stops when another paper opens; notes are not sha
     await browser.close();
   }
 });
+
+test('the assistant: an answer stops when a new document opens under the same notes key', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    let release;
+    const held = new Promise((r) => { release = r; });
+    const calls = [];
+    await page.route('https://api.anthropic.com/**', async (route) => {
+      calls.push(JSON.parse(route.request().postData()));
+      await held;
+      const content = [{ type: 'tool_use', id: 'h1', name: 'add_note', input: { target: 'Lemma 2.1', text: 'Written into the replacement?' } }];
+      route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ content, stop_reason: 'tool_use' }) });
+    });
+    await page.addInitScript(() => {
+      sessionStorage.setItem('texglass:ai-key:anthropic', 'sk-ant-test');
+      localStorage.setItem('texglass:coach', '1');
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+    await page.click('.tg-ai-fab');
+    await page.fill('.tg-ai-input', 'Note the lemma.');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForFunction(() => document.querySelector('.tg-ai-wait'));
+    // same file name and \title, so the same notes key, but different content
+    const SAME = DOC.replace('Positive mass', 'Changed lemma').replace('the height of the bump', 'something else');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(SAME) });
+    await page.waitForFunction(() => /Changed lemma/.test(document.getElementById('preview').textContent));
+    release();
+    await page.waitForFunction(() => !document.querySelector('.tg-ai-wait'));
+    await page.waitForTimeout(200);
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), [], 'nothing written into the new document');
+    assert.equal(calls.length, 1, 'no follow-up request');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
