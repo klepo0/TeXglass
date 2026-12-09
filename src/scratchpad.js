@@ -106,10 +106,45 @@
     return out;
   }
 
+  // The freehand outline is implicitly closed. A stroke is picked if its
+  // rendered centerline is inside or crosses the outline, even between samples.
+  function lassoContains(poly, x, y) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+      if (distanceSq(x, y, poly[j], poly[j + 1], poly[i], poly[i + 1]) < 1e-8) return true;
+      if ((poly[i + 1] > y) !== (poly[j + 1] > y) &&
+          x < (poly[j] - poly[i]) * (y - poly[i + 1]) / (poly[j + 1] - poly[i + 1]) + poly[i]) inside = !inside;
+    }
+    return inside;
+  }
+
+  function lassoHits(poly, points) {
+    const p = flatten(points);
+    for (let i = 0; i < p.length; i += 2) {
+      if (lassoContains(poly, p[i], p[i + 1])) return true;
+      if (i > 0) {
+        for (let k = 0, j = poly.length - 2; k < poly.length; j = k, k += 2) {
+          // The existing swept-eraser helper tests segment intersection.
+          if (segmentsCross(p[i - 2], p[i - 1], p[i], p[i + 1], poly[j], poly[j + 1], poly[k], poly[k + 1])) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function distanceSq(x, y, ax, ay, bx, by) {
     const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
     const t = len ? clamp(((x - ax) * dx + (y - ay) * dy) / len, 0, 1) : 0;
     return (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2;
+  }
+
+  function segmentsCross(px, py, x, y, ax, ay, bx, by) {
+    const dx = x - px, dy = y - py, ux = bx - ax, uy = by - ay;
+    const det = dx * uy - dy * ux;
+    if (!det) return false;
+    const t = ((ax - px) * uy - (ay - py) * ux) / det;
+    const u = ((ax - px) * dy - (ay - py) * dx) / det;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
   }
 
   /** Whether the eraser's sweep from (px, py) to (x, y) comes within r of the stroke. */
@@ -129,12 +164,7 @@
           distanceSq(bx, by, px, py, x, y) <= reachSq) return true;
       // If the nearest points are both interior, the segments either cross
       // or are parallel (the endpoint checks have already covered that case).
-      const dx = x - px, dy = y - py, ux = bx - ax, uy = by - ay;
-      const det = dx * uy - dy * ux;
-      if (!det) continue;
-      const t = ((ax - px) * uy - (ay - py) * ux) / det;
-      const u = ((ax - px) * dy - (ay - py) * dx) / det;
-      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true;
+      if (segmentsCross(px, py, x, y, ax, ay, bx, by)) return true;
     }
     return false;
   }
@@ -479,6 +509,7 @@
           '<div class="tg-sp-menu" role="radiogroup" aria-label="Pen thickness">' +
           WIDTHS.map(([w, name]) => '<button type="button" role="radio" aria-checked="false" data-sp-thick="' + w + '"><svg viewBox="0 0 48 16" aria-hidden="true"><path d="M4 8h40" stroke="currentColor" stroke-linecap="round" stroke-width="' + w + '"/></svg>' + name + '</button>').join('') +
           '</div></details>' +
+        '<button type="button" class="tg-sp-icon" data-sp="lasso" aria-label="Lasso select" aria-pressed="false" title="Lasso select: circle ink or cards, then drag them together"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 17c-4-1-5-4-4-7 1-4 6-7 11-6 5 1 8 4 7 8-1 4-5 6-10 6-4 0-6-1-6-3 0-3 6-3 6 1 0 2-2 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
         '<button type="button" class="tg-sp-icon" data-sp="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>' +
         '<details class="tg-sp-add"><summary title="Add a pinned item, a picture or text from the clipboard">+ Add</summary><div class="tg-sp-menu" role="menu"></div></details>' +
         '<button type="button" class="tg-sp-icon" data-sp="export" aria-label="Save image" title="Save image: the board as a picture (PNG), to share from a phone or tablet or download on a computer">' +
@@ -498,6 +529,7 @@
       '</div>' +
       '<div class="tg-sp-scroll"><div class="tg-sp-sizer"><div class="tg-sp-board">' +
         '<div class="tg-sp-items"></div><svg class="tg-sp-ink" xmlns="http://www.w3.org/2000/svg"></svg>' +
+        '<svg class="tg-sp-lasso-layer" aria-hidden="true"><path class="tg-sp-lasso-loop"></path><rect class="tg-sp-lasso-box" visibility="hidden"></rect></svg>' +
         '<p class="tg-sp-empty">Write here with a pen, finger or mouse. Tap <strong>+ Add</strong> for pinned results and pictures, or a block of the paper and <strong>To scratch pad</strong>.</p>' +
       '</div></div></div>' +
       '<div class="tg-sp-pages" role="group" aria-label="Pages">' +
@@ -514,6 +546,11 @@
     const boardEl = panel.querySelector('.tg-sp-board');
     const itemsEl = panel.querySelector('.tg-sp-items');
     const ink = panel.querySelector('.tg-sp-ink');
+    const lassoButton = panel.querySelector('[data-sp="lasso"]');
+    const lassoLayer = panel.querySelector('.tg-sp-lasso-layer');
+    const lassoLoop = lassoLayer.querySelector('path');
+    const lassoBox = lassoLayer.querySelector('rect');
+    let lassoOn = false, selection = [], selectionBox = null;
     const statusEl = panel.querySelector('.tg-sp-status');
     const fileInput = panel.querySelector('.tg-sp-file');
     const addMenu = panel.querySelector('.tg-sp-add');
@@ -564,6 +601,7 @@
     try { const w = +ls.get(KEYS.width); if (w >= 20 && w <= 75) panel.style.setProperty('--tg-sp-width', w + '%'); } catch (e) { /* default */ }
 
     function setColour(c) {
+      if (lassoOn) setLasso(false);
       colour = c;
       if (c !== 'eraser') lastPen = c;
       ls.set(KEYS.colour, c);
@@ -702,6 +740,8 @@
       ink.setAttribute('viewBox', '0 0 ' + W + ' ' + h);
       ink.setAttribute('width', W);
       ink.setAttribute('height', h);
+      lassoLayer.setAttribute('width', W);
+      lassoLayer.setAttribute('height', h);
     }
     function strokeEl(s) {
       const p = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -734,6 +774,7 @@
     }
     const showEmpty = () => { panel.querySelector('.tg-sp-empty').hidden = !!(pageStrokes().length || pageItems().length) || pages().length > 1; };
     function draw() {
+      clearSelection();
       fit();
       drawInk();
       drawItems();
@@ -896,6 +937,115 @@
       panel.querySelector('[data-sp="undo"]').disabled = !history.length;
     }
 
+    // --- lasso ------------------------------------------------------------------
+    function clearSelection() {
+      for (const { el, kind } of selection) {
+        el.classList.remove('tg-sp-selected');
+        if (kind === 's') el.removeAttribute('transform');
+        else el.style.transform = '';
+      }
+      selection = [];
+      selectionBox = null;
+      lassoLoop.removeAttribute('d');
+      lassoBox.setAttribute('visibility', 'hidden');
+    }
+    function setLasso(on) {
+      if (act?.lasso) { act = null; touches.clear(); }
+      clearSelection();
+      lassoOn = on;
+      lassoButton.setAttribute('aria-pressed', String(on));
+      boardEl.classList.toggle('tg-sp-lasso-on', on);
+      status(on ? 'Circle handwriting or the center of a card, then drag the selection.' : '');
+    }
+    function showLassoBox(dx = 0, dy = 0) {
+      if (!selectionBox) return;
+      const { x, y, w, h } = selectionBox;
+      for (const [name, value] of Object.entries({ x: x + dx, y: y + dy, width: w, height: h })) lassoBox.setAttribute(name, value);
+      lassoBox.setAttribute('visibility', 'visible');
+    }
+    function selectLasso(poly) {
+      clearSelection();
+      if (poly.length < 6) { status('Circle handwriting or a card to select it.'); return; }
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const include = (x, y) => {
+        minX = Math.min(minX, x); minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+      };
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (let i = 0; i < poly.length; i += 2) {
+        left = Math.min(left, poly[i]); top = Math.min(top, poly[i + 1]);
+        right = Math.max(right, poly[i]); bottom = Math.max(bottom, poly[i + 1]);
+      }
+      pageStrokes().forEach((row, i) => {
+        // The smoothed path stays inside its control-point bounds.
+        let l = Infinity, t = Infinity, rightmost = -Infinity, b = -Infinity;
+        for (let j = 0; j < row.p.length; j += 2) {
+          l = Math.min(l, row.p[j]); t = Math.min(t, row.p[j + 1]);
+          rightmost = Math.max(rightmost, row.p[j]); b = Math.max(b, row.p[j + 1]);
+        }
+        if (rightmost < left || l > right || b < top || t > bottom || !lassoHits(poly, row.p)) return;
+        const el = ink.children[i], r = (row.w || PEN_W) / 2;
+        selection.push({ row, el, kind: 's' });
+        for (let j = 0; j < row.p.length; j += 2) {
+          include(row.p[j] - r, row.p[j + 1] - r);
+          include(row.p[j] + r, row.p[j + 1] + r);
+        }
+      });
+      pageItems().forEach((row, i) => {
+        const el = itemsEl.children[i];
+        if (!lassoContains(poly, row.x + row.w / 2, row.y + el.offsetHeight / 2)) return;
+        selection.push({ row, el, kind: 'i' });
+        include(row.x, row.y);
+        include(row.x + row.w, row.y + el.offsetHeight);
+      });
+      if (!selection.length) { status('Nothing selected. Circle handwriting or the center of a card.'); return; }
+      for (const { el } of selection) el.classList.add('tg-sp-selected');
+      const pad = 8;
+      selectionBox = { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
+      showLassoBox();
+      status(selection.length + ' selected. Drag inside the outline to move together.');
+    }
+    function lassoDelta(x, y) {
+      const box = selectionBox;
+      // Keep a usable part of a wide group on the page. Y can grow the page.
+      const left = box.w <= W ? -box.x : 24 - (box.x + box.w);
+      const right = box.w <= W ? W - (box.x + box.w) : W - 24 - box.x;
+      return { x: r1(clamp(x, Math.min(0, left), Math.max(0, right))),
+        y: r1(Math.max(Math.min(0, 8 - box.y), y)) };
+    }
+    function previewLasso(x, y) {
+      for (const { el, kind } of selection) {
+        if (kind === 's') el.setAttribute('transform', 'translate(' + x + ' ' + y + ')');
+        else el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+      }
+      showLassoBox(x, y);
+    }
+    function commitLasso(dx, dy) {
+      previewLasso(0, 0);
+      if (!dx && !dy) return;
+      remember();
+      for (const { row, el, kind } of selection) {
+        if (kind === 's') {
+          if (!row.id) row.id = newId(); // legacy strokes used their coordinates as their identity
+          row.p = row.p.map((n, i) => r1(n + (i % 2 ? dy : dx)));
+          el.setAttribute('d', pathOf(row.p));
+        } else {
+          row.x = r1(row.x + dx); row.y = r1(row.y + dy);
+          el.style.left = row.x + 'px'; el.style.top = row.y + 'px';
+        }
+      }
+      selectionBox.x += dx;
+      selectionBox.y += dy;
+      showLassoBox();
+      changed();
+      status('Selection moved. Undo moves it back.');
+    }
+    function cancelLassoGesture() {
+      if (!act?.lasso) return;
+      lassoLoop.removeAttribute('d');
+      if (selectionBox) previewLasso(0, 0);
+    }
+
     // --- pointer: writing, rubbing out, scrolling, moving cards ------------------
 
     function point(e) {
@@ -924,6 +1074,7 @@
           const id = item?.dataset.id;
           if (id) item = Array.from(itemsEl.children).find((el) => el.dataset.id === id);
         }
+        cancelLassoGesture();
         act = null;
         touches.clear();
       } else if (act?.type === 'touch' && e.pointerType !== 'touch') {
@@ -932,11 +1083,23 @@
       if (e.pointerType === 'touch') touches.set(e.pointerId, e.clientY);
       // two fingers: scroll the board, whatever the first one started
       if (e.pointerType === 'touch' && touches.size > 1) {
+        cancelLassoGesture();
         if (editStart && act && !act.stroke) changed();
         if (act && act.stroke) { board.s = board.s.filter((x) => x !== act.stroke); act.el.remove(); editStart = null; }
         act = { scroll: true, y: avgY(), top: scroller.scrollTop };
         return;
       }
+      if (lassoOn && e.button !== 5 && !(e.buttons & 32) && !holdErase) {
+        e.preventDefault();
+        boardEl.setPointerCapture(e.pointerId);
+        const at = point(e), box = selectionBox;
+        const moving = box && at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h;
+        if (!moving) clearSelection();
+        act = { id: e.pointerId, type: e.pointerType, lasso: moving ? 'move' : 'draw',
+          from: at, poly: [at.x, at.y], dx: 0, dy: 0 };
+        return;
+      }
+      if (lassoOn) setLasso(false);
       if (item && (e.target.closest('.tg-sp-bar') || e.target.closest('.tg-sp-resize'))) {
         e.preventDefault();
         const it = board.i.find((x) => x.id === item.dataset.id);
@@ -987,6 +1150,19 @@
       }
       if (e.pointerId !== act.id) return; // a resting hand, not the pen
       e.preventDefault();
+      if (act.lasso) {
+        const at = point(e);
+        if (act.lasso === 'move') {
+          const delta = lassoDelta(at.x - act.from.x, at.y - act.from.y);
+          act.dx = delta.x; act.dy = delta.y;
+          previewLasso(act.dx, act.dy);
+        } else {
+          const p = act.poly;
+          if (Math.hypot(p[p.length - 2] - at.x, p[p.length - 1] - at.y) >= 2) p.push(at.x, at.y);
+          lassoLoop.setAttribute('d', 'M' + p.join(' ') + 'Z');
+        }
+        return;
+      }
       if (act.item) {
         const at = point(e);
         if (act.resize) {
@@ -1023,7 +1199,16 @@
       }
       // On quick flicks the lift can be the only sample after pointerdown.
       // Cancellation/capture loss do not carry a usable final position.
-      if (e.type === 'pointerup' && (was.stroke || was.erase)) movePointer(e);
+      if (e.type === 'pointerup' && (was.stroke || was.erase || was.lasso)) movePointer(e);
+      if (was.lasso) {
+        if (e.type !== 'pointerup') cancelLassoGesture();
+        act = null;
+        if (e.type === 'pointerup') {
+          if (was.lasso === 'draw') selectLasso(was.poly);
+          else commitLasso(was.dx, was.dy);
+        }
+        return;
+      }
       act = null;
       if (was.endsHold) { holdErase = false; showErasing(); }
       if (was.item) {
@@ -1279,6 +1464,8 @@
     });
 
     panel.addEventListener('click', (e) => {
+      if (act?.lasso && !e.target.closest('[data-sp="close"]')) { e.preventDefault(); return; }
+      if (e.target.closest('[data-sp="lasso"]')) { if (!act && !exporting) setLasso(!lassoOn); return; }
       const th = e.target.closest('[data-sp-thick]');
       if (th) { pickThick(+th.dataset.spThick); return; }
       const sw = e.target.closest('[data-sp-colour]');
@@ -1291,6 +1478,7 @@
       const x = e.target.closest('.tg-sp-x');
       if (x && exporting) return;
       if (x) {
+        clearSelection();
         const id = x.closest('.tg-sp-item').dataset.id;
         remember();
         board.i = board.i.filter((it) => it.id !== id);
@@ -1368,6 +1556,18 @@
     panel.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); undo(); }
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'e' || e.key === 'E') && !e.target.closest('input, textarea, summary, details')) { e.preventDefault(); toggleEraser(); }
+      else if (e.key === 'Escape' && lassoOn && !menus.some((m) => m.open)) {
+        e.preventDefault();
+        setLasso(false);
+        lassoButton.focus();
+      }
+      else if (!act && !exporting && selectionBox && e.target === lassoButton && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
+        e.preventDefault();
+        const n = e.shiftKey ? 30 : 6;
+        const d = lassoDelta(e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0,
+          e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0);
+        commitLasso(d.x, d.y);
+      }
       else if (e.key === 'Escape' && menus.some((m) => m.open)) {
         const back = thickMenu.open && thickMenu.contains(e.target);
         closeMenus();
@@ -1682,6 +1882,7 @@
           act = null; touches.clear();
           if (!await drain() || n !== loading) return;
         }
+        setLasso(false);
         key = k;
         rev = null;
         history = [];
@@ -1720,6 +1921,7 @@
         act?.el?.classList.remove('tg-sp-moving');
         changed();
       }
+      setLasso(false);
       act = null;
       touches.clear();
       holdId = null;
@@ -1757,5 +1959,5 @@
     };
   }
 
-  return { attach, pathOf, flatten, nearStroke, isScribble, scribbledOut, cleanHtml, bounds, normalize, pageRows, W, NOTE_MAX };
+  return { attach, pathOf, flatten, nearStroke, lassoHits, isScribble, scribbledOut, cleanHtml, bounds, normalize, pageRows, W, NOTE_MAX };
 });
