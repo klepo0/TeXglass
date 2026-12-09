@@ -202,28 +202,31 @@
    * The strokes a scribble crosses out: those it goes over (its whole line,
    * not only its sampled points), with at least 40% of their length inside
    * the scribble's box, so a long line that a scribble only touches at one
-   * end stays, however finely the pen sampled it. A dot counts when its ink
-   * reaches into the box (a very thick dot can overlap the scribble from
-   * just outside it); then, as for lines, the scribble must touch its ink.
+   * end stays, however finely the pen sampled it. A dot counts when it is in
+   * the box. The box is padded by at least 4 units, more for thick ink: as
+   * far as the stroke's ink and the scribble's can meet. Then the scribble
+   * must actually touch the stroke's ink.
    */
   function scribbledOut(strokes, sc) {
     // the lines as drawn (pathOf's curves), not the raw pen samples
-    const p = flatten(sc.p), pad = 4, r = (sc.w || PEN_W) / 2;
-    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const p = flatten(sc.p), r = (sc.w || PEN_W) / 2;
+    const ext = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; // the scribble's line, unpadded
     for (let i = 0; i < p.length; i += 2) {
-      box.x0 = Math.min(box.x0, p[i] - pad); box.x1 = Math.max(box.x1, p[i] + pad);
-      box.y0 = Math.min(box.y0, p[i + 1] - pad); box.y1 = Math.max(box.y1, p[i + 1] + pad);
+      ext.x0 = Math.min(ext.x0, p[i]); ext.x1 = Math.max(ext.x1, p[i]);
+      ext.y0 = Math.min(ext.y0, p[i + 1]); ext.y1 = Math.max(ext.y1, p[i + 1]);
     }
     return strokes.filter((orig) => {
       if (orig === sc) return false;
       const s = { ...orig, p: flatten(orig.p) }, q = s.p;
+      // padded by at least 4, or as far as this stroke's ink and the scribble's can meet (thick pens)
+      const pad = Math.max(4, (s.w || PEN_W) / 2 + r);
+      const box = { x0: ext.x0 - pad, y0: ext.y0 - pad, x1: ext.x1 + pad, y1: ext.y1 + pad };
       let total = 0, inside = 0;
       for (let i = 0; i + 3 < q.length; i += 2) {
         total += Math.hypot(q[i + 2] - q[i], q[i + 3] - q[i + 1]);
         inside += lengthInBox(q[i], q[i + 1], q[i + 2], q[i + 3], box);
       }
-      const dr = (s.w || PEN_W) / 2 + r; // a dot: its ink and the scribble's may meet this far out
-      if (total > 0 ? inside < total * 0.4 : !(q[0] >= box.x0 - dr && q[0] <= box.x1 + dr && q[1] >= box.y0 - dr && q[1] <= box.y1 + dr)) return false;
+      if (total > 0 ? inside < total * 0.4 : !(q[0] >= box.x0 && q[0] <= box.x1 && q[1] >= box.y0 && q[1] <= box.y1)) return false;
       if (p.length === 2) return nearStroke(s, p[0], p[1], r);
       // every segment of the scribble, swept as a whole
       for (let i = 0; i + 3 < p.length; i += 2) if (nearStroke(s, p[i + 2], p[i + 3], r, p[i], p[i + 1])) return true;

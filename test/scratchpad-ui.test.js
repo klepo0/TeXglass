@@ -629,6 +629,11 @@ test('isScribble and scribbledOut: back and forth over writing, not handwriting'
   const edge = { c: 'ink', w: 8, p: [94, 100] }, apart = { c: 'ink', w: 8, p: [85, 100] };
   assert.deepEqual(S.scribbledOut([edge, apart], thickTurn), [edge], 'thick ink that visibly overlaps the scribble');
   assert.deepEqual(S.scribbledOut([{ c: 'ink', w: 2.4, p: [94, 100] }], turn), [], 'the same spot in fine ink does not touch a fine scribble');
+  const dash = { c: 'ink', w: 8, p: [93, 112, 95, 112] }; // a short thick dash at the scribble's last cap
+  assert.deepEqual(S.scribbledOut([dash], thickTurn), [dash], 'a short thick dash goes like a thick dot');
+  assert.deepEqual(S.scribbledOut([{ ...dash, w: 2.4 }], turn), [], 'the same dash in fine ink is not touched by a fine scribble');
+  const grazed = { c: 'ink', w: 8, p: [125, 115, 200, 115, 300, 115, 400, 115] }; // thick, its end under the scribble
+  assert.deepEqual(S.scribbledOut([grazed], thickTurn), [], 'a long thick line grazed at one end stays');
   // flatten follows pathOf's curve within a quarter unit
   const flat = S.flatten(turn.p);
   for (let i = 0; i < flat.length; i += 2) assert.ok(flat[i] <= 130.01, 'the drawn line turns at x = 130, not 140: ' + flat[i]);
