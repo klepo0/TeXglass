@@ -624,6 +624,16 @@ test('isScribble and scribbledOut: back and forth over writing, not handwriting'
   assert.equal(S.isScribble(turn.p), true);
   const tip = { c: 'ink', w: 2.4, p: [140, 106] }, under = { c: 'ink', w: 2.4, p: [115, 103.5] };
   assert.deepEqual(S.scribbledOut([tip, under], turn), [under], 'only ink under the drawn curve goes');
+  // a very thick dot just outside the box whose ink meets a very thick scribble goes; one whose ink it does not meet stays
+  const thickTurn = { ...turn, w: 8 };
+  const edge = { c: 'ink', w: 8, p: [94, 100] }, apart = { c: 'ink', w: 8, p: [85, 100] };
+  assert.deepEqual(S.scribbledOut([edge, apart], thickTurn), [edge], 'thick ink that visibly overlaps the scribble');
+  assert.deepEqual(S.scribbledOut([{ c: 'ink', w: 2.4, p: [94, 100] }], turn), [], 'the same spot in fine ink does not touch a fine scribble');
+  const dash = { c: 'ink', w: 8, p: [93, 112, 95, 112] }; // a short thick dash at the scribble's last cap
+  assert.deepEqual(S.scribbledOut([dash], thickTurn), [dash], 'a short thick dash goes like a thick dot');
+  assert.deepEqual(S.scribbledOut([{ ...dash, w: 2.4 }], turn), [], 'the same dash in fine ink is not touched by a fine scribble');
+  const grazed = { c: 'ink', w: 8, p: [125, 115, 200, 115, 300, 115, 400, 115] }; // thick, its end under the scribble
+  assert.deepEqual(S.scribbledOut([grazed], thickTurn), [], 'a long thick line grazed at one end stays');
   // flatten follows pathOf's curve within a quarter unit
   const flat = S.flatten(turn.p);
   for (let i = 0; i < flat.length; i += 2) assert.ok(flat[i] <= 130.01, 'the drawn line turns at x = 130, not 140: ' + flat[i]);
@@ -737,3 +747,95 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     }
   });
 }
+
+test('pen thickness: four presets, new strokes take it, old strokes keep theirs, kept on this device, picking one leaves the eraser', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ipad = devices['iPad Pro 11 landscape'] || { viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true };
+    const context = await browser.newContext(ipad);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await openDoc(page);
+    await page.tap('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    const board = panel.locator('.tg-sp-board');
+    const box = await board.boundingBox();
+    const cdp = await context.newCDPSession(page);
+    const pen = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen' });
+    const line = async (y) => {
+      const x0 = box.x + 60, y0 = box.y + y;
+      await pen('mousePressed', x0, y0);
+      for (let k = 1; k <= 6; k++) await pen('mouseMoved', x0 + k * 10, y0);
+      await pen('mouseReleased', x0 + 60, y0);
+    };
+    const widths = () => board.locator('.tg-sp-ink path').evaluateAll((ps) => ps.map((p) => +p.getAttribute('stroke-width')));
+
+    const thick = panel.locator('.tg-sp-thick summary');
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Medium');
+    await line(100);
+    await thick.tap();
+    const choices = panel.getByRole('radiogroup', { name: 'Pen thickness' }).getByRole('radio');
+    assert.deepEqual(await choices.allInnerTexts(), ['Fine', 'Medium', 'Thick', 'Very thick']);
+    assert.equal(await panel.getByRole('radio', { name: 'Medium' }).getAttribute('aria-checked'), 'true');
+    // on the eraser, picking a thickness goes back to the pen
+    await page.keyboard.press('Escape');
+    await panel.getByRole('radio', { name: 'Eraser' }).tap();
+    await thick.tap();
+    await panel.getByRole('radio', { name: 'Very thick' }).tap();
+    assert.equal(await panel.locator('.tg-sp-thick').evaluate((d) => d.open), false, 'the menu closes');
+    assert.equal(await panel.getByRole('radio', { name: 'Black pen' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Very thick');
+    await line(160);
+    assert.deepEqual(await widths(), [2.4, 8], 'the new stroke is thick, the old one is not');
+
+    // kept on this device: a reload opens with the same thickness, and the strokes keep theirs
+    await page.waitForTimeout(800);
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:scratch-thick')), '8');
+    await openDoc(page);
+    if (!(await panel.isVisible())) await page.tap('#scratch');
+    await panel.waitFor();
+    await board.locator('.tg-sp-ink path').nth(1).waitFor({ state: 'attached' });
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Very thick');
+    assert.deepEqual(await widths(), [2.4, 8]);
+    await thick.tap();
+    await panel.getByRole('radio', { name: 'Fine' }).tap();
+    await line(220);
+    assert.deepEqual(await widths(), [2.4, 8, 1.2]);
+    // keyboard: opening puts focus on the checked thickness, arrows move and pick, Enter or Escape go back to the button
+    await thick.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement.textContent === 'Fine'); // the toggle event comes a moment later
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Medium');
+    assert.equal(await panel.getByRole('radio', { name: 'Medium' }).getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Very thick', 'arrows wrap round');
+    await page.keyboard.press('Enter');
+    assert.equal(await panel.locator('.tg-sp-thick').evaluate((d) => d.open), false);
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.tg-sp-thick summary')), true, 'focus back on the button after picking');
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Very thick');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement.textContent === 'Very thick');
+    await page.keyboard.press('Tab');
+    assert.notEqual(await page.evaluate(() => document.activeElement.textContent), 'Fine', 'one Tab stop in the group');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Very thick');
+    await page.keyboard.press('ArrowDown'); // wraps to Fine
+    await page.keyboard.press('Escape');
+    assert.equal(await panel.locator('.tg-sp-thick').evaluate((d) => d.open), false);
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.tg-sp-thick summary')), true, 'focus back on the button after Escape');
+    assert.equal(await thick.getAttribute('aria-label'), 'Pen thickness: Fine');
+    // Medium is the default: choosing it again forgets the setting
+    await thick.tap();
+    await panel.getByRole('radio', { name: 'Medium' }).tap();
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:scratch-thick')), null);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

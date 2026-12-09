@@ -1,7 +1,7 @@
 /*
  * The scratch pad: a blank board beside the paper, docked left or right, for
  * working out the details of a theorem. Write on it with a stylus (Apple
- * Pencil, a Surface pen), a finger or the mouse, in one of four colours, and
+ * Pencil, a Surface pen), a finger or the mouse, in one of four colours and four thicknesses, and
  * rub out with the eraser. Pictures paste or drop onto it, and pinned results,
  * equations and paragraphs of the paper come onto it as cards with their maths
  * drawn, to write over and around.
@@ -58,10 +58,12 @@
   const START_H = 1400, GROW = 800;
   const COLOURS = [['ink', 'Black'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green']];
   const PEN_W = 2.4, ERASE_R = 12, MAX_UNDO = 30;
+  // pen thicknesses, in board units (the board is W wide); Medium is PEN_W, the width before there was a choice
+  const WIDTHS = [[1.2, 'Fine'], [PEN_W, 'Medium'], [4.5, 'Thick'], [8, 'Very thick']];
   const DB = 'texglass-scratch', STORE = 'boards';
   const NOTE_MAX = 200000; // characters of a board kept as a note (notes live in localStorage)
   const NOTE_LINK = 'texglass:scratch-note:'; // + board key: the note it was last saved as
-  const KEYS = { side: 'texglass:scratch-side', width: 'texglass:scratch-width', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger', colour: 'texglass:scratch-colour', scribble: 'texglass:scratch-scribble' };
+  const KEYS = { side: 'texglass:scratch-side', width: 'texglass:scratch-width', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger', colour: 'texglass:scratch-colour', thick: 'texglass:scratch-thick', scribble: 'texglass:scratch-scribble' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const r1 = (v) => Math.round(v * 10) / 10;
@@ -201,26 +203,30 @@
    * not only its sampled points), with at least 40% of their length inside
    * the scribble's box, so a long line that a scribble only touches at one
    * end stays, however finely the pen sampled it. A dot counts when it is in
-   * the box.
+   * the box. The box is padded by at least 4 units, more for thick ink: as
+   * far as the stroke's ink and the scribble's can meet. Then the scribble
+   * must actually touch the stroke's ink.
    */
   function scribbledOut(strokes, sc) {
     // the lines as drawn (pathOf's curves), not the raw pen samples
-    const p = flatten(sc.p), pad = 4, r = (sc.w || PEN_W) / 2;
-    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const p = flatten(sc.p), r = (sc.w || PEN_W) / 2;
+    const ext = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; // the scribble's line, unpadded
     for (let i = 0; i < p.length; i += 2) {
-      box.x0 = Math.min(box.x0, p[i] - pad); box.x1 = Math.max(box.x1, p[i] + pad);
-      box.y0 = Math.min(box.y0, p[i + 1] - pad); box.y1 = Math.max(box.y1, p[i + 1] + pad);
+      ext.x0 = Math.min(ext.x0, p[i]); ext.x1 = Math.max(ext.x1, p[i]);
+      ext.y0 = Math.min(ext.y0, p[i + 1]); ext.y1 = Math.max(ext.y1, p[i + 1]);
     }
-    const inBox = (x, y) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
     return strokes.filter((orig) => {
       if (orig === sc) return false;
       const s = { ...orig, p: flatten(orig.p) }, q = s.p;
+      // padded by at least 4, or as far as this stroke's ink and the scribble's can meet (thick pens)
+      const pad = Math.max(4, (s.w || PEN_W) / 2 + r);
+      const box = { x0: ext.x0 - pad, y0: ext.y0 - pad, x1: ext.x1 + pad, y1: ext.y1 + pad };
       let total = 0, inside = 0;
       for (let i = 0; i + 3 < q.length; i += 2) {
         total += Math.hypot(q[i + 2] - q[i], q[i + 3] - q[i + 1]);
         inside += lengthInBox(q[i], q[i + 1], q[i + 2], q[i + 3], box);
       }
-      if (total > 0 ? inside < total * 0.4 : !inBox(q[0], q[1])) return false;
+      if (total > 0 ? inside < total * 0.4 : !(q[0] >= box.x0 && q[0] <= box.x1 && q[1] >= box.y0 && q[1] <= box.y1)) return false;
       if (p.length === 2) return nearStroke(s, p[0], p[1], r);
       // every segment of the scribble, swept as a whole
       for (let i = 0; i + 3 < p.length; i += 2) if (nearStroke(s, p[i + 2], p[i + 3], r, p[i], p[i + 1])) return true;
@@ -469,6 +475,10 @@
           '<button type="button" class="tg-sp-eraser" data-sp-colour="eraser" role="radio" aria-checked="false" aria-label="Eraser" title="Eraser: rub over a stroke to remove it. Tap again for the pen you had; hold it with a finger to rub out with the pen until you let go (E)">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 19.5h11M4.6 14.9l8.8-8.8a2 2 0 0 1 2.8 0l2.7 2.7a2 2 0 0 1 0 2.8l-7.7 7.7a2 2 0 0 1-1.4.6H9.4a2 2 0 0 1-1.4-.6l-3.4-3.4a.7.7 0 0 1 0-1Z M9 10.5l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></button>' +
         '</div>' +
+        '<details class="tg-sp-thick"><summary class="tg-sp-icon" aria-label="Pen thickness" title="Pen thickness"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16c3-7 6-7 8-3s5 4 8-3" fill="none" stroke="currentColor" stroke-linecap="round"/></svg></summary>' +
+          '<div class="tg-sp-menu" role="radiogroup" aria-label="Pen thickness">' +
+          WIDTHS.map(([w, name]) => '<button type="button" role="radio" aria-checked="false" data-sp-thick="' + w + '"><svg viewBox="0 0 48 16" aria-hidden="true"><path d="M4 8h40" stroke="currentColor" stroke-linecap="round" stroke-width="' + w + '"/></svg>' + name + '</button>').join('') +
+          '</div></details>' +
         '<button type="button" class="tg-sp-icon" data-sp="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>' +
         '<details class="tg-sp-add"><summary title="Add a pinned item, a picture or text from the clipboard">+ Add</summary><div class="tg-sp-menu" role="menu"></div></details>' +
         '<button type="button" class="tg-sp-icon" data-sp="export" aria-label="Save image" title="Save image: the board as a picture (PNG), to share from a phone or tablet or download on a computer">' +
@@ -508,6 +518,7 @@
     const fileInput = panel.querySelector('.tg-sp-file');
     const addMenu = panel.querySelector('.tg-sp-add');
     const moreMenu = panel.querySelector('.tg-sp-more');
+    const thickMenu = panel.querySelector('.tg-sp-thick');
     const pageNo = panel.querySelector('.tg-sp-pageno');
     const delPageBtn = panel.querySelector('[data-sp="del-page"]');
 
@@ -529,6 +540,8 @@
     let curIndex = 0;
     let colour = COLOURS.some(([c]) => c === ls.get(KEYS.colour)) || ls.get(KEYS.colour) === 'eraser' ? ls.get(KEYS.colour) : 'ink';
     let lastPen = colour === 'eraser' ? 'ink' : colour; // the pen the eraser button switches back to
+    // the pen's thickness, kept on this device; anything not offered falls back to Medium
+    let penW = WIDTHS.some(([w]) => String(w) === ls.get(KEYS.thick)) ? +ls.get(KEYS.thick) : PEN_W;
     let holdErase = false; // a finger holds the eraser button down: the pen rubs out
     let penSeen = ls.get(KEYS.pen) === '1';
     let fingerWrites = ls.get(KEYS.finger) === '1';
@@ -555,8 +568,24 @@
       if (c !== 'eraser') lastPen = c;
       ls.set(KEYS.colour, c);
       for (const b of panel.querySelectorAll('[data-sp-colour]')) b.setAttribute('aria-checked', String(b.dataset.spColour === c));
+      thickMenu.querySelector('summary svg').setAttribute('class', 'tg-sp-c-' + lastPen); // the thickness button shows the pen's colour
       showErasing();
     }
+    function setThick(w) {
+      penW = w;
+      ls.set(KEYS.thick, w === PEN_W ? null : String(w));
+      for (const b of thickMenu.querySelectorAll('[data-sp-thick]')) {
+        b.setAttribute('aria-checked', String(+b.dataset.spThick === w));
+        b.tabIndex = +b.dataset.spThick === w ? 0 : -1; // one stop in the radio group; arrows move within it
+      }
+      const name = WIDTHS.find(([x]) => x === w)[1];
+      const sum = thickMenu.querySelector('summary');
+      sum.setAttribute('aria-label', 'Pen thickness: ' + name);
+      sum.title = 'Pen thickness: ' + name;
+      // the icon is drawn as thick as the pen (at 24 units, a little thicker than on the board so Fine still shows)
+      sum.querySelector('path').setAttribute('stroke-width', String(r1(1 + w * 0.6)));
+    }
+    setThick(penW);
     function showErasing() {
       boardEl.classList.toggle('tg-sp-erasing', colour === 'eraser' || holdErase);
       panel.querySelector('.tg-sp-eraser').classList.toggle('tg-sp-held', holdErase);
@@ -934,7 +963,7 @@
         eraseAt(at);
         return;
       }
-      const s = { id: newId(), pg: page().id, c: colour, w: PEN_W, p: [at.x, at.y] };
+      const s = { id: newId(), pg: page().id, c: colour, w: penW, p: [at.x, at.y] };
       board.s.push(s);
       const el = strokeEl(s);
       ink.append(el);
@@ -1210,10 +1239,48 @@
           : '<p class="tg-sp-about">Nothing pinned yet. Pin a result or equation, or tap a block of the paper and choose <strong>To scratch pad</strong>.</p>');
       menu._pins = pins;
     }
-    addMenu.addEventListener('toggle', () => { if (addMenu.open) { moreMenu.open = false; fillAddMenu(); } });
-    moreMenu.addEventListener('toggle', () => { if (moreMenu.open) addMenu.open = false; });
+    const menus = [addMenu, moreMenu, thickMenu];
+    const closeMenus = (but) => { for (const m of menus) if (m !== but) m.open = false; };
+    addMenu.addEventListener('toggle', () => { if (addMenu.open) { closeMenus(addMenu); fillAddMenu(); } });
+    moreMenu.addEventListener('toggle', () => { if (moreMenu.open) closeMenus(moreMenu); });
+    const thickSummary = thickMenu.querySelector('summary');
+    const thickOptions = () => Array.from(thickMenu.querySelectorAll('[data-sp-thick]'));
+    let thickByKey = false; // opened with Enter or Space: the checked thickness gets the focus
+    thickSummary.addEventListener('click', (e) => { thickByKey = e.detail === 0; });
+    thickMenu.addEventListener('toggle', () => {
+      if (!thickMenu.open) return;
+      closeMenus(thickMenu);
+      if (thickByKey) (thickOptions().find((b) => b.getAttribute('aria-checked') === 'true') || thickOptions()[0]).focus();
+    });
+    /** Pick a thickness and close the picker; focus goes back to its button. */
+    function pickThick(w) {
+      setThick(w);
+      thickMenu.open = false;
+      thickSummary.focus();
+      if (colour === 'eraser') setColour(lastPen); // picking a pen width means writing next
+    }
+    thickMenu.querySelector('.tg-sp-menu').addEventListener('keydown', (e) => {
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      const list = thickOptions(), at = list.indexOf(e.target);
+      if (at < 0) return;
+      if (step) {
+        e.preventDefault();
+        const next = list[(at + step + list.length) % list.length];
+        setThick(+next.dataset.spThick);
+        if (colour === 'eraser') setColour(lastPen);
+        next.focus();
+      } else if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        const next = list[e.key === 'Home' ? 0 : list.length - 1];
+        setThick(+next.dataset.spThick);
+        if (colour === 'eraser') setColour(lastPen);
+        next.focus();
+      }
+    });
 
     panel.addEventListener('click', (e) => {
+      const th = e.target.closest('[data-sp-thick]');
+      if (th) { pickThick(+th.dataset.spThick); return; }
       const sw = e.target.closest('[data-sp-colour]');
       if (sw) {
         if (sw.dataset.spColour !== 'eraser') setColour(sw.dataset.spColour);
@@ -1301,11 +1368,14 @@
     panel.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); undo(); }
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'e' || e.key === 'E') && !e.target.closest('input, textarea, summary, details')) { e.preventDefault(); toggleEraser(); }
-      else if (e.key === 'Escape' && (addMenu.open || moreMenu.open)) { addMenu.open = moreMenu.open = false; }
+      else if (e.key === 'Escape' && menus.some((m) => m.open)) {
+        const back = thickMenu.open && thickMenu.contains(e.target);
+        closeMenus();
+        if (back) thickSummary.focus();
+      }
     });
     doc.addEventListener('pointerdown', (e) => {
-      if (addMenu.open && !addMenu.contains(e.target)) addMenu.open = false;
-      if (moreMenu.open && !moreMenu.contains(e.target)) moreMenu.open = false;
+      for (const m of menus) if (m.open && !m.contains(e.target)) m.open = false;
     });
 
     // --- blocks of the paper -----------------------------------------------------
@@ -1661,7 +1731,7 @@
       grip.hidden = true;
       grab.hidden = true;
       grabbed = null;
-      addMenu.open = moreMenu.open = false;
+      closeMenus();
       doc.body.classList.remove('tg-sp-open');
       o.root.removeEventListener('pointermove', onRootMove);
       o.root.removeEventListener('pointerup', onRootTap);
