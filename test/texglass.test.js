@@ -1987,13 +1987,18 @@ $\yng(3,1,2)$ $Z^{\smallyoung{2,1}}$ $\yng(2,1)$
 
 test('AMS-TeX \\Cal and mathtools left scripts render as math', () => {
   const { html } = realMath(String.raw`\begin{document}
-  $\Cal A B + \Cal{D}_n$ $g\prescript{a}{b}{\leftarrow}h$
+  $\Cal A B + \Cal{D}_n$ $g\prescript{1}{100}{\leftarrow}h$
   \end{document}`);
   assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
   // \Cal reads one argument: only A and D are calligraphic
   assert.match(html, /<mi mathvariant="script">A<\/mi><mi>B<\/mi>/);
   assert.match(html, /<mi mathvariant="script">D<\/mi><mi>n<\/mi>/);
-  assert.match(html, /<msubsup>[\s\S]*?<mi>b<\/mi><mi>a<\/mi><\/msubsup>[\s\S]*?←/);
+  // scripts of unequal width are right-aligned against the base, as in
+  // mathtools: each is lapped back from the end of the wider one
+  const lapped = '<mpadded lspace="-1width" width="0px"><msubsup>';
+  assert.ok(html.includes(lapped + '<mpadded width="0px"><mphantom><mo>←</mo></mphantom></mpadded><mpadded width="0px"><mphantom><mn>100</mn></mphantom></mpadded><mn>1</mn></msubsup>'));
+  assert.ok(html.includes(lapped + '<mpadded width="0px"><mphantom><mo>←</mo></mphantom></mpadded><mn>100</mn><mpadded width="0px"><mphantom><mn>1</mn></mphantom></mpadded></msubsup>'));
+  assert.match(html, /<\/msubsup><\/mpadded><\/mo><mo>←<\/mo>/);
 });
 
 test('mathtools compact matrices preserve fences, entries and local definitions', () => {
@@ -2010,6 +2015,17 @@ test('mathtools compact matrices preserve fences, entries and local definitions'
   assert.match(html, /<mo fence="true">\{<\/mo>/);
   assert.doesNotMatch(html, /<mo fence="true">\[/);
   for (const v of 'abcdxyuv') assert.match(html, new RegExp('<mi>' + v + '</mi>'));
+});
+
+test('compact matrices: \\verb stays literal and a closing \\end after a row break is read', () => {
+  const { html } = realMath(String.raw`\begin{document}
+  $\verb|\begin{psmallmatrix}|$
+  $\begin{psmallmatrix}a&b\\c&d\\\end{psmallmatrix}$
+  \end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
+  assert.match(html, /<mtext mathvariant="monospace">\\begin\{psmallmatrix\}<\/mtext>/);
+  assert.equal((html.match(/<mo fence="true">\(<\/mo>/g) || []).length, 1);
+  assert.equal((html.match(/<mo fence="true">\)<\/mo>/g) || []).length, 1);
 });
 
 test('literal letter iterators define the author’s chosen letters and fonts', () => {

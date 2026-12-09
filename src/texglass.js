@@ -585,8 +585,12 @@
     '\\EuScript': '\\mathcal{#1}',
     // AMS-TeX's \Cal takes one argument, like \bold and \Bbb.
     '\\Cal': '{\\mathcal{#1}}',
-    // mathtools: attach the left scripts at the height of the base.
-    '\\prescript': '\\mathop{}\\mathopen{\\vphantom{#3}}^{#1}_{#2}#3',
+    // mathtools: left scripts at the height of the base, both right-aligned
+    // against it. A phantom pair takes the wider script's width; each script
+    // is then lapped back over it, with the other kept as a phantom so the
+    // two sit at the heights they would have together.
+    '\\prescript': '\\mathop{}\\mathopen{{\\vphantom{#3}}^{\\hphantom{#1}}_{\\hphantom{#2}}'
+      + '\\mathllap{{\\vphantom{#3}}^{#1}_{\\vphantom{#2}}}\\mathllap{{\\vphantom{#3}}^{\\vphantom{#1}}_{#2}}}#3',
     '\\sc': '', // KaTeX has no small capitals
     '\\em': '\\it', // the old emphasis switch, as italics
     // plain TeX's pieces for long arrows (\relbar\joinrel\rightarrow)
@@ -1951,12 +1955,31 @@
   // content and automatic fences. Leave the starred alignment variants to
   // the normal parser rather than discarding their explicit layout.
   const SMALL_MATRIX_FENCES = { p: ['(', ')'], b: ['[', ']'], B: ['\\{', '\\}'], v: ['\\lvert', '\\rvert'], V: ['\\lVert', '\\rVert'] };
+  // Read command by command, so \verb|…| stays literal and a row break \\
+  // is one unit (in \\\end the \end is a command, not an escaped one).
+  function fencedSmallMatrices(tex) {
+    if (!/smallmatrix/.test(tex)) return tex;
+    let out = '';
+    for (let k = 0; k < tex.length; k++) {
+      if (tex[k] !== '\\') { out += tex[k]; continue; }
+      const v = verbEnd(tex, k);
+      if (v > 0) { out += tex.slice(k, v); k = v - 1; continue; }
+      const m = /^\\(begin|end)\s*\{([pbBvV])smallmatrix\}/.exec(tex.slice(k, k + 40));
+      if (m) {
+        const pair = SMALL_MATRIX_FENCES[m[2]];
+        out += m[1] === 'begin' ? '\\left' + pair[0] + ' \\begin{smallmatrix}' : '\\end{smallmatrix}\\right' + pair[1] + ' ';
+        k += m[0].length - 1;
+        continue;
+      }
+      const cmd = /^\\(?:[A-Za-z@]+|[^])?/.exec(tex.slice(k, k + 64));
+      out += cmd[0];
+      k += cmd[0].length - 1;
+    }
+    return out;
+  }
+
   function plainTexMath(tex, display) {
-    tex = tex.replace(/(?<!\\)\\(begin|end)\s*\{([pbBvV])smallmatrix\}/g, (_, action, shape) => {
-      const pair = SMALL_MATRIX_FENCES[shape];
-      return action === 'begin' ? '\\left' + pair[0] + ' \\begin{smallmatrix}'
-        : '\\end{smallmatrix}\\right' + pair[1] + ' ';
-    });
+    tex = fencedSmallMatrices(tex);
     // Plain TeX's \aligned … \endaligned spelling for an AMS sub-display.
     tex = tex.replace(/(?<!\\)\\aligned(?![A-Za-z@])([\s\S]*?)(?<!\\)\\endaligned(?![A-Za-z@])/g, '\\begin{aligned}$1\\end{aligned}');
     if (/\\vcenter\s*\{\s*\\offinterlineskip\s*\\halign/.test(tex)) tex = vcenterHalign(tex);
