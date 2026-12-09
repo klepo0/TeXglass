@@ -46,7 +46,7 @@
  *   pad.open(); pad.close(); pad.toggle(); pad.isOpen(); pad.addBlock(el);
  *
  * Pure parts for tests: pathOf(points), nearStroke(stroke, x, y, r), cleanHtml(html), bounds(board),
- * normalize(board), pageRows(board, pageId), isScribble(points), scribbledOut(strokes, scribble).
+ * normalize(board), pageRows(board, pageId), isScribble(points), scribbledOut(strokes, scribble), flatten(points).
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -77,6 +77,31 @@
       d += 'Q' + p[i] + ' ' + p[i + 1] + ' ' + mx + ' ' + my;
     }
     return d + 'L' + p[p.length - 2] + ' ' + p[p.length - 1];
+  }
+
+  /**
+   * The line pathOf draws through the points, as a polyline: each quadratic
+   * piece cut into straight bits that stray at most FLAT_ERR from the curve
+   * (a quadratic cut into n equal steps strays at most |P0 − 2P1 + P2| / 8n²).
+   * Hit tests on it match the ink on screen, not the raw pen samples, which
+   * at a quick turn can lie well outside the drawn curve.
+   */
+  const FLAT_ERR = 0.25;
+  function flatten(p) {
+    if (!p || p.length < 6) return p ? p.slice() : [];
+    const out = [p[0], p[1]];
+    let x0 = p[0], y0 = p[1];
+    for (let i = 2; i < p.length - 2; i += 2) {
+      const cx = p[i], cy = p[i + 1], ex = r1((p[i] + p[i + 2]) / 2), ey = r1((p[i + 1] + p[i + 3]) / 2);
+      const n = Math.max(1, Math.ceil(Math.sqrt(Math.hypot(x0 - 2 * cx + ex, y0 - 2 * cy + ey) / (8 * FLAT_ERR))));
+      for (let k = 1; k <= n; k++) {
+        const t = k / n, u = 1 - t;
+        out.push(u * u * x0 + 2 * u * t * cx + t * t * ex, u * u * y0 + 2 * u * t * cy + t * t * ey);
+      }
+      x0 = ex; y0 = ey;
+    }
+    out.push(p[p.length - 2], p[p.length - 1]);
+    return out;
   }
 
   function distanceSq(x, y, ax, ay, bx, by) {
@@ -179,16 +204,17 @@
    * the box.
    */
   function scribbledOut(strokes, sc) {
-    const p = sc.p, pad = 4, r = (sc.w || PEN_W) / 2;
+    // the lines as drawn (pathOf's curves), not the raw pen samples
+    const p = flatten(sc.p), pad = 4, r = (sc.w || PEN_W) / 2;
     const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     for (let i = 0; i < p.length; i += 2) {
       box.x0 = Math.min(box.x0, p[i] - pad); box.x1 = Math.max(box.x1, p[i] + pad);
       box.y0 = Math.min(box.y0, p[i + 1] - pad); box.y1 = Math.max(box.y1, p[i + 1] + pad);
     }
     const inBox = (x, y) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
-    return strokes.filter((s) => {
-      if (s === sc) return false;
-      const q = s.p;
+    return strokes.filter((orig) => {
+      if (orig === sc) return false;
+      const s = { ...orig, p: flatten(orig.p) }, q = s.p;
       let total = 0, inside = 0;
       for (let i = 0; i + 3 < q.length; i += 2) {
         total += Math.hypot(q[i + 2] - q[i], q[i + 3] - q[i + 1]);
@@ -1661,5 +1687,5 @@
     };
   }
 
-  return { attach, pathOf, nearStroke, isScribble, scribbledOut, cleanHtml, bounds, normalize, pageRows, W, NOTE_MAX };
+  return { attach, pathOf, flatten, nearStroke, isScribble, scribbledOut, cleanHtml, bounds, normalize, pageRows, W, NOTE_MAX };
 });

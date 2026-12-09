@@ -614,9 +614,20 @@ test('isScribble and scribbledOut: back and forth over writing, not handwriting'
     const s = { c: 'ink', w: 2.4, p: q };
     assert.deepEqual(S.scribbledOut([s], fast), [s], 'a stroke crossed between the scribble\'s samples (away from its ends and middle), ' + (n + 1) + ' points');
   }
-  const dot = { c: 'ink', w: 2.4, p: [30, 9] };
+  const dot = { c: 'ink', w: 2.4, p: [30, 6] }; // where the drawn curve passes x = 30
   assert.deepEqual(S.scribbledOut([dot], fast), [dot], 'a dot under the scribble');
   assert.deepEqual(S.scribbledOut([{ c: 'ink', w: 2.4, p: [300, 9] }], fast), [], 'a dot outside it');
+
+  // hit tests follow the drawn (smoothed) line, not the raw samples: at a quick
+  // turn a sample is a control point outside the curve on screen
+  const turn = { c: 'ink', w: 2.4, p: [100, 100, 140, 102, 100, 104, 140, 106, 100, 108, 140, 110, 100, 112] };
+  assert.equal(S.isScribble(turn.p), true);
+  const tip = { c: 'ink', w: 2.4, p: [140, 106] }, under = { c: 'ink', w: 2.4, p: [115, 103.5] };
+  assert.deepEqual(S.scribbledOut([tip, under], turn), [under], 'only ink under the drawn curve goes');
+  // flatten follows pathOf's curve within a quarter unit
+  const flat = S.flatten(turn.p);
+  for (let i = 0; i < flat.length; i += 2) assert.ok(flat[i] <= 130.01, 'the drawn line turns at x = 130, not 140: ' + flat[i]);
+  assert.deepEqual(S.flatten([1, 2, 3, 4]), [1, 2, 3, 4]);
 });
 
 test('scribble to erase: crosses writing out, Undo brings it back, ⋯ turns it off', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
