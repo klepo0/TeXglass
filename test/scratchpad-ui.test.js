@@ -923,3 +923,42 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     } finally { await browser.close(); }
   });
 }
+
+for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  test('Delete page (' + engine + '): holding Enter never confirms a deletion', { skip: !browserType && 'Playwright unavailable' }, async (t) => {
+    let browser;
+    try { browser = await browserType.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await serve(page);
+      await openDoc(page);
+      await page.click('#scratch');
+      const panel = page.getByRole('region', { name: 'Scratch pad' });
+      const pageNo = panel.locator('.tg-sp-pageno');
+      const del = panel.locator('[data-sp="del-page"]');
+      const ink = panel.locator('.tg-sp-ink path');
+      for (let i = 1; i <= 3; i++) {
+        if (i > 1) await panel.getByRole('button', { name: '+ Page' }).click();
+        const box = await panel.locator('.tg-sp-board').boundingBox();
+        await page.mouse.click(box.x + 30 * i, box.y + 120);
+        assert.equal(await ink.count(), 1, 'each page contains a stroke');
+      }
+      await del.focus();
+      await page.keyboard.down('Enter');
+      assert.equal(await del.textContent(), 'Delete page 3?');
+      for (let i = 0; i < 3; i++) await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      assert.equal(await pageNo.textContent(), 'Page 3 of 3', 'repeated activation cannot delete any page');
+      assert.equal(await ink.count(), 1);
+      await del.press('Enter');
+      assert.equal(await pageNo.textContent(), 'Page 2 of 2', 'a fresh activation deletes one page');
+      await panel.locator('[data-sp="undo-status"]').click();
+      assert.equal(await pageNo.textContent(), 'Page 3 of 3');
+      assert.equal(await ink.count(), 1);
+      await del.click();
+      assert.equal(await del.textContent(), 'Delete page 3?', 'pointer activation still arms');
+      await page.waitForFunction(() => document.querySelector('[data-sp="del-page"]').textContent === 'Delete page');
+      assert.equal(await pageNo.textContent(), 'Page 3 of 3', 'timeout does not delete');
+    } finally { await browser.close(); }
+  });
+}
