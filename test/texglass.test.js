@@ -1985,13 +1985,14 @@ $\yng(3,1,2)$ $Z^{\smallyoung{2,1}}$ $\yng(2,1)$
   assert.ok(diagrams[1].bbox[2] < diagrams[2].bbox[2]);
 });
 
-test('legacy AMS calligraphic switches and mathtools left scripts render as math', () => {
+test('AMS-TeX \\Cal and mathtools left scripts render as math', () => {
   const { html } = realMath(String.raw`\begin{document}
-  $ {\Cal AB} + C$ $g\prescript{a}{b}{\leftarrow}h$
+  $\Cal A B + \Cal{D}_n$ $g\prescript{a}{b}{\leftarrow}h$
   \end{document}`);
   assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
-  assert.match(html, /<mi mathvariant="script">A<\/mi><mi mathvariant="script">B<\/mi>/);
-  assert.match(html, /<mi>C<\/mi>/);
+  // \Cal reads one argument: only A and D are calligraphic
+  assert.match(html, /<mi mathvariant="script">A<\/mi><mi>B<\/mi>/);
+  assert.match(html, /<mi mathvariant="script">D<\/mi><mi>n<\/mi>/);
   assert.match(html, /<msubsup>[\s\S]*?<mi>b<\/mi><mi>a<\/mi><\/msubsup>[\s\S]*?←/);
 });
 

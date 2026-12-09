@@ -583,8 +583,8 @@
     '\\poly': '\\operatorname{poly}',
     '\\mathlarger': '{\\displaystyle #1}',
     '\\EuScript': '\\mathcal{#1}',
-    // AMS-TeX's declaration form, used in legacy plain TeX papers.
-    '\\Cal': '\\cal',
+    // AMS-TeX's \Cal takes one argument, like \bold and \Bbb.
+    '\\Cal': '{\\mathcal{#1}}',
     // mathtools: attach the left scripts at the height of the base.
     '\\prescript': '\\mathop{}\\mathopen{\\vphantom{#3}}^{#1}_{#2}#3',
     '\\sc': '', // KaTeX has no small capitals
