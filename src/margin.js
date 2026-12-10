@@ -2199,7 +2199,7 @@
       path.setAttribute('stroke-linejoin', 'round');
       svg.appendChild(path);
       layer.appendChild(svg);
-      inkLive = { svg, path, strokes: [], timer: 0 };
+      inkLive = { svg, path, strokes: [], timer: 0, line: null };
     }
     function boxOf(strokes) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -2210,6 +2210,14 @@
         }
       }
       return { x0, y0, x1, y1 };
+    }
+    /** The text offset on the line level with y (layer coordinates), while that line is on screen. */
+    function inkLine(y) {
+      const lr = layer.getBoundingClientRect();
+      const p = pane.getBoundingClientRect();
+      const at = lr.top + y + 6;
+      if (at < p.top || at > p.bottom) return null;
+      return wordStart(offsetAtPoint(lr.left - 40, at, true));
     }
     /** The strokes written so far become a note on the line beside the first of them. */
     function commitInk() {
@@ -2225,9 +2233,9 @@
       const oy = b.y0 - pad;
       const strokes = live.strokes.map((st) => st.map((v, k) => (k % 2 ? v - oy : v - ox)));
       const ink = { w: Math.ceil(b.x1 - ox + pad), h: Math.ceil(b.y1 - oy + pad), d: inkPath(strokes) };
-      // the line level with the top of the writing
-      const lr = layer.getBoundingClientRect();
-      const i = wordStart(offsetAtPoint(lr.left - 40, lr.top + b.y0 + 6, true));
+      // the line level with the top of the writing, or, when the page has
+      // scrolled it out of sight since, the line found when the pen last lifted
+      const i = inkLine(b.y0) ?? live.line;
       if (i == null) return layout();
       add(i, i, { note: '', ink });
       changed();
@@ -2237,10 +2245,10 @@
       if (pen) return; // a second contact cannot replace the active stroke
       penBlocks = false;
       if (e.pointerType !== 'pen' || e.button !== 0 || !study) return;
-      if (!penSeen) {
-        penSeen = true; // the margin opens, to write in
-        layout();
-      }
+      // The margin opens, to write in, once this pen contact is over: opened
+      // now, it would move the text under the pen, and a tap on a reference
+      // would land somewhere else.
+      if (!penSeen && !revealing) openAfterTap(e.pointerId);
       if (e.target.closest && e.target.closest('button, textarea, input, a, .tg-mcard-user, .tg-margin-nav, .tg-mnav-menu')) return;
       if (!inMargin(e.clientX, e.clientY)) return;
       e.preventDefault();
@@ -2259,6 +2267,32 @@
       try { pane.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
       drawLive();
     }, true);
+    let revealing = false; // the first pen contact is down: the margin opens after it
+    function openAfterTap(id) {
+      revealing = true;
+      let done = false, timer = 0;
+      // only this pen's own lift and click count: a finger or a palm lifting meanwhile does not
+      const go = (e) => {
+        if (done || (e && e.pointerId != null && e.pointerId !== id)) return;
+        done = true;
+        win.removeEventListener('click', go, true);
+        clearTimeout(timer);
+        win.setTimeout(() => {
+          revealing = false;
+          penSeen = true;
+          layout();
+        }, 0);
+      };
+      const up = (e) => {
+        if (e.pointerId !== id) return;
+        win.removeEventListener('pointerup', up, true);
+        win.removeEventListener('pointercancel', up, true);
+        win.addEventListener('click', go, true);
+        timer = win.setTimeout(go, 400); // a contact that makes no click
+      };
+      win.addEventListener('pointerup', up, true);
+      win.addEventListener('pointercancel', up, true);
+    }
     function movePen(e) {
       if (!pen || e.pointerId !== pen.id) return;
       e.preventDefault();
@@ -2282,10 +2316,14 @@
       if (e.type === 'pointerup') movePen(e);
       finishPen();
       drawLive();
+      // where the note goes, found now, while the writing is on screen
+      const line = inkLine(boxOf(inkLive.strokes).y0);
+      if (line != null) inkLive.line = line;
       inkLive.timer = setTimeout(commitInk, INK_PAUSE);
     };
-    pane.addEventListener('pointerup', penUp);
-    pane.addEventListener('pointercancel', penUp);
+    // on the window: a pen whose capture failed still ends its stroke where it lifts
+    win.addEventListener('pointerup', penUp);
+    win.addEventListener('pointercancel', penUp);
     pane.addEventListener('lostpointercapture', penUp);
     // Pointer events come first: when that pen is writing, its touch must not scroll the page.
     pane.addEventListener('touchstart', (e) => { if (penBlocks) e.preventDefault(); }, { passive: false });

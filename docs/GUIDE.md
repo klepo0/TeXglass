@@ -443,7 +443,8 @@ kept per paper with your notes, so it is exported, imported and synced with them
   nothing hidden or pinned, only the paper's links. It asks first, **saved
   maps stay** as they are, and Undo brings everything back.
 - **Move**: drag a result (or a cited work) to where you want it; on a touch
-  screen hold your finger still for a moment first, so a swipe still scrolls.
+  screen hold your finger or pen still for a moment first, so a swipe still
+  scrolls.
   <kbd>Alt</kbd> + arrow keys move the focused result. **Reset layout** puts
   everything back.
 - **Pin**: pick a result on the map and press **Pin** (just the result), or
@@ -612,7 +613,7 @@ A slide is made of boxes:
   theorem, proof, heading or displayed formula and a **⠿ To slide** handle
   appears beside it. Drag the handle onto the slide to drop the block where
   you let go, or click it to add the block to the current slide (on a touch
-  screen, tap the block first, then the handle). You can also select any part
+  screen, tap the block with a finger or a pen first, then the handle). You can also select any part
   of the text and drag the selection onto the slide. The maths comes along as
   TeX and is drawn again on the slide; a theorem keeps its heading
   (*Theorem 2.3*) and is shown in a box with a coloured bar.
@@ -1848,10 +1849,11 @@ a pen writes in the margin column. Your finger still scrolls, and selecting
 text still works as usual.
 
 - The first touch of the pen opens the margin column, even when there are no
-  notes yet.
+  notes yet. It opens as the pen lifts, so a first tap on a reference or a
+  link still does what it says.
 - Strokes you write one soon after another make one note, placed beside the
-  line where you started. Pause for a moment, or start writing well above or
-  below, to begin a new note.
+  line where you started, even if you scroll on straight away. Pause for a
+  moment, or start writing well above or below, to begin a new note.
 - A handwritten note is kept with your other notes, so it exports, imports and
   syncs through your gist like them. Its pencil button adds typed words under
   the handwriting, and its bin button deletes it. You can drag it to another
