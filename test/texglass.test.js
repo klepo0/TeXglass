@@ -2096,3 +2096,197 @@ test('literal letter iterators define the author’s chosen letters and fonts', 
   }
   assert.match(html, /body/);
 });
+
+test('enumitem setlist labels and ref templates follow their scope and link forward', () => {
+  const { html, labels, warnings } = realMath(String.raw`\documentclass{article}
+\usepackage{enumitem}
+\setlist[enumerate,1]{label={[X\Alph*].},ref=X\Alph*}
+\setlist[enumerate,2]{label=(\roman*)}
+\begin{document}
+Ahead: \ref{one}, \ref{child}, \ref{local}, \ref{next}; math: $\ref{child}$.
+\begin{enumerate}
+\item\label{one} One.
+\begin{enumerate}
+\item\label{child} Nested.
+\end{enumerate}
+\end{enumerate}
+\begin{enumerate}[label=Step \arabic*., start=3]
+\item\label{local} Third.
+\item[Aside]\label{aside} Extra.
+\item\label{next} Fourth.
+\end{enumerate}
+\end{document}`);
+  assert.deepEqual(['one', 'child', 'local', 'aside', 'next'].map((key) => labels[key].num), ['XA', '(i)', 'Step 3.', 'Step 3.', 'Step 4.']);
+  for (const key of ['one', 'child', 'local', 'next']) {
+    assert.ok(html.includes(`href="#${labels[key].id}" data-label="${key}"`));
+    assert.ok(html.includes(`<li class="item" id="${labels[key].id}">`));
+  }
+  assert.match(html, /class="item-label">\[XA\]\.<\/span>/);
+  assert.match(html, /class="item-label">Aside<\/span>/);
+  assert.match(html, /<mtext>\(i\)<\/mtext>/);
+  assert.deepEqual(warnings, []);
+});
+
+test('enumitem label* uses the parent marker; nested local ref= is not prefixed', () => {
+  const { html, labels, warnings } = realMath(String.raw`
+\begin{enumerate}[label=(\alph*),ref=\alph*]
+\item\label{outer} Outer.
+  \begin{itemize}
+  \item Bullet.
+    \begin{enumerate}
+    \item\label{default} Default.
+    \end{enumerate}
+    \begin{enumerate}[label*=(\roman*)]
+    \item\label{star} Concatenated.
+    \end{enumerate}
+    \begin{enumerate}[label*=(\roman*),ref=\theenumi.\roman*]
+    \item\label{explicit} Explicit.
+    \end{enumerate}
+  \end{itemize}
+\end{enumerate}
+\begin{itemize}\item Bullet
+  \begin{enumerate}\item\label{fresh} First-level enumeration.\end{enumerate}
+\end{itemize}`);
+  assert.deepEqual(['outer', 'default', 'star', 'explicit', 'fresh'].map((key) => labels[key].num), ['a', 'aa', '(a)(i)', 'a.i', '1']);
+  assert.equal((html.match(/class="item-label">\(a\)\(i\)<\/span>/g) || []).length, 2);
+  assert.deepEqual(warnings, []);
+});
+
+test('named enumitem lists, resumed series, and math in markers and references', () => {
+  const { html, labels, warnings } = realMath(String.raw`
+\newlist{conditions}{enumerate}{2}
+\setlist[conditions,1]{label={$H_{\arabic*}$}}
+\begin{document}
+See \ref{second} and $q_{\ref{second}}$.
+\begin{conditions}[series=hyp,start=4]
+\item\label{first} First.
+\end{conditions}
+\begin{enumerate}\item\label{plain} Other list.\end{enumerate}
+\begin{conditions}[resume*=hyp]
+\item\label{second} Second.
+\end{conditions}
+\end{document}`);
+  assert.equal(labels.plain.num, '1');
+  assert.match(html, /<a class="ref"[^>]*data-label="second"[^>]*><span class="math math-inline"[^>]*><span class="katex">/);
+  const markers = Array.from(html.matchAll(/class="item-label"[^>]*>([\s\S]*?)<\/span><div class="item-body"/g), (m) => m[1]);
+  assert.match(markers[0], /data-tex="H_\{4\}"/);
+  assert.match(markers[2], /data-tex="H_\{5\}"/);
+  assert.match(html, /<msub><mi>q<\/mi><msub><mi>H<\/mi><mn>5<\/mn><\/msub><\/msub>/);
+  assert.deepEqual(warnings, []);
+});
+
+test('enumitem shortlabels retain punctuation and numbering with other options', () => {
+  const { html, labels } = plain(String.raw`\documentclass{article}
+\usepackage[shortlabels]{enumitem}
+\begin{document}
+\begin{enumerate}[(i),start=2]
+\item\label{s1} first
+\begin{enumerate}[(A),nosep]
+\item\label{s2} child
+\end{enumerate}
+\end{enumerate}
+\begin{enumerate}[resume*]
+\item\label{s3} resumed
+\end{enumerate}
+\end{document}`);
+  assert.deepEqual(['s1', 's2', 's3'].map((k) => labels[k].num), ['(ii)', '(A)', '(iii)']);
+  for (const num of ['(ii)', '(A)', '(iii)']) assert.ok(html.includes('class="item-label">' + num + '</span>'));
+});
+
+test('enumitem named resumes advance the count without replacing the declared series format', () => {
+  const { html, labels, warnings } = plain(String.raw`\usepackage{enumitem}
+\begin{document}
+\begin{enumerate}[series=assumptions,label=(H\arabic*),ref=H\arabic*]
+\item\label{h1} First.
+\end{enumerate}
+\begin{enumerate}[resume=assumptions,label=(J\arabic*),ref=J\arabic*]
+\item\label{j2} Second.
+\end{enumerate}
+\begin{enumerate}[resume*=assumptions]
+\item\label{h3} Third.
+\end{enumerate}
+\begin{enumerate}[resume*=assumptions,label=(K\arabic*),ref=K\arabic*]
+\item\label{k4} Fourth.
+\end{enumerate}
+\begin{enumerate}[resume*=assumptions]
+\item\label{h5} Fifth.
+\end{enumerate}
+See \ref{h1}, \ref{j2}, \ref{h3}, \ref{k4}, \ref{h5}.
+\end{document}`);
+  for (const [key, number] of [['h1', 'H1'], ['j2', 'J2'], ['h3', 'H3'], ['k4', 'K4'], ['h5', 'H5']]) {
+    assert.equal(labels[key].num, number, key);
+    assert.ok(html.includes('id="' + labels[key].id + '"><span class="item-label">(' + number + ')</span>'), key);
+    assert.ok(html.includes('href="#' + labels[key].id + '" data-label="' + key + '">' + number + '</a>'), key);
+  }
+  assert.deepEqual(warnings, []);
+});
+
+test('enumitem resumes counts from setlist presets as well as local options', () => {
+  const { html, labels } = plain(String.raw`\usepackage{enumitem}
+\setlist[enumerate]{resume}
+\begin{document}
+\begin{enumerate}\item\label{one} One.\end{enumerate}
+\begin{enumerate}\item\label{two} Two.\end{enumerate}
+See \ref{one}, \ref{two}.
+\end{document}`);
+  assert.equal(labels.one.num, '1');
+  assert.equal(labels.two.num, '2');
+  assert.match(html, /class="item-label">2\.<\/span>/);
+  assert.match(html, /data-label="two">2<\/a>/);
+});
+
+test('enumitem resume continues the count over a start= preset from setlist', () => {
+  const { labels } = plain(String.raw`\usepackage{enumitem}
+\setlist[enumerate]{start=1}
+\begin{document}
+\begin{enumerate}\item\label{a} A. \item B.\end{enumerate}
+\begin{enumerate}[resume]\item\label{c} C.\end{enumerate}
+\begin{enumerate}[resume,start=7]\item\label{d} D.\end{enumerate}
+\begin{enumerate}\item\label{e} E.\end{enumerate}
+\end{document}`);
+  assert.deepEqual(['a', 'c', 'd', 'e'].map((k) => labels[k].num), ['1', '3', '7', '1']);
+});
+
+test('enumitem labels freeze outside counters at the item, not at the reference', () => {
+  const { html, labels, warnings } = realMath(String.raw`\documentclass{article}
+\usepackage{enumitem}
+\setlist[enumerate]{label=(\thesection.\arabic*)}
+\begin{document}
+Before: \ref{it}, $\ref{it}$.
+\section{One}
+\begin{enumerate}\item\label{it} Item.\end{enumerate}
+\section{Two}
+After: \ref{it}, $\ref{it}$.
+\end{document}`);
+  assert.equal(labels.it.num, '(1.1)');
+  assert.equal((html.match(/data-label="it">\(1\.1\)<\/a>/g) || []).length, 2);
+  assert.equal((html.match(/<mtext>\(1\.1\)<\/mtext>/g) || []).length, 2);
+  assert.doesNotMatch(html, /\((?:0|2)\.1\)/);
+  assert.deepEqual(warnings, []);
+});
+
+test('enumitem start= and resume apply in the order they are written', () => {
+  const { labels } = plain(String.raw`\usepackage{enumitem}
+\begin{document}
+\begin{enumerate}\item A. \item B. \item C.\end{enumerate}
+\begin{enumerate}[start=7,resume]\item\label{four} D.\end{enumerate}
+\begin{enumerate}[resume,start=7]\item\label{seven} E.\end{enumerate}
+\end{document}`);
+  assert.equal(labels.four.num, '4');
+  assert.equal(labels.seven.num, '7');
+});
+
+test('enumitem references keep math from mixed text-and-math markers in equations', () => {
+  const { html, labels, warnings } = realMath(String.raw`\documentclass{article}
+\usepackage{enumitem}
+\begin{document}
+\begin{enumerate}[label={H\ensuremath{\alpha_{\arabic*}}}]
+\item\label{item} Item.
+\end{enumerate}
+$x+\ref{item}$ and \ref{item}.
+\end{document}`);
+  assert.equal(labels.item.num.replace(/\s/g, ''), 'Hα1');
+  assert.match(html, /<mo>\+<\/mo><mrow><mtext>H<\/mtext>(?:<mstyle[^>]*>)?<msub><mi>α<\/mi><mn>1<\/mn><\/msub>/);
+  assert.doesNotMatch(html, /<mtext>Hα1<\/mtext>/);
+  assert.deepEqual(warnings, []);
+});

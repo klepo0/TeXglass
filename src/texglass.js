@@ -2090,7 +2090,7 @@
     'graphicspath', 'hypersetup', 'geometry', 'index', 'nocite', 'addcontentsline', 'markboth', 'markright',
     'pagenumbering', 'linespread', 'colorlet', 'definecolor', 'crefname', 'Crefname', 'creflabelformat',
     'allowdisplaybreaks', 'captionsetup', 'lstset', 'newtheoremstyle', 'setcounter_', 'phantom', 'hphantom',
-    'vphantom', 'newlength', 'settowidth', 'tikzset', 'pgfplotsset', 'setlist', 'renewenvironment_',
+    'vphantom', 'newlength', 'settowidth', 'tikzset', 'pgfplotsset', 'renewenvironment_',
     'usetikzlibrary', 'tikzcdset', 'SelectTips', 'xyoption', 'pgfdeclarelayer', 'pgfsetlayers', 'CompileMatrices',
     'DeclareGraphicsExtensions', 'urlstyle', 'keywords', 'subjclass', 'address', 'email', 'curraddr',
     'dedicatory', 'translator', 'setcopyright', 'raisebox_', 'enlargethispage', 'looseness', 'spacing',
@@ -2225,6 +2225,10 @@
       this.expanding = new Map(); // macro -> how many of its expansions are open
       this.expansions = 0;
       this.listDepth = 0;
+      this.listDefaults = new Map();
+      this.enumLists = new Set();
+      this.enumStack = [];
+      this.enumResume = new Map();
       this.floatKind = null;
       this.meta = { title: null, author: null, date: null };
       this.titleShown = false;
@@ -2304,7 +2308,7 @@
             if (this.known) this.warnings.push(`Undefined reference "${key}".`);
             return `<span class="ref ref-missing" title="Undefined label: ${escapeHtml(key)}">??</span>`;
           }
-          let text = escapeHtml(info.num);
+          let text = info.refTex == null ? escapeHtml(info.num) : this.listRefHtml(info.refTex);
           if (cmd === 'eqref') text = `(${text})`;
           else if (cmd === 'nameref') text = info.name || text;
           else if (cmd === 'cref' || cmd === 'Cref' || cmd === 'autoref' || cmd === 'Autoref') {
@@ -2332,10 +2336,12 @@
 
     /** Resolve \ref-like commands inside math to plain text. */
     mathRefs(tex, missing) {
-      return outsideMathVerb(tex, (part) => part.replace(/\\(eqref|ref|cref|Cref|autoref)\s*\{([^}]*)\}/g, (_, cmd, key) => {
+      return outsideMathVerb(tex, (part) => part.replace(/\\(eqref|ref|cref|Cref|autoref)\s*\{([^}]*)\}/g, (original, cmd, key) => {
         const info = this.lookup(key);
         if (!info && missing) missing.add(key.trim());
-        let num = info ? info.num : '??';
+        // Let KaTeX expand a math-only marker in the actual mode at this site.
+        if ((cmd === 'ref' || cmd === 'eqref') && listRefMath(info) != null) return original;
+        let num = !info ? '??' : info.refTex == null ? info.num : listRefText(this.listRefHtml(info.refTex));
         if (cmd === 'eqref') num = `(${num})`;
         return `\\text{${num.replace(/([{}\\#$%&_^~])/g, '\\$1')}}`;
       }));
@@ -2526,7 +2532,12 @@
             const key = group(ctx).trim();
             const info = this.lookup(key);
             if (!info && this.mathRefMissing) this.mathRefMissing.add(key);
-            let num = info ? info.num : '??';
+            const math = listRefMath(info);
+            if (math != null) {
+              const body = cmd === 'eqref' ? '(' + math + ')' : math;
+              return ctx.mode === 'text' ? '$' + body + '$' : '{' + body + '}';
+            }
+            let num = !info ? '??' : info.refTex == null ? info.num : listRefText(this.listRefHtml(info.refTex));
             if (cmd === 'eqref') num = `(${num})`;
             num = String(num).replace(/([{}\\#$%&_^~])/g, '\\$1');
             return ctx.mode === 'text' ? num : `\\text{${num}}`;
@@ -2716,6 +2727,7 @@
 
     setPreamble(pre) {
       this.preamble = pre;
+      this.enumShortLabels = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\bshortlabels\b[^\]]*\]\s*\{[^{}]*\benumitem\b[^{}]*\}/.test(pre);
       this.taylorDiagrams = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*diagrams\s*(?:,[^{}]*)?\}|\\input(?:\s*\{\s*(?:\.\/)*diagrams(?:\.tex)?\s*\}|\s+(?:\.\/)*diagrams(?:\.tex)?(?=\s|$))/.test(pre);
     }
 
@@ -4006,6 +4018,32 @@
           if (name === 'refstepcounter') this.target = { num: this.fmt(key), kind: key, id: this.newId(key) };
           return res(name === 'refstepcounter' ? `<span id="${this.target.id}"></span>` : '', a.end);
         }
+        case 'newlist': case 'renewlist': {
+          const a = readArg(src, i);
+          const b = readArg(src, a.end);
+          const c = readArg(src, b.end);
+          const list = a.content.trim();
+          if (/^[A-Za-z]+$/.test(list) && b.content.trim() === 'enumerate' && /^[1-9]\d?$/.test(c.content.trim())) {
+            this.enumLists.add(list);
+          }
+          return res('', c.end);
+        }
+        case 'setlist': case 'setenumerate': case 'setitemize': case 'setdescription': {
+          const star = readStar(src, i);
+          const o = readOpt(src, star.end);
+          const a = readArg(src, o ? o.end : star.end);
+          const parts = (o?.content || '').split(',').map((s) => s.trim()).filter(Boolean);
+          const levels = parts.filter((s) => /^[1-9]\d?$/.test(s)).map(Number);
+          const names = name === 'setlist' ? parts.filter((s) => /^[A-Za-z]+\*?$/.test(s)) : [name.slice(3)];
+          const keys = listKeys(a.content);
+          for (const type of names.length ? names : ['']) {
+            for (const level of levels.length ? levels : [0]) {
+              const key = type + ':' + level;
+              this.listDefaults.set(key, star.end !== i ? mergeListKeys(this.listDefaults.get(key), keys) : keys);
+            }
+          }
+          return res('', a.end);
+        }
         case 'arabic': case 'roman': case 'Roman': case 'alph': case 'Alph': case 'value': {
           const a = readArg(src, i);
           const c = this.counters[a.content.trim()];
@@ -4508,6 +4546,7 @@
           .filter((rule) => rule.trim()).map((rule) => this.displayMath('displaymath', rule)).join('\n');
       }
       if (MATH_ENVS.has(name)) return this.displayMath(name, body);
+      if (this.enumLists.has(name)) return this.list(name, body);
       if ((name === 'equ' || name === 'equs') && !this.envs[name]) return this.mhequ(name, body);
 
       if (name === 'proof') {
@@ -4695,72 +4734,119 @@
       return `<div class="${cls}" id="${id}" data-number="${escapeHtml(num)}"${label ? ` data-label="${escapeHtml(label)}"` : ''}>${attachHead(head, content)}</div>`;
     }
 
-    list(name, body) {
-      const isEnum = /enum/.test(name);
-      const isDesc = name === 'description';
-      let opt = null;
-      const o = readOpt(body, 0);
-      if (o) { opt = o.content; body = body.slice(o.end); }
-      this.listDepth++;
-      const depth = this.listDepth;
-      const counter = 'enum' + roman(Math.min(depth, 4));
-      // enumitem keys (label=, ref=, start=, resume, resume*) or an enumerate-package template like [(i)]
-      const keys = opt != null ? listKeys(opt) : {};
-      if (!this.enumResume) this.enumResume = Object.create(null);
-      const prev = isEnum ? this.enumResume[depth] : null;
-      let template = null;
-      let refTemplate = null;
-      if (isEnum && opt != null) {
-        if ('resume*' in keys && prev) ({ template, refTemplate } = prev);
-        if ('label' in keys) template = keys.label;
-        else if ('label*' in keys) template = keys['label*'];
-        if ('ref' in keys) refTemplate = keys.ref;
-        if (!template && !/=/.test(opt) && /\\(alph|Alph|roman|Roman|arabic)\*?|\b[aAiI1]\b/.test(opt)) template = opt;
+    listRefHtml(tex) {
+      if ((this.listRefDepth || 0) >= 8) return '??';
+      this.listRefDepth = (this.listRefDepth || 0) + 1;
+      try {
+        // The label may itself refer to a theorem. Do not nest links.
+        return this.flow(tex, true).replace(/<\/?a(?:\s[^>]*)?>/g, '');
+      } finally {
+        this.listRefDepth--;
       }
+    }
+
+    list(name, body) {
+      const cloned = this.enumLists.has(name);
+      const isEnum = cloned || /enum/.test(name);
+      const kind = isEnum ? 'enumerate' : name === 'description' ? 'description' : 'itemize';
+      const o = readOpt(body, 0);
+      if (o) body = body.slice(o.end);
+      this.listDepth++;
+      const family = cloned ? name : kind;
+      const ancestors = this.enumStack.filter((frame) => frame.family === family);
+      const depth = isEnum ? ancestors.length + 1 : this.listDepth;
+      const counter = (cloned ? name : 'enum') + roman(depth);
+      const get = (name, level) => this.listDefaults.get(name + ':' + level);
+      const local = listKeys(o?.content || '');
+      if (isEnum && this.enumShortLabels && o && !('label' in local || 'label*' in local)) {
+        const first = Object.keys(local)[0];
+        if (first && local[first] === '' && !first.includes('\\')) {
+          const markers = { a: '\\alph*', A: '\\Alph*', i: '\\roman*', I: '\\Roman*', 1: '\\arabic*' };
+          const short = first.replace(/\b([aAiI1])\b/, (k) => markers[k]);
+          if (short !== first) local.label = short;
+        }
+      }
+      const slot = family + ':' + depth;
+      const defaults = mergeListKeys(get('', 0), get('', this.listDepth), get(family, 0), get(family, depth));
+      const resumeStar = 'resume*' in local;
+      const resume = local.resume ?? defaults.resume;
+      const series = (resumeStar ? local['resume*'] : resume) || '';
+      const prev = isEnum && (resumeStar || resume != null)
+        ? this.enumResume.get(series ? 'series:' + series : slot) : null;
+      const keys = mergeListKeys(defaults, resumeStar && prev ? prev.format : null, local);
+      const template = keys.label ?? keys['label*'];
+      const legacy = template == null && o && !/=/.test(o.content)
+        && /\\(alph|Alph|roman|Roman|arabic)\*?|\b[aAiI1]\b/.test(o.content) ? o.content : null;
+      const outer = ancestors[ancestors.length - 1];
+      const outsideTarget = this.target;
+      const frame = { family, counter, labelTex: '', ownRef: '' };
       if (isEnum) {
         this.newCounter(counter, null);
-        let start = 0;
-        if (('resume' in keys || 'resume*' in keys) && prev) start = prev.value;
-        else if (/^-?\d+$/.test((keys.start || '').trim())) start = parseInt(keys.start, 10) - 1;
-        this.counters[counter].value = start;
+        // Local keys apply in order ([start=7,resume] resumes, [resume,start=7] starts at 7), after
+        // \setlist presets, so resuming continues the count even when a preset sets start=.
+        const order = Object.keys(local);
+        const localStart = /^-?\d+$/.test(local.start || '')
+          && order.indexOf('start') > Math.max(order.indexOf('resume'), order.indexOf('resume*'));
+        const start = localStart || !prev ? keys.start : null;
+        this.counters[counter].value = /^-?\d+$/.test(start || '') ? Number(start) - 1 : prev ? prev.value : 0;
+        this.enumStack.push(frame);
       }
-      const parentNum = isEnum && this.enumRefPrefix ? this.enumRefPrefix : '';
-      const items = splitTop(body, commandSep('item')).slice(1);
-      const out = items.map((item) => {
-        let label = '';
-        const io = readOpt(item, 0);
-        if (io) item = item.slice(io.end);
-        const id = this.newId('item');
-        if (io) label = this.flow(io.content, true);
-        if (isEnum) {
-          this.counters[counter].value++;
-          const v = this.counters[counter].value;
-          let num;
-          if (template && /\\/.test(template)) {
-            // A label with commands (\upshape, \textbf, \ref, ...): fill in the counter, then render it.
-            const html = this.flow(fillEnum(template, v), true);
-            if (!io) label = html;
-            num = stripTags(this.flow(fillEnum(refTemplate || template.replace(/\$/g, ''), v), true)).trim();
-            if (!refTemplate) num = num.replace(/\.$/, '');
+      try {
+        let lastNumbered = outsideTarget;
+        const items = splitTop(body, commandSep('item')).slice(1);
+        const out = items.map((item) => {
+          this.target = lastNumbered;
+          const io = readOpt(item, 0);
+          const id = this.newId('item');
+          let label;
+          if (isEnum && !io) {
+            const v = ++this.counters[counter].value;
+            const formatted = formatEnum(depth, v, legacy);
+            const fill = (tex) => fillEnum(tex, v, (key) => this.counters[key]?.value,
+              (key) => this.enumStack.find((parent) => parent !== frame && parent.counter === key)?.ownRef
+                // Freeze \thesection and the like here, so a reference elsewhere shows the item's value.
+                ?? (this.counters[key] ? this.fmt(key) : null));
+            const custom = this.macros['label' + counter];
+            const customRef = this.macros['the' + counter];
+            frame.labelTex = template != null ? fill(template)
+              : custom && !custom.nargs ? fill(custom.body)
+                : customRef && !customRef.nargs && !legacy ? formatEnum(depth, v, null, fill(customRef.body)).label
+                  : legacy && /\\/.test(legacy) ? fill(legacy) : formatted.label;
+            if ('label*' in keys && outer) frame.labelTex = '{' + outer.labelTex + '}' + frame.labelTex;
+            label = this.flow(frame.labelTex, true);
+            frame.ownRef = 'ref' in keys ? fill(keys.ref)
+              : template != null ? frame.labelTex
+                : customRef && !customRef.nargs ? fill(customRef.body)
+                  : legacy && /\\/.test(legacy) ? frame.labelTex.replace(/\.$/, '') : formatted.ref;
+            const parents = ancestors.map((f, i) => i === 1 ? '(' + f.ownRef + ')' : f.ownRef).join('');
+            const refTex = ('ref' in keys || template != null ? '' : parents) + frame.ownRef;
+            const num = listRefText(this.listRefHtml(refTex));
+            lastNumbered = this.target = { num, refTex, kind: 'item', id, name: '' };
+          } else if (io) {
+            label = this.flow(io.content, true);
+            // An explicitly marked item does not step the enumeration.
+            if (isEnum && lastNumbered) this.target = { ...lastNumbered, id };
           } else {
-            const formatted = formatEnum(depth, v, template);
-            if (!io) label = escapeHtml(formatted.label);
-            num = refTemplate ? stripTags(this.flow(fillEnum(refTemplate, v), true)).trim() : formatted.ref;
+            label = 'label' in keys ? this.flow(keys.label, true) : ['•', '–', '∗', '·'][(depth - 1) % 4];
           }
-          this.target = { num: parentNum + num, kind: 'item', id, name: '' };
-        } else if (!io) {
-          label = ['•', '–', '∗', '·'][(depth - 1) % 4];
+          const content = this.flow(io ? item.slice(io.end) : item, false);
+          return `<li class="item" id="${id}"><span class="item-label">${label}</span><div class="item-body">${content}</div></li>`;
+        });
+        if (isEnum) {
+          const format = Object.create(null);
+          for (const key of ['label', 'label*', 'ref']) if (key in keys) format[key] = keys[key];
+          const saved = { value: this.counters[counter].value, format };
+          this.enumResume.set(slot, saved);
+          if (local.series) this.enumResume.set('series:' + local.series, saved);
+          // Named resumes update the count, not the format captured by series=.
+          else if (series && prev) this.enumResume.set('series:' + series, { value: saved.value, format: prev.format });
         }
-        const savedPrefix = this.enumRefPrefix;
-        if (isEnum) this.enumRefPrefix = this.target.num;
-        const content = this.flow(item, false);
-        this.enumRefPrefix = savedPrefix;
-        return `<li class="item" id="${id}"><span class="item-label">${label}</span><div class="item-body">${content}</div></li>`;
-      });
-      if (isEnum) this.enumResume[depth] = { value: this.counters[counter].value, template, refTemplate };
-      this.listDepth--;
-      const cls = isDesc ? 'description' : isEnum ? 'enumerate' : 'itemize';
-      return `<ul class="list ${cls}">${out.join('')}</ul>`;
+        return `<ul class="list ${kind}">${out.join('')}</ul>`;
+      } finally {
+        if (isEnum) this.enumStack.pop();
+        this.target = outsideTarget;
+        this.listDepth--;
+      }
     }
 
     bibliography(body) {
@@ -5828,7 +5914,7 @@
 
   /** enumitem options as {key: value}; braces around a value are dropped, bare keys map to ''. */
   function listKeys(opt) {
-    const keys = {};
+    const keys = Object.create(null);
     for (const part of splitTop(opt, (src, i) => (src[i] === ',' ? 1 : 0))) {
       const eq = findDelim(part, 0, '=');
       const key = part.slice(0, eq).trim();
@@ -5843,13 +5929,71 @@
     return keys;
   }
 
-  /** An enumitem label template with its counter commands (\alph* ...) replaced by the value. */
-  function fillEnum(template, v) {
-    const map = { alph: alpha(v), Alph: alpha(v, true), roman: roman(v), Roman: roman(v, true), arabic: String(v) };
-    return template.replace(/\\(alph|Alph|roman|Roman|arabic)\*?(?![A-Za-z])/g, (_, k) => map[k]);
+  function mergeListKeys(...layers) {
+    const out = Object.create(null);
+    for (const keys of layers) {
+      if (!keys) continue;
+      for (const key of Object.keys(keys)) {
+        if (key === 'label' || key === 'label*') {
+          delete out.label;
+          delete out['label*'];
+          delete out.ref;
+        }
+        if (key !== 'ref') out[key] = keys[key];
+      }
+      if ('ref' in keys) out.ref = keys.ref;
+    }
+    return out;
   }
 
-  function formatEnum(depth, v, template) {
+  function listRefMath(info) {
+    const tex = info?.refTex;
+    if (!tex) return null;
+    const raw = tex.trim();
+    const m = /^(?:\$([^$]+)\$|\\\(([\s\S]+)\\\))$/.exec(raw);
+    if (m) return m[1] ?? m[2];
+    // Text with math in it (H\ensuremath{\alpha_1}, H$_1$): keep the math as math inside \text.
+    if (!/\$|\\\(|\\ensuremath(?![A-Za-z])/.test(raw)) return null;
+    let out = '';
+    for (let i = 0; i < raw.length;) {
+      const e = /^\\ensuremath(?![A-Za-z])/.exec(raw.slice(i));
+      if (e) {
+        const a = readArg(raw, i + e[0].length);
+        out += '$' + a.content + '$';
+        i = a.end;
+      } else if (raw.startsWith('\\(', i) || raw.startsWith('\\)', i)) {
+        out += '$';
+        i += 2;
+      } else if (raw[i] === '\\') {
+        out += raw.slice(i, i + 2);
+        i += 2;
+      } else out += raw[i++];
+    }
+    return '\\text{' + out + '}';
+  }
+
+  function listRefText(html) {
+    // Prefer KaTeX's visible output over its duplicate MathML and TeX annotation.
+    return stripTags(html.replace(/<span class="katex-mathml">[\s\S]*?<\/span>/g, '')).replace(/\u200b/g, '').trim();
+  }
+
+  /** Replace starred counters and freeze explicit counter values at the item. */
+  function fillEnum(template, v, counterValue, parentRef) {
+    const format = (key, n) => ({ alph: alpha(n), Alph: alpha(n, true), roman: roman(n),
+      Roman: roman(n, true), arabic: String(n), value: String(n) })[key];
+    return outsideMathVerb(template, (part) => part
+      .replace(/\\(alph|Alph|roman|Roman|arabic|value)(?:\*|\s*\{([A-Za-z@]+)\})/g,
+        (all, key, name) => {
+          const n = name ? counterValue(name) : v;
+          return n == null ? all : format(key, n);
+        })
+      .replace(/\\the([A-Za-z@]+)(?![A-Za-z@])/g, (all, key) => {
+        const ref = parentRef(key);
+        return ref == null ? all : '{' + ref + '}';
+      }));
+  }
+
+  function formatEnum(depth, v, template, counterText) {
     if (template) {
       const map = { alph: alpha(v), Alph: alpha(v, true), roman: roman(v), Roman: roman(v, true), arabic: String(v) };
       let label;
@@ -5862,12 +6006,10 @@
       label = label.replace(/[{}]/g, '').replace(/\\/g, '');
       return { label, ref: label.replace(/\.$/, '') };
     }
-    switch ((depth - 1) % 4) {
-      case 0: return { label: `${v}.`, ref: String(v) };
-      case 1: return { label: `(${alpha(v)})`, ref: alpha(v) };
-      case 2: return { label: `${roman(v)}.`, ref: roman(v) };
-      default: return { label: `${alpha(v, true)}.`, ref: alpha(v, true) };
-    }
+    const formats = [String(v), alpha(v), roman(v), alpha(v, true)];
+    const level = (depth - 1) % formats.length;
+    const ref = counterText ?? formats[level];
+    return { label: level === 1 ? '(' + ref + ')' : ref + '.', ref };
   }
 
   function formatToday() {
