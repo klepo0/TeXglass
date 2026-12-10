@@ -3647,9 +3647,10 @@
         const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width')) || 1;
         drag = {
           g, thing, parts, edges, scale, id: e.pointerId, sx: e.clientX, sy: e.clientY,
-          x0: view.lay.x.get(thing), y0: view.lay.y.get(thing), on: false, touch: e.pointerType === 'touch', timer: null,
+          x0: view.lay.x.get(thing), y0: view.lay.y.get(thing), on: false, touch: e.pointerType === 'touch' || e.pointerType === 'pen', timer: null,
         };
-        // a finger holds still for a moment first, so that a swipe still scrolls the map
+        // a finger or a pen holds still for a moment first, so that a swipe still
+        // scrolls the map (on an iPad the Pencil scrolls the page as a finger does)
         if (drag.touch) {
           const d = drag;
           d.timer = setTimeout(() => { if (drag === d) begin(d); }, 350);

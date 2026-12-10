@@ -1570,7 +1570,8 @@
     let heldUntil = 0, holdTimer = 0, holdId = null;
     const eraserBtn = panel.querySelector('.tg-sp-eraser');
     eraserBtn.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' || colour === 'eraser') return;
+      // a finger only: the pen pressing the button a little long is still a tap
+      if (e.pointerType !== 'touch' || colour === 'eraser') return;
       holdId = e.pointerId;
       clearTimeout(holdTimer);
       holdTimer = setTimeout(() => { holdErase = true; showErasing(); }, 280);

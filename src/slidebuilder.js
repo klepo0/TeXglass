@@ -1140,7 +1140,7 @@
       grabTimer = setTimeout(() => showGrab(el), el ? 60 : 400);
     }
     function onRootTap(e) {
-      if (panel.hidden || e.pointerType !== 'touch') return;
+      if (panel.hidden || e.pointerType === 'mouse') return; // a finger or a pen
       const el = blockAt(e.target);
       if (el) showGrab(el);
     }
