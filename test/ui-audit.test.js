@@ -79,6 +79,16 @@ test('hidden stays hidden, menu items match, the paper gets no heavy focus ring'
         return { tour: [s('tour').textDecorationLine, s('tour').color, s('tour').paddingLeft], item: [s('coach-open').textDecorationLine, s('coach-open').color, s('coach-open').paddingLeft] };
       });
       assert.deepEqual(look.tour, look.item);
+      // in forced colours a keyboard-focused "Take the tour" keeps a real outline
+      if (!device.isMobile) {
+        await page.emulateMedia({ forcedColors: 'active' });
+        await page.focus('#tour');
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'tour');
+        assert.notEqual(await page.evaluate(() => getComputedStyle(document.getElementById('tour')).outlineStyle), 'none');
+        await page.emulateMedia({ forcedColors: 'none' });
+      }
       assert.deepEqual(await shownButHidden(page), [], 'nothing hidden shows in the open menu');
       await page.keyboard.press('Escape');
 
@@ -111,6 +121,7 @@ test('hidden stays hidden, menu items match, the paper gets no heavy focus ring'
         await page.evaluate(() => {
           const list = JSON.parse(localStorage.getItem('texglass:library'));
           list.notes.push({ id: 'arxiv:2401.00002', kind: 'saved', anchor: { title: "Old notes on Poincar\\'e duality", arxiv: '2401.00002' }, created: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z' });
+          list.notes.push({ id: 'arxiv:2401.00003', kind: 'saved', anchor: { title: 'Bounds for \\(x^{12}\\) after Poincar\\\'e', arxiv: '2401.00003' }, created: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z' });
           localStorage.setItem('texglass:library', JSON.stringify(list));
         });
         await page.click('#more');
@@ -118,6 +129,13 @@ test('hidden stays hidden, menu items match, the paper gets no heavy focus ring'
         await page.waitForSelector('#library-list .library-item');
         const titles = await page.$$eval('#library-list .preprint-title', (els) => els.map((e) => e.textContent));
         assert.ok(titles.includes('Old notes on Poincaré duality'), titles.join(' | '));
+        // math in \(…\) stays math: the exponent is 12, not 1 then 2
+        const sup = await page.$$eval('#library-list .preprint-title', (els) => {
+          const el = els.find((e) => /Bounds for/.test(e.textContent));
+          return el && el.querySelector('.katex .msupsub')?.textContent;
+        });
+        assert.equal(sup, '12');
+        assert.ok(titles.some((t) => /after Poincaré$/.test(t)), titles.join(' | '));
         await page.keyboard.press('Escape');
       }
       assert.deepEqual(errors, []);

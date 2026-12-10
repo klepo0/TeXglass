@@ -165,6 +165,8 @@
   const ACCENTS = { '"': '\u0308', "'": '\u0301', '`': '\u0300', '^': '\u0302', '~': '\u0303', '=': '\u0304', '.': '\u0307',
     u: '\u0306', v: '\u030c', H: '\u030b', c: '\u0327', k: '\u0328', r: '\u030a', d: '\u0323', b: '\u0331' };
   const ACCENT_RE = /\\(["'`^~=.]|[uvHckrdb](?![A-Za-z]))\s*(?:\{\s*(\\i|[A-Za-z])\s*\}|(\\i(?![A-Za-z])|[A-Za-z]))/g;
+  // math the page renders (app.js mathText): left exactly as written
+  const MATH_SPANS = /(\$\$[^$]+\$\$|\$[^$]*\$|\\\([\s\S]+?\\\))/;
   const LETTERS = { ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', aa: 'å', AA: 'Å', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ' };
   /**
    * A paper's \title as a line of text for the list: footnotes, \thanks and line
@@ -186,8 +188,8 @@
       }
       s = s.slice(0, m.index) + s.slice(i);
     }
-    // outside $…$: line breaks and font commands go, braces too
-    return s.split(/(\$[^$]*\$)/).map((part, i) => {
+    // outside $…$, $$…$$ and \(…\): line breaks and font commands go, braces too
+    return s.split(MATH_SPANS).map((part, i) => {
       if (i % 2) return part;
       return part
         .replace(/\\\\(\[[^\]]*\])?|\\newline\b/g, ' ')
@@ -264,5 +266,5 @@
     };
   }
 
-  return { LIST_KEY, emptyList, cleanTags, addEntry, removeEntry, has, setTags, entries, allTags, hasTag, migrate, plainTitle, sizeOf, formatSize, open, openPrivate: (idb) => open(idb, DB + '-private') };
+  return { LIST_KEY, emptyList, cleanTags, addEntry, removeEntry, has, setTags, entries, allTags, hasTag, migrate, plainTitle, MATH_SPANS, sizeOf, formatSize, open, openPrivate: (idb) => open(idb, DB + '-private') };
 });

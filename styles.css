@@ -279,6 +279,7 @@ body {
 .toolbar .more-menu #tour:not([hidden]) { display: block; padding: 6px 10px; border-radius: 5px; color: inherit; font-size: 14px; text-decoration: none; white-space: nowrap; }
 @media (hover: hover) { .toolbar .more-menu #tour:not([hidden]):hover { background: var(--accent-soft); } }
 .toolbar .more-menu #tour:not([hidden]):focus-visible { background: var(--accent-soft); outline: none; }
+@media (forced-colors: active) { .toolbar .more-menu #tour:not([hidden]):focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* "Support TeXglass ☕": a quiet link at the end of the menu */
 .toolbar .more-menu .more-support {
   display: block;

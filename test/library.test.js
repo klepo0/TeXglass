@@ -55,6 +55,9 @@ test('titles as one line of text, math left alone', () => {
   assert.equal(L.plainTitle('Gr\\"onwall\'s inequality'), 'Grönwall\'s inequality');
   assert.equal(L.plainTitle('Poincar\\\'e, \\v{S}ver\\\'ak and Erd\\H{o}s'), 'Poincaré, Šverák and Erdős');
   assert.equal(L.plainTitle('na\\"{\\i}ve Stra\\ss e \\c{c} \\left'), 'naïve Straße ç \\left');
+  // math in \(…\) and $$…$$ is left for the page too, even beside accents
+  assert.equal(L.plainTitle('Bounds for \\(x^{12}\\) by Poincar\\\'e'), 'Bounds for \\(x^{12}\\) by Poincaré');
+  assert.equal(L.plainTitle('On $$a_{n}$$ and \\emph{b}'), 'On $$a_{n}$$ and b');
   // punctuation is kept as typed: a command in \texttt stays copyable
   assert.equal(L.plainTitle('The \\texttt{--help} option --- and ``quotes\'\''), 'The --help option --- and ``quotes\'\'');
 });

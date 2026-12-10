@@ -3130,7 +3130,7 @@
   }
   /** A stored title for display: titles saved before plainTitle knew TeX accents (Poincar\'e) are cleaned up; plain ones stay as they are. */
   function shownTitle(t) {
-    return t && /\\/.test(String(t).replace(/\$[^$]*\$/g, '')) ? Library.plainTitle(t) : t;
+    return t && Library && /\\/.test(String(t).split(Library.MATH_SPANS).filter((x, i) => i % 2 === 0).join('')) ? Library.plainTitle(t) : t;
   }
   /** The open paper as a record to keep. */
   function savedRecord() {
