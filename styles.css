@@ -760,6 +760,8 @@ button.tag-chip { cursor: pointer; }
    a quiet inner line instead of the browser's heavy ring around the whole paper */
 .preview-pane:focus { outline: none; }
 .preview-pane:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-soft); }
+/* forced colours drop box-shadow: keep a real outline there */
+@media (forced-colors: active) { .preview-pane:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
 
 /* Table of contents sidebar (Preview and Edit) */
 /* 300px by default: room for the four tabs and the head's two buttons on one row */

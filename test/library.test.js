@@ -54,7 +54,9 @@ test('titles as one line of text, math left alone', () => {
   // TeX accents and special letters become the letters they stand for
   assert.equal(L.plainTitle('Gr\\"onwall\'s inequality'), 'Grönwall\'s inequality');
   assert.equal(L.plainTitle('Poincar\\\'e, \\v{S}ver\\\'ak and Erd\\H{o}s'), 'Poincaré, Šverák and Erdős');
-  assert.equal(L.plainTitle('na\\"{\\i}ve Stra\\ss e \\c{c} --- \\left'), 'naïve Straße ç — \\left');
+  assert.equal(L.plainTitle('na\\"{\\i}ve Stra\\ss e \\c{c} \\left'), 'naïve Straße ç \\left');
+  // punctuation is kept as typed: a command in \texttt stays copyable
+  assert.equal(L.plainTitle('The \\texttt{--help} option --- and ``quotes\'\''), 'The --help option --- and ``quotes\'\'');
 });
 
 test('sizes', () => {

@@ -2,7 +2,8 @@
 // Small layout checks from a UI audit of the web viewer, in a real browser (skipped
 // where Playwright is not installed): nothing marked hidden shows (a CSS display rule
 // can override the hidden attribute), every item of the … menu looks like a menu item,
-// and closing the Navigate bar does not draw the browser's focus ring round the paper.
+// closing the Navigate bar does not draw the browser's focus ring round the paper, and
+// titles with TeX accents read as letters in the bookmark card and My library.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -100,6 +101,24 @@ test('hidden stays hidden, menu items match, the paper gets no heavy focus ring'
         });
         assert.equal(ring.id, 'preview-pane');
         assert.equal(ring.outline, 'none');
+
+        // forced colours drop box-shadow, so the focused paper keeps a real outline there
+        await page.emulateMedia({ forcedColors: 'active' });
+        assert.notEqual(await page.evaluate(() => getComputedStyle(document.getElementById('preview-pane')).outlineStyle), 'none');
+        await page.emulateMedia({ forcedColors: 'none' });
+
+        // a bookmark saved before the fix, with TeX in its stored title, reads right in My library
+        await page.evaluate(() => {
+          const list = JSON.parse(localStorage.getItem('texglass:library'));
+          list.notes.push({ id: 'arxiv:2401.00002', kind: 'saved', anchor: { title: "Old notes on Poincar\\'e duality", arxiv: '2401.00002' }, created: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z' });
+          localStorage.setItem('texglass:library', JSON.stringify(list));
+        });
+        await page.click('#more');
+        await page.click('#library-open');
+        await page.waitForSelector('#library-list .library-item');
+        const titles = await page.$$eval('#library-list .preprint-title', (els) => els.map((e) => e.textContent));
+        assert.ok(titles.includes('Old notes on Poincaré duality'), titles.join(' | '));
+        await page.keyboard.press('Escape');
       }
       assert.deepEqual(errors, []);
       await ctx.close();

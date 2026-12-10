@@ -194,7 +194,6 @@
         .replace(/\\(?:textbf|textit|emph|textsc|textrm|textsf|texttt|mbox|text|bf|it|sc|rm|large|Large|LARGE|huge|Huge|bfseries|itshape|scshape|normalfont)\b\s*/g, '')
         .replace(ACCENT_RE, (m, a, l1, l2) => ((l1 || l2) === '\\i' ? 'i' : (l1 || l2)) + ACCENTS[a])
         .replace(/\\(ss|ae|AE|oe|OE|aa|AA|o|O|l|L|i|j)\b\s*(?:\{\})?/g, (m, c) => LETTERS[c])
-        .replace(/---/g, '—').replace(/--/g, '–').replace(/``/g, '“').replace(/''/g, '”')
         .replace(/~/g, ' ')
         .replace(/\\&/g, '&')
         .replace(/[{}]/g, '');

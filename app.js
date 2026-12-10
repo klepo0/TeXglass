@@ -3128,6 +3128,10 @@
   function paperTitle() {
     return Library.plainTitle(NotesSync.titleOf(latexOf(doc))) || fileName.title || (fileName.textContent || '').replace(/\.(tex|ltx|latex|tmd)$/i, '');
   }
+  /** A stored title for display: titles saved before plainTitle knew TeX accents (Poincar\'e) are cleaned up; plain ones stay as they are. */
+  function shownTitle(t) {
+    return t && /\\/.test(String(t).replace(/\$[^$]*\$/g, '')) ? Library.plainTitle(t) : t;
+  }
   /** The open paper as a record to keep. */
   function savedRecord() {
     const arxiv = opened.arxiv || (paper.key.startsWith('arxiv:') ? paper.key.slice(6) : null);
@@ -3501,7 +3505,7 @@
       b.className = 'library-recent-open' + (r.here ? '' : ' library-elsewhere');
       b.dataset.key = r.key;
       const meta = [whereOf(r), r.here ? 'offline' : '', r.tags && r.tags.length ? r.tags.join(', ') : ''].filter(Boolean).join(' · ');
-      b.innerHTML = `<span class="library-recent-title">${mathText(r.title || whereOf(r))}</span><span class="arxiv-result-meta">${mathText(meta)}</span>`;
+      b.innerHTML = `<span class="library-recent-title">${mathText(shownTitle(r.title) || whereOf(r))}</span><span class="arxiv-result-meta">${mathText(meta)}</span>`;
       b.title = r.here ? 'Open your offline copy (works with no connection)' : 'Open this bookmarked paper (needs a connection)';
       if (!r.here && !(r.arxiv || r.gh)) b.disabled = true;
       b.addEventListener('click', () => openFromLibrary(r));
@@ -3554,7 +3558,7 @@
     if (libraryKind === 'bookmarks') shown = shown.filter((r) => r.bookmarked);
     if (libraryKind === 'offline') shown = shown.filter((r) => r.here);
     if (libraryTag) shown = shown.filter((r) => Library.hasTag(r, libraryTag));
-    if (q) shown = shown.filter((r) => `${r.title} ${r.arxiv || ''} ${r.key} ${(r.tags || []).join(' ')}`.toLowerCase().includes(q));
+    if (q) shown = shown.filter((r) => `${r.title} ${shownTitle(r.title)} ${r.arxiv || ''} ${r.key} ${(r.tags || []).join(' ')}`.toLowerCase().includes(q));
     const ol = $('library-list');
     ol.textContent = '';
     const fmtDate = (t) => { try { return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return ''; } };
@@ -3570,7 +3574,7 @@
       const meta = [where,
         r.here ? 'offline, ' + Library.formatSize(r.bytes || 0) : 'not saved offline here',
         r.saved && (r.bookmarked ? 'bookmarked ' + fmtDate(r.marked) : 'saved ' + fmtDate(r.offline))];
-      open.innerHTML = `<span class="preprint-title">${mathText(r.title || where)}</span><span class="arxiv-result-meta">${mathText(meta.filter(Boolean).join(' · '))}</span>`;
+      open.innerHTML = `<span class="preprint-title">${mathText(shownTitle(r.title) || where)}</span><span class="arxiv-result-meta">${mathText(meta.filter(Boolean).join(' · '))}</span>`;
       if (!r.here && !canGet) open.disabled = true;
       open.title = r.here ? 'Open your offline copy (works with no connection)' : canGet ? 'Open this paper (needs a connection)' : 'Its offline copy is on another device';
       open.addEventListener('click', () => openFromLibrary(r));
