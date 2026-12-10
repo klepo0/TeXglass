@@ -2030,3 +2030,69 @@ test('verbatim math leaves reference and numbering commands literal after a row 
     [String.raw`\notag`, String.raw`\label{bound}`, String.raw`\eqref{missing}`]);
   assert.match(html, /<mtext>\(1\)<\/mtext>/);
 });
+
+test('AMS-TeX \\Cal and mathtools left scripts render as math', () => {
+  const { html } = realMath(String.raw`\begin{document}
+  $\Cal A B + \Cal{D}_n$ $g\prescript{1}{100}{\leftarrow}h$
+  \end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
+  // \Cal reads one argument: only A and D are calligraphic
+  assert.match(html, /<mi mathvariant="script">A<\/mi><mi>B<\/mi>/);
+  assert.match(html, /<mi mathvariant="script">D<\/mi><mi>n<\/mi>/);
+  // scripts of unequal width are right-aligned against the base, as in
+  // mathtools: each is lapped back from the end of the wider one
+  const lapped = '<mpadded lspace="-1width" width="0px"><msubsup>';
+  assert.ok(html.includes(lapped + '<mpadded width="0px"><mphantom><mo>←</mo></mphantom></mpadded><mpadded width="0px"><mphantom><mn>100</mn></mphantom></mpadded><mn>1</mn></msubsup>'));
+  assert.ok(html.includes(lapped + '<mpadded width="0px"><mphantom><mo>←</mo></mphantom></mpadded><mn>100</mn><mpadded width="0px"><mphantom><mn>1</mn></mphantom></mpadded></msubsup>'));
+  assert.match(html, /<\/msubsup><\/mpadded><\/mo><mo>←<\/mo>/);
+});
+
+test('mathtools compact matrices preserve fences, entries and local definitions', () => {
+  const { html } = realMath(String.raw`\usepackage{mathtools}
+  \newenvironment{bsmallmatrix}{\begin{smallmatrix}}{\end{smallmatrix}}
+  \begin{document}
+  $\begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}$
+  $\begin{bsmallmatrix}x&y\end{bsmallmatrix}$
+  $\begin{Bsmallmatrix}u&v\end{Bsmallmatrix}$
+  \end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
+  assert.equal((html.match(/<mtable\b/g) || []).length, 3);
+  assert.match(html, /<mo fence="true">\(<\/mo>/);
+  assert.match(html, /<mo fence="true">\{<\/mo>/);
+  assert.doesNotMatch(html, /<mo fence="true">\[/);
+  for (const v of 'abcdxyuv') assert.match(html, new RegExp('<mi>' + v + '</mi>'));
+});
+
+test('compact matrices: \\verb stays literal and a closing \\end after a row break is read', () => {
+  const { html } = realMath(String.raw`\begin{document}
+  $\verb|\begin{psmallmatrix}|$
+  $\begin{psmallmatrix}a&b\\c&d\\\end{psmallmatrix}$
+  \end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
+  assert.match(html, /<mtext mathvariant="monospace">\\begin\{psmallmatrix\}<\/mtext>/);
+  assert.equal((html.match(/<mo fence="true">\(<\/mo>/g) || []).length, 1);
+  assert.equal((html.match(/<mo fence="true">\)<\/mo>/g) || []).length, 1);
+});
+
+test('literal letter iterators define the author’s chosen letters and fonts', () => {
+  const { html } = realMath(String.raw`\def\stop{;}
+  \def\letterloop#1{%
+    \expandafter\def\csname list#1\endcsname##1{%
+      \def\cur{##1}\ifx\cur\stop
+      \def\again{\relax}\else
+      \csname #1\endcsname{##1}
+      \def\again{\csname list#1\endcsname}\fi\again}
+    \csname list#1\endcsname}
+  \def\scriptOf#1{\expandafter\def\csname a#1\endcsname{{\mathcal #1}}}
+  \def\sansOf#1{\expandafter\def\csname s#1\endcsname{{\sf #1}}}
+  \letterloop{scriptOf}ZQ;
+  \letterloop{sansOf}B;
+  \begin{document}$\aZ+\aQ+\sB$ body
+  \renewcommand\aZ{\mathbf{X}} $\aZ$
+  \end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000|ZQ;/);
+  for (const [variant, letter] of [['script', 'Z'], ['script', 'Q'], ['sans-serif', 'B'], ['bold', 'X']]) {
+    assert.ok(html.includes('<mi mathvariant="' + variant + '">' + letter + '</mi>'), variant + ' ' + letter);
+  }
+  assert.match(html, /body/);
+});
