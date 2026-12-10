@@ -2048,14 +2048,14 @@ test('AMS-TeX \\Cal and mathtools left scripts render as math', () => {
 });
 
 test('allrunes medieval text and calendar bind-runes have a readable math fallback', () => {
-  const { html } = realMath(String.raw`\\usepackage{allrunes}
-  \\begin{document}
-  $\\textarm{abc}$ $\\textarm{\\belgthor}$ $\\textarm{\\tvimadur}$
-  \\end{document}`);
+  const { html } = realMath(String.raw`\usepackage{allrunes}
+  \begin{document}
+  $\textarm{abc}$ $a \left. \textarm{\belgthor} \right. b$ $\textarm{\tvimadur}$
+  \end{document}`);
   assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
   assert.match(html, /abc/);
-  assert.ok(html.includes('ᛟ'));
-  assert.ok(html.includes('ᛮ'));
+  assert.ok(html.includes('ᛰ'), 'belgthor is U+16F0 RUNIC BELGTHOR SYMBOL');
+  assert.ok(html.includes('ᛯ'), 'tvimadur is U+16EF RUNIC TVIMADUR SYMBOL');
 });
 
 test('mathtools compact matrices preserve fences, entries and local definitions', () => {
