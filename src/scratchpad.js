@@ -1688,10 +1688,14 @@
       if (!c || !c.node) return false;
       const copy = c.node.cloneNode(true); // now: the source may change or go before the board has loaded
       const forKey = 'board:' + ((o.paper() || {}).key || 'untitled');
-      const dest = at && !panel.hidden ? here() : null; // dropped at a point: on the page it was dropped on
       open();
       // the paper's figures are blob: URLs that last only while the paper is open: keep their bytes
-      await Promise.all([loaded, durableImages(copy)]);
+      const pictures = durableImages(copy);
+      await loaded;
+      if (panel.hidden || key !== forKey) return false;
+      // the page in view now (the board loaded), whatever page shows once the pictures are read
+      const dest = here();
+      await pictures;
       if (panel.hidden || key !== forKey) return false;
       if (!addCard({ title: c.title, node: copy }, at, dest)) { status('That could not be copied onto the board.'); return false; }
       return true;

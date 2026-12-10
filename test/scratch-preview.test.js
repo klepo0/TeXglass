@@ -213,3 +213,46 @@ test('offline: a cited theorem kept from before gets its To scratch pad button a
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('a figure whose picture is still being read goes on the page in view when the button was clicked', { skip: (!chromium && 'Playwright is not installed') || (!hasZip && 'no zip command') }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-sp-gate-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'paper'));
+    fs.writeFileSync(path.join(tmp, 'paper', 'main.tex'), '\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\section{One}\n' +
+      '\\begin{figure}\\includegraphics[width=3cm]{dot.png}\\caption{A dot.}\\label{fig:dot}\\end{figure}\n\\section{Two}\nSee Figure~\\ref{fig:dot}.\n\\end{document}\n');
+    fs.writeFileSync(path.join(tmp, 'paper', 'dot.png'), PNG);
+    execFileSync('zip', ['-qr', 'paper.zip', 'paper'], { cwd: tmp });
+    const page = await browser.newPage({ viewport: { width: 1300, height: 850 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview .section');
+    await page.setInputFiles('#file-input', path.join(tmp, 'paper.zip'));
+    await page.waitForFunction(() => { const im = document.querySelector('#preview figure img'); return im && im.complete && im.naturalWidth > 0; });
+    await page.click('#scratch');
+    await page.locator('[data-sp="add-page"]').click();
+    await page.waitForFunction(() => window.TeXglassViewer.scratch().pages().length === 2);
+    const [first, second] = await page.evaluate(() => window.TeXglassViewer.scratch().pages());
+    await page.evaluate((id) => window.TeXglassViewer.scratch().goPage(id), first);
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.scratch().page()), first);
+    // reading the figure's bytes waits until released
+    await page.evaluate(() => {
+      const real = window.fetch;
+      let open;
+      window.__gate = new Promise((res) => { open = res; });
+      window.__release = () => open();
+      window.fetch = async (u, ...rest) => { if (/^blob:/.test(String(u))) await window.__gate; return real(u, ...rest); };
+    });
+    await page.hover('#preview a.ref[href]');
+    await page.locator('#ref-popover:not([hidden]) .tg-ref-scratch').click();
+    await page.evaluate((id) => window.TeXglassViewer.scratch().goPage(id), second);
+    await page.evaluate(() => window.__release());
+    await page.waitForFunction(() => window.TeXglassViewer.scratch().board().i.length === 1);
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.scratch().board().i[0].pg), first, 'on page 1, in view at the click');
+    assert.match(await page.evaluate(() => window.TeXglassViewer.scratch().board().i[0].h), /src="data:image\/png;base64,/);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});
