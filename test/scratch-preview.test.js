@@ -136,3 +136,80 @@ test('iPad: tap a reference, the sheet\'s To scratch pad puts the theorem on the
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+const { execFileSync } = require('child_process');
+const os = require('os');
+const hasZip = (() => { try { execFileSync('zip', ['-v'], { stdio: 'ignore' }); return true; } catch (e) { return false; } })();
+// a 2×1 PNG
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8DwHwyBDAAk/wX7NhAUGwAAAABJRU5ErkJggg==', 'base64');
+
+test('a figure from a .zip keeps its picture on the board after a reload (no blob: URL kept)', { skip: (!chromium && 'Playwright is not installed') || (!hasZip && 'no zip command') }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-sp-fig-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'paper'));
+    fs.writeFileSync(path.join(tmp, 'paper', 'main.tex'), '\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\section{One}\n' +
+      '\\begin{figure}\\includegraphics[width=3cm]{dot.png}\\caption{A dot.}\\label{fig:dot}\\end{figure}\n\\section{Two}\nSee Figure~\\ref{fig:dot}.\n\\end{document}\n');
+    fs.writeFileSync(path.join(tmp, 'paper', 'dot.png'), PNG);
+    execFileSync('zip', ['-qr', 'paper.zip', 'paper'], { cwd: tmp });
+    const zip = path.join(tmp, 'paper.zip');
+    const page = await browser.newPage({ viewport: { width: 1300, height: 850 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview .section');
+    const openZip = async () => {
+      await page.setInputFiles('#file-input', zip);
+      await page.waitForFunction(() => { const im = document.querySelector('#preview figure img'); return im && im.complete && im.naturalWidth > 0; });
+    };
+    await openZip();
+    assert.match(await page.getAttribute('#preview figure img', 'src'), /^blob:/, 'the paper shows it from a blob: URL');
+    await page.hover('#preview a.ref[href]');
+    await page.locator('#ref-popover:not([hidden]) .tg-ref-scratch').click();
+    await page.waitForFunction(() => document.querySelectorAll('.tg-sp-card img').length === 1);
+    assert.match(await page.getAttribute('.tg-sp-card img', 'src'), /^data:image\/png;base64,/);
+    await page.waitForTimeout(400);
+    await page.reload();
+    await page.waitForSelector('#preview .section');
+    await openZip();
+    await page.click('#scratch');
+    await page.waitForFunction(() => { const im = document.querySelector('.tg-sp-card img'); return im && im.complete; });
+    assert.ok(await page.$eval('.tg-sp-card img', (im) => im.naturalWidth) > 0, 'the picture still draws');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('offline: a cited theorem kept from before gets its To scratch pad button and goes on the board', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1300, height: 850 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview .section');
+    // a statement converted on an earlier visit, kept in the browser's own storage
+    await page.evaluate(() => localStorage.setItem('texglass:cited-results', JSON.stringify({ v: 1, items: {
+      '2401.00001|theorem 4.1': { h: '<div class="theorem"><span class="thm-head">Theorem 4.1.</span> Every finite <span class="kept-mark">widget</span> is round.</div>', n: 'Theorem 4.1', t: Date.now() },
+    } })));
+    await context.setOffline(true);
+    const doc = '\\documentclass{article}\n\\begin{document}\n\\section{Uses}\nBy \\cite[Theorem 4.1]{w} we are done.\n' +
+      '\\begin{thebibliography}{1}\n\\bibitem{w} A. Writer, Round widgets, arXiv:2401.00001.\n\\end{thebibliography}\n\\end{document}';
+    await page.setInputFiles('#file-input', { name: 'cited-pad.tex', mimeType: 'text/x-tex', buffer: Buffer.from(doc) });
+    await page.waitForSelector('#preview .cite a');
+    await page.hover('#preview .cite a');
+    await page.waitForSelector('#ref-popover:not([hidden]) .cited-result');
+    const btn = page.locator('#ref-popover .cited-result .tg-ref-scratch');
+    assert.equal(await btn.count(), 1, 'the kept statement has its button at once');
+    assert.match(await btn.getAttribute('title'), /Theorem 4\.1 of arXiv:2401\.00001/);
+    await btn.click();
+    await page.waitForFunction(() => document.querySelectorAll('.tg-sp-card').length === 1);
+    assert.match(await page.textContent('.tg-sp-card'), /Every finite widget is round/);
+    assert.match(await page.textContent('.tg-sp-card .tg-sp-title'), /Theorem 4\.1 of arXiv:2401\.00001/);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

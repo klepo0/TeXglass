@@ -1315,7 +1315,47 @@
       } else changed();
       return el;
     }
-    function addCard(c, at) {
+    /**
+     * Pictures in a copied block as data: URLs. The viewer shows a paper's
+     * figures from blob: URLs that are revoked when another paper opens and are
+     * gone after a reload, so a card that kept them would show broken pictures.
+     * Large ones are made no wider than 1400px; one that cannot be read is
+     * left as it was (an http(s) picture still loads from where it is).
+     */
+    async function durableImages(node) {
+      const imgs = Array.from(node.querySelectorAll('img')).filter((im) => /^blob:/i.test(im.getAttribute('src') || ''));
+      await Promise.all(imgs.map(async (im) => {
+        const src = im.getAttribute('src');
+        let blob = null;
+        try { blob = await (await win.fetch(src)).blob(); } catch (e) { return; }
+        if (!blob || !blob.size) return;
+        const asData = (b) => new Promise((res) => {
+          const r = new win.FileReader();
+          r.onload = () => res(String(r.result || ''));
+          r.onerror = () => res('');
+          r.readAsDataURL(b);
+        });
+        let out = '';
+        if (/svg/.test(blob.type) || blob.size <= 300000) out = await asData(blob);
+        else {
+          const img = await loadImage(win, src);
+          if (img && img.naturalWidth) {
+            const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+            const c = doc.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * k));
+            c.height = Math.max(1, Math.round(img.naturalHeight * k));
+            const ctx = c.getContext('2d');
+            const png = /png|gif/.test(blob.type);
+            if (!png) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height); }
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            try { out = c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.88); } catch (e) { out = ''; }
+          }
+          if (!out) out = await asData(blob);
+        }
+        if (/^data:image\//.test(out)) { im.setAttribute('src', out); im.removeAttribute('srcset'); }
+      }));
+    }
+    function addCard(c, at, dest) {
       if (!c || !c.node) return false;
       const copy = c.node.cloneNode(true);
       const box = doc.createElement('div');
@@ -1324,7 +1364,7 @@
       cleanNode(box);
       const html = box.innerHTML;
       if (!html.trim()) return false;
-      if (addItem({ k: 'card', t: String(c.title || '').slice(0, 120), h: html, w: W - 40 }, at) instanceof win.Element) status('Added ' + (c.title || 'a card') + '.');
+      if (addItem({ k: 'card', t: String(c.title || '').slice(0, 120), h: html, w: W - 40 }, at, dest) instanceof win.Element) status('Added ' + (c.title || 'a card') + '.');
       return true;
     }
     function addText(text, at, dest) {
@@ -1403,7 +1443,7 @@
       boardEl.classList.remove('tg-sp-dropping');
       e.preventDefault();
       const at = point(e);
-      if (dragging) { const d = dragging; dragging = null; addCard(o.block(d), at); return; }
+      if (dragging) { const d = dragging; dragging = null; add(o.block(d), at); return; }
       const files = Array.from(e.dataTransfer.files || []).filter((f) => /^image\//.test(f.type));
       if (files.length) { files.forEach((f) => addImage(f, at)); return; }
       addText(e.dataTransfer.getData('text/plain'), at);
@@ -1491,7 +1531,9 @@
       if (pin) {
         const p = addMenu.querySelector('.tg-sp-menu')._pins?.[+pin.dataset.spPin];
         addMenu.open = false;
-        if (!p || !addCard(p.card())) status('That item is not on screen in this paper.');
+        const c = p && p.card();
+        if (!c) status('That item is not on screen in this paper.');
+        else add(c);
         return;
       }
       const b = e.target.closest('[data-sp]');
@@ -1642,14 +1684,16 @@
      * empty board shown while it loads would hide what was there), and the card
      * goes on the page in view, at the top of what shows of it.
      */
-    async function add(c) {
+    async function add(c, at) {
       if (!c || !c.node) return false;
       const copy = c.node.cloneNode(true); // now: the source may change or go before the board has loaded
       const forKey = 'board:' + ((o.paper() || {}).key || 'untitled');
+      const dest = at && !panel.hidden ? here() : null; // dropped at a point: on the page it was dropped on
       open();
-      await loaded;
+      // the paper's figures are blob: URLs that last only while the paper is open: keep their bytes
+      await Promise.all([loaded, durableImages(copy)]);
       if (panel.hidden || key !== forKey) return false;
-      if (!addCard({ title: c.title, node: copy })) { status('That could not be copied onto the board.'); return false; }
+      if (!addCard({ title: c.title, node: copy }, at, dest)) { status('That could not be copied onto the board.'); return false; }
       return true;
     }
 
@@ -1837,6 +1881,20 @@
       box.append(tpl.content);
       return box.innerHTML;
     }
+    /** A card's pictures (a figure brought in from the paper) made smaller with the note, like pictures on the board. */
+    async function slimCardPictures(html, maxW) {
+      if (!/<img/i.test(html)) return html;
+      const tpl = doc.createElement('template');
+      tpl.innerHTML = html;
+      for (const im of tpl.content.querySelectorAll('img')) {
+        const src = await shrink(im.getAttribute('src'), maxW);
+        if (src) im.setAttribute('src', src);
+        else im.remove();
+      }
+      const box = doc.createElement('div');
+      box.append(tpl.content);
+      return box.innerHTML;
+    }
     /** The board as a note keeps it (see TeXglassMargin.boardHtml), pictures at most `factor` × 1.5 times their width on the board. */
     async function noteBoard(factor, from) {
       const s = from.s.filter((x) => x.p.length >= 2).map((x) => ({ c: x.c, w: x.w || PEN_W, d: pathOf(x.p) }));
@@ -1846,7 +1904,7 @@
         if (it.k === 'img') {
           const src = await shrink(it.src, Math.max(80, Math.round(it.w * 1.5 * factor)));
           if (src) i.push({ ...base, src });
-        } else i.push({ ...base, h: slimHtml(it.h) });
+        } else i.push({ ...base, h: await slimCardPictures(slimHtml(it.h), Math.max(80, Math.round(it.w * 1.5 * factor))) });
       }
       return { v: 1, h: from.noteH, s, i };
     }
@@ -1858,7 +1916,7 @@
       for (const f of [1, 0.7, 0.5, 0.35, 0.25]) {
         const b = await noteBoard(f, from);
         if (JSON.stringify(b).length <= NOTE_MAX) return b;
-        if (!b.i.some((it) => it.k === 'img')) break; // only pictures shrink
+        if (!b.i.some((it) => it.k === 'img' || /<img/i.test(it.h || ''))) break; // only pictures shrink
       }
       return null;
     }

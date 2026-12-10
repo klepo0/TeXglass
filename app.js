@@ -4138,10 +4138,14 @@
       (target.classList.contains('caption') && target.parentElement?.tagName === 'FIGURE' ? target.parentElement : null);
     return el ? scratchCardOf(el) : null;
   }
-  /** A button that puts card() on the scratch pad, or null when there is no pad or nothing to put there. */
-  function scratchButtonFor(card) {
+  /**
+   * A button that puts card() on the scratch pad, or null when there is no pad or
+   * nothing to put there. title: the card's name, when it is known before card()
+   * can be made (a cited statement, whose preview is not on the page yet).
+   */
+  function scratchButtonFor(card, title) {
     if (!scratch) return null;
-    const c = card();
+    const c = title ? { title } : card();
     if (!c) return null;
     const b = document.createElement('button');
     b.type = 'button';
@@ -4167,7 +4171,9 @@
       if (!head || !statement || head.querySelector('.tg-ref-scratch')) continue;
       const name = (head.querySelector('.insight-usedby-k')?.textContent || 'Result').trim();
       const from = head.querySelector('.cited-open')?.textContent.trim();
-      const b = scratchButtonFor(() => (r.isConnected ? { title: (name + (from ? ' of ' + from : '')).slice(0, 120), node: statement } : null));
+      const title = (name + (from ? ' of ' + from : '')).slice(0, 120);
+      // the preview may not be on the page yet (a statement kept from before shows at once): checked on click
+      const b = scratchButtonFor(() => (statement.isConnected ? { title, node: statement } : null), title);
       if (b) head.prepend(b);
     }
   }
