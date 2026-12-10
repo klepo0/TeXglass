@@ -4782,8 +4782,12 @@
       const frame = { family, counter, labelTex: '', ownRef: '' };
       if (isEnum) {
         this.newCounter(counter, null);
-        // A list's own start= wins; otherwise resuming continues the count even when \setlist presets a start=.
-        const start = /^-?\d+$/.test(local.start || '') || !prev ? keys.start : null;
+        // Local keys apply in order ([start=7,resume] resumes, [resume,start=7] starts at 7), after
+        // \setlist presets, so resuming continues the count even when a preset sets start=.
+        const order = Object.keys(local);
+        const localStart = /^-?\d+$/.test(local.start || '')
+          && order.indexOf('start') > Math.max(order.indexOf('resume'), order.indexOf('resume*'));
+        const start = localStart || !prev ? keys.start : null;
         this.counters[counter].value = /^-?\d+$/.test(start || '') ? Number(start) - 1 : prev ? prev.value : 0;
         this.enumStack.push(frame);
       }
@@ -4799,7 +4803,9 @@
             const v = ++this.counters[counter].value;
             const formatted = formatEnum(depth, v, legacy);
             const fill = (tex) => fillEnum(tex, v, (key) => this.counters[key]?.value,
-              (key) => this.enumStack.find((parent) => parent !== frame && parent.counter === key)?.ownRef);
+              (key) => this.enumStack.find((parent) => parent !== frame && parent.counter === key)?.ownRef
+                // Freeze \thesection and the like here, so a reference elsewhere shows the item's value.
+                ?? (this.counters[key] ? this.fmt(key) : null));
             const custom = this.macros['label' + counter];
             const customRef = this.macros['the' + counter];
             frame.labelTex = template != null ? fill(template)
@@ -5945,7 +5951,25 @@
     if (!tex) return null;
     const raw = tex.trim();
     const m = /^(?:\$([^$]+)\$|\\\(([\s\S]+)\\\))$/.exec(raw);
-    return m ? m[1] ?? m[2] : null;
+    if (m) return m[1] ?? m[2];
+    // Text with math in it (H\ensuremath{\alpha_1}, H$_1$): keep the math as math inside \text.
+    if (!/\$|\\\(|\\ensuremath(?![A-Za-z])/.test(raw)) return null;
+    let out = '';
+    for (let i = 0; i < raw.length;) {
+      const e = /^\\ensuremath(?![A-Za-z])/.exec(raw.slice(i));
+      if (e) {
+        const a = readArg(raw, i + e[0].length);
+        out += '$' + a.content + '$';
+        i = a.end;
+      } else if (raw.startsWith('\\(', i) || raw.startsWith('\\)', i)) {
+        out += '$';
+        i += 2;
+      } else if (raw[i] === '\\') {
+        out += raw.slice(i, i + 2);
+        i += 2;
+      } else out += raw[i++];
+    }
+    return '\\text{' + out + '}';
   }
 
   function listRefText(html) {

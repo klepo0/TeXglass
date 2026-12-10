@@ -2246,3 +2246,47 @@ test('enumitem resume continues the count over a start= preset from setlist', ()
 \end{document}`);
   assert.deepEqual(['a', 'c', 'd', 'e'].map((k) => labels[k].num), ['1', '3', '7', '1']);
 });
+
+test('enumitem labels freeze outside counters at the item, not at the reference', () => {
+  const { html, labels, warnings } = realMath(String.raw`\documentclass{article}
+\usepackage{enumitem}
+\setlist[enumerate]{label=(\thesection.\arabic*)}
+\begin{document}
+Before: \ref{it}, $\ref{it}$.
+\section{One}
+\begin{enumerate}\item\label{it} Item.\end{enumerate}
+\section{Two}
+After: \ref{it}, $\ref{it}$.
+\end{document}`);
+  assert.equal(labels.it.num, '(1.1)');
+  assert.equal((html.match(/data-label="it">\(1\.1\)<\/a>/g) || []).length, 2);
+  assert.equal((html.match(/<mtext>\(1\.1\)<\/mtext>/g) || []).length, 2);
+  assert.doesNotMatch(html, /\((?:0|2)\.1\)/);
+  assert.deepEqual(warnings, []);
+});
+
+test('enumitem start= and resume apply in the order they are written', () => {
+  const { labels } = plain(String.raw`\usepackage{enumitem}
+\begin{document}
+\begin{enumerate}\item A. \item B. \item C.\end{enumerate}
+\begin{enumerate}[start=7,resume]\item\label{four} D.\end{enumerate}
+\begin{enumerate}[resume,start=7]\item\label{seven} E.\end{enumerate}
+\end{document}`);
+  assert.equal(labels.four.num, '4');
+  assert.equal(labels.seven.num, '7');
+});
+
+test('enumitem references keep math from mixed text-and-math markers in equations', () => {
+  const { html, labels, warnings } = realMath(String.raw`\documentclass{article}
+\usepackage{enumitem}
+\begin{document}
+\begin{enumerate}[label={H\ensuremath{\alpha_{\arabic*}}}]
+\item\label{item} Item.
+\end{enumerate}
+$x+\ref{item}$ and \ref{item}.
+\end{document}`);
+  assert.equal(labels.item.num.replace(/\s/g, ''), 'Hα1');
+  assert.match(html, /<mo>\+<\/mo><mrow><mtext>H<\/mtext>(?:<mstyle[^>]*>)?<msub><mi>α<\/mi><mn>1<\/mn><\/msub>/);
+  assert.doesNotMatch(html, /<mtext>Hα1<\/mtext>/);
+  assert.deepEqual(warnings, []);
+});
