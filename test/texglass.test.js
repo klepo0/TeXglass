@@ -2096,3 +2096,99 @@ test('literal letter iterators define the author’s chosen letters and fonts', 
   }
   assert.match(html, /body/);
 });
+
+test('enumitem setlist labels and ref templates follow their scope and link forward', () => {
+  const { html, labels, warnings } = realMath(String.raw`\documentclass{article}
+\usepackage{enumitem}
+\setlist[enumerate,1]{label={[X\Alph*].},ref=X\Alph*}
+\setlist[enumerate,2]{label=(\roman*)}
+\begin{document}
+Ahead: \ref{one}, \ref{child}, \ref{local}, \ref{next}; math: $\ref{child}$.
+\begin{enumerate}
+\item\label{one} One.
+\begin{enumerate}
+\item\label{child} Nested.
+\end{enumerate}
+\end{enumerate}
+\begin{enumerate}[label=Step \arabic*., start=3]
+\item\label{local} Third.
+\item[Aside]\label{aside} Extra.
+\item\label{next} Fourth.
+\end{enumerate}
+\end{document}`);
+  assert.deepEqual(['one', 'child', 'local', 'aside', 'next'].map((key) => labels[key].num), ['XA', '(i)', 'Step 3.', 'Step 3.', 'Step 4.']);
+  for (const key of ['one', 'child', 'local', 'next']) {
+    assert.ok(html.includes(`href="#${labels[key].id}" data-label="${key}"`));
+    assert.ok(html.includes(`<li class="item" id="${labels[key].id}">`));
+  }
+  assert.match(html, /class="item-label">\[XA\]\.<\/span>/);
+  assert.match(html, /class="item-label">Aside<\/span>/);
+  assert.match(html, /<mtext>\(i\)<\/mtext>/);
+  assert.deepEqual(warnings, []);
+});
+
+test('enumitem label* uses the parent marker; nested local ref= is not prefixed', () => {
+  const { html, labels, warnings } = realMath(String.raw`
+\begin{enumerate}[label=(\alph*),ref=\alph*]
+\item\label{outer} Outer.
+  \begin{itemize}
+  \item Bullet.
+    \begin{enumerate}
+    \item\label{default} Default.
+    \end{enumerate}
+    \begin{enumerate}[label*=(\roman*)]
+    \item\label{star} Concatenated.
+    \end{enumerate}
+    \begin{enumerate}[label*=(\roman*),ref=\theenumi.\roman*]
+    \item\label{explicit} Explicit.
+    \end{enumerate}
+  \end{itemize}
+\end{enumerate}
+\begin{itemize}\item Bullet
+  \begin{enumerate}\item\label{fresh} First-level enumeration.\end{enumerate}
+\end{itemize}`);
+  assert.deepEqual(['outer', 'default', 'star', 'explicit', 'fresh'].map((key) => labels[key].num), ['a', 'aa', '(a)(i)', 'a.i', '1']);
+  assert.equal((html.match(/class="item-label">\(a\)\(i\)<\/span>/g) || []).length, 2);
+  assert.deepEqual(warnings, []);
+});
+
+test('named enumitem lists, resumed series, and math in markers and references', () => {
+  const { html, labels, warnings } = realMath(String.raw`
+\newlist{conditions}{enumerate}{2}
+\setlist[conditions,1]{label={$H_{\arabic*}$}}
+\begin{document}
+See \ref{second} and $q_{\ref{second}}$.
+\begin{conditions}[series=hyp,start=4]
+\item\label{first} First.
+\end{conditions}
+\begin{enumerate}\item\label{plain} Other list.\end{enumerate}
+\begin{conditions}[resume*=hyp]
+\item\label{second} Second.
+\end{conditions}
+\end{document}`);
+  assert.equal(labels.plain.num, '1');
+  assert.match(html, /<a class="ref"[^>]*data-label="second"[^>]*><span class="math math-inline"[^>]*><span class="katex">/);
+  const markers = Array.from(html.matchAll(/class="item-label"[^>]*>([\s\S]*?)<\/span><div class="item-body"/g), (m) => m[1]);
+  assert.match(markers[0], /data-tex="H_\{4\}"/);
+  assert.match(markers[2], /data-tex="H_\{5\}"/);
+  assert.match(html, /<msub><mi>q<\/mi><msub><mi>H<\/mi><mn>5<\/mn><\/msub><\/msub>/);
+  assert.deepEqual(warnings, []);
+});
+
+test('enumitem shortlabels retain punctuation and numbering with other options', () => {
+  const { html, labels } = plain(String.raw`\documentclass{article}
+\usepackage[shortlabels]{enumitem}
+\begin{document}
+\begin{enumerate}[(i),start=2]
+\item\label{s1} first
+\begin{enumerate}[(A),nosep]
+\item\label{s2} child
+\end{enumerate}
+\end{enumerate}
+\begin{enumerate}[resume*]
+\item\label{s3} resumed
+\end{enumerate}
+\end{document}`);
+  assert.deepEqual(['s1', 's2', 's3'].map((k) => labels[k].num), ['(ii)', '(A)', '(iii)']);
+  for (const num of ['(ii)', '(A)', '(iii)']) assert.ok(html.includes('class="item-label">' + num + '</span>'));
+});
