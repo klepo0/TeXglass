@@ -44,6 +44,7 @@
  *     saveNote(board, id, paperKey), // optional: keep the board as a note on that paper (in place of note id, if still there): → { id } or { error }
  *   });
  *   pad.open(); pad.close(); pad.toggle(); pad.isOpen(); pad.addBlock(el);
+ *   pad.add({ title, node })  // opens the pad and puts a copy of node on the page in view (Promise of true/false)
  *
  * Pure parts for tests: pathOf(points), nearStroke(stroke, x, y, r), cleanHtml(html), bounds(board),
  * normalize(board), pageRows(board, pageId), isScribble(points), scribbledOut(strokes, scribble), flatten(points).
@@ -1631,9 +1632,24 @@
     });
     grab.addEventListener('dragend', () => { setTimeout(() => { dragging = null; }, 0); });
     function addBlock(el) {
-      if (!open()) return false;
       const c = o.block(el);
-      if (!c || !addCard(c)) { status('That part of the paper could not be copied.'); return false; }
+      if (!c) { status('That part of the paper could not be copied.'); return Promise.resolve(false); }
+      return add(c);
+    }
+    /**
+     * A card from anywhere (a hover preview, a block of the paper): the pad
+     * opens, the board stored for this paper is read first (a card added to the
+     * empty board shown while it loads would hide what was there), and the card
+     * goes on the page in view, at the top of what shows of it.
+     */
+    async function add(c) {
+      if (!c || !c.node) return false;
+      const copy = c.node.cloneNode(true); // now: the source may change or go before the board has loaded
+      const forKey = 'board:' + ((o.paper() || {}).key || 'untitled');
+      open();
+      await loaded;
+      if (panel.hidden || key !== forKey) return false;
+      if (!addCard({ title: c.title, node: copy })) { status('That could not be copied onto the board.'); return false; }
       return true;
     }
 
@@ -1876,6 +1892,7 @@
     // --- open and close --------------------------------------------------------------
 
     let loading = 0;
+    let loaded = Promise.resolve(); // the board read when the pad last opened
     async function load() {
       const n = ++loading;
       while (exportDone) { await exportDone; if (n !== loading) return; }
@@ -1915,7 +1932,7 @@
       o.root.addEventListener('pointerup', onRootTap);
       (o.root.closest('.pane') || win).addEventListener('scroll', onRootScroll, { passive: true });
       draw();
-      load();
+      loaded = load().catch(() => {});
       if (o.onToggle) o.onToggle(true);
       if (o.onLayout) o.onLayout();
       return true;
@@ -1947,11 +1964,11 @@
       if (o.onLayout) o.onLayout();
     }
     /** Another paper opened: its own board shows. */
-    function update() { if (!panel.hidden) load(); }
+    function update() { if (!panel.hidden) loaded = load().catch(() => {}); }
     win.addEventListener('pagehide', () => { drain(); });
 
     return {
-      open, close, update, addBlock,
+      open, close, update, addBlock, add,
       toggle() { if (panel.hidden) open(); else close(); return !panel.hidden; },
       isOpen: () => !panel.hidden,
       board: () => board,

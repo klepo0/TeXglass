@@ -1289,6 +1289,12 @@ body.text-resizing #preview { transition: none; }
 .insight-note > .insight-pop-pin { position: absolute; top: 0; right: -4px; opacity: 0.7; }
 .insight-note:has(> .insight-pop-pin) { padding-right: 26px; }
 .tg-ref-pin { float: right; position: relative; z-index: 1; margin: -2px -4px 2px 8px; opacity: 0.7; }
+/* "To scratch pad" on a preview (app.js scratchButtonFor): beside the pin, the same size */
+.tg-ref-scratch { float: right; position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; margin: -2px 0 2px 4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); opacity: 0.7; cursor: pointer; }
+.tg-ref-scratch svg { width: 14px; height: 14px; }
+.tg-ref-scratch:hover, .tg-ref-scratch:focus-visible { opacity: 1; color: var(--accent); }
+.cited-head .tg-ref-scratch { margin-top: -3px; }
+@media (pointer: coarse) { .tg-ref-scratch { width: 36px; height: 36px; opacity: 0.8; } .tg-ref-scratch svg { width: 17px; height: 17px; } }
 .insight-row-end { display: inline-flex; align-items: center; gap: 2px; justify-content: space-between; }
 .insight-group-used > summary .insight-pin { margin-left: 6px; }
 .insight-group-pinned { background: var(--code-bg); border-radius: 6px; padding: 2px 8px 4px; margin: 6px 0 4px; }
@@ -1952,7 +1958,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   }
 
   /* Everything but the document. */
-  .toolbar, .toc-pane, .ref-popover, .bib-open, .add-block-row, .zoom-float, .pins-float, .tg-pins-menu, .tg-pin-toast, .tg-ref-pin, .text-resizer,
+  .toolbar, .toc-pane, .ref-popover, .bib-open, .add-block-row, .zoom-float, .pins-float, .tg-pins-menu, .tg-pin-toast, .tg-ref-pin, .tg-ref-scratch, .text-resizer,
   .fold-toggle, .tg-sliders, .find-bar, .diff-bar, .diff-tag, .drop-overlay, .completion, dialog, .status,
   .texglass-status, .copy-toast, .theme-toggle, .inline-hint, .fn-back, .no-print { display: none !important; }
 

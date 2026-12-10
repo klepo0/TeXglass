@@ -212,7 +212,10 @@ scroll it. It stays inside the window and closes with <kbd>Esc</kbd>.
   section they point to, and for a result also what it **uses** and where it
   is **used in**. Click to jump there. For a result, a numbered equation or a
   figure, the **pin** at the preview's top right pins it (see
-  [Everything pinned in one place](#everything-pinned-in-one-place)).
+  [Everything pinned in one place](#everything-pinned-in-one-place)), and
+  **To scratch pad** (the board-and-pencil button beside the pin) copies it
+  onto the [scratch pad](#scratch-pad-work-it-out-beside-the-paper) as a card,
+  on the page you are looking at; the pad opens if it was closed.
 - **Footnotes**: the footnote text.
 - **Citations**: the bibliography entry, then the cited paper's title and
   abstract, looked up on DataCite and Crossref only when you hover, and kept
@@ -223,7 +226,8 @@ scroll it. It stays inside the window and closes with <kbd>Esc</kbd>.
   itself, rendered from that paper's source. A result numbered as another kind
   (a shared counter) is shown and says so. Statements are kept, so they come
   back at once and offline. Opening the paper from there goes straight to that
-  result.
+  result. **To scratch pad** beside the result's name copies the statement onto
+  the scratch pad.
 - **Hypothesis checker**: when a proof cites a result ("by Lemma 3.2"), its
   preview splits the statement into its **hypotheses**, each with a box to
   tick once you have checked it holds here, and its **conclusion**. Standing
@@ -1084,7 +1088,10 @@ Pencil and works with any pen, a finger or a mouse.
   equations, proofs, figures, symbols, passages); tap one and it lands on the
   board as a card with its maths drawn. Or tap (or point at) a theorem,
   formula or paragraph of the paper and choose **To scratch pad** beside it,
-  or drag that button onto the board. Write over and around the cards; drag a
+  or drag that button onto the board. A reference's or a cited theorem's
+  [preview](#previews-on-hover) has a **To scratch pad** button too (on a
+  tablet, in the sheet a tap opens), for a displayed equation, theorem or
+  figure you meet while reading. Cards land on the page in view. Write over and around the cards; drag a
   card by its top bar to move it, by its corner to make it wider or narrower,
   and **×** takes it off the board.
 - **Pictures.** **+ Add → Paste** puts the picture (or text, with `$…$` maths)
