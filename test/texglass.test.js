@@ -1805,6 +1805,41 @@ test('a layout-only environment at the top of a paper is still a group', () => {
   assert.match(text(r.html), /See 1\./, 'a \\label after it refers to the section outside');
 });
 
+test('math snippets keep paper macro overrides, environments and equation references', () => {
+  const { defs, labels } = realMath(String.raw`\renewcommand{\Re}{\mathbb{R}}
+\newenvironment{vstack}{\begin{matrix}}{\end{matrix}}
+\begin{document}
+\begin{equation}\label{bound}x=y\end{equation}
+\end{document}`);
+  const [snippet] = TeXglass.renderSnippets(defs, [String.raw`\Re,\ \begin{vstack}x\\y\end{vstack},\ \eqref{bound}`], {
+    labels, displayMode: true,
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros }),
+  });
+  assert.doesNotMatch(snippet, /math-error|katex-error|\?\?/);
+  assert.match(snippet, /<mi mathvariant="double-struck">R<\/mi>/);
+  assert.match(snippet, /<mtable[\s>]/);
+  assert.match(snippet, /<mtext>\s*\(1\)<\/mtext>/);
+  const [missing] = TeXglass.renderSnippets(defs, [String.raw`\eqref{missing}`], {
+    labels, renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros }),
+  });
+  assert.match(missing, /\(\?\?\)/);
+});
+
+test('glossary index markers do not appear in equations; missing keys and overrides stay visible', () => {
+  const eq = String.raw`\newglossaryentry{link}{name={linking number}}
+\begin{document}
+\[\glsadd[format=unused]{link}x=y\]
+\[\glsadd{typo}z=w\]
+\end{document}`;
+  const { html } = realMath(eq);
+  assert.ok(visible(html).includes(visible(handMath('x=y'))), 'indexing has no visual output');
+  assert.match(html, /unknown.+entry.+typo/);
+  const own = realMath(String.raw`\newglossaryentry{link}{name={linking number}}
+\newcommand{\glsadd}[1]{A}
+\begin{document}$\glsadd{link}x$\end{document}`);
+  assert.ok(visible(own.html).includes(visible(handMath('Ax'))));
+});
+
 test('renders glossary names, including grouped commas and math, in prose and formulas', () => {
   const src = String.raw`\newcommand{\G}{\mathbb G}
 \newglossaryentry{gr}{description={Contains {nested, text}},name={\ensuremath{\G(i,j)}}}
@@ -1983,6 +2018,17 @@ $\yng(3,1,2)$ $Z^{\smallyoung{2,1}}$ $\yng(2,1)$
   const diagrams = [...html.matchAll(/data-tikz="([^"]+)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"')));
   assert.deepEqual(diagrams.map((d) => d.paths.length), [6, 3, 3]);
   assert.ok(diagrams[1].bbox[2] < diagrams[2].bbox[2]);
+});
+
+test('verbatim math leaves reference and numbering commands literal after a row break', () => {
+  const { defs, labels } = realMath(String.raw`\begin{equation}\label{bound}x=y\end{equation}`);
+  const [html] = TeXglass.renderSnippets(defs,
+    [String.raw`\begin{gathered}x\\\verb|\notag|+\verb*;\label{bound};+\verb|\eqref{missing}|+\eqref{bound}\end{gathered}`],
+    { labels, displayMode: true, renderMath: renderKaTeX });
+  assert.doesNotMatch(html, /math-error|katex-error|\?\?/);
+  assert.deepEqual(Array.from(html.matchAll(/<mtext mathvariant="monospace">(.*?)<\/mtext>/g), (m) => m[1]),
+    [String.raw`\notag`, String.raw`\label{bound}`, String.raw`\eqref{missing}`]);
+  assert.match(html, /<mtext>\(1\)<\/mtext>/);
 });
 
 test('AMS-TeX \\Cal and mathtools left scripts render as math', () => {

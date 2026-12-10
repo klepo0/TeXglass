@@ -384,6 +384,17 @@ test('desktop: deleting a note while its picker is open prevents linking and ret
   });
 });
 
+const REFERENCE_TEX = TEX.replace('First recorded line.', String.raw`First recorded line.
+\begin{equation}\label{note:eq}x=y\end{equation}`);
+
+test('saved reading notes use references from the open paper', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const record = { ...RECORDS[0], note: String.raw`Use $\eqref{note:eq}$.` };
+  await withReader(t, { viewport: { width: 1280, height: 800 } }, async (page, notebook) => {
+    const math = notebook.locator('.tg-note-list-content .katex-html');
+    assert.equal(await math.textContent(), '(1)');
+  }, { tex: REFERENCE_TEX, records: [record] });
+});
+
 const NOTE_MATH = String.raw`The 95% bound < 1 uses \(\Bound \le y\).
 Compare $x$$y$ and keep \$5 in the prose.
 \begin{align*}

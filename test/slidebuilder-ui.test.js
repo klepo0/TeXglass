@@ -13,7 +13,7 @@ try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 
-const DOC = '\\documentclass{article}\n\\title{Sets}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{theorem}[lemma]{Theorem}\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n\\maketitle\n\\section{Start}\n' +
+const DOC = '\\documentclass{article}\n\\title{Sets}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{theorem}[lemma]{Theorem}\n\\newcommand{\\R}{\\mathbb{R}}\n\\renewcommand{\\Re}{\\mathbb{R}}\n\\begin{document}\n\\maketitle\n\\section{Start}\n' +
   'Let $f\\colon \\R \\to \\R$ be smooth.\n\\begin{equation}\\label{eq:a} a = b \\end{equation}\n' +
   '\\begin{lemma}[Bound]\\label{first} First.\\end{lemma}\\begin{proof} Clear.\\end{proof}\n' +
   '\\begin{lemma}\\label{second} Second.\\end{lemma}\\begin{proof} Clear.\\end{proof}\n' +
@@ -80,6 +80,19 @@ test('phone: a Pin set becomes slides with linked pins, own text and maths, priv
     const own = stage.locator('.tg-sb-k-text');
     assert.equal(await own.locator('.katex').count(), 2);
     assert.equal(await own.locator('li').count(), 2);
+    // The paper's redefinition must win even when KaTeX knows the command.
+    await panel.getByRole('button', { name: '+ Text box' }).tap();
+    await panel.getByLabel('Box text').fill(String.raw`$\Re$, $\verb|\ref{eq:a}|+\verb*;\label{demo};$, $\eqref{eq:a}$, and $\notACommand$.`);
+    await panel.getByRole('button', { name: 'Done' }).tap();
+    const paperMath = stage.locator('.tg-sb-k-text').last();
+    const symbol = paperMath.locator('mi[mathvariant="double-struck"]');
+    assert.equal(await symbol.count(), 1, 'use the paper’s redefinition of a built-in command');
+    assert.equal(await symbol.textContent(), 'R');
+    const literalTex = String.raw`\ref{eq:a}|\label{demo}`.split('|');
+    assert.deepEqual(await paperMath.locator('mtext[mathvariant="monospace"]').allTextContents(), literalTex);
+    assert.match(await paperMath.locator('.katex-html').last().textContent(), /\(1\)/);
+    assert.match(await paperMath.textContent(), /\$\\notACommand\$/);
+    assert.equal(await paperMath.locator('.math-error, .katex-error').count(), 0);
     await panel.getByLabel('Speaker notes', { exact: true }).fill('Private rehearsal cue.');
     await panel.getByRole('button', { name: '+ Slide' }).tap();
     await panel.getByLabel('Slide title').fill('My opening');
@@ -117,7 +130,9 @@ test('phone: a Pin set becomes slides with linked pins, own text and maths, priv
     assert.equal(await show.getByRole('status').textContent(), '2 / 2');
     assert.equal(await show.locator('textarea, select, input').count(), 0);
     assert.match(await show.textContent(), /Lemma 1\.1.*First compare/s);
-    assert.equal(await show.locator('.tg-sb-stage .katex').count(), 2);
+    assert.equal(await show.locator('.tg-sb-stage .katex').count(), 5);
+    assert.equal(await show.locator('mi[mathvariant="double-struck"]').textContent(), 'R');
+    assert.deepEqual(await show.locator('mtext[mathvariant="monospace"]').allTextContents(), literalTex);
     assert.doesNotMatch(await show.textContent(), /rehearsal|Explain the key bound/, 'speaker notes stay hidden');
     await page.keyboard.press('n');
     assert.match(await show.getByRole('complementary', { name: 'Speaker notes' }).textContent(), /Private rehearsal cue.*Explain the key bound/s);

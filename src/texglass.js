@@ -2290,7 +2290,8 @@
 
     lookup(key) {
       const table = this.known ? this.known.labels : this.labels;
-      return table[key.trim()];
+      const label = key.trim();
+      return Object.prototype.hasOwnProperty.call(table, label) ? table[label] : undefined;
     }
 
     refHtml(cmd, keys) {
@@ -2331,13 +2332,13 @@
 
     /** Resolve \ref-like commands inside math to plain text. */
     mathRefs(tex, missing) {
-      return tex.replace(/\\(eqref|ref|cref|Cref|autoref)\s*\{([^}]*)\}/g, (_, cmd, key) => {
+      return outsideMathVerb(tex, (part) => part.replace(/\\(eqref|ref|cref|Cref|autoref)\s*\{([^}]*)\}/g, (_, cmd, key) => {
         const info = this.lookup(key);
         if (!info && missing) missing.add(key.trim());
         let num = info ? info.num : '??';
         if (cmd === 'eqref') num = `(${num})`;
         return `\\text{${num.replace(/([{}\\#$%&_^~])/g, '\\$1')}}`;
-      });
+      }));
     }
 
     renderMath(tex, display) {
@@ -2365,7 +2366,7 @@
     }
 
     renderMathBody(tex, display, missing) {
-      tex = tex.replace(/\\(qedhere|nonumber|notag)\b/g, '').replace(/\\label\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+      tex = outsideMathVerb(tex, (part) => part.replace(/\\(qedhere|nonumber|notag)\b/g, '').replace(/\\label\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{[^{}]*\})*\}/g, ''));
       // a formula that uses a \tgparam: a mark with its TeX, to draw it again when a slider moves
       const live = this.params.size && !this.inPicture ? this.liveMark(tex, display ? ' data-tg-display=""' : '') : '';
       if (this.params.size) tex = this.putValues(tex);
@@ -2487,7 +2488,7 @@
         // natbib's parenthetical and textual citation forms in a formula
         for (const name of ['citep', 'citet']) m['\\' + name] = m['\\cite'];
         if (Object.keys(this.glossary).length) {
-          m['\\gls'] = (ctx) => {
+          const glossaryName = (ctx, addOnly) => {
             optStar(ctx);
             optBracket(ctx);
             const key = group(ctx).trim();
@@ -2496,9 +2497,12 @@
               const safe = key.replace(/([{}\\#$%&_^~])/g, '\\$1');
               // Use the same red command marker as an undefined KaTeX
               // macro so unresolved entries remain visible to the dashboard.
-              const missing = `\\textcolor{#cc0000}{\\text{\\textbackslash gls}}\\text{[unknown entry: ${safe}]}`;
+              const command = addOnly ? 'glsadd' : 'gls';
+              const missing = `\\textcolor{#cc0000}{\\text{\\textbackslash ${command}}}\\text{[unknown entry: ${safe}]}`;
               return ctx.mode === 'text' ? '$' + missing + '$' : missing;
             }
+            // Indexing a glossary entry does not typeset anything in LaTeX.
+            if (addOnly) return '';
             if (ctx.mode === 'text') return label;
             // Don't force an explicitly mathematical name into a text box:
             // keep its math style (for example in a subscript).
@@ -2506,6 +2510,8 @@
             if (at && readGroup(label, at[0].length - 1).end === label.length) return label;
             return `\\text{${label}}`;
           };
+          m['\\gls'] = (ctx) => glossaryName(ctx, false);
+          m['\\glsadd'] = (ctx) => glossaryName(ctx, true);
         }
         // figures in a formula, also from a macro: drawn after KaTeX (see mathImage). These and
         // the references below come before the paper's macros, which may define them itself.
@@ -5740,6 +5746,21 @@
     return close >= 0 && (line < 0 || close < line) ? close + 1 : -1;
   }
 
+  // Apply selected math rewrites without interpreting literal TeX examples.
+  function outsideMathVerb(src, edit) {
+    if (!src.includes('\\verb')) return edit(src);
+    let from = 0, out = '';
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] !== '\\') continue;
+      const end = verbEnd(src, i);
+      if (end < 0) { i++; continue; } // includes a row break written as two backslashes
+      out += edit(src.slice(from, i)) + src.slice(i, end);
+      from = end;
+      i = end - 1;
+    }
+    return out + edit(src.slice(from));
+  }
+
   /** findEnvEnd that does not count \begin or \end written inside \verb; null when the environment is not closed. */
   function findVerbatimAwareEnd(src, from, name) {
     let depth = 1;
@@ -5898,7 +5919,7 @@
       toc: second.toc,
       // Math definitions for the notation index (src/insight.js) and renderSnippets.
       defs: {
-        macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary,
+        macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary, envs: second.envs,
         taylorDiagrams: second.taylorDiagrams, diagramArrows: second.diagramArrows,
       },
       warnings,
@@ -5910,13 +5931,16 @@
    * Render small formulas with a document's macros (render(...).defs), such
    * as the symbols of its notation index. Returns one piece of HTML per formula.
    * Set options.displayMode for display equations instead of inline math.
+   * Pass options.labels (render(...).labels) to resolve paper references.
    */
   function renderSnippets(defs, texs, options) {
-    const r = new Renderer(options || {}, { labels: Object.create(null), toc: [], cites: Object.create(null) });
+    const labels = options?.labels || Object.create(null);
+    const r = new Renderer(options || {}, { labels, toc: [], cites: Object.create(null) });
     if (defs) {
       Object.assign(r.macros, defs.macros || {});
       Object.assign(r.paired, defs.paired || {});
       Object.assign(r.glossary, defs.glossary || {});
+      Object.assign(r.envs, defs.envs || {});
       if (defs.triple) r.triple = defs.triple.slice();
       r.taylorDiagrams = defs.taylorDiagrams === true;
       if (defs.diagramArrows) r.diagramArrows = Object.assign(Object.create(null), defs.diagramArrows);
