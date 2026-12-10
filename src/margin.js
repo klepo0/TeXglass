@@ -2245,12 +2245,10 @@
       if (pen) return; // a second contact cannot replace the active stroke
       penBlocks = false;
       if (e.pointerType !== 'pen' || e.button !== 0 || !study) return;
-      if (!penSeen) {
-        penSeen = true; // the margin opens, to write in
-        // ...once this contact is over: opened now, it would move the text
-        // under the pen, and a tap on a reference would land somewhere else
-        openAfterTap();
-      }
+      // The margin opens, to write in, once this pen contact is over: opened
+      // now, it would move the text under the pen, and a tap on a reference
+      // would land somewhere else.
+      if (!penSeen && !revealing) openAfterTap(e.pointerId);
       if (e.target.closest && e.target.closest('button, textarea, input, a, .tg-mcard-user, .tg-margin-nav, .tg-mnav-menu')) return;
       if (!inMargin(e.clientX, e.clientY)) return;
       e.preventDefault();
@@ -2269,17 +2267,24 @@
       try { pane.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
       drawLive();
     }, true);
-    function openAfterTap() {
-      let done = false;
-      const go = () => {
-        if (done) return;
+    let revealing = false; // the first pen contact is down: the margin opens after it
+    function openAfterTap(id) {
+      revealing = true;
+      let done = false, timer = 0;
+      // only this pen's own lift and click count: a finger or a palm lifting meanwhile does not
+      const go = (e) => {
+        if (done || (e && e.pointerId != null && e.pointerId !== id)) return;
         done = true;
         win.removeEventListener('click', go, true);
         clearTimeout(timer);
-        win.setTimeout(layout, 0);
+        win.setTimeout(() => {
+          revealing = false;
+          penSeen = true;
+          layout();
+        }, 0);
       };
-      let timer = 0;
-      const up = () => {
+      const up = (e) => {
+        if (e.pointerId !== id) return;
         win.removeEventListener('pointerup', up, true);
         win.removeEventListener('pointercancel', up, true);
         win.addEventListener('click', go, true);

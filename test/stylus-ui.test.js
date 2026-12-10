@@ -101,6 +101,34 @@ test('iPad: the first pen tap on a reference opens its preview; a pen note survi
   }
 });
 
+test('iPad: another contact lifting while the first pen touch is down does not open the margin under the pen', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const o = await open(t, IPAD);
+  if (!o) return;
+  const { browser, page, errors, pen } = o;
+  try {
+    const ref = page.locator('#preview a.ref').nth(2);
+    await ref.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    const a = await ref.boundingBox();
+    const marginW = () => page.evaluate(() => document.querySelector('.tg-margin').getBoundingClientRect().width);
+    await pen('mousePressed', a.x + 3, a.y + a.height / 2);
+    // a finger (or a palm) lifts, and clicks, elsewhere while the pen is still down
+    await page.evaluate(() => {
+      const opts = { bubbles: true, cancelable: true, pointerId: 99, pointerType: 'touch', isPrimary: false, clientX: 20, clientY: 700 };
+      document.body.dispatchEvent(new PointerEvent('pointerup', opts));
+      document.body.dispatchEvent(new PointerEvent('click', opts));
+    });
+    await page.waitForTimeout(600);
+    assert.equal(await marginW(), 0, 'the margin waits for the pen');
+    await pen('mouseReleased', a.x + 3, a.y + a.height / 2);
+    await page.waitForFunction(() => { const s = document.querySelector('.tg-sheet'); return s && !s.hidden; }, null, { timeout: 3000 });
+    await page.waitForFunction(() => document.querySelector('.tg-margin').getBoundingClientRect().width > 100, null, { timeout: 3000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('iPad: a slow pen tap on the scratch pad eraser picks it; a pen tap on a block shows the slide handle', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
   const o = await open(t, IPAD);
   if (!o) return;
