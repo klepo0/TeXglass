@@ -51,6 +51,10 @@ test('titles as one line of text, math left alone', () => {
   assert.equal(L.plainTitle('On the \\emph{heat} equation\\\\ on a torus\\thanks{Funded by {X}.}'), 'On the heat equation on a torus');
   assert.equal(L.plainTitle('Bounds for $\\{x_n\\}$ \\& friends'), 'Bounds for $\\{x_n\\}$ & friends');
   assert.equal(L.plainTitle(''), '');
+  // TeX accents and special letters become the letters they stand for
+  assert.equal(L.plainTitle('Gr\\"onwall\'s inequality'), 'Grönwall\'s inequality');
+  assert.equal(L.plainTitle('Poincar\\\'e, \\v{S}ver\\\'ak and Erd\\H{o}s'), 'Poincaré, Šverák and Erdős');
+  assert.equal(L.plainTitle('na\\"{\\i}ve Stra\\ss e \\c{c} --- \\left'), 'naïve Straße ç — \\left');
 });
 
 test('sizes', () => {

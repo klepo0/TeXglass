@@ -161,6 +161,11 @@
 
   // --- naming and sizing -------------------------------------------------------------------
 
+  // TeX accents in titles (Gr\"onwall, Poincar\'e, \v{S}ver\'ak) become letters
+  const ACCENTS = { '"': '\u0308', "'": '\u0301', '`': '\u0300', '^': '\u0302', '~': '\u0303', '=': '\u0304', '.': '\u0307',
+    u: '\u0306', v: '\u030c', H: '\u030b', c: '\u0327', k: '\u0328', r: '\u030a', d: '\u0323', b: '\u0331' };
+  const ACCENT_RE = /\\(["'`^~=.]|[uvHckrdb](?![A-Za-z]))\s*(?:\{\s*(\\i|[A-Za-z])\s*\}|(\\i(?![A-Za-z])|[A-Za-z]))/g;
+  const LETTERS = { ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', aa: 'å', AA: 'Å', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ' };
   /**
    * A paper's \title as a line of text for the list: footnotes, \thanks and line
    * breaks dropped, simple font commands unwrapped; $math$ is left for the page
@@ -187,10 +192,13 @@
       return part
         .replace(/\\\\(\[[^\]]*\])?|\\newline\b/g, ' ')
         .replace(/\\(?:textbf|textit|emph|textsc|textrm|textsf|texttt|mbox|text|bf|it|sc|rm|large|Large|LARGE|huge|Huge|bfseries|itshape|scshape|normalfont)\b\s*/g, '')
+        .replace(ACCENT_RE, (m, a, l1, l2) => ((l1 || l2) === '\\i' ? 'i' : (l1 || l2)) + ACCENTS[a])
+        .replace(/\\(ss|ae|AE|oe|OE|aa|AA|o|O|l|L|i|j)\b\s*(?:\{\})?/g, (m, c) => LETTERS[c])
+        .replace(/---/g, '—').replace(/--/g, '–').replace(/``/g, '“').replace(/''/g, '”')
         .replace(/~/g, ' ')
         .replace(/\\&/g, '&')
         .replace(/[{}]/g, '');
-    }).join('').replace(/\s+/g, ' ').trim();
+    }).join('').normalize('NFC').replace(/\s+/g, ' ').trim();
   }
 
   /** The bytes a saved paper takes: its source and its figures. */

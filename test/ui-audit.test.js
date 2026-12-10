@@ -1,0 +1,110 @@
+'use strict';
+// Small layout checks from a UI audit of the web viewer, in a real browser (skipped
+// where Playwright is not installed): nothing marked hidden shows (a CSS display rule
+// can override the hidden attribute), every item of the … menu looks like a menu item,
+// and closing the Navigate bar does not draw the browser's focus ring round the paper.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+let playwright = null;
+try { playwright = require('playwright'); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+
+// A made-up paper with an accented title, as the library and bookmark card show it.
+const DOC = String.raw`\documentclass{article}
+\usepackage{amsthm}
+\newtheorem{lemma}{Lemma}
+\title{A remark on Poincar\'e's lemma}
+\begin{document}
+\maketitle
+\section{Introduction}
+We use Lemma~\ref{lem:a}.
+${Array.from({ length: 40 }, (_, k) => `Filler paragraph ${k} with enough words to make the page scroll.`).join('\n\n')}
+\begin{lemma}\label{lem:a}
+Every closed form is locally exact.
+\end{lemma}
+\end{document}`;
+
+async function open(browser, device) {
+  const ctx = await browser.newContext({ ...device, serviceWorkers: 'block' });
+  await ctx.addInitScript((d) => {
+    localStorage.setItem('texglass:coach', 'seen');
+    if (!localStorage.getItem('texglass:last')) {
+      localStorage.setItem('texglass:last', d);
+      localStorage.setItem('texglass:last-name', 'poincare.tex');
+    }
+  }, DOC);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('http://texglass.test/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+    const file = path.join(ROOT, p);
+    if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+  });
+  await page.route(/^https?:\/\/(?!texglass\.test)/, (route) => route.fulfill({ status: 503, body: '' }));
+  await page.goto('http://texglass.test/index.html');
+  await page.waitForSelector('#preview a.ref');
+  await page.waitForTimeout(300);
+  return { ctx, page, errors };
+}
+
+const shownButHidden = (page) => page.evaluate(() => [...document.querySelectorAll('[hidden]')]
+  .filter((e) => getComputedStyle(e).display !== 'none')
+  .map((e) => `${e.tagName.toLowerCase()}#${e.id}.${e.className}`));
+
+test('hidden stays hidden, menu items match, the paper gets no heavy focus ring', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await playwright.chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    for (const device of [{ viewport: { width: 1280, height: 800 } }, playwright.devices['iPhone 13']]) {
+      const { ctx, page, errors } = await open(browser, device);
+      assert.deepEqual(await shownButHidden(page), [], 'no element marked hidden is displayed');
+
+      // Sync notes with GitHub, signed out: no empty status box with a lone tick
+      await page.evaluate(() => document.getElementById('notes-sync-dialog').showModal());
+      assert.equal(await page.locator('#notes-sync-state').isVisible(), false);
+      await page.evaluate(() => document.getElementById('notes-sync-dialog').close());
+
+      // … menu: "Take the tour" is a link, styled like the buttons around it
+      await page.click('#more');
+      const look = await page.evaluate(() => {
+        const s = (id) => getComputedStyle(document.getElementById(id));
+        return { tour: [s('tour').textDecorationLine, s('tour').color, s('tour').paddingLeft], item: [s('coach-open').textDecorationLine, s('coach-open').color, s('coach-open').paddingLeft] };
+      });
+      assert.deepEqual(look.tour, look.item);
+      assert.deepEqual(await shownButHidden(page), [], 'nothing hidden shows in the open menu');
+      await page.keyboard.press('Escape');
+
+      // the bookmark card and library show the title with its accent, not the TeX for it
+      if (!device.isMobile) {
+        await page.click('#bookmark');
+        await page.waitForSelector('#bookmark-pop-title');
+        assert.equal(await page.textContent('#bookmark-pop-title'), 'A remark on Poincaré\'s lemma');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#bookmark-pop', { state: 'hidden' });
+
+        // Navigate, then Escape: focus goes back to the page without the browser's outline
+        await page.click('#find');
+        await page.waitForSelector('.find-input:focus');
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(200);
+        const ring = await page.evaluate(() => {
+          const a = document.activeElement;
+          return { id: a.id, outline: getComputedStyle(a).outlineStyle };
+        });
+        assert.equal(ring.id, 'preview-pane');
+        assert.equal(ring.outline, 'none');
+      }
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
