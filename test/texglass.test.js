@@ -2047,6 +2047,17 @@ test('AMS-TeX \\Cal and mathtools left scripts render as math', () => {
   assert.match(html, /<\/msubsup><\/mpadded><\/mo><mo>←<\/mo>/);
 });
 
+test('allrunes medieval text and calendar bind-runes have a readable math fallback', () => {
+  const { html } = realMath(String.raw`\\usepackage{allrunes}
+  \\begin{document}
+  $\\textarm{abc}$ $\\textarm{\\belgthor}$ $\\textarm{\\tvimadur}$
+  \\end{document}`);
+  assert.doesNotMatch(html, /math-error|katex-error|#cc0000/);
+  assert.match(html, /abc/);
+  assert.ok(html.includes('ᛟ'));
+  assert.ok(html.includes('ᛮ'));
+});
+
 test('mathtools compact matrices preserve fences, entries and local definitions', () => {
   const { html } = realMath(String.raw`\usepackage{mathtools}
   \newenvironment{bsmallmatrix}{\begin{smallmatrix}}{\end{smallmatrix}}
