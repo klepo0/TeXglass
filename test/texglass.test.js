@@ -2234,3 +2234,15 @@ See \ref{one}, \ref{two}.
   assert.match(html, /class="item-label">2\.<\/span>/);
   assert.match(html, /data-label="two">2<\/a>/);
 });
+
+test('enumitem resume continues the count over a start= preset from setlist', () => {
+  const { labels } = plain(String.raw`\usepackage{enumitem}
+\setlist[enumerate]{start=1}
+\begin{document}
+\begin{enumerate}\item\label{a} A. \item B.\end{enumerate}
+\begin{enumerate}[resume]\item\label{c} C.\end{enumerate}
+\begin{enumerate}[resume,start=7]\item\label{d} D.\end{enumerate}
+\begin{enumerate}\item\label{e} E.\end{enumerate}
+\end{document}`);
+  assert.deepEqual(['a', 'c', 'd', 'e'].map((k) => labels[k].num), ['1', '3', '7', '1']);
+});

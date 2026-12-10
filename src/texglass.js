@@ -4782,7 +4782,9 @@
       const frame = { family, counter, labelTex: '', ownRef: '' };
       if (isEnum) {
         this.newCounter(counter, null);
-        this.counters[counter].value = /^-?\d+$/.test(keys.start || '') ? Number(keys.start) - 1 : prev ? prev.value : 0;
+        // A list's own start= wins; otherwise resuming continues the count even when \setlist presets a start=.
+        const start = /^-?\d+$/.test(local.start || '') || !prev ? keys.start : null;
+        this.counters[counter].value = /^-?\d+$/.test(start || '') ? Number(start) - 1 : prev ? prev.value : 0;
         this.enumStack.push(frame);
       }
       try {
