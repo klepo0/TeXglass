@@ -4099,14 +4099,17 @@
     }
     // a result or numbered equation can be pinned from its preview (it joins the Pinned list)
     const refPin = insight && insight.pinButtonFor && insight.pinButtonFor(target);
+    // and a displayed equation, a theorem (definition, lemma…) or a figure put on the scratch pad
+    const toPad = scratchButtonFor(() => scratchPreviewCard(target));
+    if (toPad) body.prepend(toPad);
     if (refPin) body.prepend(refPin);
     const destination = insight && insight.setDestinationFor && insight.setDestinationFor(target);
     if (destination) body.prepend(destination);
     const used = insight && insight.usedByNote(target);
     if (used) body.appendChild(used);
     // A citation: the cited paper's title and abstract, looked up now (never while rendering).
-    const cited = cites && featureOn('citeLookup') && cites.noteFor(target, { link: a, results: featureOn('citedResults'), onChange: () => { if (popoverLink === a && !popover.hidden) placePopover(a, body); } });
-    if (cited) body.appendChild(cited);
+    const cited = cites && featureOn('citeLookup') && cites.noteFor(target, { link: a, results: featureOn('citedResults'), onChange: () => { if (popoverLink === a && !popover.hidden) { scratchCitedButtons(body); placePopover(a, body); } } });
+    if (cited) { body.appendChild(cited); scratchCitedButtons(body); }
     // On a touch screen the preview is a sheet at the bottom: a tap opened it, and
     // this button goes to the result itself (as a click on the link does elsewhere).
     if (asSheet()) {
@@ -4123,6 +4126,56 @@
     popover.replaceChildren(body);
     popover.hidden = false;
     placePopover(a, body);
+  }
+  // "To scratch pad" in a preview: the previewed equation, result or figure (or a
+  // result of a cited paper) lands on the scratch pad as a card, on the page in
+  // view; the pad opens if it was closed, and the preview closes so it shows.
+  const SCRATCH_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="10" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4 6h5M4 8.5h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M14.3 5.2l-4.6 4.6-1.6.5.5-1.6 4.6-4.6z" fill="var(--paper)" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>';
+  /** The card a preview's target makes: a displayed equation, a theorem-like block or a figure; else null. */
+  function scratchPreviewCard(target) {
+    if (!target || !preview.contains(target)) return null;
+    const el = target.closest('.math-display') || target.closest('.theorem') || target.closest('figure') ||
+      (target.classList.contains('caption') && target.parentElement?.tagName === 'FIGURE' ? target.parentElement : null);
+    return el ? scratchCardOf(el) : null;
+  }
+  /**
+   * A button that puts card() on the scratch pad, or null when there is no pad or
+   * nothing to put there. title: the card's name, when it is known before card()
+   * can be made (a cited statement, whose preview is not on the page yet).
+   */
+  function scratchButtonFor(card, title) {
+    if (!scratch) return null;
+    const c = title ? { title } : card();
+    if (!c) return null;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tg-ref-scratch';
+    b.innerHTML = SCRATCH_ICON;
+    b.title = 'To scratch pad: put ' + (c.title || 'this') + ' on the scratch pad';
+    b.setAttribute('aria-label', 'Put ' + (c.title || 'this') + ' on the scratch pad');
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const now = card(); // made again: the paper may have been re-rendered since the preview opened
+      if (!now) return;
+      hidePopover();
+      scratch.add(now);
+    });
+    return b;
+  }
+  /** "To scratch pad" on each result of a cited paper shown in a citation's preview. */
+  function scratchCitedButtons(body) {
+    if (!scratch) return;
+    for (const r of body.querySelectorAll('.cited-result')) {
+      const head = r.querySelector('.cited-head'), statement = r.querySelector('.cited-body');
+      if (!head || !statement || head.querySelector('.tg-ref-scratch')) continue;
+      const name = (head.querySelector('.insight-usedby-k')?.textContent || 'Result').trim();
+      const from = head.querySelector('.cited-open')?.textContent.trim();
+      const title = (name + (from ? ' of ' + from : '')).slice(0, 120);
+      // the preview may not be on the page yet (a statement kept from before shows at once): checked on click
+      const b = scratchButtonFor(() => (statement.isConnected ? { title, node: statement } : null), title);
+      if (b) head.prepend(b);
+    }
   }
   const asSheet = () => !!(window.TeXglassPopover && TeXglassPopover.sheet && TeXglassPopover.sheet(window));
   popover.addEventListener('tg-sheet-close', hidePopover);

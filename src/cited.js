@@ -285,7 +285,8 @@
 
   function defaultStorage() {
     try {
-      const s = root.localStorage;
+      // (the factory does not see the wrapper's `root`: the page's own localStorage)
+      const s = typeof localStorage !== 'undefined' ? localStorage : null;
       return s && typeof s.getItem === 'function' ? s : null;
     } catch (e) {
       return null;
