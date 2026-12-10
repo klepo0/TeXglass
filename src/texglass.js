@@ -2296,13 +2296,13 @@
 
     /** Resolve \ref-like commands inside math to plain text. */
     mathRefs(tex, missing) {
-      return tex.replace(/\\(eqref|ref|cref|Cref|autoref)\s*\{([^}]*)\}/g, (_, cmd, key) => {
+      return outsideMathVerb(tex, (part) => part.replace(/\\(eqref|ref|cref|Cref|autoref)\s*\{([^}]*)\}/g, (_, cmd, key) => {
         const info = this.lookup(key);
         if (!info && missing) missing.add(key.trim());
         let num = info ? info.num : '??';
         if (cmd === 'eqref') num = `(${num})`;
         return `\\text{${num.replace(/([{}\\#$%&_^~])/g, '\\$1')}}`;
-      });
+      }));
     }
 
     renderMath(tex, display) {
@@ -2330,7 +2330,7 @@
     }
 
     renderMathBody(tex, display, missing) {
-      tex = tex.replace(/\\(qedhere|nonumber|notag)\b/g, '').replace(/\\label\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+      tex = outsideMathVerb(tex, (part) => part.replace(/\\(qedhere|nonumber|notag)\b/g, '').replace(/\\label\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{[^{}]*\})*\}/g, ''));
       // a formula that uses a \tgparam: a mark with its TeX, to draw it again when a slider moves
       const live = this.params.size && !this.inPicture ? this.liveMark(tex, display ? ' data-tg-display=""' : '') : '';
       if (this.params.size) tex = this.putValues(tex);
@@ -5682,6 +5682,21 @@
     const close = src.indexOf(m[1] || m[2], from);
     const line = src.indexOf('\n', from);
     return close >= 0 && (line < 0 || close < line) ? close + 1 : -1;
+  }
+
+  // Apply selected math rewrites without interpreting literal TeX examples.
+  function outsideMathVerb(src, edit) {
+    if (!src.includes('\\verb')) return edit(src);
+    let from = 0, out = '';
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] !== '\\') continue;
+      const end = verbEnd(src, i);
+      if (end < 0) { i++; continue; } // includes a row break written as two backslashes
+      out += edit(src.slice(from, i)) + src.slice(i, end);
+      from = end;
+      i = end - 1;
+    }
+    return out + edit(src.slice(from));
   }
 
   /** findEnvEnd that does not count \begin or \end written inside \verb; null when the environment is not closed. */

@@ -2019,3 +2019,14 @@ $\yng(3,1,2)$ $Z^{\smallyoung{2,1}}$ $\yng(2,1)$
   assert.deepEqual(diagrams.map((d) => d.paths.length), [6, 3, 3]);
   assert.ok(diagrams[1].bbox[2] < diagrams[2].bbox[2]);
 });
+
+test('verbatim math leaves reference and numbering commands literal after a row break', () => {
+  const { defs, labels } = realMath(String.raw`\begin{equation}\label{bound}x=y\end{equation}`);
+  const [html] = TeXglass.renderSnippets(defs,
+    [String.raw`\begin{gathered}x\\\verb|\notag|+\verb*;\label{bound};+\verb|\eqref{missing}|+\eqref{bound}\end{gathered}`],
+    { labels, displayMode: true, renderMath: renderKaTeX });
+  assert.doesNotMatch(html, /math-error|katex-error|\?\?/);
+  assert.deepEqual(Array.from(html.matchAll(/<mtext mathvariant="monospace">(.*?)<\/mtext>/g), (m) => m[1]),
+    [String.raw`\notag`, String.raw`\label{bound}`, String.raw`\eqref{missing}`]);
+  assert.match(html, /<mtext>\(1\)<\/mtext>/);
+});
