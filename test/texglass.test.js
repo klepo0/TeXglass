@@ -2192,3 +2192,45 @@ test('enumitem shortlabels retain punctuation and numbering with other options',
   assert.deepEqual(['s1', 's2', 's3'].map((k) => labels[k].num), ['(ii)', '(A)', '(iii)']);
   for (const num of ['(ii)', '(A)', '(iii)']) assert.ok(html.includes('class="item-label">' + num + '</span>'));
 });
+
+test('enumitem named resumes advance the count without replacing the declared series format', () => {
+  const { html, labels, warnings } = plain(String.raw`\usepackage{enumitem}
+\begin{document}
+\begin{enumerate}[series=assumptions,label=(H\arabic*),ref=H\arabic*]
+\item\label{h1} First.
+\end{enumerate}
+\begin{enumerate}[resume=assumptions,label=(J\arabic*),ref=J\arabic*]
+\item\label{j2} Second.
+\end{enumerate}
+\begin{enumerate}[resume*=assumptions]
+\item\label{h3} Third.
+\end{enumerate}
+\begin{enumerate}[resume*=assumptions,label=(K\arabic*),ref=K\arabic*]
+\item\label{k4} Fourth.
+\end{enumerate}
+\begin{enumerate}[resume*=assumptions]
+\item\label{h5} Fifth.
+\end{enumerate}
+See \ref{h1}, \ref{j2}, \ref{h3}, \ref{k4}, \ref{h5}.
+\end{document}`);
+  for (const [key, number] of [['h1', 'H1'], ['j2', 'J2'], ['h3', 'H3'], ['k4', 'K4'], ['h5', 'H5']]) {
+    assert.equal(labels[key].num, number, key);
+    assert.ok(html.includes('id="' + labels[key].id + '"><span class="item-label">(' + number + ')</span>'), key);
+    assert.ok(html.includes('href="#' + labels[key].id + '" data-label="' + key + '">' + number + '</a>'), key);
+  }
+  assert.deepEqual(warnings, []);
+});
+
+test('enumitem resumes counts from setlist presets as well as local options', () => {
+  const { html, labels } = plain(String.raw`\usepackage{enumitem}
+\setlist[enumerate]{resume}
+\begin{document}
+\begin{enumerate}\item\label{one} One.\end{enumerate}
+\begin{enumerate}\item\label{two} Two.\end{enumerate}
+See \ref{one}, \ref{two}.
+\end{document}`);
+  assert.equal(labels.one.num, '1');
+  assert.equal(labels.two.num, '2');
+  assert.match(html, /class="item-label">2\.<\/span>/);
+  assert.match(html, /data-label="two">2<\/a>/);
+});

@@ -4767,11 +4767,13 @@
         }
       }
       const slot = family + ':' + depth;
-      const series = local['resume*'] || local.resume || '';
-      const prev = isEnum && ('resume' in local || 'resume*' in local)
+      const defaults = mergeListKeys(get('', 0), get('', this.listDepth), get(family, 0), get(family, depth));
+      const resumeStar = 'resume*' in local;
+      const resume = local.resume ?? defaults.resume;
+      const series = (resumeStar ? local['resume*'] : resume) || '';
+      const prev = isEnum && (resumeStar || resume != null)
         ? this.enumResume.get(series ? 'series:' + series : slot) : null;
-      const keys = mergeListKeys(get('', 0), get('', this.listDepth), get(family, 0), get(family, depth),
-        'resume*' in local && prev ? prev.format : null, local);
+      const keys = mergeListKeys(defaults, resumeStar && prev ? prev.format : null, local);
       const template = keys.label ?? keys['label*'];
       const legacy = template == null && o && !/=/.test(o.content)
         && /\\(alph|Alph|roman|Roman|arabic)\*?|\b[aAiI1]\b/.test(o.content) ? o.content : null;
@@ -4827,8 +4829,9 @@
           for (const key of ['label', 'label*', 'ref']) if (key in keys) format[key] = keys[key];
           const saved = { value: this.counters[counter].value, format };
           this.enumResume.set(slot, saved);
-          const seriesName = local.series || series;
-          if (seriesName) this.enumResume.set('series:' + seriesName, saved);
+          if (local.series) this.enumResume.set('series:' + local.series, saved);
+          // Named resumes update the count, not the format captured by series=.
+          else if (series && prev) this.enumResume.set('series:' + series, { value: saved.value, format: prev.format });
         }
         return `<ul class="list ${kind}">${out.join('')}</ul>`;
       } finally {
