@@ -585,6 +585,12 @@
     '\\EuScript': '\\mathcal{#1}',
     // AMS-TeX's \Cal takes one argument, like \bold and \Bbb.
     '\\Cal': '{\\mathcal{#1}}',
+    // allrunes: KaTeX has no runic font family. Keep medieval-runic text
+    // readable, and preserve the two calendar bind-runes that occur in the
+    // dashboard corpus as their Unicode equivalents.
+    '\\textarm': '\\text{#1}',
+    '\\tvimadur': '\\text{ᛮ}',
+    '\\belgthor': '\\text{ᛟ}',
     // mathtools: left scripts at the height of the base, both right-aligned
     // against it. A phantom pair takes the wider script's width; each script
     // is then lapped back over it, with the other kept as a phantom so the
