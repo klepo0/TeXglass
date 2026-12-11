@@ -827,10 +827,18 @@
     }
   }
 
+  // Drafts are tab-local, never notes in the cloud. Use the source and GitHub
+  // view as well as the logical notes key: branches can share that key.
+  const noteDrafts = new Map();
+  const noteDraftKey = () => paper && JSON.stringify([paper.key, opened.gh?.links?.view, opened.gh?.ref, NotesSync.hash(doc)]);
+
   function load(text, name, images, gh, arxiv) {
     // Save a note still waiting for the pen's pause against the old paper,
     // before changing its key, privacy state, or rendered passages.
     margin?.finishHandwriting?.();
+    const noteDraft = margin?.readNoteDraft?.();
+    const leavingDraftKey = noteDraft ? noteDraftKey() : null;
+    if (leavingDraftKey) noteDrafts.set(leavingDraftKey, { ...noteDraft, scrollTop: previewPane.scrollTop });
     clearTimeout(saveTimer);
     stopCompare();
     closeEditor(false);
@@ -870,6 +878,24 @@
       store.set('texglass:last', doc);
       store.set('texglass:last-name', name || '');
       store.set('texglass:last-arxiv', opened.arxiv || '');
+    }
+    if (noteDrafts.size) {
+      const view = opened;
+      const key = noteDraftKey();
+      shown.then(() => {
+        if (opened !== view) return;
+        const draft = noteDrafts.get(key);
+        if (draft) {
+          const top = previewPane.scrollTop;
+          previewPane.scrollTop = draft.scrollTop;
+          if (margin?.restoreNoteDraft?.(draft)) {
+            noteDrafts.delete(key);
+            return;
+          }
+          previewPane.scrollTop = top;
+        }
+        if (leavingDraftKey) flashStatus('Note draft kept in this tab. Reopen the original paper to finish it.');
+      });
     }
     return shown;
   }

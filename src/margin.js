@@ -431,6 +431,7 @@
     let editing = null; // id of the note being edited
     let draft = null; // a new note, not included in saved annotations until Save
     let dismissEditor = null;
+    let readEditorDraft = null;
     let incoming = null; // notes that came in (sync) while one was being written: taken in when it closes
     let provisionalCard = null;
     const forLayout = () => draft ? list.concat(draft) : list;
@@ -1792,7 +1793,7 @@
       return { where: where || (proof ? 'Proof' : 'This passage'), ...passageExcerpt(a, at) };
     }
 
-    function edit(a, opener, onFinish) {
+    function edit(a, opener, onFinish, draftText) {
       if (!a || editing) return;
       const wasCollapsed = collapsed;
       const scrollTop = pane.scrollTop;
@@ -1820,7 +1821,9 @@
         '<div class="tg-mnote-actions"><button type="button" class="tg-mnote-cancel">Cancel</button><button type="button" class="tg-mnote-save">Save</button></div>';
       const ta = editor.querySelector('textarea');
       const originalText = (a.note || '').trimEnd();
-      ta.value = a.note || '';
+      ta.value = draftText ?? a.note ?? '';
+      readEditorDraft = () => ta.value.trimEnd() === originalText ? null
+        : { note: { ...a }, fresh: draft === a, text: ta.value };
       const mathPreview = editor.querySelector('.tg-mnote-preview');
       let mathTimer;
       function previewMath() {
@@ -1857,6 +1860,7 @@
         editor.remove();
         editing = null;
         dismissEditor = null;
+        readEditorDraft = null;
         provisionalCard = null;
         draft = null;
       }
@@ -2621,6 +2625,19 @@
       removeNote: (id) => { if (byId(id)) remove(id); },
       /** Whether note `id` is still in the margin. */
       has: (id) => !!byId(id),
+      readNoteDraft: () => readEditorDraft?.(),
+      restoreNoteDraft(saved) {
+        if (!study || editing || !saved) return false;
+        let a = saved.fresh ? null : byId(saved.note.id);
+        if (!a) {
+          // The original note may have been deleted in another tab. Do not
+          // resurrect it implicitly; let the reader save this as a new note.
+          draft = a = { id: newId(), anchor: saved.note.anchor, created: new Date().toISOString(), note: '' };
+        }
+        showNoteMode('passage');
+        edit(a, null, null, saved.text);
+        return editing === a.id;
+      },
       // Pending annotations and the draft belong only to the previous document.
       closeNoteEditor() {
         dismissEditor?.();

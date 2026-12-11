@@ -140,23 +140,51 @@ test('desktop: open the margin editor and save by keyboard, then cancel an edit'
   } finally { await browser.close(); }
 });
 
-test('opening another paper closes the previous paper’s note editor without saving the draft', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
-  let browser;
-  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
-  try {
-    const { page, errors } = await open(browser, { viewport: { width: 1200, height: 800 } });
-    await (await selectPassage(page, true)).click();
-    await page.locator('.tg-mcard-input').fill('Draft that belongs only to the first paper');
-    await page.setInputFiles('#file-input', {
-      name: 'other-paper.tex', mimeType: 'text/x-tex',
-      buffer: Buffer.from(TEX.replace('Anchored note test', 'Another paper').replace(PASSAGE, 'Different proof.')),
-    });
-    await page.locator('#preview .proof').filter({ hasText: 'Different proof.' }).waitFor();
-    assert.equal(await page.locator('.tg-mnote-editor').count(), 0);
-    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), []);
-    assert.deepEqual(errors, []);
-  } finally { await browser.close(); }
-});
+for (const width of [1200, 390]) {
+  test(`a draft stays unsaved and resumes on its own paper (${width}px)`, { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+    let browser;
+    try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+    try {
+      const { page, errors } = await open(browser, { viewport: { width, height: 800 }, isMobile: width < 500, hasTouch: width < 500 });
+      const input = page.locator('.tg-mcard-input');
+      const loadFile = (name, text) => page.setInputFiles('#file-input', { name, mimeType: 'text/x-tex', buffer: Buffer.from(text) });
+      const original = () => loadFile('anchored-note.tex', TEX);
+      const other = () => loadFile('other-paper.tex', TEX.replace('Anchored note test', 'Another paper').replace(PASSAGE, 'Different proof.'));
+      await (await selectPassage(page, width >= 500)).click();
+      await input.fill('Draft that belongs only to the first paper');
+      await other();
+      await page.locator('#preview .proof').filter({ hasText: 'Different proof.' }).waitFor();
+      assert.equal(await page.locator('.tg-mnote-editor').count(), 0);
+      await page.locator('#status').getByText('Note draft kept in this tab.', { exact: false }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), []);
+
+      await original();
+      await input.waitFor();
+      assert.equal(await input.inputValue(), 'Draft that belongs only to the first paper');
+      assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), [], 'reopening did not save the draft');
+      await page.locator('.tg-mnote-save').click();
+      assert.equal(await page.evaluate(() => window.TeXglassViewer.notes()[0].note), 'Draft that belongs only to the first paper');
+
+      // An edit resumes as an edit, and explicit Cancel still discards it.
+      if (width < 500) await page.locator('.tg-mdot-mine').tap();
+      await page.getByRole('button', { name: 'Edit note', exact: true }).click();
+      await input.fill('Unsaved revision');
+      await other();
+      await input.waitFor({ state: 'detached' });
+      await original();
+      await input.waitFor();
+      assert.equal(await input.inputValue(), 'Unsaved revision');
+      await page.locator('.tg-mnote-cancel').click();
+      assert.equal(await page.evaluate(() => window.TeXglassViewer.notes()[0].note), 'Draft that belongs only to the first paper');
+      await other();
+      await page.locator('#preview .proof').filter({ hasText: 'Different proof.' }).waitFor();
+      await original();
+      await page.locator('#preview .proof').filter({ hasText: PASSAGE }).waitFor();
+      assert.equal(await input.count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+  });
+}
 
 test('a note import that finishes after a paper switch cannot attach a note to the new paper', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
