@@ -139,3 +139,51 @@ test('desktop: open the margin editor and save by keyboard, then cancel an edit'
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('opening another paper closes the previous paper’s note editor without saving the draft', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { page, errors } = await open(browser, { viewport: { width: 1200, height: 800 } });
+    await (await selectPassage(page, true)).click();
+    await page.locator('.tg-mcard-input').fill('Draft that belongs only to the first paper');
+    await page.setInputFiles('#file-input', {
+      name: 'other-paper.tex', mimeType: 'text/x-tex',
+      buffer: Buffer.from(TEX.replace('Anchored note test', 'Another paper').replace(PASSAGE, 'Different proof.')),
+    });
+    await page.locator('#preview .proof').filter({ hasText: 'Different proof.' }).waitFor();
+    assert.equal(await page.locator('.tg-mnote-editor').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), []);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('a note import that finishes after a paper switch cannot attach a note to the new paper', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { page, errors } = await open(browser, { viewport: { width: 1200, height: 800 } });
+    await page.evaluate(() => {
+      const text = File.prototype.text;
+      File.prototype.text = function () {
+        if (this.name !== 'delayed.texglass.json') return text.call(this);
+        return new Promise((resolve) => { window.finishFixtureImport = () => text.call(this).then(resolve); });
+      };
+    });
+    await page.setInputFiles('#notes-file', {
+      name: 'delayed.texglass.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([{ id: 'import-a', note: 'First paper only', anchor: { quote: PASSAGE } }])),
+    });
+    await page.waitForFunction(() => typeof window.finishFixtureImport === 'function');
+    await page.setInputFiles('#file-input', {
+      name: 'other-paper.tex', mimeType: 'text/x-tex',
+      buffer: Buffer.from(TEX.replace('Anchored note test', 'Another paper')),
+    });
+    await page.locator('#preview').getByText('Another paper', { exact: true }).waitFor();
+    await page.evaluate(() => window.finishFixtureImport());
+    await page.waitForFunction(() => /import finished|Imported/.test(document.querySelector('#status').textContent));
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), []);
+    assert.match(await page.locator('#status').textContent(), /paper changed/);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

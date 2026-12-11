@@ -2184,6 +2184,7 @@
   const PRIVATE_NOTES = 'texglass:private-notes:';
   // Do not store a vault id in the key legacy pages read before every write.
   const GIST_ID = 'texglass:notes-gist-v2';
+  const NOTE_OUTBOX = 'texglass:notes-outbox:';
   const notesStorageKey = (key) => (NotesSync.isPrivateKey?.(key) ? PRIVATE_NOTES : NOTES) + key;
   const useBrowserCloud = () => !store.get('texglass:gist-token') && !encryptedSync();
   const extApi = (() => {
@@ -2250,6 +2251,7 @@
     // its notes stay on this device and reach the gist only while it is encrypted
     // (with a stale cached notes-sync.js that knows no private keys: none, as before)
     const key = opened.gh?.private && !notesSyncCurrent ? null : NotesSync.paperKey({ github: ghPath, name, source, private: !!opened.gh?.private });
+    margin.closeNoteEditor?.();
     if (key !== (paper?.key || null)) margin.resetNoteView?.();
     paper = key ? { key, record: readNotes(key) || NotesSync.empty(key, NotesSync.titleOf(source)) } : null;
     if (paper) showNotes();
@@ -2257,7 +2259,8 @@
     updateStudy();
     updateProgress();
     if (insight) insight.refreshEdits();
-    if (paper) syncNotes(true);
+    resumeNoteSync();
+    if (paper && !gistToken()) syncNotes(true);
     // a new document, even one with the same notes key (same file name and title): an answer about the last one stops here
     docGen++;
     if (assistant) assistant.paperChanged();
@@ -2277,6 +2280,7 @@
     paper.record = Object.assign(NotesSync.track(paper.record, list.concat(waiting)), { paper: paper.key });
     paper.shown = new Set(list.map((a) => a.id));
     notesStored = writeNotes(paper.key, paper.record);
+    if (!notesStored) flashStatus('This browser could not save the change locally. Export your notes before closing this paper.');
     queueNotePush(paper);
   }
 
@@ -2292,19 +2296,44 @@
     if (!entry) return;
     clearTimeout(entry.timer);
     entry.timer = null;
-    if (entry.running || navigator.onLine === false) return;
-    entry.running = true;
-    syncNotes(true, false, entry.target).then((ok) => {
-      if (ok && pendingNotePushes.get(key) === entry) pendingNotePushes.delete(key);
-    }, () => { /* leave the local change queued for the next attempt */ })
-      .finally(() => { entry.running = false; });
+    if (entry.running || navigator.onLine === false) return entry.running;
+    const outboxKey = NOTE_OUTBOX + key;
+    entry.running = syncNotes(true, false, entry.target, entry.token).then((ok) => {
+      if (!ok) return false;
+      // A later edit, including from another tab, must keep its own marker.
+      if (entry.marker && store.get(outboxKey) === entry.marker) store.remove(outboxKey);
+      if (pendingNotePushes.get(key) === entry) pendingNotePushes.delete(key);
+      return true;
+    }, () => false).finally(() => { entry.running = null; });
+    return entry.running;
   }
 
+  const outboxScope = (token) => NotesSync.hash(token) + ':';
   function queueNotePush(target) {
     cancelNotePush(target.key);
+    const token = gistToken();
+    const marker = token ? outboxScope(token) + Date.now() + ':' + Math.random() : null;
+    if (marker && readNotes(target.key)) store.set(NOTE_OUTBOX + target.key, marker);
     pendingNotePushes.set(target.key, {
-      target, timer: setTimeout(() => flushNotePush(target.key), 2500),
+      target, token, marker, timer: setTimeout(() => flushNotePush(target.key), 2500),
     });
+  }
+
+  /** Restore only queued papers for the current sync login, without rereading every paper. */
+  function restoreNotePushes(token) {
+    if (!token) return;
+    const prefix = outboxScope(token);
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const item = localStorage.key(i);
+        if (!item?.startsWith(NOTE_OUTBOX)) continue;
+        const key = item.slice(NOTE_OUTBOX.length);
+        const marker = store.get(item);
+        if (!marker?.startsWith(prefix) || pendingNotePushes.has(key)) continue;
+        const record = readNotes(key);
+        if (record) pendingNotePushes.set(key, { target: { key, record }, token, marker });
+      }
+    } catch (e) { /* storage unavailable */ }
   }
 
   /** Keep a sync reply without replacing edits made since its request started. */
@@ -2478,18 +2507,21 @@
    * Sync the open paper's notes (or, with all, every paper's) with the browser's
    * sync and the gist. Quiet: say nothing unless something went wrong.
    */
-  function syncNotes(quiet, all, target = paper) {
+  function syncNotes(quiet, all, target = paper, queuedToken) {
     const run = async () => {
       if (!NotesSync) return;
       if (!all && !target) return;
+      if (queuedToken !== undefined && queuedToken !== gistToken()) return false;
       const key = target?.key;
       let rec = key && NotesSync.merge(readNotes(key), paper?.key === key ? paper.record : target.record);
       let ok = !gistToken();
       // papers from private repositories stay out of the browser's own sync
       if (key && !(NotesSync.isPrivateKey && NotesSync.isPrivateKey(key))) rec = await extSync(key, rec);
+      if (queuedToken !== undefined && queuedToken !== gistToken()) return false;
       if (gistToken() && navigator.onLine !== false) {
         try {
           const g = await gistClient();
+          if (queuedToken !== undefined && queuedToken !== gistToken()) return false;
           if (all) {
             const local = allNotes();
             if (key) local[key] = rec;
@@ -2501,11 +2533,13 @@
             rec = await g.sync(key, rec);
             if (!quiet) flashStatus('Notes synced with GitHub');
           }
+          if (queuedToken !== undefined && queuedToken !== gistToken()) return false;
           gistDone(g);
           store.set('texglass:gist-error', '');
           store.set('texglass:gist-synced', new Date().toISOString());
           ok = true;
         } catch (e) {
+          if (queuedToken !== undefined && queuedToken !== gistToken()) return false;
           gistFailed(e);
           if (e.locked && !lockedSaid) {
             lockedSaid = true;
@@ -2523,8 +2557,11 @@
     return notesSyncing;
   }
   function resumeNoteSync() {
+    const token = gistToken();
+    for (const [key, entry] of pendingNotePushes) if (entry.token !== token) cancelNotePush(key);
+    restoreNotePushes(token);
     for (const key of pendingNotePushes.keys()) flushNotePush(key);
-    if (paper && gistToken() && !pendingNotePushes.has(paper.key)) syncNotes(true);
+    if (paper && token && !pendingNotePushes.has(paper.key)) syncNotes(true);
   }
   window.addEventListener('online', resumeNoteSync);
   document.addEventListener('visibilitychange', () => {
@@ -2573,10 +2610,12 @@
       current.record = NotesSync.clear(NotesSync.merge(readNotes(current.key), current.record), parts);
       if (current === paper) showRecord();
       else writeNotes(current.key, current.record);
+      queueNotePush(current);
       return current;
     };
     notesSyncing = notesSyncing.then(run, run);
-    return notesSyncing.then((current) => syncNotes(true, false, current)).then(() => {
+    return notesSyncing.then((current) => flushNotePush(current.key)).then(() => {
+      if (gistToken() && navigator.onLine === false) return 'Cleared here. GitHub will sync when you reconnect.';
       const err = gistToken() ? store.get('texglass:gist-error') : '';
       return err ? `Cleared here. GitHub sync failed (${err}); it clears there on the next sync.` : 'Cleared this paper.';
     });
@@ -2662,23 +2701,37 @@
 
   async function importNotes(file) {
     if (!file || !paper) return;
-    let papers;
+    const target = paper;
+    let papers, backup;
     try {
-      papers = NotesSync.parseFile(await file.text(), paper.key);
+      const text = await file.text();
+      papers = NotesSync.parseFile(text, target.key);
+      const envelope = JSON.parse(text)?.papers;
+      backup = !!envelope && typeof envelope === 'object';
     } catch (e) {
       flashStatus('Could not import: ' + (e instanceof SyntaxError ? 'not a notes file' : e.message));
+      return;
+    }
+    if (paper !== target) {
+      flashStatus('The paper changed before import finished. Reopen the original paper and import again.');
       return;
     }
     if (window.TeXglassLibrary) delete papers[TeXglassLibrary.LIST_KEY]; // the saved-papers list in a gist's file
     if (window.TeXglassCollections) delete papers[TeXglassCollections.LIST_KEY]; // and the collections
     if (window.TeXglassOutline) delete papers[TeXglassOutline.store.SYNC_KEY]; // and the slide decks
     const keys = Object.keys(papers);
-    // One paper's file goes on the open paper (its notes find their text again);
-    // a file of many papers (the gist's) fills in each of them.
-    const mine = keys.length === 1 ? papers[keys[0]] : papers[paper.key];
-    for (const k of keys) {
-      if (k === paper.key || keys.length === 1) continue;
-      writeNotes(k, NotesSync.merge(readNotes(k) || NotesSync.empty(k), Object.assign({}, papers[k], { paper: k })));
+    if (!keys.length) { flashStatus('This file has no paper notes to import.'); return; }
+    // An individual export can be applied to the open paper. A Gist backup
+    // keeps its original keys, even if only one paper has notes.
+    const mine = papers[backup ? paper.key : keys[0]];
+    let addedPapers = 0;
+    for (const k of backup ? keys : []) {
+      if (k === paper.key) continue;
+      const record = NotesSync.merge(readNotes(k) || NotesSync.empty(k), Object.assign({}, papers[k], { paper: k }));
+      if (writeNotes(k, record)) {
+        addedPapers++;
+        queueNotePush({ key: k, record });
+      }
     }
     const before = paper.record.notes.length;
     if (mine) {
@@ -2687,9 +2740,14 @@
       notesChanged(paper.record.notes);
     }
     const added = paper.record.notes.length - before;
-    flashStatus(keys.length > 1
-      ? `Imported notes for ${keys.length} papers${mine ? `, ${added} new here` : ''}`
-      : `Imported ${added} new note${added === 1 ? '' : 's'}`);
+    if (mine && notesStored) addedPapers++;
+    if (addedPapers < keys.length) {
+      flashStatus(`Saved notes for ${addedPapers} of ${keys.length} papers. Keep the import file: this browser could not save everything locally.`);
+    } else {
+      flashStatus(backup
+        ? `Imported notes for ${keys.length} paper${keys.length === 1 ? '' : 's'}${mine ? `, ${added} new here` : ''}`
+        : `Imported ${added} new note${added === 1 ? '' : 's'}`);
+    }
   }
 
   // The "Sync notes" dialog: a GitHub token that may use gists, kept in this browser only.

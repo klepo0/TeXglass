@@ -1819,6 +1819,7 @@
         (opts.renderNote ? '<div class="tg-mnote-preview" role="region" aria-label="Note math preview" hidden></div>' : '') +
         '<div class="tg-mnote-actions"><button type="button" class="tg-mnote-cancel">Cancel</button><button type="button" class="tg-mnote-save">Save</button></div>';
       const ta = editor.querySelector('textarea');
+      const originalText = (a.note || '').trimEnd();
       ta.value = a.note || '';
       const mathPreview = editor.querySelector('.tg-mnote-preview');
       let mathTimer;
@@ -1861,7 +1862,10 @@
       }
       dismissEditor = closeEditor;
       function finish(keep) {
+        if (dismissEditor !== closeEditor) return;
         const wasDraft = draft === a;
+        const value = ta.value.trimEnd();
+        const changedText = keep && value !== originalText;
         const tookIncoming = !!incoming;
         if (incoming) {
           // Notes came in while this one was being written: take them in, then apply this edit to them.
@@ -1870,12 +1874,11 @@
           if (!wasDraft) {
             const now = byId(a.id);
             if (now) {
-              if (keep) a = now;
-            } else if (keep) list.push(a); // deleted elsewhere, but just saved here: keep it
+              a = now;
+            } else if (changedText) list.push(a); // a deliberate edit can restore this note
           }
         }
-        const value = ta.value.trimEnd();
-        if (keep) {
+        if (changedText) {
           if (value || a.ink || a.board) {
             a.note = value;
             if (wasDraft) list.push(a);
@@ -1887,7 +1890,7 @@
         closeEditor();
         if (mobile && keep) setCollapsed(true);
         else if (!keep && wasCollapsed) setCollapsed(true);
-        if (keep && (!wasDraft || value)) changed();
+        if (changedText && (!wasDraft || value)) changed();
         else if (tookIncoming) { refresh(); if (opts.onPins) opts.onPins(); }
         else { place(); build(); }
         pane.scrollTop = scrollTop;
@@ -2618,6 +2621,11 @@
       removeNote: (id) => { if (byId(id)) remove(id); },
       /** Whether note `id` is still in the margin. */
       has: (id) => !!byId(id),
+      // Pending annotations and the draft belong only to the previous document.
+      closeNoteEditor() {
+        dismissEditor?.();
+        incoming = null;
+      },
       // A new paper should not inherit another paper's search or margin view.
       resetNoteView: () => showNoteMode('passage'),
       finishHandwriting() {
