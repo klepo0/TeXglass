@@ -220,6 +220,27 @@ test('browse a private repository and open an included chapter from a pinned com
     await page.locator('#preview').getByText('New private revision.').waitFor({ state: 'detached' });
     assert.equal(files.length, beforeOffline);
 
+    // A different branch can share the same paper/notes key. It is not the bookmark's copy.
+    await page.evaluate(async () => {
+      const db = await window.TeXglassLibrary.openPrivate();
+      const [entry] = await db.all();
+      const rec = await db.get(entry.key);
+      await db.put({ ...rec, source: 'Copy from main.', gh: { ...rec.gh, ref: 'main' } });
+    });
+    const beforeMismatch = files.length;
+    await openInLibrary();
+    await page.waitForFunction(() => /New private revision|Copy from main/.test(document.querySelector('#preview').textContent));
+    assert.match(await page.locator('#preview').textContent(), /New private revision/);
+    assert.ok(files.length > beforeMismatch);
+
+    await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, value: false }));
+    await openInLibrary();
+    await page.locator('#library-message').getByText(/offline copy is from main/i).waitFor();
+    assert.match(await page.locator('#preview').textContent(), /New private revision/);
+    await page.getByRole('button', { name: 'Open offline copy (main)', exact: true }).click();
+    await page.locator('#preview').getByText('Copy from main.').waitFor();
+    await page.evaluate(() => { delete navigator.onLine; });
+
     // Without the offline copy the same bookmark must still use the picker branch.
     await page.click('#more');
     await page.click('#library-open');

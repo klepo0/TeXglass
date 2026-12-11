@@ -3211,6 +3211,11 @@
     ghRef: rec.gh?.ref, ghPath: rec.gh?.filePath || (rec.gh?.ref ? rec.gh.path?.split('/').slice(2).join('/') : undefined),
   });
 
+  const exactBookmark = (row) => row.ghRef && row.ghPath ? { ref: row.ghRef, path: row.ghPath } : null;
+  const matchesBookmark = (exact, info) => !exact || (exact.ref === info.ghRef && exact.path === info.ghPath);
+  const otherOfflineCopy = (row) => row.here && !matchesBookmark(exactBookmark(row), row.offlineInfo);
+  const offlineLabel = (info) => info.ghRef || 'unknown branch';
+
   /** Save the open paper offline on this device, or remove its offline copy. The bookmark list is left alone. */
   async function saveForOffline() {
     const current = paper;
@@ -3554,7 +3559,7 @@
     for (const r of here) {
       const info = listInfo(r);
       const row = byKey.get(r.key) || { ...info, tags: [], bookmarked: false };
-      Object.assign(row, { here: true, bytes: r.bytes, offline: r.saved, title: row.title || r.title, arxiv: row.arxiv || r.arxiv, gh: row.gh || info.gh });
+      Object.assign(row, { here: true, bytes: r.bytes, offline: r.saved, offlineInfo: info, title: row.title || r.title, arxiv: row.arxiv || r.arxiv, gh: row.gh || info.gh });
       byKey.set(r.key, row);
     }
     const rows = [...byKey.values()];
@@ -3580,9 +3585,9 @@
       b.type = 'button';
       b.className = 'library-recent-open' + (r.here ? '' : ' library-elsewhere');
       b.dataset.key = r.key;
-      const meta = [whereOf(r), r.here ? 'offline' : '', r.tags && r.tags.length ? r.tags.join(', ') : ''].filter(Boolean).join(' · ');
+      const meta = [whereOf(r), otherOfflineCopy(r) ? 'offline copy: ' + offlineLabel(r.offlineInfo) : r.here ? 'offline' : '', r.tags && r.tags.length ? r.tags.join(', ') : ''].filter(Boolean).join(' · ');
       b.innerHTML = `<span class="library-recent-title">${mathText(shownTitle(r.title) || whereOf(r))}</span><span class="arxiv-result-meta">${mathText(meta)}</span>`;
-      b.title = r.here ? 'Open your offline copy (works with no connection)' : 'Open this bookmarked paper (needs a connection)';
+      b.title = r.here && !otherOfflineCopy(r) ? 'Open your offline copy (works with no connection)' : 'Open this bookmarked paper (needs a connection)';
       if (!r.here && !(r.arxiv || r.gh)) b.disabled = true;
       b.addEventListener('click', () => openFromLibrary(r));
       li.appendChild(b);
@@ -3648,11 +3653,11 @@
       open.className = 'preprint-open';
       const where = whereOf(r);
       const meta = [where,
-        r.here ? 'offline, ' + Library.formatSize(r.bytes || 0) : 'not saved offline here',
+        otherOfflineCopy(r) ? 'offline copy: ' + offlineLabel(r.offlineInfo) : r.here ? 'offline, ' + Library.formatSize(r.bytes || 0) : 'not saved offline here',
         r.saved && (r.bookmarked ? 'bookmarked ' + fmtDate(r.marked) : 'saved ' + fmtDate(r.offline))];
       open.innerHTML = `<span class="preprint-title">${mathText(shownTitle(r.title) || where)}</span><span class="arxiv-result-meta">${mathText(meta.filter(Boolean).join(' · '))}</span>`;
       if (!r.here && !canGet) open.disabled = true;
-      open.title = r.here ? 'Open your offline copy (works with no connection)' : canGet ? 'Open this paper (needs a connection)' : 'Its offline copy is on another device';
+      open.title = r.here && !otherOfflineCopy(r) ? 'Open your offline copy (works with no connection)' : canGet ? 'Open this paper (needs a connection)' : 'Its offline copy is on another device';
       open.addEventListener('click', () => openFromLibrary(r));
       li.appendChild(open);
 
@@ -3672,6 +3677,14 @@
       });
       acts.appendChild(bm);
       if (r.here) {
+        if (otherOfflineCopy(r)) {
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.className = 'library-action';
+          copy.textContent = 'Open offline copy (' + offlineLabel(r.offlineInfo) + ')';
+          copy.addEventListener('click', () => openFromLibrary(r, false, r.offlineInfo));
+          acts.appendChild(copy);
+        }
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'library-action library-remove';
@@ -3738,20 +3751,32 @@
   }
 
   /** Open a listed paper: its offline copy, else from arXiv or GitHub. keep: also save it offline. */
-  async function openFromLibrary(r, keep) {
-    if (r.here) {
+  async function openFromLibrary(r, keep, chosenCopy) {
+    const say = (text, warn) => (libraryDialog.open ? librarySay(text, warn) : flashStatus(text));
+    const exact = exactBookmark(r);
+    const db = await dbForPaper(r.key);
+    const rec = db && await db.get(r.key).catch(() => null);
+    const info = rec && listInfo(rec);
+    const canOpenCopy = rec && (chosenCopy
+      ? chosenCopy.ghRef === info.ghRef && chosenCopy.ghPath === info.ghPath
+      : matchesBookmark(exact, info));
+    if (canOpenCopy) {
       libraryDialog.close();
       if (arxivDialog.open) arxivDialog.close();
-      await openSavedKey(r.key);
+      await openSaved(rec);
       return;
     }
-    const say = (text, warn) => (libraryDialog.open ? librarySay(text, warn) : flashStatus(text));
+    if (chosenCopy || (!r.arxiv && !r.gh)) {
+      if (libraryDialog.open) await renderLibrary();
+      say('That offline copy is no longer available on this device.', true);
+      return;
+    }
     if (navigator.onLine === false) {
-      say('Opening it needs a connection. It stays on your list.', true);
+      say(info && exact ? 'The bookmark points to ' + exact.ref + ', but the offline copy is from ' + offlineLabel(info) + '.'
+        : 'Opening it needs a connection. It stays on your list.', true);
       return;
     }
     say('Downloading…');
-    const exact = r.ghRef && r.ghPath ? { ref: r.ghRef, path: r.ghPath } : null;
     const ok = r.arxiv ? await importArxiv(r.arxiv) : await importGitHub(r.gh, { exact, private: NotesSync.isPrivateKey?.(r.key) });
     if (!ok || !paper) {
       say('Could not download it. Try again when you are online.', true);
