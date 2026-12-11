@@ -220,3 +220,40 @@ test('Settings clears one paper or every paper, and the clearing syncs instead o
     await browser.close();
   }
 });
+
+test('an offline clear says it is done only when this browser saved it, and whether a reload still syncs it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    for (const failing of ['texglass:notes:', 'texglass:notes-outbox:']) {
+      const context = await browser.newContext({ serviceWorkers: 'block' });
+      await serve(context);
+      await fakeGist(context, 'ghp_test');
+      const page = await context.newPage();
+      await page.addInitScript((prefix) => {
+        localStorage.setItem('texglass:gist-token', 'ghp_test');
+        // a full browser storage, switched on by the test after the highlight
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) {
+          if (window.__full && String(k).startsWith(prefix)) throw new DOMException('full', 'QuotaExceededError');
+          return set.call(this, k, v);
+        };
+      }, failing);
+      await openDoc(page);
+      await highlight(page, 'renormalisation');
+      assert.ok(await waitFor(async () => (await stored(page))?.record.notes.length === 1));
+      await context.setOffline(true);
+      await page.evaluate(() => { window.__full = true; });
+      const msg = await clearFromSettings(page, 'paper');
+      if (failing === 'texglass:notes:') {
+        assert.match(msg, /Nothing was cleared/, msg);
+        assert.equal(await greens(page), 1, 'the highlight stays on screen when the clear was not saved');
+        assert.equal((await stored(page)).record.notes.length, 1);
+      } else {
+        assert.match(msg, /Keep this page open until you reconnect/, msg);
+        assert.equal(await greens(page), 0);
+      }
+      await context.close();
+    }
+  } finally { await browser.close(); }
+});

@@ -431,6 +431,7 @@
     let editing = null; // id of the note being edited
     let draft = null; // a new note, not included in saved annotations until Save
     let dismissEditor = null;
+    let readEditorDraft = null;
     let incoming = null; // notes that came in (sync) while one was being written: taken in when it closes
     let provisionalCard = null;
     const forLayout = () => draft ? list.concat(draft) : list;
@@ -1792,7 +1793,7 @@
       return { where: where || (proof ? 'Proof' : 'This passage'), ...passageExcerpt(a, at) };
     }
 
-    function edit(a, opener, onFinish) {
+    function edit(a, opener, onFinish, draftText) {
       if (!a || editing) return;
       const wasCollapsed = collapsed;
       const scrollTop = pane.scrollTop;
@@ -1819,7 +1820,10 @@
         (opts.renderNote ? '<div class="tg-mnote-preview" role="region" aria-label="Note math preview" hidden></div>' : '') +
         '<div class="tg-mnote-actions"><button type="button" class="tg-mnote-cancel">Cancel</button><button type="button" class="tg-mnote-save">Save</button></div>';
       const ta = editor.querySelector('textarea');
-      ta.value = a.note || '';
+      const originalText = (a.note || '').trimEnd();
+      ta.value = draftText ?? a.note ?? '';
+      readEditorDraft = () => ta.value.trimEnd() === originalText ? null
+        : { note: { ...a }, fresh: draft === a, text: ta.value };
       const mathPreview = editor.querySelector('.tg-mnote-preview');
       let mathTimer;
       function previewMath() {
@@ -1856,12 +1860,16 @@
         editor.remove();
         editing = null;
         dismissEditor = null;
+        readEditorDraft = null;
         provisionalCard = null;
         draft = null;
       }
       dismissEditor = closeEditor;
       function finish(keep) {
+        if (dismissEditor !== closeEditor) return;
         const wasDraft = draft === a;
+        const value = ta.value.trimEnd();
+        const changedText = keep && value !== originalText;
         const tookIncoming = !!incoming;
         if (incoming) {
           // Notes came in while this one was being written: take them in, then apply this edit to them.
@@ -1870,12 +1878,11 @@
           if (!wasDraft) {
             const now = byId(a.id);
             if (now) {
-              if (keep) a = now;
-            } else if (keep) list.push(a); // deleted elsewhere, but just saved here: keep it
+              a = now;
+            } else if (changedText) list.push(a); // a deliberate edit can restore this note
           }
         }
-        const value = ta.value.trimEnd();
-        if (keep) {
+        if (changedText) {
           if (value || a.ink || a.board) {
             a.note = value;
             if (wasDraft) list.push(a);
@@ -1887,7 +1894,7 @@
         closeEditor();
         if (mobile && keep) setCollapsed(true);
         else if (!keep && wasCollapsed) setCollapsed(true);
-        if (keep && (!wasDraft || value)) changed();
+        if (changedText && (!wasDraft || value)) changed();
         else if (tookIncoming) { refresh(); if (opts.onPins) opts.onPins(); }
         else { place(); build(); }
         pane.scrollTop = scrollTop;
@@ -2618,6 +2625,26 @@
       removeNote: (id) => { if (byId(id)) remove(id); },
       /** Whether note `id` is still in the margin. */
       has: (id) => !!byId(id),
+      readNoteDraft: () => readEditorDraft?.(),
+      restoreNoteDraft(saved) {
+        if (!study || editing || !saved) return false;
+        let a = saved.fresh ? null : byId(saved.note.id);
+        if (!a) {
+          // The original note may have been deleted in another tab. Do not
+          // resurrect it implicitly; let the reader save this as a new note.
+          // A new note keeps what it was started with (a highlight's colour).
+          const kept = saved.fresh ? { ...saved.note } : { anchor: saved.note.anchor };
+          draft = a = Object.assign(kept, { id: newId(), created: new Date().toISOString(), note: '' });
+        }
+        showNoteMode('passage');
+        edit(a, null, null, saved.text);
+        return editing === a.id;
+      },
+      // Pending annotations and the draft belong only to the previous document.
+      closeNoteEditor() {
+        dismissEditor?.();
+        incoming = null;
+      },
       // A new paper should not inherit another paper's search or margin view.
       resetNoteView: () => showNoteMode('passage'),
       finishHandwriting() {
