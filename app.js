@@ -6058,6 +6058,11 @@
         showStatus('Refresh canceled to keep your TeX edits.', true);
         return;
       }
+      // A note started while the new revision was downloading keeps its passage too.
+      if (margin?.readNoteDraft?.()) {
+        showStatus('Refresh canceled to keep the note you are writing. Save or cancel it, then refresh.', true);
+        return;
+      }
       const path = `${file.owner}/${file.repo}/${file.opened || file.path}`;
       if (path !== gh.path || file.links.view !== gh.links.view) throw new Error('GitHub did not return the same file and branch.');
       const top = previewPane.scrollTop;

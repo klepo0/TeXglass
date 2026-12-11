@@ -1028,9 +1028,36 @@ test('Refresh from GitHub waits while a note is being written, so the draft neve
     assert.equal(await input.inputValue(), 'Half-written thought');
     assert.equal(await preview.getByText('Revision 1 line.').count(), 1);
 
+    // A note started while the download is held is protected as well.
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await page.unroute('https://raw.githubusercontent.com/**');
+    await page.route('https://raw.githubusercontent.com/**', async (route) => {
+      reads++;
+      await held;
+      return route.fulfill({ body: '\\documentclass{article}\\begin{document}A steady passage to annotate.\n\nRevision ' + revision + ' line.\\end{document}', headers: CORS });
+    });
+    await page.locator('.tg-mnote-cancel').click();
+    await refresh();
+    await page.waitForFunction(() => /Refreshing/.test(document.querySelector('#status').textContent));
+    await page.evaluate(() => {
+      const p = [...document.querySelectorAll('#preview p')].find((el) => el.textContent.includes('steady passage'));
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    await page.locator('.tg-hlbar-note').click();
+    await input.fill('Started during the download');
+    release();
+    await page.locator('#status').getByText(/Refresh canceled to keep the note you are writing/).waitFor();
+    assert.equal(await input.inputValue(), 'Started during the download');
+    assert.equal(await preview.getByText('Revision 1 line.').count(), 1);
+
     await page.locator('.tg-mnote-save').click();
     await refresh();
     await preview.getByText('Revision 2 line.').waitFor();
-    assert.equal(await page.evaluate(() => window.TeXglassViewer.notes()[0].note), 'Half-written thought');
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.notes()[0].note), 'Started during the download');
   } finally { await browser.close(); }
 });
