@@ -72,10 +72,13 @@
   const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
   const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
-  function normalize(p) {
+  function normalize(p, keepParents = false) {
     const out = [];
     for (const part of p.split('/')) {
-      if (part === '..') out.pop();
+      if (part === '..') {
+        if (out.length && out[out.length - 1] !== '..') out.pop();
+        else if (keepParents) out.push(part);
+      }
       else if (part && part !== '.') out.push(part);
     }
     return out.join('/');
@@ -162,8 +165,9 @@
        * a folder or repository its main .tex file, all from one commit.
        * Resolves to { repo, file }, or null when this token cannot see the
        * repository (it may be public: open it without the token then).
+       * exact identifies a file already opened from a known ref, for refresh.
        */
-      async openLink(input, signal) {
+      async openLink(input, signal, exact = null) {
         const loc = parseUrl(input);
         if (!loc) throw new Error('That does not look like a link to a GitHub repository or file.');
         const repo = await request(`/repos/${encodeURIComponent(loc.owner)}/${encodeURIComponent(loc.repo)}`, signal);
@@ -176,7 +180,7 @@
           if (c) snapshot = { ref: repo.default_branch, commit: c.sha, tree: c.commit.tree.sha };
         } else {
           // the branch may hold slashes: try each split, shortest branch first
-          const options = splits(loc.rest);
+          const options = exact ? [exact] : splits(loc.rest);
           if (loc.kind === 'tree') options.push({ ref: loc.rest.join('/'), path: '' });
           for (const o of options) {
             const c = await commitOf(o.ref);
@@ -412,33 +416,37 @@
     const maxFiles = options.maxFiles || 60;
 
     /**
-     * Fetch a main file and everything it pulls in. Files are keyed relative
-     * to the main file's folder, as LaTeX resolves them.
+     * Fetch a main file and everything it pulls in. Lookups are relative to
+     * the main file's folder; keys are full paths within the repository.
      * Returns { name, texFiles, missing, full(rel) -> repo path }.
      */
     const crawl = async (rootPath) => {
       const base = dirOf(rootPath);
       const full = (rel) => normalize((base ? base + '/' : '') + rel);
       const name = rootPath.split('/').pop();
-      const texFiles = { [name]: await fetchRepoTex(rootPath) };
+      const texFiles = { [rootPath]: await fetchRepoTex(rootPath) };
       const missing = [];
-      const claimed = new Set([name]);
+      const claimed = new Set([rootPath]);
       const fetchTex = async (rel) => {
-        const clean = normalize(rel.trim().replace(/^"|"$/g, ''));
-        if (!clean || claimed.has(clean) || claimed.size >= maxFiles) return;
-        claimed.add(clean);
-        for (const ext of /\.(tex|ltx|latex)$/i.test(clean) ? [''] : ['.tex', '']) {
-          const t = await fetchRepoTex(full(clean + ext));
+        const relName = rel.trim().replace(/^"|"$/g, '');
+        if (!relName) return;
+        // Join before normalizing: ../shared must resolve above the main
+        // file's folder, not to a shadowing file below it.
+        const path = full(relName);
+        if (!path || claimed.has(path) || claimed.size >= maxFiles) return;
+        claimed.add(path);
+        for (const ext of TEX_EXT.test(path) ? [''] : ['.tex', '']) {
+          const t = await fetchRepoTex(path + ext);
           if (t != null) {
-            texFiles[clean + ext] = t;
+            texFiles[path + ext] = t;
             await scan(t);
             return;
           }
         }
-        missing.push(clean);
+        missing.push(relName);
       };
       const scan = (text) => Promise.all(inputNames(text).map(fetchTex));
-      await scan(texFiles[name]);
+      await scan(texFiles[rootPath]);
       return { name, texFiles, missing, full };
     };
 
@@ -461,24 +469,24 @@
     if (!/\\begin\s*\{(thebibliography|bibdiv|biblist)\}/.test(all()) && /\\(bibliography|printbibliography)\b/.test(all())) {
       const bblName = name.replace(/\.[^.]+$/, '') + '.bbl';
       const bbl = await readFile(ref, full(bblName));
-      if (bbl != null) texFiles[bblName] = bbl;
+      if (bbl != null) texFiles[full(bblName)] = bbl;
       // No .bbl (it is rarely committed): the .bib files, from which the viewer builds one.
       if (bbl == null && Bib) {
         for (const n of Bib.bibResources(all()).slice(0, 10)) {
           const rel = /\.bib$/i.test(n) ? n : n + '.bib';
-          if (texFiles[rel] != null) continue;
-          const t = await readFile(ref, full(rel));
-          if (t != null) texFiles[rel] = t.replace(/\r\n?/g, '\n');
+          const path = full(rel);
+          if (texFiles[path] != null) continue;
+          const t = await readFile(ref, path);
+          if (t != null) texFiles[path] = t.replace(/\r\n?/g, '\n');
         }
       }
     }
     const starts = {};
-    const source = Arxiv.flatten(name, texFiles, { starts });
+    const source = Arxiv.flatten(mainPath, texFiles, { starts });
     // Where the file that was opened begins in the document, if it is not the main file.
     let start = null;
     if (opened !== mainPath) {
-      const rel = Object.keys(starts).find((k) => full(k) === opened);
-      if (rel !== undefined) start = starts[rel];
+      if (Object.hasOwn(starts, opened)) start = starts[opened];
     }
 
     // Figures.
@@ -495,7 +503,9 @@
     for (const fig of figures.slice(0, maxImages)) {
       const clean = fig.replace(/^\.\//, '');
       search: for (const d of dirs) {
-        const rel = normalize(d + clean);
+        // Keep any leading ../ in the map key and until full() has
+        // joined the path to the main file's folder.
+        const rel = normalize(d + clean, true);
         const noExt = rel.replace(/\.(pdf|eps|ps)$/i, '');
         const stems = noExt === rel ? [rel] : [noExt];
         for (const stem of stems) {
@@ -542,7 +552,7 @@
       opened,
       start,
       links: links(owner, repo, ref, opened),
-      files: Object.keys(texFiles).map(full),
+      files: Object.keys(texFiles),
       missing,
     };
 
@@ -603,7 +613,7 @@
       });
       for (const cand of mains.slice(0, 4)) {
         const project = await crawl(cand);
-        if (Object.keys(project.texFiles).some((k) => project.full(k) === file)) return { path: cand, project };
+        if (Object.hasOwn(project.texFiles, file)) return { path: cand, project };
       }
       return null;
     }

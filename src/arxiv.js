@@ -106,10 +106,13 @@
     return null;
   }
 
-  function normalize(p) {
+  function normalize(p, keepParents = false) {
     const out = [];
     for (const part of p.split('/')) {
-      if (part === '..') out.pop();
+      if (part === '..') {
+        if (out.length && out[out.length - 1] !== '..') out.pop();
+        else if (keepParents) out.push(part);
+      }
       else if (part && part !== '.') out.push(part);
     }
     return out.join('/');
@@ -387,7 +390,9 @@
     if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) dirs.push(m[1].replace(/\/?$/, '/'));
     const exts = ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.eps', '.ps', '.pdf', '.epsi', '.epsf', '.mps'];
     const folded = new Map();
+    let hasParent = false;
     for (const path of Object.keys(urls)) {
+      if (path.startsWith('../')) hasParent = true;
       const key = path.toLowerCase();
       folded.set(key, folded.has(key) ? null : path);
     }
@@ -411,7 +416,11 @@
       const candidates = [];
       const converted = [];
       for (const d of dirs) {
-        const path = normalize(d + clean);
+        // GitHub projects may have figures above the main file's folder.
+        // Their image-map keys keep that prefix to distinguish shadow files.
+        const rel = normalize(d + clean, true);
+        const path = rel.startsWith('../') && !hasParent
+          ? normalize(rel) : rel;
         for (const e of exts) candidates.push(path + e);
         // .pdf/.eps figures are often uploaded as .png too; try swapping the extension.
         const stem = path.replace(/\.(pdf|eps|ps|epsi|epsf|mps)$/i, '');

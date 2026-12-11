@@ -441,7 +441,7 @@
   function equal(a, b) {
     const norm = (r) => JSON.stringify({
       notes: ((r && r.notes) || []).slice().sort((x, y) => (x.id < y.id ? -1 : 1)),
-      deleted: Object.keys((r && r.deleted) || {}).sort(),
+      deleted: Object.entries((r && r.deleted) || {}).sort((x, y) => (x[0] < y[0] ? -1 : 1)),
       progress: Object.entries(cleanProgress(r && r.progress)).sort((x, y) => (x[0] < y[0] ? -1 : 1)),
       map: sortedMap(r && r.map),
     });
@@ -830,7 +830,8 @@
     async function fileText(g, name) {
       const f = g && g.files && g.files[name];
       if (!f) return '';
-      if (f.truncated && f.raw_url) {
+      if (f.truncated) {
+        if (!f.raw_url) throw new Error('GitHub did not provide the complete ' + name + '.');
         let res;
         try {
           res = await doFetch(f.raw_url, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
@@ -996,7 +997,7 @@
       seen = versionOf(g);
       mustWrite.delete(file || GIST_FILE);
       plainThere.delete(file || GIST_FILE);
-      return papersOf(g, file);
+      return papersOf(g, file, false, true);
     }
 
     /** The files to write for these papers: encrypted (plain copies removed) or plain. */

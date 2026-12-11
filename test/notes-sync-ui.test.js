@@ -254,3 +254,35 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     } finally { await browser.close(); }
   });
 }
+
+test('an offline edit syncs for its original paper after switching papers and reconnecting', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext();
+    await serve(context);
+    const gists = await fakeGist(context, 'tok');
+    const page = await context.newPage();
+    await page.addInitScript(() => localStorage.setItem('texglass:gist-token', 'tok'));
+    await openDoc(page);
+    await page.waitForFunction(() => !!localStorage.getItem('texglass:gist-synced'));
+    await context.setOffline(true);
+    await highlight(page, 'main difficulty');
+    const first = await stored(page);
+    assert.equal(first.record.notes.length, 1);
+    await page.setInputFiles('#file-input', {
+      name: 'second.tex', mimeType: 'text/plain',
+      buffer: Buffer.from(DOC.replace('A Paper on Bounds', 'A Different Paper').replace('main difficulty', 'central argument')),
+    });
+    await page.waitForFunction(() => document.querySelector('#preview').textContent.includes('central argument'));
+    await context.setOffline(false);
+    const text = () => [...gists.values()][0]?.files['texglass-notes.json']?.content || '';
+    for (let n = 0; n < 50 && !text().includes('main difficulty'); n++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const papers = JSON.parse(text()).papers;
+    assert.equal(papers[first.record.paper]?.notes[0]?.anchor.quote, 'main difficulty');
+    assert.ok(Object.keys(papers).every((k) => !k.includes('second.tex')));
+    assert.ok(await page.locator('#preview').textContent().then((s) => s.includes('central argument')));
+  } finally { await browser.close(); }
+});

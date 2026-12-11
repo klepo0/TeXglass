@@ -310,3 +310,42 @@ test('search asks GitHub for LaTeX repositories, then any repository if none mat
   await assert.rejects(G.search('x', { fetch: async () => ({ ok: false, status: 403 }) }), /few searches a minute/);
   assert.deepEqual((await G.search('  ', { fetch })).results, []);
 });
+
+test('private GitHub imports and refreshes inputs and figures above the main folder from the same commit', async () => {
+  const base = 'https://api.github.com/repos/o/r';
+  const repo = { full_name: 'o/r', private: true, default_branch: 'main' };
+  const files = {
+    [base]: repo,
+    [base + '/commits/main']: { sha: 'first', commit: { tree: { sha: 'tree-first' } } },
+  };
+  for (const sha of ['first', 'second']) {
+    files[base + '/contents/paper/main.tex?ref=' + sha] = '\\documentclass{article}\\graphicspath{{../shared/}}\\begin{document}\\input{../shared/results}\\includegraphics{plot.png}\\end{document}';
+    files[base + '/contents/shared/results.tex?ref=' + sha] = 'Shared results from ' + sha + '.';
+    files[base + '/contents/paper/shared/results.tex?ref=' + sha] = 'Wrong results file.';
+    files[base + '/contents/shared/plot.png?ref=' + sha] = 'Plot bytes from ' + sha;
+    files[base + '/contents/paper/shared/plot.png?ref=' + sha] = 'Wrong plot file.';
+  }
+  const requested = [];
+  const session = G.connect('github_pat_mock', { fetch: async (url, options) => {
+    requested.push(url);
+    const file = files[url];
+    if (file === undefined) return new Response(null, { status: 404 });
+    if (typeof file !== 'string') return Response.json(file);
+    return options.headers.Accept.includes('raw') ? new Response(file) : Response.json({ type: 'file' });
+  } });
+  const link = 'https://github.com/o/r/blob/main/paper/main.tex';
+  const before = (await session.openLink(link)).file;
+  assert.match(before.source, /Shared results from first\./);
+  assert.deepEqual(before.files, ['paper/main.tex', 'shared/results.tex']);
+  assert.deepEqual(before.missing, []);
+  assert.equal(await before.images['../shared/plot.png'].text(), 'Plot bytes from first');
+  files[base + '/commits/main'] = { sha: 'second', commit: { tree: { sha: 'tree-second' } } };
+  const after = (await session.openLink(before.links.view)).file;
+  assert.match(after.source, /Shared results from second\./);
+  assert.doesNotMatch(after.source, /first|Wrong results file/);
+  assert.equal(after.links.view, link);
+  assert.equal(await after.images['../shared/plot.png'].text(), 'Plot bytes from second');
+  const resolve = require('../src/arxiv.js').imageResolver({ '../shared/plot.png': 'blob:correct', 'shared/plot.png': 'blob:wrong' }, after.source);
+  assert.equal(resolve('plot.png'), 'blob:correct');
+  assert.ok(!requested.some((url) => url.includes('/paper/shared/')));
+});

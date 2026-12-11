@@ -93,3 +93,51 @@ test('a collection gathers pins from two papers and opens either', { skip: !chro
     await browser.close();
   }
 });
+
+test('an in-flight Gist reply cannot roll back a collection edit', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage();
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.evaluate(() => {
+      const N = window.TeXglassNotesSync;
+      const C = window.TeXglassCollections;
+      const item = (key) => ({ paper: 'tex:a', key });
+      const original = C.add(C.emptyList(), 'Talk', [item('old')]);
+      localStorage.setItem('texglass:collections', JSON.stringify(original));
+      const token = 'tok';
+      localStorage.setItem('texglass:gist-token', token);
+      const copies = [];
+      let resolve;
+      const wait = new Promise((done) => { resolve = done; });
+      window.__collectionsSends = copies;
+      window.__editCollection = () => {
+        const list = C.add(C.remove(original, [original.notes[0].id]), 'Talk', [item('new')]);
+        localStorage.setItem('texglass:collections', JSON.stringify(list));
+        resolve();
+      };
+      N.gist = () => ({
+        id: () => 'g1',
+        encrypted: () => false,
+        turnedOff: () => false,
+        async sync(key, record) {
+          if (key !== C.LIST_KEY) return record;
+          copies.push(record.notes.map((n) => n.anchor.key));
+          if (copies.length === 1) await wait;
+          return record; // the first call returns its stale snapshot
+        },
+      });
+    });
+    await page.click('#more');
+    await page.click('#notes-sync');
+    await page.click('#notes-sync-now');
+    await page.waitForFunction(() => window.__collectionsSends.length === 1);
+    await page.evaluate(() => window.__editCollection());
+    await page.waitForFunction(() => window.__collectionsSends.length === 2);
+    assert.deepEqual(await page.evaluate(() => window.__collectionsSends), [['old'], ['new']]);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('texglass:collections')).notes.map((n) => n.anchor.key)), ['new']);
+  } finally { await browser.close(); }
+});

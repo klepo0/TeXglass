@@ -315,3 +315,34 @@ test('clearing only some parts leaves the rest', () => {
   assert.ok(S.isPaperKey('arxiv:1') && S.isPaperKey('tex:a.tex#1') && S.isPaperKey('github:o/r/p.tex'));
   assert.ok(!S.isPaperKey('library'));
 });
+
+test('normal Gist sync leaves unreadable or incomplete remote notes untouched', async () => {
+  for (const stored of [
+    { content: '{"papers":{"arxiv:1":' },
+    { content: S.toStore({}), truncated: true },
+  ]) {
+    const gh = fakeGitHub('tok');
+    const gist = S.gist('tok', { fetch: gh.fetch });
+    await gist.read();
+    const file = gh.gists.get(gist.id()).files;
+    file['texglass-notes.json'] = stored;
+    const key = 'arxiv:1';
+    const local = S.track(S.empty(key), [note('local')]);
+    await assert.rejects(gist.sync(key, local), /Could not read/);
+    assert.equal(gh.calls.filter((c) => c.startsWith('PATCH')).length, 0);
+    assert.deepEqual(file['texglass-notes.json'], stored);
+  }
+});
+
+test('sync carries the newer deletion time, even when both copies deleted the same note', async () => {
+  const gh = fakeGitHub('tok');
+  const g = S.gist('tok', { fetch: gh.fetch });
+  const k = 'arxiv:1';
+  const now = new Date();
+  const earlier = new Date(now.getTime() - 2000).toISOString();
+  const latest = now.toISOString();
+  const deleted = (t) => ({ ...S.empty(k), deleted: { a: t } });
+  await g.sync(k, deleted(earlier));
+  await g.sync(k, deleted(latest));
+  assert.equal((await g.read())[k].deleted.a, latest);
+});
