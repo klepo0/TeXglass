@@ -396,13 +396,16 @@ test('an exact public bookmark still opens from raw files when the API is rate-l
   assert.ok(calls.every((url) => url === lookup || url.startsWith(root)), 'never a plain branch/path URL a shorter branch could spell');
 });
 
-test('a rate-limited exact bookmark on a tag reads refs/tags after refs/heads misses', async () => {
-  const tags = 'https://raw.githubusercontent.com/o/r/refs/tags/v1/';
+test('a rate-limited exact bookmark never substitutes a same-named tag for its branch', async () => {
+  const calls = [];
   const fetch = async (url) => {
+    calls.push(url);
     if (url.includes('api.github.com')) return new Response('{}', { status: 429 });
-    if (url === tags + 'paper.tex') return new Response('\\documentclass{article}\\begin{document}Tagged.\\end{document}');
+    // the branch no longer has the file, but a tag with the branch's name does
+    if (url.includes('/refs/tags/')) return new Response('\\documentclass{article}\\begin{document}Tagged release.\\end{document}');
     return new Response(null, { status: 404 });
   };
-  const hit = await G.openExactPublic('https://github.com/o/r/blob/v1/paper.tex', { ref: 'v1', path: 'paper.tex' }, { fetch });
-  assert.match(hit.file.source, /Tagged/);
+  await assert.rejects(G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: 'draft/review', path: 'paper.tex' }, { fetch }),
+    /selected GitHub branch/);
+  assert.ok(!calls.some((url) => url.includes('/refs/tags/')), 'the tag namespace is never read');
 });

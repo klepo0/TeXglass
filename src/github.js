@@ -237,18 +237,14 @@
         } catch (e) {
           if (signal?.aborted || (!e.limited && !(e instanceof TypeError))) throw e;
           // Anonymous API requests run out fast on a shared network. Raw files
-          // have no such limit. Read them by full ref name, never by a plain
+          // have no such limit. Read them by full branch name, never by a plain
           // "branch/path" URL that a shorter branch or tag could also spell:
-          // refs/heads/x and refs/heads/x/y cannot both exist in git.
-          const refs = /^[0-9a-f]{40}$/i.test(exact.ref) ? [exact.ref] : ['refs/heads/' + exact.ref, 'refs/tags/' + exact.ref];
-          for (const [i, rawCommit] of refs.entries()) {
-            try {
-              const file = await importFile(input, { fetch: doFetch, selected: { ...exact, rawCommit, tree: () => null } });
-              return { repo, file };
-            } catch (err) {
-              if (!err.missing || i === refs.length - 1) throw err;
-            }
-          }
+          // refs/heads/x and refs/heads/x/y cannot both exist in git. Only the
+          // branch namespace: a same-named tag is another source, so a file
+          // missing from the branch fails here and the current copy stays.
+          const rawCommit = /^[0-9a-f]{40}$/i.test(exact.ref) ? exact.ref : 'refs/heads/' + exact.ref;
+          const file = await importFile(input, { fetch: doFetch, selected: { ...exact, rawCommit, tree: () => null } });
+          return { repo, file };
         }
         if (!/^[0-9a-f]{40}$/i.test(commit?.sha || '')) throw new Error('Could not find the selected GitHub branch or commit.');
         const file = await importFile(input, {
