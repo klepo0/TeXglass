@@ -99,16 +99,19 @@
   const TEX_EXT = /\.(tex|ltx|latex)$/i;
 
   /** Read repositories and files in the browser with a fine-grained token. */
-  function connect(token, { fetch: doFetch = fetch } = {}) {
+  function connect(token, options) {
     const credential = String(token || '').trim();
     if (!/^github_pat_[\w]+$/.test(credential)) throw new Error('Enter a fine-grained GitHub personal access token.');
+    return apiSession(credential, options);
+  }
 
+  function apiSession(credential, { fetch: doFetch = fetch } = {}) {
     async function request(path, signal, as = 'json', missingOk = false) {
       const res = await doFetch(API + path, {
         headers: {
           // 'object': a path's kind and size without its text (works for files over 1 MB too)
           Accept: as === 'json' ? 'application/vnd.github+json' : as === 'object' ? 'application/vnd.github.object+json' : 'application/vnd.github.raw+json',
-          Authorization: 'Bearer ' + credential,
+          ...(credential ? { Authorization: 'Bearer ' + credential } : {}),
         },
         cache: 'no-store',
         credentials: 'omit',
@@ -685,5 +688,12 @@
     return { results, total: data.total_count || 0, more: page * perPage < total && items.length === perPage, anyLanguage };
   }
 
-  return { parseUrl, splits, importFile, links, bookmarklet, search, connect };
+  /** Reopen a known file in a public repo without needing a saved GitHub token. */
+  async function openExactPublic(input, exact, options) {
+    const result = await apiSession('', options).openLink(input, undefined, exact);
+    if (!result) throw new Error('Could not open this GitHub bookmark. The repository may have moved or become private.');
+    return result;
+  }
+
+  return { parseUrl, splits, importFile, links, bookmarklet, search, connect, openExactPublic };
 });

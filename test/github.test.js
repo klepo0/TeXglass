@@ -349,3 +349,24 @@ test('private GitHub imports and refreshes inputs and figures above the main fol
   assert.equal(resolve('plot.png'), 'blob:correct');
   assert.ok(!requested.some((url) => url.includes('/paper/shared/')));
 });
+
+test('an exact public bookmark resolves its saved branch and file without a token', async () => {
+  const base = 'https://api.github.com/repos/o/r';
+  const calls = [];
+  const fetch = async (url, opts) => {
+    calls.push(url);
+    assert.equal(opts.headers.Authorization, undefined);
+    if (url === base) return Response.json({ full_name: 'o/r', private: false });
+    if (url === base + '/commits/draft%2Freview') return Response.json({ sha: 'right-head', commit: { tree: { sha: 'tree' } } });
+    if (url === base + '/contents/paper.tex?ref=right-head') {
+      if (!opts.headers.Accept.includes('raw')) return Response.json({ type: 'file' });
+      return new Response('\\documentclass{article}\\begin{document}On the selected branch.\\end{document}');
+    }
+    return new Response(null, { status: 404 });
+  };
+  const hit = await G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: 'draft/review', path: 'paper.tex' }, { fetch });
+  assert.equal(hit.file.ref, 'draft/review');
+  assert.equal(hit.file.opened, 'paper.tex');
+  assert.match(hit.file.source, /On the selected branch/);
+  assert.ok(!calls.includes(base + '/commits/draft'));
+});

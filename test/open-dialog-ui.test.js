@@ -208,6 +208,30 @@ test('browse a private repository and open an included chapter from a pinned com
     assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /New private revision/);
     assert.doesNotMatch(JSON.stringify(await page.evaluate(async () => (await window.TeXglassLibrary.openPrivate()).all())), /New private revision/);
 
+    // The offline copy remains at the old revision and needs no GitHub request.
+    const openInLibrary = async () => {
+      await page.click('#more');
+      await page.click('#library-open');
+      await page.locator('#library-list .preprint-open').click();
+    };
+    const beforeOffline = files.length;
+    await openInLibrary();
+    await page.locator('#preview').getByText('A private paragraph.').waitFor();
+    await page.locator('#preview').getByText('New private revision.').waitFor({ state: 'detached' });
+    assert.equal(files.length, beforeOffline);
+
+    // Without the offline copy the same bookmark must still use the picker branch.
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.locator('#library-list .library-remove').click();
+    await page.locator('#library-list .library-download').waitFor();
+    await page.locator('#library-list .preprint-open').click();
+    await page.waitForFunction(() => /New private revision|different paper on a shorter branch/.test(document.querySelector('#preview').textContent));
+    assert.match(await page.locator('#preview').textContent(), /New private revision/);
+    assert.ok(files.length > beforeOffline);
+    assert.ok(files.slice(beforeOffline).every(([, commit]) => commit === reviewHead));
+    assert.equal(publicRaw, 0);
+
     await page.click('#open');
     await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
     await page.getByRole('button', { name: 'Disconnect' }).click();

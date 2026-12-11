@@ -386,3 +386,80 @@ test('bookmark edits made while a sync is out are kept, and remote tags are not 
     await browser.close();
   }
 });
+
+test('bookmarks update the toolbar and open My Library in another tab without GitHub', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1250, height: 800 }, serviceWorkers: 'block' });
+    await serve(ctx, { up: true, hits: 0 });
+    const first = await ctx.newPage();
+    const second = await ctx.newPage();
+    for (const page of [first, second]) {
+      await page.goto('http://texglass.test/index.html?arxiv=2401.00001');
+      await page.waitForFunction(() => /Kept offline/.test(document.querySelector('#preview').textContent));
+    }
+    await second.click('#more');
+    await second.click('#library-open');
+    await second.waitForFunction(() => /No papers yet/.test(document.querySelector('#library-message').textContent));
+    await first.click('#bookmark');
+    await second.waitForSelector('#library-list .library-bookmarked', { timeout: 2500 });
+    assert.equal(await second.getAttribute('#bookmark', 'aria-pressed'), 'true');
+    await first.click('#bookmark-remove');
+    await second.locator('#library-list .library-bookmarked').waitFor({ state: 'detached', timeout: 2500 });
+    assert.equal(await second.getAttribute('#bookmark', 'aria-pressed'), 'false');
+  } finally { await browser.close(); }
+});
+
+test('My Library keeps the active search visible when removing one of seven bookmarks', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1250, height: 800 }, serviceWorkers: 'block' });
+    await serve(ctx, { up: true, hits: 0 });
+    const page = await ctx.newPage();
+    await page.goto('http://texglass.test/index.html');
+    await page.evaluate(() => {
+      const L = window.TeXglassLibrary;
+      let list = L.emptyList();
+      for (let n = 1; n <= 7; n++) {
+        const id = '2401.0000' + n;
+        list = L.addEntry(list, { key: 'arxiv:' + id, arxiv: id, title: n === 1 ? 'Matching title' : 'Paper ' + n });
+      }
+      localStorage.setItem('texglass:library', JSON.stringify(list));
+    });
+    await page.click('#more');
+    await page.click('#library-open');
+    const search = page.locator('#library-search');
+    await search.fill('Matching title');
+    await page.waitForFunction(() => document.querySelectorAll('#library-list .library-item').length === 1);
+    await page.locator('#library-list [data-key="arxiv:2401.00001"] .library-bookmark').click();
+    await page.waitForFunction(() => /No paper matches/.test(document.querySelector('#library-message').textContent));
+    assert.equal(await search.isVisible(), true);
+    await search.fill('');
+    await page.waitForFunction(() => document.querySelectorAll('#library-list .library-item').length === 6);
+  } finally { await browser.close(); }
+});
+
+test('a bookmark that cannot be saved locally is not reported as saved', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1250, height: 800 }, serviceWorkers: 'block' });
+    await serve(ctx, { up: true, hits: 0 });
+    const page = await ctx.newPage();
+    await page.goto('http://texglass.test/index.html?arxiv=2401.00001');
+    await page.waitForFunction(() => /Kept offline/.test(document.querySelector('#preview').textContent));
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'texglass:library') throw new DOMException('Fixture quota', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+    });
+    await page.click('#bookmark');
+    assert.match(await page.locator('#status').textContent(), /could not save the bookmark/i);
+    assert.equal(await page.getAttribute('#bookmark', 'aria-pressed'), 'false');
+    assert.equal(await page.locator('#bookmark-pop').isVisible(), false);
+  } finally { await browser.close(); }
+});

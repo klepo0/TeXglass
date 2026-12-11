@@ -68,7 +68,13 @@
   function anchorOf(info) {
     const a = { title: String((info && info.title) || '').slice(0, 300) };
     if (info && info.arxiv) a.arxiv = String(info.arxiv);
-    if (info && info.gh && typeof info.gh === 'string') a.gh = info.gh;
+    if (info && info.gh && typeof info.gh === 'string') {
+      a.gh = info.gh;
+      if (typeof info.ghRef === 'string' && info.ghRef && typeof info.ghPath === 'string' && info.ghPath) {
+        a.ghRef = info.ghRef;
+        a.ghPath = info.ghPath;
+      }
+    }
     const tags = cleanTags(info && info.tags);
     if (tags.length) a.tags = tags;
     return a;
