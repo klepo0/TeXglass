@@ -164,6 +164,7 @@ for (const width of [1200, 390]) {
       assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), [], 'reopening did not save the draft');
       await page.locator('.tg-mnote-save').click();
       assert.equal(await page.evaluate(() => window.TeXglassViewer.notes()[0].note), 'Draft that belongs only to the first paper');
+      assert.equal(await page.evaluate(() => window.TeXglassViewer.notes()[0].color), 'yellow', 'a resumed highlight note keeps its highlight');
 
       // An edit resumes as an edit, and explicit Cancel still discards it.
       if (width < 500) await page.locator('.tg-mdot-mine').tap();

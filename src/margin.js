@@ -2632,7 +2632,9 @@
         if (!a) {
           // The original note may have been deleted in another tab. Do not
           // resurrect it implicitly; let the reader save this as a new note.
-          draft = a = { id: newId(), anchor: saved.note.anchor, created: new Date().toISOString(), note: '' };
+          // A new note keeps what it was started with (a highlight's colour).
+          const kept = saved.fresh ? { ...saved.note } : { anchor: saved.note.anchor };
+          draft = a = Object.assign(kept, { id: newId(), created: new Date().toISOString(), note: '' });
         }
         showNoteMode('passage');
         edit(a, null, null, saved.text);
