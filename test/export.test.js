@@ -100,3 +100,22 @@ test('\\url and \\href links are marked, so print shows the address of an \\href
   assert.ok(html.includes('<a class="url" href="https://a.org">'));
   assert.ok(html.includes('<a class="href" href="https://b.org">B</a>'));
 });
+
+test('standalone HTML embeds an offline fallback for both allrunes glyphs', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'texglass-runic-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'runes.tex');
+  const out = path.join(dir, 'runes.html');
+  fs.writeFileSync(source, String.raw`\usepackage{allrunes}
+\begin{document}
+$\textarm{\tvimadur}$ $\textarm{\belgthor}$
+$\textbf{\textarm{\tvimadur}}$ $\textit{\textarm{\belgthor}}$
+\end{document}`);
+  execFileSync(process.execPath, [path.join(__dirname, '..', 'bin', 'texglass.js'), source, '-o', out], { stdio: 'pipe' });
+  const html = fs.readFileSync(out, 'utf8');
+  assert.match(html, /font-family: "TeXglass Runes";[^}]*unicode-range: U\+16EF-16F0;[^}]*data:font\/woff;base64,d09GRg/);
+  assert.match(html, /\.katex \{\s*font-family: "TeXglass Runes", KaTeX_Main/);
+  assert.match(html, /class="mord textbf">ᛯ<\/span>/);
+  assert.match(html, /<mtext>ᛯ<\/mtext>/);
+  assert.match(html, /<mtext>ᛰ<\/mtext>/);
+});

@@ -1238,7 +1238,7 @@ class Preview {
       `img-src ${webview.cspSource} https: data: blob:`,
       // KaTeX positions glyphs with inline style attributes.
       `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `font-src ${webview.cspSource}`,
+      `font-src ${webview.cspSource} data:`,
       // pdf.js (for PDF figures) is a module loaded when needed, and its worker starts from a blob
       `script-src 'nonce-${nonce}' ${webview.cspSource}`,
       `connect-src ${webview.cspSource}`,
