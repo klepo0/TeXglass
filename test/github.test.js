@@ -378,7 +378,7 @@ test('an exact public bookmark uses one API request even with many inputs and fi
 test('an exact public bookmark still opens from raw files when the API is rate-limited', async () => {
   const branch = 'draft/review';
   const lookup = 'https://api.github.com/repos/o/r/commits/draft%2Freview';
-  const root = 'https://raw.githubusercontent.com/o/r/draft/review/';
+  const root = 'https://raw.githubusercontent.com/o/r/refs/heads/draft/review/';
   const calls = [];
   const fetch = async (url) => {
     calls.push(url);
@@ -393,4 +393,16 @@ test('an exact public bookmark still opens from raw files when the API is rate-l
   assert.equal(hit.file.opened || hit.file.path, 'paper.tex');
   assert.match(hit.file.source, /An introduction/);
   assert.deepEqual(calls.filter((url) => url.includes('api.github.com')), [lookup]);
+  assert.ok(calls.every((url) => url === lookup || url.startsWith(root)), 'never a plain branch/path URL a shorter branch could spell');
+});
+
+test('a rate-limited exact bookmark on a tag reads refs/tags after refs/heads misses', async () => {
+  const tags = 'https://raw.githubusercontent.com/o/r/refs/tags/v1/';
+  const fetch = async (url) => {
+    if (url.includes('api.github.com')) return new Response('{}', { status: 429 });
+    if (url === tags + 'paper.tex') return new Response('\\documentclass{article}\\begin{document}Tagged.\\end{document}');
+    return new Response(null, { status: 404 });
+  };
+  const hit = await G.openExactPublic('https://github.com/o/r/blob/v1/paper.tex', { ref: 'v1', path: 'paper.tex' }, { fetch });
+  assert.match(hit.file.source, /Tagged/);
 });

@@ -1046,10 +1046,10 @@ test('refreshing a known public GitHub branch never falls through to the same UR
     const first = '1'.repeat(40), second = '2'.repeat(40);
     let resolutions = 0;
     await page.route('https://raw.githubusercontent.com/**', (route) => {
-      const match = /^\/ada\/notes\/([a-f0-9]{40})\/(.*)$/.exec(new URL(route.request().url()).pathname);
+      const match = /^\/ada\/notes\/([a-f0-9]{40}|refs\/heads\/draft\/review)\/(.*)$/.exec(new URL(route.request().url()).pathname);
       if (match) {
         if (match[2] !== 'paper.tex') return route.fulfill({ status: 404, headers: CORS });
-        const name = match[1] === first ? 'first' : match[1] === second ? 'second' : 'unexpected';
+        const name = match[1] === first ? 'first' : match[1] === second ? 'second' : match[1].startsWith('refs/') ? 'branch' : 'unexpected';
         reads.push(name);
         return route.fulfill({ body: '\\documentclass{article}\\begin{document}Correct paper, revision ' + name + '.\\end{document}', headers: CORS });
       }
@@ -1089,9 +1089,9 @@ test('refreshing a known public GitHub branch never falls through to the same UR
     assert.equal(raw, 0);
     fail = true;
     await refresh();
-    await page.locator('#status').getByText(/Could not refresh from GitHub/).waitFor();
-    assert.match(await preview.textContent(), /Correct paper, revision second/);
+    // A rate-limited lookup reads refs/heads/<branch>, which only that branch can spell.
+    await preview.getByText('Correct paper, revision branch.').waitFor();
     assert.equal(raw, 0, 'a rate-limited branch lookup does not fall through to an ambiguous raw URL');
-    assert.deepEqual(reads, ['first', 'second']);
+    assert.deepEqual(reads, ['first', 'second', 'branch']);
   } finally { await browser.close(); }
 });
