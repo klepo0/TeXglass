@@ -3209,9 +3209,10 @@
   const listInfo = (rec) => ({
     key: rec.key, title: rec.title, arxiv: rec.arxiv, gh: rec.gh?.links?.view,
     ghRef: rec.gh?.ref, ghPath: rec.gh?.filePath || (rec.gh?.ref ? rec.gh.path?.split('/').slice(2).join('/') : undefined),
+    ghRefKind: rec.gh?.refKind,
   });
 
-  const exactBookmark = (row) => row.ghRef && row.ghPath ? { ref: row.ghRef, path: row.ghPath } : null;
+  const exactBookmark = (row) => row.ghRef && row.ghPath ? { ref: row.ghRef, path: row.ghPath, refKind: row.ghRefKind } : null;
   const matchesBookmark = (exact, info) => !exact || (exact.ref === info.ghRef && exact.path === info.ghPath);
   const otherOfflineCopy = (row) => row.here && !matchesBookmark(exactBookmark(row), row.offlineInfo);
   const offlineLabel = (info) => info.ghRef || 'unknown branch';
@@ -3781,6 +3782,12 @@
     if (!ok || !paper) {
       say('Could not download it. Try again when you are online.', true);
       return;
+    }
+    // Opening learned whether its ref is a branch or a tag: keep that with the bookmark.
+    const learned = opened.gh?.refKind;
+    if (exact && !r.ghRefKind && learned && opened.gh.ref === exact.ref && isBookmarked(r.key)) {
+      const { key, title, arxiv, gh, ghRef, ghPath } = r;
+      addBookmark({ key, title, arxiv, gh, ghRef, ghPath, ghRefKind: learned });
     }
     libraryDialog.close();
     if (arxivDialog.open) arxivDialog.close();
@@ -5948,6 +5955,7 @@
           throw new Error('GitHub did not return the bookmarked branch and file.');
         }
         if (arxivDialog.open) arxivDialog.close();
+        viaToken.file.refKind ??= exact?.refKind;
         showGitHubFile(viaToken.file, !!bookmark?.private || isPrivateRepo(viaToken.repo), true);
         return true;
       }
@@ -5999,7 +6007,7 @@
     showStatus('Refreshing from GitHub…');
     try {
       let file;
-      const exact = gh.ref ? { ref: gh.ref, path: gh.filePath || gh.path.split('/').slice(2).join('/') } : null;
+      const exact = gh.ref ? { ref: gh.ref, path: gh.filePath || gh.path.split('/').slice(2).join('/'), refKind: gh.refKind } : null;
       if (gh.private) {
         if (githubRestoring) await githubRestoring;
         githubPastDeadline();
@@ -6034,6 +6042,7 @@
       }
       const path = `${file.owner}/${file.repo}/${file.opened || file.path}`;
       if (path !== gh.path || file.links.view !== gh.links.view) throw new Error('GitHub did not return the same file and branch.');
+      if (file.refKind && !gh.refKind) gh.refKind = file.refKind;
       const top = previewPane.scrollTop;
       const title = fileName.title;
       // Keep the same paper key and privacy settings. Offline copies are not
@@ -6059,7 +6068,7 @@
     const path = `${file.owner}/${file.repo}/${filePath}`;
     const source = { links: file.links, path };
     if (privateRepository) source.private = true;
-    if (exactRef) Object.assign(source, { ref: file.ref, filePath });
+    if (exactRef) Object.assign(source, { ref: file.ref, filePath, refKind: file.refKind });
     const shown = load(file.source, file.name, file.images, source);
     const more = file.files.length > 1 ? ` with ${file.files.length - 1} included file${file.files.length > 2 ? 's' : ''}` : '';
     if (file.opened && file.opened !== file.path) {
@@ -6339,6 +6348,7 @@
     const open = () => browseGitHub('Opening TeX project…', async (signal) => {
       const file = await githubSession.open(repo, githubSnapshot, path, signal);
       signal.throwIfAborted();
+      file.refKind = 'branch'; // the picker lists branches only
       showGitHubFile(file, isPrivateRepo(repo), true);
       githubBrowserSay('');
       githubBrowser.close();

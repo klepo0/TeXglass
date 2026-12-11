@@ -73,6 +73,7 @@
       if (typeof info.ghRef === 'string' && info.ghRef && typeof info.ghPath === 'string' && info.ghPath) {
         a.ghRef = info.ghRef;
         a.ghPath = info.ghPath;
+        if (info.ghRefKind === 'branch' || info.ghRefKind === 'tag') a.ghRefKind = info.ghRefKind;
       }
     }
     const tags = cleanTags(info && info.tags);

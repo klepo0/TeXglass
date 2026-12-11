@@ -1063,6 +1063,8 @@ test('refreshing a known public GitHub branch never falls through to the same UR
         resolutions++;
         return fail ? reply({}, 429) : reply({ sha: revision === 'first' ? first : second, commit: { tree: { sha: 'tree' } } });
       }
+      // the first open learns that draft/review is a branch
+      if (url.pathname === '/repos/ada/notes/git/ref/heads/draft/review') return reply({ object: { sha: revision === 'first' ? first : second } });
       return reply({}, 404);
     });
     await page.goto('http://texglass.test/index.html');
@@ -1076,6 +1078,7 @@ test('refreshing a known public GitHub branch never falls through to the same UR
     await page.locator('#library-list .preprint-open').click();
     const preview = page.locator('#preview');
     await preview.getByText('Correct paper, revision first.').waitFor();
+    await page.waitForFunction(() => /"ghRefKind":"branch"/.test(localStorage.getItem('texglass:library')));
     const refresh = async () => {
       await page.click('#more');
       await page.getByRole('menuitem', { name: 'Refresh from GitHub' }).click();

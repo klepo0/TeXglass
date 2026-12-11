@@ -366,7 +366,7 @@ test('an exact public bookmark uses one API request even with many inputs and fi
     if (/\/figure\d+\.svg$/.test(url)) return new Response('<svg xmlns="http://www.w3.org/2000/svg"/>');
     return new Response(null, { status: 404 });
   };
-  const hit = await G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: branch, path: 'paper.tex' }, { fetch });
+  const hit = await G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: branch, path: 'paper.tex', refKind: 'branch' }, { fetch });
   assert.equal(hit.file.ref, branch);
   assert.equal(hit.file.opened, 'paper.tex');
   assert.match(hit.file.source, /An included chapter/);
@@ -388,7 +388,7 @@ test('an exact public bookmark still opens from raw files when the API is rate-l
     if (url === root + 'intro.tex') return new Response('An introduction.');
     return new Response(null, { status: 404 });
   };
-  const hit = await G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: branch, path: 'paper.tex' }, { fetch });
+  const hit = await G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: branch, path: 'paper.tex', refKind: 'branch' }, { fetch });
   assert.equal(hit.file.ref, branch);
   assert.equal(hit.file.opened || hit.file.path, 'paper.tex');
   assert.match(hit.file.source, /An introduction/);
@@ -405,7 +405,43 @@ test('a rate-limited exact bookmark never substitutes a same-named tag for its b
     if (url.includes('/refs/tags/')) return new Response('\\documentclass{article}\\begin{document}Tagged release.\\end{document}');
     return new Response(null, { status: 404 });
   };
-  await assert.rejects(G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: 'draft/review', path: 'paper.tex' }, { fetch }),
+  await assert.rejects(G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: 'draft/review', path: 'paper.tex', refKind: 'branch' }, { fetch }),
     /selected GitHub branch/);
   assert.ok(!calls.some((url) => url.includes('/refs/tags/')), 'the tag namespace is never read');
+});
+
+test('a rate-limited tag bookmark reads only refs/tags, and an unknown ref kind is not guessed', async () => {
+  const calls = [];
+  const fetch = async (url) => {
+    calls.push(url);
+    if (url.includes('api.github.com')) return new Response('{}', { status: 429 });
+    // a branch has since been created with the tag's name
+    if (url.includes('/refs/heads/')) return new Response('\\documentclass{article}\\begin{document}New branch text.\\end{document}');
+    if (url.includes('/refs/tags/')) return new Response('\\documentclass{article}\\begin{document}Tagged release.\\end{document}');
+    return new Response(null, { status: 404 });
+  };
+  const link = 'https://github.com/o/r/blob/release/v1/paper.tex';
+  const tagged = await G.openExactPublic(link, { ref: 'release/v1', path: 'paper.tex', refKind: 'tag' }, { fetch });
+  assert.match(tagged.file.source, /Tagged release/);
+  assert.equal(tagged.file.refKind, 'tag');
+  assert.ok(!calls.some((url) => url.includes('/refs/heads/')));
+  calls.length = 0;
+  await assert.rejects(G.openExactPublic(link, { ref: 'release/v1', path: 'paper.tex' }, { fetch }), /rate limit/);
+  assert.ok(!calls.some((url) => url.includes('raw.githubusercontent.com')), 'no raw namespace is guessed');
+});
+
+test('opening an exact public file learns once whether its ref is a branch or a tag', async () => {
+  const sha = 'b'.repeat(40);
+  const make = (heads, tags) => async (url) => {
+    if (url.endsWith('/commits/release%2Fv1')) return Response.json({ sha, commit: { tree: { sha: 'tree' } } });
+    if (url.endsWith('/git/ref/heads/release/v1')) return heads ? Response.json({ object: { sha } }) : new Response('{}', { status: 404 });
+    if (url.endsWith('/git/ref/tags/release/v1')) return tags ? Response.json({ object: { sha: 'c'.repeat(40), type: 'tag' } }) : new Response('{}', { status: 404 });
+    if (url.endsWith('/paper.tex')) return new Response('\\documentclass{article}\\begin{document}Text.\\end{document}');
+    return new Response(null, { status: 404 });
+  };
+  const link = 'https://github.com/o/r/blob/release/v1/paper.tex';
+  const exact = { ref: 'release/v1', path: 'paper.tex' };
+  assert.equal((await G.openExactPublic(link, exact, { fetch: make(true, false) })).file.refKind, 'branch');
+  assert.equal((await G.openExactPublic(link, exact, { fetch: make(false, true) })).file.refKind, 'tag');
+  assert.equal((await G.openExactPublic(link, exact, { fetch: make(true, true) })).file.refKind, undefined, 'both exist: unknown');
 });

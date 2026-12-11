@@ -135,6 +135,22 @@
       return as === 'json' || as === 'object' ? res.json() : as === 'blob' ? res.blob() : res.text();
     }
 
+    /**
+     * Whether a ref name that resolved to `sha` is a branch or a tag, learned
+     * once so a later rate-limited open can read the right raw namespace.
+     * undefined when it cannot tell (both exist, or GitHub would not say).
+     */
+    async function refKindOf(repo, ref, sha, signal) {
+      if (/^[0-9a-f]{40}$/i.test(ref)) return undefined;
+      try {
+        const head = await request(repoPath(repo) + '/git/ref/heads/' + encodePath(ref), signal, 'json', true);
+        const tag = await request(repoPath(repo) + '/git/ref/tags/' + encodePath(ref), signal, 'json', true);
+        if (head?.object?.sha === sha && !tag) return 'branch';
+        if (!head && tag) return 'tag';
+      } catch (e) { /* rate-limited or offline: stay unknown */ }
+      return undefined;
+    }
+
     async function pages(path, signal) {
       const results = [];
       const separator = path.includes('?') ? '&' : '?';
@@ -237,13 +253,16 @@
         } catch (e) {
           if (signal?.aborted || (!e.limited && !(e instanceof TypeError))) throw e;
           // Anonymous API requests run out fast on a shared network. Raw files
-          // have no such limit. Read them by full branch name, never by a plain
-          // "branch/path" URL that a shorter branch or tag could also spell:
-          // refs/heads/x and refs/heads/x/y cannot both exist in git. Only the
-          // branch namespace: a same-named tag is another source, so a file
-          // missing from the branch fails here and the current copy stays.
-          const rawCommit = /^[0-9a-f]{40}$/i.test(exact.ref) ? exact.ref : 'refs/heads/' + exact.ref;
-          const file = await importFile(input, { fetch: doFetch, selected: { ...exact, rawCommit, tree: () => null } });
+          // have no such limit. Read them by full ref name, never by a plain
+          // "branch/path" URL that a shorter branch or tag could also spell
+          // (refs/heads/x and refs/heads/x/y cannot both exist in git), and only
+          // in the namespace the ref is known to live in: a same-named branch
+          // and tag are two different sources. Unknown: do not guess.
+          const sha = /^[0-9a-f]{40}$/i.test(exact.ref);
+          const space = sha ? '' : exact.refKind === 'branch' ? 'refs/heads/' : exact.refKind === 'tag' ? 'refs/tags/' : null;
+          if (space == null) throw e;
+          const file = await importFile(input, { fetch: doFetch, selected: { ...exact, rawCommit: space + exact.ref, tree: () => null } });
+          file.refKind = exact.refKind;
           return { repo, file };
         }
         if (!/^[0-9a-f]{40}$/i.test(commit?.sha || '')) throw new Error('Could not find the selected GitHub branch or commit.');
@@ -255,6 +274,7 @@
             tree: () => commit.commit?.tree?.sha ? readTree(repo, commit.commit.tree.sha, signal, true) : null,
           },
         });
+        file.refKind = exact.refKind || await refKindOf(repo, exact.ref, commit.sha, signal);
         return { repo, file };
       },
       open(repo, snapshot, path, signal) {
