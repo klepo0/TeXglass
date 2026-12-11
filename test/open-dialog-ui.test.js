@@ -1116,3 +1116,51 @@ test('refreshing a known public GitHub branch never falls through to the same UR
     assert.deepEqual(reads, ['first', 'second', 'branch']);
   } finally { await browser.close(); }
 });
+
+test('learning a bookmark’s ref kind never overwrites a bookmark another tab retargeted meanwhile', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, serviceWorkers: 'block' });
+    await serve(page);
+    const sha = '3'.repeat(40);
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await page.route('https://raw.githubusercontent.com/**', (route) =>
+      route.fulfill({ body: '\\documentclass{article}\\begin{document}Review branch text.\\end{document}', headers: CORS }));
+    await page.route('https://api.github.com/**', async (route) => {
+      const url = new URL(route.request().url());
+      const reply = (data, status = 200) => route.fulfill({ json: data, status, headers: CORS });
+      if (url.pathname === '/repos/ada/notes/commits/draft%2Freview') {
+        await held;
+        return reply({ sha, commit: { tree: { sha: 'tree' } } });
+      }
+      if (url.pathname === '/repos/ada/notes/git/ref/heads/draft/review') return reply({ object: { sha } });
+      return reply({}, 404);
+    });
+    await page.goto('http://texglass.test/index.html');
+    const key = 'github:ada/notes/paper.tex';
+    await page.evaluate((key) => {
+      const L = window.TeXglassLibrary;
+      const row = { key, title: 'Moving bookmark', gh: 'https://github.com/ada/notes/blob/draft/review/paper.tex', ghRef: 'draft/review', ghPath: 'paper.tex' };
+      localStorage.setItem('texglass:library', JSON.stringify(L.addEntry(L.emptyList(), row)));
+    }, key);
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.locator('#library-list .preprint-open').click();
+    await page.waitForFunction(() => /Downloading/.test(document.querySelector('#library-message')?.textContent || document.querySelector('#status').textContent));
+    // the other tab points the same paper's bookmark at main
+    await page.evaluate((key) => {
+      const L = window.TeXglassLibrary;
+      const list = JSON.parse(localStorage.getItem('texglass:library'));
+      const row = { key, title: 'Moving bookmark', gh: 'https://github.com/ada/notes/blob/main/paper.tex', ghRef: 'main', ghPath: 'paper.tex' };
+      localStorage.setItem('texglass:library', JSON.stringify(L.addEntry(list, row)));
+    }, key);
+    release();
+    await page.locator('#preview').getByText('Review branch text.').waitFor();
+    await page.waitForTimeout(300);
+    const entry = await page.evaluate((key) => window.TeXglassLibrary.entries(JSON.parse(localStorage.getItem('texglass:library'))).find((e) => e.key === key), key);
+    assert.equal(entry.ghRef, 'main');
+    assert.equal(entry.ghRefKind, undefined);
+  } finally { await browser.close(); }
+});

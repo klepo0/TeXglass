@@ -3786,9 +3786,14 @@
       return;
     }
     // Opening learned whether its ref is a branch or a tag: keep that with the bookmark.
+    // Re-read the bookmark: another tab may have pointed it elsewhere meanwhile,
+    // and only the very file that was opened takes the learned kind.
     const learned = opened.gh?.refKind;
-    if (exact && !r.ghRefKind && learned && opened.gh.ref === exact.ref && isBookmarked(r.key)) {
-      const { key, title, arxiv, gh, ghRef, ghPath } = r;
+    const now = exact && learned && Library.entries(readLibraryList()).find((e) => e.key === r.key);
+    const same = (e) => e.gh === r.gh && e.ghRef === r.ghRef && e.ghPath === r.ghPath;
+    if (now && !now.ghRefKind && same(now) && opened.gh.links?.view === now.gh &&
+        opened.gh.ref === now.ghRef && (opened.gh.filePath || '') === now.ghPath) {
+      const { key, title, arxiv, gh, ghRef, ghPath } = now;
       addBookmark({ key, title, arxiv, gh, ghRef, ghPath, ghRefKind: learned });
     }
     libraryDialog.close();
