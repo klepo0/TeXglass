@@ -259,17 +259,6 @@ function notesUri(uri) {
   return uri.with({ path: base + '.texglass.json' });
 }
 
-/** The notes in a sidecar file's text, or [] if it has none. */
-function parseNotes(text) {
-  try {
-    const data = JSON.parse(text);
-    const list = Array.isArray(data) ? data : data && Array.isArray(data.notes) ? data.notes : [];
-    return list.filter((a) => a && typeof a.id === 'string' && a.anchor && typeof a.anchor === 'object');
-  } catch (e) {
-    return [];
-  }
-}
-
 // --- the reader's notes on every machine -------------------------------------------------
 // Besides paper.texglass.json, each paper's notes are kept in the extension's
 // global state under its paper key (see shared/notes-sync.js), which VS Code's
@@ -1015,12 +1004,10 @@ class Preview {
   }
 
   recordFromSidecar(text, key) {
-    const empty = NotesSync.empty(key);
-    if (!text) return empty;
     try {
-      return Object.assign(Object.values(NotesSync.parseFile(text, key))[0] || empty, { paper: key });
+      return Object.assign(Object.values(NotesSync.parseFile(text, key))[0] || NotesSync.empty(key), { paper: key });
     } catch (e) {
-      return Object.assign(empty, { notes: parseNotes(text) });
+      return null; // an existing but malformed file must never count as empty
     }
   }
 
@@ -1035,7 +1022,8 @@ class Preview {
       const key = await this.paperKey(state);
       if (!active()) return;
       const kept = notesStore(this.context)[key];
-      if (unavailable) {
+      const rec = missing ? NotesSync.empty(key) : this.recordFromSidecar(text, key);
+      if (unavailable || !rec) {
         const wasUnavailable = state.unavailable;
         state.unavailable = true;
         if (!state.record) {
@@ -1066,7 +1054,6 @@ class Preview {
         this.scheduleGist(state);
         return;
       }
-      const rec = this.recordFromSidecar(text, key);
       // Merge Settings Sync and edits kept in the cache while the file was unreadable.
       const merged = NotesSync.merge(rec, kept ? Object.assign({}, kept, { paper: key }) : null);
       state.record = merged;
@@ -1098,10 +1085,11 @@ class Preview {
       if (cold) {
         // A save can outlive the initial read when the reader switches papers.
         // Start with the original paper's sidecar/cache, never an empty guess.
-        const { text, unavailable } = await this.readSidecar(state);
+        const { text, missing, unavailable } = await this.readSidecar(state);
+        const rec = missing ? NotesSync.empty(key) : this.recordFromSidecar(text, key);
         state.text = text;
-        state.unavailable = unavailable;
-        state.record = NotesSync.merge(this.recordFromSidecar(text, key), notesStore(this.context)[key]);
+        state.unavailable = unavailable || !rec;
+        state.record = NotesSync.merge(rec || NotesSync.empty(key), notesStore(this.context)[key]);
       }
       state.record = Object.assign(edit(state.record, cold), { paper: key });
       await this.persistNotes(state, key);

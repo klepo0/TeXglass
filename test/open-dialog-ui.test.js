@@ -66,6 +66,7 @@ test('browse a private repository and open an included chapter from a pinned com
     const headers = { ...CORS, 'access-control-allow-headers': 'authorization' };
     const files = [];
     let reviewHead = 'review-commit';
+    let shadowAvailable = false;
     let publicRaw = 0;
     await page.route('https://raw.githubusercontent.com/**', (route) => {
       publicRaw++;
@@ -81,6 +82,7 @@ test('browse a private repository and open an included chapter from a pinned com
       if (url.pathname === '/user/repos') return json([{ full_name: 'ada/private-notes', private: true, default_branch: 'main' }]);
       const endpoint = url.pathname.replace('/repos/ada/private-notes', '');
       if (endpoint === '') return json({ full_name: 'ada/private-notes', private: true, default_branch: 'main' });
+      if (endpoint === '/commits/draft' && shadowAvailable) return json({ sha: 'shadow-commit', commit: { tree: { sha: 'shadow-tree' } } });
       if (endpoint === '/commits/draft%2Freview') return json({ sha: reviewHead, commit: { tree: { sha: 'review-tree' } } });
       if (endpoint === '/branches') return json([{ name: 'main', commit: { sha: 'main-commit' } }, { name: 'draft/review', commit: { sha: 'review-commit' } }]);
       if (endpoint === '/git/commits/main-commit') return json({ tree: { sha: 'main-tree' } });
@@ -95,6 +97,7 @@ test('browse a private repository and open an included chapter from a pinned com
         // asked for metadata (does this file exist at that commit?), not the file itself
         if (req.headers().accept === 'application/vnd.github.object+json') return json({ type: 'file', path });
         files.push([path, url.searchParams.get('ref'), req.headers().accept]);
+        if (path === 'review/drafts/paper.tex') return bytes('A different paper on a shorter branch.');
         if (path === 'drafts/chapter 1.tex') return bytes('% !TEX root = paper.tex\n\\section{Private Chapter}A private paragraph.' + (url.searchParams.get('ref') === 'new-review-commit' ? '\n\nNew private revision.' : ''));
         if (path === 'drafts/paper.tex') return bytes('\\documentclass{article}\\begin{document}\n\\input{chapter 1}\\includegraphics{figure.png}\\bibliography{paper}\\end{document}');
         if (path === 'drafts/paper.bbl') return bytes('\\begin{thebibliography}{9}\\bibitem{private}Private citation.\\end{thebibliography}');
@@ -188,6 +191,9 @@ test('browse a private repository and open an included chapter from a pinned com
 
     // Refresh resolves the branch again, then reads every project asset from
     // the new commit without a raw/public fallback or changing the paper key.
+    // The same link text can now name a different file on the shorter
+    // branch "draft". Refresh must keep the known "draft/review" ref.
+    shadowAvailable = true;
     reviewHead = 'new-review-commit';
     const previousReads = files.length;
     await page.click('#more');

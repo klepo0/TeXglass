@@ -284,6 +284,7 @@ test('a cold note save and pending progress write stay with their original paper
       reads.push(uri.path);
       if (uri.path === '/paper/main.tex') return new Promise((resolve) => { resume = resolve; });
       if (uri.path === '/paper/main.texglass.json') return Promise.resolve(Buffer.from(JSON.stringify([{ ...sampleNote, id: 'unseen' }])));
+      if (uri.path.endsWith('.texglass.json')) return Promise.reject(Object.assign(new Error('Missing'), { code: 'FileNotFound' }));
       return Promise.resolve(Buffer.from(''));
     },
     writeFile: async (uri, bytes) => { writes.set(uri.path, JSON.parse(new TextDecoder().decode(bytes))); },
@@ -340,7 +341,7 @@ test('switching before the Gist debounce still syncs the paper that was saved', 
   assert.deepEqual(sent.filter((m) => m.type === 'annotations'), []);
 });
 
-test('unreadable sidecar shows cached notes, offers Retry, and later merges the readable file', async () => {
+for (const bad of ['unreadable', 'malformed', 'empty']) test(bad + ' sidecar shows cached notes, offers Retry, and later merges the readable file', async () => {
   const { p, sent } = makePreview();
   const stored = setupNotes(p);
   stored['texglass.notes'] = { 'tex:main.tex': { notes: [sampleNote] } };
@@ -356,7 +357,10 @@ test('unreadable sidecar shows cached notes, offers Retry, and later merges the 
   vscode.workspace.fs = {
     readFile: async (uri) => {
       if (!uri.path.endsWith('.json')) return Buffer.from('');
-      if (!readable) throw Object.assign(new Error('Offline'), { code: 'Unavailable' });
+      if (!readable) {
+        if (bad === 'unreadable') throw Object.assign(new Error('Offline'), { code: 'Unavailable' });
+        return Buffer.from(bad === 'malformed' ? '{"notes":[' : '');
+      }
       return Buffer.from(JSON.stringify([onDisk]));
     },
     writeFile: async (uri, bytes) => { writes.push(JSON.parse(new TextDecoder().decode(bytes))); },

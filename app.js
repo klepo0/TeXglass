@@ -901,7 +901,7 @@
   function setGitHub(gh) {
     ghLink.hidden = !gh;
     // Commit permalinks deliberately stay pinned. Never guess a branch for one.
-    const ref = window.TeXglassGitHub?.parseUrl(gh?.links?.view)?.rest[0];
+    const ref = (gh?.private && gh.ref) || window.TeXglassGitHub?.parseUrl(gh?.links?.view)?.rest[0];
     if (githubRefresh) githubRefresh.hidden = !ref || /^[a-f0-9]{40}$/i.test(ref);
     if (gh) {
       ghLink.href = gh.links.edit;
@@ -2197,7 +2197,7 @@
   const EXT_ITEM_MAX = 8000; // chrome.storage.sync keeps at most 8 KB per item
   let paper = null; // { key, record } for the open document's notes
   let notesSyncing = Promise.resolve();
-  let notesPushTimer = null;
+  const pendingNotePushes = new Map(); // per paper, not per viewer
 
   function readNotes(key) {
     try {
@@ -2245,7 +2245,7 @@
   /** Show the notes of the document just opened (`ghPath`: where on GitHub it came from). */
   function openNotes(ghPath, name, source) {
     if (!margin || !NotesSync) return;
-    clearTimeout(notesPushTimer);
+    if (paper) flushNotePush(paper.key);
     // a paper from a private repository has a key of its own ('private:github:…'):
     // its notes stay on this device and reach the gist only while it is encrypted
     // (with a stale cached notes-sync.js that knows no private keys: none, as before)
@@ -2277,8 +2277,42 @@
     paper.record = Object.assign(NotesSync.track(paper.record, list.concat(waiting)), { paper: paper.key });
     paper.shown = new Set(list.map((a) => a.id));
     notesStored = writeNotes(paper.key, paper.record);
-    clearTimeout(notesPushTimer);
-    notesPushTimer = setTimeout(() => syncNotes(true), 2500);
+    queueNotePush(paper);
+  }
+
+  function cancelNotePush(key) {
+    const entry = pendingNotePushes.get(key);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pendingNotePushes.delete(key);
+  }
+
+  function flushNotePush(key) {
+    const entry = pendingNotePushes.get(key);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    entry.timer = null;
+    if (entry.running || navigator.onLine === false) return;
+    entry.running = true;
+    syncNotes(true, false, entry.target).then((ok) => {
+      if (ok && pendingNotePushes.get(key) === entry) pendingNotePushes.delete(key);
+    }, () => { /* leave the local change queued for the next attempt */ })
+      .finally(() => { entry.running = false; });
+  }
+
+  function queueNotePush(target) {
+    cancelNotePush(target.key);
+    pendingNotePushes.set(target.key, {
+      target, timer: setTimeout(() => flushNotePush(target.key), 2500),
+    });
+  }
+
+  /** Keep a sync reply without replacing edits made since its request started. */
+  function keepSyncedNotes(key, record) {
+    if (!key || !record) return;
+    const merged = NotesSync.merge(readNotes(key), Object.assign({}, record, { paper: key }));
+    if (paper?.key === key) takeNotes(merged);
+    else writeNotes(key, merged);
   }
 
   /** Bring in notes from elsewhere (another tab, device or file) for the open paper. */
@@ -2289,8 +2323,7 @@
     paper.record = merged;
     // A storage event already has this record persisted. Echoing it can
     // overwrite a newer change made by the other tab in the meantime.
-    if (!fromStorage || !NotesSync.equal(merged, record) ||
-        Object.entries(merged.deleted).some(([id, t]) => t !== record.deleted?.[id])) {
+    if (!fromStorage || !NotesSync.equal(merged, record)) {
       writeNotes(paper.key, merged);
     }
     if (progress) progress.setMap(merged.progress);
@@ -2425,8 +2458,10 @@
       for (const [item, r] of Object.entries(items || {})) {
         if (!item.startsWith('notes:') || !r) continue;
         const k = item.slice(6);
-        if (paper && paper.key === k) takeNotes(Object.assign(NotesSync.empty(k), r));
-        else writeNotes(k, NotesSync.merge(readNotes(k) || NotesSync.empty(k), Object.assign({}, r, { paper: k })));
+        const local = NotesSync.merge(readNotes(k), paper?.key === k ? paper.record : null);
+        const merged = NotesSync.merge(local, Object.assign({}, r, { paper: k }));
+        if (!writeNotes(k, merged)) { extDropped = false; continue; }
+        if (paper?.key === k) takeNotes(merged, true);
         gone.push(item);
       }
       if (gone.length) await extApi.storage.sync.remove(gone);
@@ -2443,12 +2478,13 @@
    * Sync the open paper's notes (or, with all, every paper's) with the browser's
    * sync and the gist. Quiet: say nothing unless something went wrong.
    */
-  function syncNotes(quiet, all) {
+  function syncNotes(quiet, all, target = paper) {
     const run = async () => {
       if (!NotesSync) return;
-      if (!all && !paper) return;
-      const key = paper && paper.key;
-      let rec = paper && paper.record;
+      if (!all && !target) return;
+      const key = target?.key;
+      let rec = key && NotesSync.merge(readNotes(key), paper?.key === key ? paper.record : target.record);
+      let ok = !gistToken();
       // papers from private repositories stay out of the browser's own sync
       if (key && !(NotesSync.isPrivateKey && NotesSync.isPrivateKey(key))) rec = await extSync(key, rec);
       if (gistToken() && navigator.onLine !== false) {
@@ -2458,7 +2494,7 @@
             const local = allNotes();
             if (key) local[key] = rec;
             const merged = await g.sync(null, local);
-            for (const [k, r] of Object.entries(merged)) if (k !== key) writeNotes(k, Object.assign(NotesSync.empty(k), readNotes(k), r));
+            for (const [k, r] of Object.entries(merged)) if (k !== key) keepSyncedNotes(k, r);
             if (key) rec = merged[key];
             if (!quiet) flashStatus(`Notes synced with GitHub (${Object.keys(merged).length} paper${Object.keys(merged).length === 1 ? '' : 's'})`);
           } else {
@@ -2468,6 +2504,7 @@
           gistDone(g);
           store.set('texglass:gist-error', '');
           store.set('texglass:gist-synced', new Date().toISOString());
+          ok = true;
         } catch (e) {
           gistFailed(e);
           if (e.locked && !lockedSaid) {
@@ -2479,14 +2516,19 @@
       } else if (!quiet) {
         flashStatus(gistToken() ? 'Offline: notes will sync later' : 'Notes saved in this browser');
       }
-      if (paper && paper.key === key) takeNotes(rec);
+      keepSyncedNotes(key, rec);
+      return ok;
     };
     notesSyncing = notesSyncing.then(run, run);
     return notesSyncing;
   }
-  window.addEventListener('online', () => { if (paper && gistToken()) syncNotes(true); });
+  function resumeNoteSync() {
+    for (const key of pendingNotePushes.keys()) flushNotePush(key);
+    if (paper && gistToken() && !pendingNotePushes.has(paper.key)) syncNotes(true);
+  }
+  window.addEventListener('online', resumeNoteSync);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && paper && gistToken()) syncNotes(true);
+    if (document.visibilityState === 'visible') resumeNoteSync();
   });
 
   // --- clearing (Settings → Your notes) ---------------------------------------------
@@ -2524,13 +2566,17 @@
   /** Clear what the reader made on the open paper. */
   function clearPaperNotes(parts) {
     if (!paper) return Promise.reject(new Error('no paper is open'));
-    clearTimeout(notesPushTimer);
+    const target = paper;
+    cancelNotePush(target.key);
     const run = async () => {
-      paper.record = Object.assign(NotesSync.clear(paper.record, parts), { paper: paper.key });
-      showRecord();
+      const current = paper?.key === target.key ? paper : target;
+      current.record = NotesSync.clear(NotesSync.merge(readNotes(current.key), current.record), parts);
+      if (current === paper) showRecord();
+      else writeNotes(current.key, current.record);
+      return current;
     };
     notesSyncing = notesSyncing.then(run, run);
-    return notesSyncing.then(() => syncNotes(true)).then(() => {
+    return notesSyncing.then((current) => syncNotes(true, false, current)).then(() => {
       const err = gistToken() ? store.get('texglass:gist-error') : '';
       return err ? `Cleared here. GitHub sync failed (${err}); it clears there on the next sync.` : 'Cleared this paper.';
     });
@@ -2543,7 +2589,7 @@
    * papers kept only there would come back.
    */
   function clearAllNotes(parts) {
-    clearTimeout(notesPushTimer);
+    for (const key of pendingNotePushes.keys()) cancelNotePush(key);
     const run = async () => {
       const now = new Date();
       const local = allNotes();
@@ -3404,8 +3450,14 @@
           if (changed) libraryAgain = true;
         }
         if (Collections) {
-          const mc = await g.sync(Collections.LIST_KEY, readCollections());
-          if (mc) { writeCollections(Object.assign(Collections.emptyList(), mc), true); if (pinsPanel) pinsPanel.refresh(); }
+          const sentCollections = readCollections();
+          const mc = await g.sync(Collections.LIST_KEY, sentCollections);
+          if (mc) {
+            const now = readCollections();
+            if (!NotesSync.equal(now, sentCollections)) libraryAgain = true;
+            writeCollections(Object.assign(Collections.emptyList(), NotesSync.merge(now, mc)), true);
+            if (pinsPanel) pinsPanel.refresh();
+          }
         }
         // slide decks of every paper, one more record (src/outline.js store.list),
         // only when the reader turned that on, and only into an unlisted gist
@@ -3919,8 +3971,7 @@
     if (!paper) return;
     paper.record = Object.assign({}, paper.record, { progress: map });
     writeNotes(paper.key, paper.record);
-    clearTimeout(notesPushTimer);
-    notesPushTimer = setTimeout(() => syncNotes(true), 2500);
+    queueNotePush(paper);
   }
   // --- the reader's changes to the dependency map --------------------------------------
   // Pins, hidden results, their own links, where they dragged things and saved
@@ -3937,8 +3988,7 @@
     if (!paper || !NotesSync) { try { store.set(looseKey(), JSON.stringify(NotesSync ? NotesSync.cleanMap(m) : m)); } catch (e) { /* for this visit only */ } return; }
     paper.record = Object.assign({}, paper.record, { map: m });
     writeNotes(paper.key, paper.record);
-    clearTimeout(notesPushTimer);
-    notesPushTimer = setTimeout(() => syncNotes(true), 2500);
+    queueNotePush(paper);
   }
 
   if ($('progress-toggle')) {
@@ -4791,8 +4841,7 @@
         if (!paper || !NotesSync) { hypTicks.set(id, on); return; }
         paper.record = Object.assign(NotesSync.setCheck(paper.record, id, on, info), { paper: paper.key });
         writeNotes(paper.key, paper.record);
-        clearTimeout(notesPushTimer);
-        notesPushTimer = setTimeout(() => syncNotes(true), 2500);
+        queueNotePush(paper);
       },
       prefs: store,
       onChange: () => { if (popoverLink && !popover.hidden) placePopover(popoverLink, popover.firstElementChild); },
@@ -5889,7 +5938,10 @@
         if (!session) throw new Error('Reconnect in Open → Browse my GitHub repositories, then retry.');
         let result;
         try {
-          result = await session.openLink(gh.links.view);
+          // When the picker knows the branch, don't re-interpret its URL. A
+          // shorter branch with a matching folder can spell the same link.
+          const exact = gh.ref ? { ref: gh.ref, path: gh.path.split('/').slice(2).join('/') } : null;
+          result = await session.openLink(gh.links.view, undefined, exact);
         } catch (e) {
           if (e.status === 401 && githubSession === session) dropGitHubSession();
           if (e.auth) throw new Error(e.message + ' Go to Open → Browse my GitHub repositories.');
@@ -5930,7 +5982,10 @@
     fileHandle = null;
     const path = `${file.owner}/${file.repo}/${file.opened || file.path}`;
     const source = { links: file.links, path };
-    if (privateRepository) source.private = true;
+    if (privateRepository) {
+      source.private = true;
+      source.ref = file.ref;
+    }
     const shown = load(file.source, file.name, file.images, source);
     const more = file.files.length > 1 ? ` with ${file.files.length - 1} included file${file.files.length > 2 ? 's' : ''}` : '';
     if (file.opened && file.opened !== file.path) {

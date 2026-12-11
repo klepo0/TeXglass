@@ -314,3 +314,35 @@ test('an old gist kept for the reader\'s own files stays flagged after a reload 
     await browser.close();
   }
 });
+
+test('encrypted sync preserves the extension copy until it can save the notes locally', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const page = await device(browser, gists, { extension: true });
+    await highlight(page, 'main difficulty');
+    await signIn(page);
+    await page.evaluate(() => {
+      const k = Object.keys(localStorage).find((key) => key.startsWith('texglass:notes:'));
+      const extensionOnly = JSON.parse(localStorage.getItem(k));
+      window.__syncItems['notes:tex:quota-test'] = extensionOnly;
+      const set = Storage.prototype.setItem;
+      window.__failNoteSave = true;
+      Storage.prototype.setItem = function (key, value) {
+        if (window.__failNoteSave && key === 'texglass:notes:tex:quota-test') throw new DOMException('Full', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+    });
+    await page.click('#notes-sync-encrypt');
+    await page.fill('#notes-sync-pass', PASS);
+    await page.click('#notes-sync-go');
+    await page.waitForFunction(() => /^Encrypted\./.test(document.getElementById('notes-sync-message').textContent), null, { timeout: 20000 });
+    assert.equal(await page.evaluate(() => !!window.__syncItems['notes:tex:quota-test']), true);
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:notes:tex:quota-test')), null);
+    await page.evaluate(() => { window.__failNoteSave = false; });
+    await page.click('#notes-sync-now');
+    await page.waitForFunction(() => !window.__syncItems['notes:tex:quota-test']);
+    assert.match(await page.evaluate(() => localStorage.getItem('texglass:notes:tex:quota-test')), /main difficulty/);
+  } finally { await browser.close(); }
+});
