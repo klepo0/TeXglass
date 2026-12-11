@@ -3213,9 +3213,11 @@
   });
 
   const exactBookmark = (row) => row.ghRef && row.ghPath ? { ref: row.ghRef, path: row.ghPath, refKind: row.ghRefKind } : null;
-  const matchesBookmark = (exact, info) => !exact || (exact.ref === info.ghRef && exact.path === info.ghPath);
+  // A bookmark that knows its ref is a branch or a tag takes only a copy of that same kind.
+  const sameCopy = (want, info) => want.ref === info.ghRef && want.path === info.ghPath && (!want.refKind || want.refKind === info.ghRefKind);
+  const matchesBookmark = (exact, info) => !exact || sameCopy(exact, info);
   const otherOfflineCopy = (row) => row.here && !matchesBookmark(exactBookmark(row), row.offlineInfo);
-  const offlineLabel = (info) => info.ghRef || 'unknown branch';
+  const offlineLabel = (info) => info.ghRef ? (info.ghRefKind === 'tag' ? 'tag ' : '') + info.ghRef : 'unknown branch';
 
   /** Save the open paper offline on this device, or remove its offline copy. The bookmark list is left alone. */
   async function saveForOffline() {
@@ -3759,7 +3761,7 @@
     const rec = db && await db.get(r.key).catch(() => null);
     const info = rec && listInfo(rec);
     const canOpenCopy = rec && (chosenCopy
-      ? chosenCopy.ghRef === info.ghRef && chosenCopy.ghPath === info.ghPath
+      ? sameCopy({ ref: chosenCopy.ghRef, path: chosenCopy.ghPath, refKind: chosenCopy.ghRefKind }, info) && chosenCopy.ghRefKind === info.ghRefKind
       : matchesBookmark(exact, info));
     if (canOpenCopy) {
       libraryDialog.close();
@@ -3773,7 +3775,7 @@
       return;
     }
     if (navigator.onLine === false) {
-      say(info && exact ? 'The bookmark points to ' + exact.ref + ', but the offline copy is from ' + offlineLabel(info) + '.'
+      say(info && exact ? 'The bookmark points to ' + offlineLabel({ ghRef: exact.ref, ghRefKind: exact.refKind }) + ', but the offline copy is from ' + offlineLabel(info) + '.'
         : 'Opening it needs a connection. It stays on your list.', true);
       return;
     }
@@ -5955,7 +5957,6 @@
           throw new Error('GitHub did not return the bookmarked branch and file.');
         }
         if (arxivDialog.open) arxivDialog.close();
-        viaToken.file.refKind ??= exact?.refKind;
         showGitHubFile(viaToken.file, !!bookmark?.private || isPrivateRepo(viaToken.repo), true);
         return true;
       }

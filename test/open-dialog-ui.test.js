@@ -83,7 +83,8 @@ test('browse a private repository and open an included chapter from a pinned com
       const endpoint = url.pathname.replace('/repos/ada/private-notes', '');
       if (endpoint === '') return json({ full_name: 'ada/private-notes', private: true, default_branch: 'main' });
       if (endpoint === '/commits/draft' && shadowAvailable) return json({ sha: 'shadow-commit', commit: { tree: { sha: 'shadow-tree' } } });
-      if (endpoint === '/commits/draft%2Freview') return json({ sha: reviewHead, commit: { tree: { sha: 'review-tree' } } });
+      if (endpoint === '/commits/draft%2Freview' || endpoint === '/commits/heads%2Fdraft%2Freview') return json({ sha: reviewHead, commit: { tree: { sha: 'review-tree' } } });
+      if (endpoint === '/git/ref/heads/draft/review') return json({ object: { sha: reviewHead } });
       if (endpoint === '/branches') return json([{ name: 'main', commit: { sha: 'main-commit' } }, { name: 'draft/review', commit: { sha: 'review-commit' } }]);
       if (endpoint === '/git/commits/main-commit') return json({ tree: { sha: 'main-tree' } });
       if (endpoint === '/git/commits/review-commit') return json({ tree: { sha: 'review-tree' } });
@@ -225,6 +226,7 @@ test('browse a private repository and open an included chapter from a pinned com
       const db = await window.TeXglassLibrary.openPrivate();
       const [entry] = await db.all();
       const rec = await db.get(entry.key);
+      window.__bookmarkGh = rec.gh;
       await db.put({ ...rec, source: 'Copy from main.', gh: { ...rec.gh, ref: 'main' } });
     });
     const beforeMismatch = files.length;
@@ -240,6 +242,21 @@ test('browse a private repository and open an included chapter from a pinned com
     await page.getByRole('button', { name: 'Open offline copy (main)', exact: true }).click();
     await page.locator('#preview').getByText('Copy from main.').waitFor();
     await page.evaluate(() => { delete navigator.onLine; });
+
+    // A tag copy with the same ref name and path is another source: not opened for this branch bookmark.
+    await page.evaluate(async () => {
+      const db = await window.TeXglassLibrary.openPrivate();
+      const [entry] = await db.all();
+      const rec = await db.get(entry.key);
+      await db.put({ ...rec, source: 'Copy from a same-named tag.', gh: { ...window.__bookmarkGh, refKind: 'tag' } });
+    });
+    await openInLibrary();
+    await page.waitForFunction(() => /New private revision|same-named tag/.test(document.querySelector('#preview').textContent));
+    assert.match(await page.locator('#preview').textContent(), /New private revision/);
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.locator('#library-list').getByRole('button', { name: /^Open offline copy \(tag / }).waitFor();
+    await page.keyboard.press('Escape');
 
     // Without the offline copy the same bookmark must still use the picker branch.
     await page.click('#more');
@@ -1059,7 +1076,8 @@ test('refreshing a known public GitHub branch never falls through to the same UR
     await page.route('https://api.github.com/**', (route) => {
       const req = route.request(), url = new URL(req.url());
       const reply = (data, status = 200) => route.fulfill({ json: data, status, headers: CORS });
-      if (url.pathname === '/repos/ada/notes/commits/draft%2Freview') {
+      // once known to be a branch, it is asked for as heads/draft/review
+      if (url.pathname === '/repos/ada/notes/commits/draft%2Freview' || url.pathname === '/repos/ada/notes/commits/heads%2Fdraft%2Freview') {
         resolutions++;
         return fail ? reply({}, 429) : reply({ sha: revision === 'first' ? first : second, commit: { tree: { sha: 'tree' } } });
       }

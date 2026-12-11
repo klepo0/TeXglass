@@ -352,7 +352,7 @@ test('private GitHub imports and refreshes inputs and figures above the main fol
 
 test('an exact public bookmark uses one API request even with many inputs and figures', async () => {
   const branch = 'draft/review', sha = 'a'.repeat(40);
-  const lookup = 'https://api.github.com/repos/o/r/commits/draft%2Freview';
+  const lookup = 'https://api.github.com/repos/o/r/commits/heads%2Fdraft%2Freview';
   const root = 'https://raw.githubusercontent.com/o/r/' + sha + '/';
   const calls = [];
   const fetch = async (url, opts) => {
@@ -377,7 +377,7 @@ test('an exact public bookmark uses one API request even with many inputs and fi
 
 test('an exact public bookmark still opens from raw files when the API is rate-limited', async () => {
   const branch = 'draft/review';
-  const lookup = 'https://api.github.com/repos/o/r/commits/draft%2Freview';
+  const lookup = 'https://api.github.com/repos/o/r/commits/heads%2Fdraft%2Freview';
   const root = 'https://raw.githubusercontent.com/o/r/refs/heads/draft/review/';
   const calls = [];
   const fetch = async (url) => {
@@ -444,4 +444,27 @@ test('opening an exact public file learns once whether its ref is a branch or a 
   assert.equal((await G.openExactPublic(link, exact, { fetch: make(true, false) })).file.refKind, 'branch');
   assert.equal((await G.openExactPublic(link, exact, { fetch: make(false, true) })).file.refKind, 'tag');
   assert.equal((await G.openExactPublic(link, exact, { fetch: make(true, true) })).file.refKind, undefined, 'both exist: unknown');
+});
+
+test('a known branch or tag is looked up qualified, so a same-named other ref cannot answer', async () => {
+  const tagSha = 'd'.repeat(40), branchSha = 'e'.repeat(40);
+  const asked = [];
+  const fetch = async (url) => {
+    if (url.includes('/commits/')) {
+      const ref = decodeURIComponent(url.split('/commits/')[1]);
+      asked.push(ref);
+      // a bare name resolves to the branch; the qualified names to their own commit
+      const sha = ref === 'tags/release/v1' ? tagSha : branchSha;
+      return Response.json({ sha, commit: { tree: { sha: 'tree' } } });
+    }
+    if (url.startsWith('https://raw.githubusercontent.com/o/r/' + tagSha + '/')) return new Response('\\documentclass{article}\\begin{document}Tagged release.\\end{document}');
+    if (url.startsWith('https://raw.githubusercontent.com/o/r/' + branchSha + '/')) return new Response('\\documentclass{article}\\begin{document}Branch text.\\end{document}');
+    return new Response(null, { status: 404 });
+  };
+  const link = 'https://github.com/o/r/blob/release/v1/paper.tex';
+  const tag = await G.openExactPublic(link, { ref: 'release/v1', path: 'paper.tex', refKind: 'tag' }, { fetch });
+  assert.match(tag.file.source, /Tagged release/);
+  const branch = await G.openExactPublic(link, { ref: 'release/v1', path: 'paper.tex', refKind: 'branch' }, { fetch });
+  assert.match(branch.file.source, /Branch text/);
+  assert.deepEqual(asked, ['tags/release/v1', 'heads/release/v1']);
 });

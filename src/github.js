@@ -70,6 +70,9 @@
   }
 
   const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
+  // A ref known to be a branch or a tag, spelled so GitHub's commits API cannot
+  // resolve a same-named other ref instead (heads/<name>, tags/<name>).
+  const lookupRef = (exact) => exact.refKind === 'branch' ? 'heads/' + exact.ref : exact.refKind === 'tag' ? 'tags/' + exact.ref : exact.ref;
   const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
   function normalize(p, keepParents = false) {
@@ -205,7 +208,7 @@
           const options = exact ? [exact] : splits(loc.rest);
           if (loc.kind === 'tree') options.push({ ref: loc.rest.join('/'), path: '' });
           for (const o of options) {
-            const c = await commitOf(o.ref);
+            const c = await commitOf(o === exact ? lookupRef(exact) : o.ref);
             // a shorter tag or branch may exist too (draft vs draft/review):
             // take the split only if the commit has a file (blob link) or a
             // folder (tree link) at that path
@@ -237,7 +240,10 @@
           path = Arxiv.pickMain(texts);
           if (!path) throw new Error(`Could not read the .tex files in ${repo.full_name}.`);
         }
-        return { repo, file: await this.open(repo, snapshot, path, signal) };
+        const file = await this.open(repo, snapshot, path, signal);
+        // Whether the ref is a branch or a tag: known, the default branch, or learned once.
+        file.refKind = exact?.refKind || (loc.kind === 'repo' ? 'branch' : await refKindOf(repo, snapshot.ref, snapshot.commit, signal));
+        return { repo, file };
       },
       async openPublicFile(input, exact, signal) {
         const loc = parseUrl(input);
@@ -249,7 +255,7 @@
         const repo = { full_name: loc.owner + '/' + loc.repo, private: false };
         let commit;
         try {
-          commit = await request(repoPath(repo) + '/commits/' + encodeURIComponent(exact.ref), signal, 'json', true);
+          commit = await request(repoPath(repo) + '/commits/' + encodeURIComponent(lookupRef(exact)), signal, 'json', true);
         } catch (e) {
           if (signal?.aborted || (!e.limited && !(e instanceof TypeError))) throw e;
           // Anonymous API requests run out fast on a shared network. Raw files
