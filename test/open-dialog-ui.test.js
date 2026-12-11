@@ -83,7 +83,8 @@ test('browse a private repository and open an included chapter from a pinned com
       const endpoint = url.pathname.replace('/repos/ada/private-notes', '');
       if (endpoint === '') return json({ full_name: 'ada/private-notes', private: true, default_branch: 'main' });
       if (endpoint === '/commits/draft' && shadowAvailable) return json({ sha: 'shadow-commit', commit: { tree: { sha: 'shadow-tree' } } });
-      if (endpoint === '/commits/draft%2Freview') return json({ sha: reviewHead, commit: { tree: { sha: 'review-tree' } } });
+      if (endpoint === '/commits/draft%2Freview' || endpoint === '/commits/heads%2Fdraft%2Freview') return json({ sha: reviewHead, commit: { tree: { sha: 'review-tree' } } });
+      if (endpoint === '/git/ref/heads/draft/review') return json({ object: { sha: reviewHead } });
       if (endpoint === '/branches') return json([{ name: 'main', commit: { sha: 'main-commit' } }, { name: 'draft/review', commit: { sha: 'review-commit' } }]);
       if (endpoint === '/git/commits/main-commit') return json({ tree: { sha: 'main-tree' } });
       if (endpoint === '/git/commits/review-commit') return json({ tree: { sha: 'review-tree' } });
@@ -207,6 +208,67 @@ test('browse a private repository and open an included chapter from a pinned com
     assert.match(JSON.stringify(await page.evaluate(() => window.TeXglassViewer.notes())), /A private paragraph/);
     assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /New private revision/);
     assert.doesNotMatch(JSON.stringify(await page.evaluate(async () => (await window.TeXglassLibrary.openPrivate()).all())), /New private revision/);
+
+    // The offline copy remains at the old revision and needs no GitHub request.
+    const openInLibrary = async () => {
+      await page.click('#more');
+      await page.click('#library-open');
+      await page.locator('#library-list .preprint-open').click();
+    };
+    const beforeOffline = files.length;
+    await openInLibrary();
+    await page.locator('#preview').getByText('A private paragraph.').waitFor();
+    await page.locator('#preview').getByText('New private revision.').waitFor({ state: 'detached' });
+    assert.equal(files.length, beforeOffline);
+
+    // A different branch can share the same paper/notes key. It is not the bookmark's copy.
+    await page.evaluate(async () => {
+      const db = await window.TeXglassLibrary.openPrivate();
+      const [entry] = await db.all();
+      const rec = await db.get(entry.key);
+      window.__bookmarkGh = rec.gh;
+      await db.put({ ...rec, source: 'Copy from main.', gh: { ...rec.gh, ref: 'main' } });
+    });
+    const beforeMismatch = files.length;
+    await openInLibrary();
+    await page.waitForFunction(() => /New private revision|Copy from main/.test(document.querySelector('#preview').textContent));
+    assert.match(await page.locator('#preview').textContent(), /New private revision/);
+    assert.ok(files.length > beforeMismatch);
+
+    await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, value: false }));
+    await openInLibrary();
+    await page.locator('#library-message').getByText(/offline copy is from main/i).waitFor();
+    assert.match(await page.locator('#preview').textContent(), /New private revision/);
+    await page.getByRole('button', { name: 'Open offline copy (main)', exact: true }).click();
+    await page.locator('#preview').getByText('Copy from main.').waitFor();
+    await page.evaluate(() => { delete navigator.onLine; });
+
+    // A tag copy with the same ref name and path is another source: not opened for this branch bookmark.
+    await page.evaluate(async () => {
+      const db = await window.TeXglassLibrary.openPrivate();
+      const [entry] = await db.all();
+      const rec = await db.get(entry.key);
+      await db.put({ ...rec, source: 'Copy from a same-named tag.', gh: { ...window.__bookmarkGh, refKind: 'tag' } });
+    });
+    await openInLibrary();
+    await page.waitForFunction(() => /New private revision|same-named tag/.test(document.querySelector('#preview').textContent));
+    assert.match(await page.locator('#preview').textContent(), /New private revision/);
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.locator('#library-list').getByRole('button', { name: /^Open offline copy \(tag / }).waitFor();
+    await page.keyboard.press('Escape');
+
+    // Without the offline copy the same bookmark must still use the picker branch.
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.locator('#library-list .library-remove').click();
+    await page.locator('#library-list .library-download').waitFor();
+    await page.locator('#library-list .preprint-open').click();
+    await page.waitForFunction(() => /New private revision|different paper on a shorter branch/.test(document.querySelector('#preview').textContent));
+    assert.match(await page.locator('#preview').textContent(), /New private revision/);
+    assert.ok(files.length > beforeOffline);
+    assert.ok(files.slice(beforeOffline).every(([, commit]) => commit === reviewHead));
+    assert.equal(publicRaw, 0);
 
     await page.click('#open');
     await page.getByRole('button', { name: 'Browse my GitHub repositories' }).click();
@@ -988,6 +1050,119 @@ test('phone: refresh the exact public GitHub file and keep the current copy on f
   } finally {
     await browser.close();
   }
+});
+
+test('refreshing a known public GitHub branch never falls through to the same URL on a shorter branch', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, serviceWorkers: 'block' });
+    await serve(page);
+    let revision = 'first', fail = false, raw = 0;
+    const reads = [];
+    const first = '1'.repeat(40), second = '2'.repeat(40);
+    let resolutions = 0;
+    await page.route('https://raw.githubusercontent.com/**', (route) => {
+      const match = /^\/ada\/notes\/([a-f0-9]{40}|refs\/heads\/draft\/review)\/(.*)$/.exec(new URL(route.request().url()).pathname);
+      if (match) {
+        if (match[2] !== 'paper.tex') return route.fulfill({ status: 404, headers: CORS });
+        const name = match[1] === first ? 'first' : match[1] === second ? 'second' : match[1].startsWith('refs/') ? 'branch' : 'unexpected';
+        reads.push(name);
+        return route.fulfill({ body: '\\documentclass{article}\\begin{document}Correct paper, revision ' + name + '.\\end{document}', headers: CORS });
+      }
+      raw++;
+      return route.fulfill({ body: 'The wrong paper from the shorter branch.', headers: CORS });
+    });
+    await page.route('https://api.github.com/**', (route) => {
+      const req = route.request(), url = new URL(req.url());
+      const reply = (data, status = 200) => route.fulfill({ json: data, status, headers: CORS });
+      // once known to be a branch, it is asked for as heads/draft/review
+      if (url.pathname === '/repos/ada/notes/commits/draft%2Freview' || url.pathname === '/repos/ada/notes/commits/heads%2Fdraft%2Freview') {
+        resolutions++;
+        return fail ? reply({}, 429) : reply({ sha: revision === 'first' ? first : second, commit: { tree: { sha: 'tree' } } });
+      }
+      // the first open learns that draft/review is a branch
+      if (url.pathname === '/repos/ada/notes/git/ref/heads/draft/review') return reply({ object: { sha: revision === 'first' ? first : second } });
+      return reply({}, 404);
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.evaluate(() => {
+      const L = window.TeXglassLibrary;
+      const row = { key: 'github:ada/notes/paper.tex', title: 'Known branch', gh: 'https://github.com/ada/notes/blob/draft/review/paper.tex', ghRef: 'draft/review', ghPath: 'paper.tex' };
+      localStorage.setItem('texglass:library', JSON.stringify(L.addEntry(L.emptyList(), row)));
+    });
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.locator('#library-list .preprint-open').click();
+    const preview = page.locator('#preview');
+    await preview.getByText('Correct paper, revision first.').waitFor();
+    await page.waitForFunction(() => /"ghRefKind":"branch"/.test(localStorage.getItem('texglass:library')));
+    const refresh = async () => {
+      await page.click('#more');
+      await page.getByRole('menuitem', { name: 'Refresh from GitHub' }).click();
+    };
+    revision = 'second';
+    await refresh();
+    await page.waitForFunction(() => /revision second|wrong paper|Could not refresh/.test(document.querySelector('#preview').textContent + document.querySelector('#status').textContent));
+    assert.match(await preview.textContent(), /Correct paper, revision second/);
+    assert.deepEqual(reads, ['first', 'second']);
+    assert.equal(resolutions, 2);
+    assert.equal(raw, 0);
+    fail = true;
+    await refresh();
+    // A rate-limited lookup reads refs/heads/<branch>, which only that branch can spell.
+    await preview.getByText('Correct paper, revision branch.').waitFor();
+    assert.equal(raw, 0, 'a rate-limited branch lookup does not fall through to an ambiguous raw URL');
+    assert.deepEqual(reads, ['first', 'second', 'branch']);
+  } finally { await browser.close(); }
+});
+
+test('learning a bookmark’s ref kind never overwrites a bookmark another tab retargeted meanwhile', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, serviceWorkers: 'block' });
+    await serve(page);
+    const sha = '3'.repeat(40);
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await page.route('https://raw.githubusercontent.com/**', (route) =>
+      route.fulfill({ body: '\\documentclass{article}\\begin{document}Review branch text.\\end{document}', headers: CORS }));
+    await page.route('https://api.github.com/**', async (route) => {
+      const url = new URL(route.request().url());
+      const reply = (data, status = 200) => route.fulfill({ json: data, status, headers: CORS });
+      if (url.pathname === '/repos/ada/notes/commits/draft%2Freview') {
+        await held;
+        return reply({ sha, commit: { tree: { sha: 'tree' } } });
+      }
+      if (url.pathname === '/repos/ada/notes/git/ref/heads/draft/review') return reply({ object: { sha } });
+      return reply({}, 404);
+    });
+    await page.goto('http://texglass.test/index.html');
+    const key = 'github:ada/notes/paper.tex';
+    await page.evaluate((key) => {
+      const L = window.TeXglassLibrary;
+      const row = { key, title: 'Moving bookmark', gh: 'https://github.com/ada/notes/blob/draft/review/paper.tex', ghRef: 'draft/review', ghPath: 'paper.tex' };
+      localStorage.setItem('texglass:library', JSON.stringify(L.addEntry(L.emptyList(), row)));
+    }, key);
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.locator('#library-list .preprint-open').click();
+    await page.waitForFunction(() => /Downloading/.test(document.querySelector('#library-message')?.textContent || document.querySelector('#status').textContent));
+    // the other tab points the same paper's bookmark at main
+    await page.evaluate((key) => {
+      const L = window.TeXglassLibrary;
+      const list = JSON.parse(localStorage.getItem('texglass:library'));
+      const row = { key, title: 'Moving bookmark', gh: 'https://github.com/ada/notes/blob/main/paper.tex', ghRef: 'main', ghPath: 'paper.tex' };
+      localStorage.setItem('texglass:library', JSON.stringify(L.addEntry(list, row)));
+    }, key);
+    release();
+    await page.locator('#preview').getByText('Review branch text.').waitFor();
+    await page.waitForTimeout(300);
+    const entry = await page.evaluate((key) => window.TeXglassLibrary.entries(JSON.parse(localStorage.getItem('texglass:library'))).find((e) => e.key === key), key);
+    assert.equal(entry.ghRef, 'main');
+    assert.equal(entry.ghRefKind, undefined);
+  } finally { await browser.close(); }
 });
 
 test('Refresh from GitHub waits while a note is being written, so the draft never loses its passage', { skip: !chromium && 'Playwright is not installed' }, async (t) => {

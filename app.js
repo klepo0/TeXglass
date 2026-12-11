@@ -3208,9 +3208,20 @@
     return Object.assign(emptyList(), NotesSync.merge(shared, read(key + ':private')));
   }
   function writeStudyList(key, list) {
-    if (!notesSyncCurrent) { store.set(key, JSON.stringify(list)); return; }
-    store.set(key + ':private', JSON.stringify(NotesSync.privateList(list)));
-    store.set(key, JSON.stringify(NotesSync.withoutPrivate({ list }).list));
+    const put = (k, r) => {
+      const was = store.get(k);
+      if (was === null && NotesSync.isEmpty(r)) return;
+      const json = JSON.stringify(r);
+      if (was !== json) localStorage.setItem(k, json);
+    };
+    try {
+      if (!notesSyncCurrent) put(key, list);
+      else {
+        put(key + ':private', NotesSync.privateList(list));
+        put(key, NotesSync.withoutPrivate({ list }).list);
+      }
+      return true;
+    } catch (e) { return false; }
   }
   const libraryHere = new Set(); // keys of the papers saved offline on this device
   let librarySyncing = false;
@@ -3220,7 +3231,7 @@
     return NotesSync ? NotesSync.paperKey({ arxiv: arxivId }) : null;
   }
   function readLibraryList() { return readStudyList(LIBRARY_LIST, Library.emptyList); }
-  function writeLibraryList(list) { writeStudyList(LIBRARY_LIST, list); }
+  function writeLibraryList(list) { return writeStudyList(LIBRARY_LIST, list); }
   const isBookmarked = (key) => !!(Library && key && Library.has(readLibraryList(), key));
   // a bookmark changed here: show it, and send it to the gist a moment later
   let bookmarksTimer = 0;
@@ -3228,6 +3239,17 @@
     updateLibraryButton();
     clearTimeout(bookmarksTimer);
     bookmarksTimer = setTimeout(syncLibrary, 1200);
+  }
+
+  function changeBookmark(list, what) {
+    if (!writeLibraryList(list)) {
+      const text = 'This browser could not ' + what + '.';
+      if (libraryDialog.open) librarySay(text, true);
+      else flashStatus(text);
+      return false;
+    }
+    bookmarksChanged();
+    return true;
   }
 
   let lastMarked = '';
@@ -3279,7 +3301,18 @@
     return { key: paper.key, title: paperTitle(), name: fileName.textContent, nameTitle: fileName.title || '', source: doc, images: opened.images || {}, arxiv, gh: opened.gh, saved: new Date().toISOString() };
   }
   /** What the bookmark list keeps of a paper record. */
-  const listInfo = (rec) => ({ key: rec.key, title: rec.title, arxiv: rec.arxiv, gh: rec.gh && rec.gh.links && rec.gh.links.view });
+  const listInfo = (rec) => ({
+    key: rec.key, title: rec.title, arxiv: rec.arxiv, gh: rec.gh?.links?.view,
+    ghRef: rec.gh?.ref, ghPath: rec.gh?.filePath || (rec.gh?.ref ? rec.gh.path?.split('/').slice(2).join('/') : undefined),
+    ghRefKind: rec.gh?.refKind,
+  });
+
+  const exactBookmark = (row) => row.ghRef && row.ghPath ? { ref: row.ghRef, path: row.ghPath, refKind: row.ghRefKind } : null;
+  // A bookmark that knows its ref is a branch or a tag takes only a copy of that same kind.
+  const sameCopy = (want, info) => want.ref === info.ghRef && want.path === info.ghPath && (!want.refKind || want.refKind === info.ghRefKind);
+  const matchesBookmark = (exact, info) => !exact || sameCopy(exact, info);
+  const otherOfflineCopy = (row) => row.here && !matchesBookmark(exactBookmark(row), row.offlineInfo);
+  const offlineLabel = (info) => info.ghRef ? (info.ghRefKind === 'tag' ? 'tag ' : '') + info.ghRef : 'unknown branch';
 
   /** Save the open paper offline on this device, or remove its offline copy. The bookmark list is left alone. */
   async function saveForOffline() {
@@ -3317,8 +3350,7 @@
     return e ? e.tags : [];
   }
   function setTagsOf(key, tags) {
-    writeLibraryList(Library.setTags(readLibraryList(), key, tags));
-    bookmarksChanged();
+    return changeBookmark(Library.setTags(readLibraryList(), key, tags), 'save the bookmark tags');
   }
   /** The tags you used before, offered as you type a new one. */
   function fillTagSuggestions(except) {
@@ -3352,7 +3384,7 @@
       x.textContent = '×';
       x.setAttribute('aria-label', 'Remove the tag ' + t);
       x.title = 'Remove this tag';
-      x.addEventListener('click', () => { setTagsOf(key, tagsOf(key).filter((y) => y !== t)); again(true); });
+      x.addEventListener('click', () => { if (setTagsOf(key, tagsOf(key).filter((y) => y !== t))) again(true); });
       chip.appendChild(x);
       box.appendChild(chip);
     }
@@ -3367,9 +3399,9 @@
     input.setAttribute('list', 'tag-suggestions');
     const add = (refocus) => {
       const v = input.value.replace(/,/g, ' ').trim();
+      // Use current tags: a sync or another tab may have added some.
+      if (!v || !setTagsOf(key, tagsOf(key).concat(v))) return false;
       input.value = '';
-      if (!v) return false;
-      setTagsOf(key, tagsOf(key).concat(v)); // the tags as stored now: a sync may have added some
       again(refocus);
       return true;
     };
@@ -3383,8 +3415,7 @@
         e.preventDefault();
         // the last tag shown here, by name: one that arrived meanwhile is not taken off unseen
         const last = tags[tags.length - 1];
-        setTagsOf(key, tagsOf(key).filter((y) => y !== last));
-        again(true);
+        if (setTagsOf(key, tagsOf(key).filter((y) => y !== last))) again(true);
       }
     });
     // picking a suggestion from the list adds it at once
@@ -3453,17 +3484,18 @@
     if (!paper || !Library) return;
     if (bookmarkPop && !bookmarkPop.hidden) { hideBookmarkPop(); return; }
     if (!isBookmarked(paper.key)) {
-      writeLibraryList(Library.addEntry(readLibraryList(), listInfo(savedRecord())));
-      bookmarksChanged();
+      if (!addBookmark(listInfo(savedRecord()))) return;
       flashStatus('Bookmarked');
       showBookmarkPop(true);
       return;
     }
     showBookmarkPop(false);
   }
+  function addBookmark(info) {
+    return changeBookmark(Library.addEntry(readLibraryList(), info), 'save the bookmark');
+  }
   function removeBookmark(key) {
-    writeLibraryList(Library.removeEntry(readLibraryList(), key));
-    bookmarksChanged();
+    return changeBookmark(Library.removeEntry(readLibraryList(), key), 'remove the bookmark');
   }
 
   /** Open a saved paper from this device. */
@@ -3623,9 +3655,9 @@
     const byKey = new Map();
     for (const e of Library.entries(readLibraryList())) byKey.set(e.key, Object.assign({}, e, { bookmarked: true, here: false, marked: e.saved }));
     for (const r of here) {
-      const gh = r.gh && r.gh.links && r.gh.links.view;
-      const row = byKey.get(r.key) || { key: r.key, title: r.title, tags: [], bookmarked: false };
-      Object.assign(row, { here: true, bytes: r.bytes, offline: r.saved, title: row.title || r.title, arxiv: row.arxiv || r.arxiv, gh: row.gh || gh });
+      const info = listInfo(r);
+      const row = byKey.get(r.key) || { ...info, tags: [], bookmarked: false };
+      Object.assign(row, { here: true, bytes: r.bytes, offline: r.saved, offlineInfo: info, title: row.title || r.title, arxiv: row.arxiv || r.arxiv, gh: row.gh || info.gh });
       byKey.set(r.key, row);
     }
     const rows = [...byKey.values()];
@@ -3651,9 +3683,9 @@
       b.type = 'button';
       b.className = 'library-recent-open' + (r.here ? '' : ' library-elsewhere');
       b.dataset.key = r.key;
-      const meta = [whereOf(r), r.here ? 'offline' : '', r.tags && r.tags.length ? r.tags.join(', ') : ''].filter(Boolean).join(' · ');
+      const meta = [whereOf(r), otherOfflineCopy(r) ? 'offline copy: ' + offlineLabel(r.offlineInfo) : r.here ? 'offline' : '', r.tags && r.tags.length ? r.tags.join(', ') : ''].filter(Boolean).join(' · ');
       b.innerHTML = `<span class="library-recent-title">${mathText(shownTitle(r.title) || whereOf(r))}</span><span class="arxiv-result-meta">${mathText(meta)}</span>`;
-      b.title = r.here ? 'Open your offline copy (works with no connection)' : 'Open this bookmarked paper (needs a connection)';
+      b.title = r.here && !otherOfflineCopy(r) ? 'Open your offline copy (works with no connection)' : 'Open this bookmarked paper (needs a connection)';
       if (!r.here && !(r.arxiv || r.gh)) b.disabled = true;
       b.addEventListener('click', () => openFromLibrary(r));
       li.appendChild(b);
@@ -3665,7 +3697,7 @@
   const BOOKMARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="bookmark-mark" d="M7 3.5h10a1 1 0 0 1 1 1V20.5l-6-4.2-6 4.2V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>';
 
   function renderLibraryFilters(rows) {
-    $('library-filters').hidden = rows.length < 7;
+    $('library-filters').hidden = rows.length < 7 && !libraryFilter;
     const kinds = $('library-kinds');
     kinds.hidden = !rows.length;
     for (const b of kinds.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === libraryKind));
@@ -3719,11 +3751,11 @@
       open.className = 'preprint-open';
       const where = whereOf(r);
       const meta = [where,
-        r.here ? 'offline, ' + Library.formatSize(r.bytes || 0) : 'not saved offline here',
+        otherOfflineCopy(r) ? 'offline copy: ' + offlineLabel(r.offlineInfo) : r.here ? 'offline, ' + Library.formatSize(r.bytes || 0) : 'not saved offline here',
         r.saved && (r.bookmarked ? 'bookmarked ' + fmtDate(r.marked) : 'saved ' + fmtDate(r.offline))];
       open.innerHTML = `<span class="preprint-title">${mathText(shownTitle(r.title) || where)}</span><span class="arxiv-result-meta">${mathText(meta.filter(Boolean).join(' · '))}</span>`;
       if (!r.here && !canGet) open.disabled = true;
-      open.title = r.here ? 'Open your offline copy (works with no connection)' : canGet ? 'Open this paper (needs a connection)' : 'Its offline copy is on another device';
+      open.title = r.here && !otherOfflineCopy(r) ? 'Open your offline copy (works with no connection)' : canGet ? 'Open this paper (needs a connection)' : 'Its offline copy is on another device';
       open.addEventListener('click', () => openFromLibrary(r));
       li.appendChild(open);
 
@@ -3737,16 +3769,20 @@
       bm.setAttribute('aria-label', r.bookmarked ? 'Remove the bookmark' : 'Bookmark');
       bm.title = r.bookmarked ? 'Bookmarked: click to remove the bookmark (an offline copy stays)' : 'Bookmark this paper';
       bm.addEventListener('click', () => {
-        if (r.bookmarked) {
-          removeBookmark(r.key);
-        } else {
-          writeLibraryList(Library.addEntry(readLibraryList(), r));
-          bookmarksChanged();
-        }
-        renderLibrary();
+        // A second tab may have changed the bookmark since this row was drawn.
+        if (isBookmarked(r.key) !== r.bookmarked) { renderLibrary(); return; }
+        if (r.bookmarked ? removeBookmark(r.key) : addBookmark(r)) renderLibrary();
       });
       acts.appendChild(bm);
       if (r.here) {
+        if (otherOfflineCopy(r)) {
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.className = 'library-action';
+          copy.textContent = 'Open offline copy (' + offlineLabel(r.offlineInfo) + ')';
+          copy.addEventListener('click', () => openFromLibrary(r, false, r.offlineInfo));
+          acts.appendChild(copy);
+        }
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'library-action library-remove';
@@ -3813,23 +3849,47 @@
   }
 
   /** Open a listed paper: its offline copy, else from arXiv or GitHub. keep: also save it offline. */
-  async function openFromLibrary(r, keep) {
-    if (r.here) {
+  async function openFromLibrary(r, keep, chosenCopy) {
+    const say = (text, warn) => (libraryDialog.open ? librarySay(text, warn) : flashStatus(text));
+    const exact = exactBookmark(r);
+    const db = await dbForPaper(r.key);
+    const rec = db && await db.get(r.key).catch(() => null);
+    const info = rec && listInfo(rec);
+    const canOpenCopy = rec && (chosenCopy
+      ? sameCopy({ ref: chosenCopy.ghRef, path: chosenCopy.ghPath, refKind: chosenCopy.ghRefKind }, info) && chosenCopy.ghRefKind === info.ghRefKind
+      : matchesBookmark(exact, info));
+    if (canOpenCopy) {
       libraryDialog.close();
       if (arxivDialog.open) arxivDialog.close();
-      await openSavedKey(r.key);
+      await openSaved(rec);
       return;
     }
-    const say = (text, warn) => (libraryDialog.open ? librarySay(text, warn) : flashStatus(text));
+    if (chosenCopy || (!r.arxiv && !r.gh)) {
+      if (libraryDialog.open) await renderLibrary();
+      say('That offline copy is no longer available on this device.', true);
+      return;
+    }
     if (navigator.onLine === false) {
-      say('Opening it needs a connection. It stays on your list.', true);
+      say(info && exact ? 'The bookmark points to ' + offlineLabel({ ghRef: exact.ref, ghRefKind: exact.refKind }) + ', but the offline copy is from ' + offlineLabel(info) + '.'
+        : 'Opening it needs a connection. It stays on your list.', true);
       return;
     }
     say('Downloading…');
-    const ok = r.arxiv ? await importArxiv(r.arxiv) : await importGitHub(r.gh);
+    const ok = r.arxiv ? await importArxiv(r.arxiv) : await importGitHub(r.gh, { exact, private: NotesSync.isPrivateKey?.(r.key) });
     if (!ok || !paper) {
       say('Could not download it. Try again when you are online.', true);
       return;
+    }
+    // Opening learned whether its ref is a branch or a tag: keep that with the bookmark.
+    // Re-read the bookmark: another tab may have pointed it elsewhere meanwhile,
+    // and only the very file that was opened takes the learned kind.
+    const learned = opened.gh?.refKind;
+    const now = exact && learned && Library.entries(readLibraryList()).find((e) => e.key === r.key);
+    const same = (e) => e.gh === r.gh && e.ghRef === r.ghRef && e.ghPath === r.ghPath;
+    if (now && !now.ghRefKind && same(now) && opened.gh.links?.view === now.gh &&
+        opened.gh.ref === now.ghRef && (opened.gh.filePath || '') === now.ghPath) {
+      const { key, title, arxiv, gh, ghRef, ghPath } = now;
+      addBookmark({ key, title, arxiv, gh, ghRef, ghPath, ghRefKind: learned });
     }
     libraryDialog.close();
     if (arxivDialog.open) arxivDialog.close();
@@ -3858,7 +3918,7 @@
     $('bookmark').addEventListener('click', () => toggleBookmark());
     $('bookmark-remove').addEventListener('click', () => {
       if (!paper) return;
-      removeBookmark(paper.key);
+      if (!removeBookmark(paper.key)) return;
       hideBookmarkPop();
       bookmarkOpener().focus({ preventScroll: true });
       flashStatus('Bookmark removed');
@@ -3893,11 +3953,18 @@
       if (!store.get(BOOKMARKS_MIGRATED)) {
         const before = readLibraryList();
         const after = Library.migrate(before, all.map((r) => Object.assign(listInfo(r), { saved: r.saved })));
-        if (JSON.stringify(after) !== JSON.stringify(before)) writeLibraryList(after);
-        store.set(BOOKMARKS_MIGRATED, '1');
+        if (JSON.stringify(after) === JSON.stringify(before) || writeLibraryList(after)) store.set(BOOKMARKS_MIGRATED, '1');
       }
       updateLibraryButton();
     }).catch(() => {});
+    window.addEventListener('storage', (e) => {
+      if (e.storageArea !== localStorage ||
+          (e.key !== null && e.key !== LIBRARY_LIST && e.key !== LIBRARY_LIST + ':private')) return;
+      updateLibraryButton();
+      // Never replace a tag input while the reader is typing in it.
+      if (libraryDialog.open && !document.activeElement?.closest('.tag-editor')) renderLibrary();
+      if (arxivDialog.open) renderRecentSaved();
+    });
     window.addEventListener('online', () => syncLibrary());
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncLibrary(); });
     setTimeout(syncLibrary, 1500);
@@ -5948,9 +6015,10 @@
   let githubSession = null; // a token's session, from Browse my GitHub repositories (below)
   let githubRestoring = null; // while a token remembered on this device is decrypted on load
 
-  async function importGitHub(input) {
+  async function importGitHub(input, bookmark) {
     if (ghBusy || !window.TeXglassGitHub) return false;
-    if (!TeXglassGitHub.parseUrl(input)) {
+    const loc = TeXglassGitHub.parseUrl(input);
+    if (!loc) {
       ghSay('That does not look like a GitHub link, e.g. https://github.com/owner/repo/blob/main/paper.tex.', true);
       if (!arxivDialog.open) openArxivDialog(input);
       return false;
@@ -5967,10 +6035,14 @@
       // A repository the token cannot see is tried without it, as before.
       // A token GitHub refuses (expired, say) does not block public links: they
       // are tried without it, and the token's error is shown if that fails too.
+      const exact = bookmark?.exact;
+      if (exact && (loc.kind !== 'file' || [exact.ref, exact.path].join('/') !== loc.rest.join('/'))) {
+        throw new Error('This bookmark has inconsistent GitHub information. Open the file from GitHub and bookmark it again.');
+      }
       let viaToken = null;
       let tokenError = null;
       try {
-        viaToken = githubSession ? await githubSession.openLink(input) : null;
+        viaToken = githubSession ? await githubSession.openLink(input, undefined, exact) : null;
       } catch (e) {
         if (!e.auth) throw e;
         tokenError = e;
@@ -5981,8 +6053,19 @@
         }
       }
       if (viaToken) {
+        if (exact && (viaToken.file.ref !== exact.ref || (viaToken.file.opened || viaToken.file.path) !== exact.path)) {
+          throw new Error('GitHub did not return the bookmarked branch and file.');
+        }
         if (arxivDialog.open) arxivDialog.close();
-        showGitHubFile(viaToken.file, isPrivateRepo(viaToken.repo));
+        showGitHubFile(viaToken.file, !!bookmark?.private || isPrivateRepo(viaToken.repo), true);
+        return true;
+      }
+      if (bookmark?.private) throw tokenError || new Error('Connect a token with read access to open this private GitHub bookmark.');
+      if (exact) {
+        if (!TeXglassGitHub.openExactPublic) throw new Error('Reload TeXglass while online to open this bookmark.');
+        const result = await TeXglassGitHub.openExactPublic(input, exact);
+        if (arxivDialog.open) arxivDialog.close();
+        showGitHubFile(result.file, isPrivateRepo(result.repo), true);
         return true;
       }
       let file;
@@ -6031,6 +6114,7 @@
     showStatus('Refreshing from GitHub…');
     try {
       let file;
+      const exact = gh.ref ? { ref: gh.ref, path: gh.filePath || gh.path.split('/').slice(2).join('/'), refKind: gh.refKind } : null;
       if (gh.private) {
         if (githubRestoring) await githubRestoring;
         githubPastDeadline();
@@ -6041,7 +6125,6 @@
         try {
           // When the picker knows the branch, don't re-interpret its URL. A
           // shorter branch with a matching folder can spell the same link.
-          const exact = gh.ref ? { ref: gh.ref, path: gh.path.split('/').slice(2).join('/') } : null;
           result = await session.openLink(gh.links.view, undefined, exact);
         } catch (e) {
           if (e.status === 401 && githubSession === session) dropGitHubSession();
@@ -6050,7 +6133,13 @@
         }
         if (!result || githubSession !== session) throw new Error('Connect a token with read access to this repository.');
         file = result.file;
+      } else if (exact) {
+        if (!TeXglassGitHub.openExactPublic) throw new Error('Reload TeXglass while online to refresh this paper.');
+        const result = await TeXglassGitHub.openExactPublic(gh.links.view, exact);
+        file = result.file;
+        if (file.ref !== exact.ref) throw new Error('GitHub did not return the selected branch.');
       } else {
+        // An older or URL-only open has no established branch/path split.
         file = await TeXglassGitHub.importFile(gh.links.view, { fresh: true });
       }
       if (opened !== current) return;
@@ -6065,6 +6154,7 @@
       }
       const path = `${file.owner}/${file.repo}/${file.opened || file.path}`;
       if (path !== gh.path || file.links.view !== gh.links.view) throw new Error('GitHub did not return the same file and branch.');
+      if (file.refKind && !gh.refKind) gh.refKind = file.refKind;
       const top = previewPane.scrollTop;
       const title = fileName.title;
       // Keep the same paper key and privacy settings. Offline copies are not
@@ -6084,14 +6174,13 @@
     }
   }
 
-  function showGitHubFile(file, privateRepository = false) {
+  function showGitHubFile(file, privateRepository = false, exactRef = false) {
     fileHandle = null;
-    const path = `${file.owner}/${file.repo}/${file.opened || file.path}`;
+    const filePath = file.opened || file.path;
+    const path = `${file.owner}/${file.repo}/${filePath}`;
     const source = { links: file.links, path };
-    if (privateRepository) {
-      source.private = true;
-      source.ref = file.ref;
-    }
+    if (privateRepository) source.private = true;
+    if (exactRef) Object.assign(source, { ref: file.ref, filePath, refKind: file.refKind });
     const shown = load(file.source, file.name, file.images, source);
     const more = file.files.length > 1 ? ` with ${file.files.length - 1} included file${file.files.length > 2 ? 's' : ''}` : '';
     if (file.opened && file.opened !== file.path) {
@@ -6371,7 +6460,8 @@
     const open = () => browseGitHub('Opening TeX project…', async (signal) => {
       const file = await githubSession.open(repo, githubSnapshot, path, signal);
       signal.throwIfAborted();
-      showGitHubFile(file, isPrivateRepo(repo));
+      file.refKind = 'branch'; // the picker lists branches only
+      showGitHubFile(file, isPrivateRepo(repo), true);
       githubBrowserSay('');
       githubBrowser.close();
     }, open);

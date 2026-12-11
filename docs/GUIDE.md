@@ -1403,8 +1403,15 @@ can be bookmarked, saved offline, both or neither.
   ribbon on each row bookmarks it or removes the bookmark; **Remove copy** deletes
   an offline copy; **Save offline** downloads a bookmarked paper from arXiv or
   GitHub and keeps it here. Tap a paper to open it: from its offline copy (with
-  or without a connection), else from arXiv or GitHub. A search box (titles and
-  tags) appears once there are several.
+  or without a connection), else from arXiv or GitHub. A GitHub bookmark
+  remembers the branch and file you opened, and reopens those. If the offline
+  copy here came from another branch, the row reads *offline copy: branch*,
+  tapping it downloads the bookmarked branch, and **Open offline copy
+  (branch)** opens the copy instead. A search box (titles and tags) appears
+  once there are several, and stays while you are searching.
+- Bookmarks and tags you change in one tab show up in your other tabs at once,
+  even without GitHub sync. If the browser cannot save a change (its storage
+  is full, say), TeXglass says so instead of showing it as done.
 - The **Open** dialog lists your five most recently added or opened papers, with
   **My library** for the full list. On phones, recent papers make way for
   search results; clear the search to bring them back.

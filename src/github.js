@@ -70,6 +70,9 @@
   }
 
   const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
+  // A ref known to be a branch or a tag, spelled so GitHub's commits API cannot
+  // resolve a same-named other ref instead (heads/<name>, tags/<name>).
+  const lookupRef = (exact) => exact.refKind === 'branch' ? 'heads/' + exact.ref : exact.refKind === 'tag' ? 'tags/' + exact.ref : exact.ref;
   const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
   function normalize(p, keepParents = false) {
@@ -99,16 +102,19 @@
   const TEX_EXT = /\.(tex|ltx|latex)$/i;
 
   /** Read repositories and files in the browser with a fine-grained token. */
-  function connect(token, { fetch: doFetch = fetch } = {}) {
+  function connect(token, options) {
     const credential = String(token || '').trim();
     if (!/^github_pat_[\w]+$/.test(credential)) throw new Error('Enter a fine-grained GitHub personal access token.');
+    return apiSession(credential, options);
+  }
 
+  function apiSession(credential, { fetch: doFetch = fetch } = {}) {
     async function request(path, signal, as = 'json', missingOk = false) {
       const res = await doFetch(API + path, {
         headers: {
           // 'object': a path's kind and size without its text (works for files over 1 MB too)
           Accept: as === 'json' ? 'application/vnd.github+json' : as === 'object' ? 'application/vnd.github.object+json' : 'application/vnd.github.raw+json',
-          Authorization: 'Bearer ' + credential,
+          ...(credential ? { Authorization: 'Bearer ' + credential } : {}),
         },
         cache: 'no-store',
         credentials: 'omit',
@@ -120,13 +126,32 @@
       const refused = (msg) => Object.assign(new Error(msg), { auth: true, status: res.status });
       if (res.status === 401) throw refused('GitHub could not authenticate this token. Reconnect with a valid token.');
       if (res.status === 403 || res.status === 429) {
-        if (res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub’s rate limit was reached. Try again later.');
+        // Without a token every 403 is a limit (GitHub's secondary limits send no remaining count).
+        if (!credential || res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') {
+          throw Object.assign(new Error('GitHub’s rate limit was reached. Try again later or connect a GitHub token.'), { limited: true });
+        }
         throw refused('GitHub denied access. Check the token’s repository selection, Contents read permission and any organization approval.');
       }
       // 422: a branch, tag or commit that does not exist (asked for by name in a link)
       if (res.status === 404 || (missingOk && res.status === 422)) return null;
       if (!res.ok) throw new Error(`GitHub returned ${res.status}.`);
       return as === 'json' || as === 'object' ? res.json() : as === 'blob' ? res.blob() : res.text();
+    }
+
+    /**
+     * Whether a ref name that resolved to `sha` is a branch or a tag, learned
+     * once so a later rate-limited open can read the right raw namespace.
+     * undefined when it cannot tell (both exist, or GitHub would not say).
+     */
+    async function refKindOf(repo, ref, sha, signal) {
+      if (/^[0-9a-f]{40}$/i.test(ref)) return undefined;
+      try {
+        const head = await request(repoPath(repo) + '/git/ref/heads/' + encodePath(ref), signal, 'json', true);
+        const tag = await request(repoPath(repo) + '/git/ref/tags/' + encodePath(ref), signal, 'json', true);
+        if (head?.object?.sha === sha && !tag) return 'branch';
+        if (!head && tag) return 'tag';
+      } catch (e) { /* rate-limited or offline: stay unknown */ }
+      return undefined;
     }
 
     async function pages(path, signal) {
@@ -183,7 +208,7 @@
           const options = exact ? [exact] : splits(loc.rest);
           if (loc.kind === 'tree') options.push({ ref: loc.rest.join('/'), path: '' });
           for (const o of options) {
-            const c = await commitOf(o.ref);
+            const c = await commitOf(o === exact ? lookupRef(exact) : o.ref);
             // a shorter tag or branch may exist too (draft vs draft/review):
             // take the split only if the commit has a file (blob link) or a
             // folder (tree link) at that path
@@ -215,7 +240,48 @@
           path = Arxiv.pickMain(texts);
           if (!path) throw new Error(`Could not read the .tex files in ${repo.full_name}.`);
         }
-        return { repo, file: await this.open(repo, snapshot, path, signal) };
+        const file = await this.open(repo, snapshot, path, signal);
+        // Whether the ref is a branch or a tag: known, the default branch, or learned once.
+        file.refKind = exact?.refKind || (loc.kind === 'repo' ? 'branch' : await refKindOf(repo, snapshot.ref, snapshot.commit, signal));
+        return { repo, file };
+      },
+      async openPublicFile(input, exact, signal) {
+        const loc = parseUrl(input);
+        if (loc?.kind !== 'file' || !exact?.ref || !exact.path || loc.rest.join('/') !== exact.ref + '/' + exact.path) {
+          throw new Error('The GitHub link does not match the selected branch and file.');
+        }
+        // Anonymous branch resolution costs one API request. Read the whole
+        // project from the immutable raw commit, never from a split URL.
+        const repo = { full_name: loc.owner + '/' + loc.repo, private: false };
+        let commit;
+        try {
+          commit = await request(repoPath(repo) + '/commits/' + encodeURIComponent(lookupRef(exact)), signal, 'json', true);
+        } catch (e) {
+          if (signal?.aborted || (!e.limited && !(e instanceof TypeError))) throw e;
+          // Anonymous API requests run out fast on a shared network. Raw files
+          // have no such limit. Read them by full ref name, never by a plain
+          // "branch/path" URL that a shorter branch or tag could also spell
+          // (refs/heads/x and refs/heads/x/y cannot both exist in git), and only
+          // in the namespace the ref is known to live in: a same-named branch
+          // and tag are two different sources. Unknown: do not guess.
+          const sha = /^[0-9a-f]{40}$/i.test(exact.ref);
+          const space = sha ? '' : exact.refKind === 'branch' ? 'refs/heads/' : exact.refKind === 'tag' ? 'refs/tags/' : null;
+          if (space == null) throw e;
+          const file = await importFile(input, { fetch: doFetch, selected: { ...exact, rawCommit: space + exact.ref, tree: () => null } });
+          file.refKind = exact.refKind;
+          return { repo, file };
+        }
+        if (!/^[0-9a-f]{40}$/i.test(commit?.sha || '')) throw new Error('Could not find the selected GitHub branch or commit.');
+        const file = await importFile(input, {
+          fetch: doFetch,
+          selected: {
+            ...exact,
+            rawCommit: commit.sha,
+            tree: () => commit.commit?.tree?.sha ? readTree(repo, commit.commit.tree.sha, signal, true) : null,
+          },
+        });
+        file.refKind = exact.refKind || await refKindOf(repo, exact.ref, commit.sha, signal);
+        return { repo, file };
       },
       open(repo, snapshot, path, signal) {
         return importFile(repo.full_name, {
@@ -280,7 +346,9 @@
       if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
       return as === 'json' || as === 'object' ? res.json() : as === 'blob' ? res.blob() : res.text();
     };
-    const readFile = (ref, path, as) => selected ? selected.read(path, as) : get(rawUrl(ref, path), as);
+    const readFile = (ref, path, as) => selected?.read
+      ? selected.read(path, as)
+      : get(rawUrl(selected?.rawCommit || ref, path), as);
 
     let ref = null;
     let mainPath = null;
@@ -290,7 +358,9 @@
       ref = selected.ref;
       mainPath = selected.path;
       mainText = await readFile(ref, mainPath);
-      if (mainText == null) throw new Error('GitHub could not read this file. Check the token’s repository access.');
+      if (mainText == null) throw Object.assign(new Error(selected.rawCommit
+        ? 'Could not read this file on the selected GitHub branch.'
+        : 'GitHub could not read this file. Check the token’s repository access.'), { missing: true });
     } else if (loc.kind === 'file') {
       // raw.githubusercontent.com takes branch and path joined by "/", so a
       // branch with slashes needs no special care: any split gives the same URLs.
@@ -685,5 +755,10 @@
     return { results, total: data.total_count || 0, more: page * perPage < total && items.length === perPage, anyLanguage };
   }
 
-  return { parseUrl, splits, importFile, links, bookmarklet, search, connect };
+  /** Reopen a known file in a public repo without needing a saved GitHub token. */
+  async function openExactPublic(input, exact, options) {
+    return apiSession('', options).openPublicFile(input, exact);
+  }
+
+  return { parseUrl, splits, importFile, links, bookmarklet, search, connect, openExactPublic };
 });
