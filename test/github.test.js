@@ -350,23 +350,27 @@ test('private GitHub imports and refreshes inputs and figures above the main fol
   assert.ok(!requested.some((url) => url.includes('/paper/shared/')));
 });
 
-test('an exact public bookmark resolves its saved branch and file without a token', async () => {
-  const base = 'https://api.github.com/repos/o/r';
+test('an exact public bookmark uses one API request even with many inputs and figures', async () => {
+  const branch = 'draft/review', sha = 'a'.repeat(40);
+  const lookup = 'https://api.github.com/repos/o/r/commits/draft%2Freview';
+  const root = 'https://raw.githubusercontent.com/o/r/' + sha + '/';
   const calls = [];
   const fetch = async (url, opts) => {
     calls.push(url);
-    assert.equal(opts.headers.Authorization, undefined);
-    if (url === base) return Response.json({ full_name: 'o/r', private: false });
-    if (url === base + '/commits/draft%2Freview') return Response.json({ sha: 'right-head', commit: { tree: { sha: 'tree' } } });
-    if (url === base + '/contents/paper.tex?ref=right-head') {
-      if (!opts.headers.Accept.includes('raw')) return Response.json({ type: 'file' });
-      return new Response('\\documentclass{article}\\begin{document}On the selected branch.\\end{document}');
-    }
+    assert.equal(opts?.headers?.Authorization, undefined);
+    if (url === lookup) return Response.json({ sha, commit: { tree: { sha: 'tree' } } });
+    assert.ok(url.startsWith(root), 'assets must stay pinned to the resolved commit');
+    if (url === root + 'paper.tex') return new Response('\\documentclass{article}\\begin{document}\n' +
+      Array.from({ length: 35 }, (_, n) => '\\input{chapter' + n + '}\\includegraphics{figure' + n + '.svg}').join('\n') + '\\end{document}');
+    if (/\/chapter\d+\.tex$/.test(url)) return new Response('An included chapter.');
+    if (/\/figure\d+\.svg$/.test(url)) return new Response('<svg xmlns="http://www.w3.org/2000/svg"/>');
     return new Response(null, { status: 404 });
   };
-  const hit = await G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: 'draft/review', path: 'paper.tex' }, { fetch });
-  assert.equal(hit.file.ref, 'draft/review');
+  const hit = await G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: branch, path: 'paper.tex' }, { fetch });
+  assert.equal(hit.file.ref, branch);
   assert.equal(hit.file.opened, 'paper.tex');
-  assert.match(hit.file.source, /On the selected branch/);
-  assert.ok(!calls.includes(base + '/commits/draft'));
+  assert.match(hit.file.source, /An included chapter/);
+  assert.equal(Object.keys(hit.file.images).length, 35);
+  assert.deepEqual(calls.filter((url) => url.includes('api.github.com')), [lookup]);
+  assert.equal(calls.length, 72);
 });

@@ -1034,3 +1034,64 @@ test('phone: refresh the exact public GitHub file and keep the current copy on f
     await browser.close();
   }
 });
+
+test('refreshing a known public GitHub branch never falls through to the same URL on a shorter branch', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, serviceWorkers: 'block' });
+    await serve(page);
+    let revision = 'first', fail = false, raw = 0;
+    const reads = [];
+    const first = '1'.repeat(40), second = '2'.repeat(40);
+    let resolutions = 0;
+    await page.route('https://raw.githubusercontent.com/**', (route) => {
+      const match = /^\/ada\/notes\/([a-f0-9]{40})\/(.*)$/.exec(new URL(route.request().url()).pathname);
+      if (match) {
+        if (match[2] !== 'paper.tex') return route.fulfill({ status: 404, headers: CORS });
+        const name = match[1] === first ? 'first' : match[1] === second ? 'second' : 'unexpected';
+        reads.push(name);
+        return route.fulfill({ body: '\\documentclass{article}\\begin{document}Correct paper, revision ' + name + '.\\end{document}', headers: CORS });
+      }
+      raw++;
+      return route.fulfill({ body: 'The wrong paper from the shorter branch.', headers: CORS });
+    });
+    await page.route('https://api.github.com/**', (route) => {
+      const req = route.request(), url = new URL(req.url());
+      const reply = (data, status = 200) => route.fulfill({ json: data, status, headers: CORS });
+      if (url.pathname === '/repos/ada/notes/commits/draft%2Freview') {
+        resolutions++;
+        return fail ? reply({}, 429) : reply({ sha: revision === 'first' ? first : second, commit: { tree: { sha: 'tree' } } });
+      }
+      return reply({}, 404);
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.evaluate(() => {
+      const L = window.TeXglassLibrary;
+      const row = { key: 'github:ada/notes/paper.tex', title: 'Known branch', gh: 'https://github.com/ada/notes/blob/draft/review/paper.tex', ghRef: 'draft/review', ghPath: 'paper.tex' };
+      localStorage.setItem('texglass:library', JSON.stringify(L.addEntry(L.emptyList(), row)));
+    });
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.locator('#library-list .preprint-open').click();
+    const preview = page.locator('#preview');
+    await preview.getByText('Correct paper, revision first.').waitFor();
+    const refresh = async () => {
+      await page.click('#more');
+      await page.getByRole('menuitem', { name: 'Refresh from GitHub' }).click();
+    };
+    revision = 'second';
+    await refresh();
+    await page.waitForFunction(() => /revision second|wrong paper|Could not refresh/.test(document.querySelector('#preview').textContent + document.querySelector('#status').textContent));
+    assert.match(await preview.textContent(), /Correct paper, revision second/);
+    assert.deepEqual(reads, ['first', 'second']);
+    assert.equal(resolutions, 2);
+    assert.equal(raw, 0);
+    fail = true;
+    await refresh();
+    await page.locator('#status').getByText(/Could not refresh from GitHub/).waitFor();
+    assert.match(await preview.textContent(), /Correct paper, revision second/);
+    assert.equal(raw, 0, 'a rate-limited branch lookup does not fall through to an ambiguous raw URL');
+    assert.deepEqual(reads, ['first', 'second']);
+  } finally { await browser.close(); }
+});

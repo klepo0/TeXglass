@@ -5999,6 +5999,7 @@
     showStatus('Refreshing from GitHub…');
     try {
       let file;
+      const exact = gh.ref ? { ref: gh.ref, path: gh.filePath || gh.path.split('/').slice(2).join('/') } : null;
       if (gh.private) {
         if (githubRestoring) await githubRestoring;
         githubPastDeadline();
@@ -6009,7 +6010,6 @@
         try {
           // When the picker knows the branch, don't re-interpret its URL. A
           // shorter branch with a matching folder can spell the same link.
-          const exact = gh.ref ? { ref: gh.ref, path: gh.path.split('/').slice(2).join('/') } : null;
           result = await session.openLink(gh.links.view, undefined, exact);
         } catch (e) {
           if (e.status === 401 && githubSession === session) dropGitHubSession();
@@ -6018,7 +6018,13 @@
         }
         if (!result || githubSession !== session) throw new Error('Connect a token with read access to this repository.');
         file = result.file;
+      } else if (exact) {
+        if (!TeXglassGitHub.openExactPublic) throw new Error('Reload TeXglass while online to refresh this paper.');
+        const result = await TeXglassGitHub.openExactPublic(gh.links.view, exact);
+        file = result.file;
+        if (file.ref !== exact.ref) throw new Error('GitHub did not return the selected branch.');
       } else {
+        // An older or URL-only open has no established branch/path split.
         file = await TeXglassGitHub.importFile(gh.links.view, { fresh: true });
       }
       if (opened !== current) return;

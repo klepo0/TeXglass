@@ -123,7 +123,7 @@
       const refused = (msg) => Object.assign(new Error(msg), { auth: true, status: res.status });
       if (res.status === 401) throw refused('GitHub could not authenticate this token. Reconnect with a valid token.');
       if (res.status === 403 || res.status === 429) {
-        if (res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub’s rate limit was reached. Try again later.');
+        if (res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub’s rate limit was reached. Try again later or connect a GitHub token.');
         throw refused('GitHub denied access. Check the token’s repository selection, Contents read permission and any organization approval.');
       }
       // 422: a branch, tag or commit that does not exist (asked for by name in a link)
@@ -220,6 +220,26 @@
         }
         return { repo, file: await this.open(repo, snapshot, path, signal) };
       },
+      async openPublicFile(input, exact, signal) {
+        const loc = parseUrl(input);
+        if (loc?.kind !== 'file' || !exact?.ref || !exact.path || loc.rest.join('/') !== exact.ref + '/' + exact.path) {
+          throw new Error('The GitHub link does not match the selected branch and file.');
+        }
+        // Anonymous branch resolution costs one API request. Read the whole
+        // project from the immutable raw commit, never from a split URL.
+        const repo = { full_name: loc.owner + '/' + loc.repo, private: false };
+        const commit = await request(repoPath(repo) + '/commits/' + encodeURIComponent(exact.ref), signal, 'json', true);
+        if (!/^[0-9a-f]{40}$/i.test(commit?.sha || '')) throw new Error('Could not find the selected GitHub branch or commit.');
+        const file = await importFile(input, {
+          fetch: doFetch,
+          selected: {
+            ...exact,
+            rawCommit: commit.sha,
+            tree: () => commit.commit?.tree?.sha ? readTree(repo, commit.commit.tree.sha, signal, true) : null,
+          },
+        });
+        return { repo, file };
+      },
       open(repo, snapshot, path, signal) {
         return importFile(repo.full_name, {
           selected: {
@@ -283,7 +303,9 @@
       if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
       return as === 'json' || as === 'object' ? res.json() : as === 'blob' ? res.blob() : res.text();
     };
-    const readFile = (ref, path, as) => selected ? selected.read(path, as) : get(rawUrl(ref, path), as);
+    const readFile = (ref, path, as) => selected?.read
+      ? selected.read(path, as)
+      : get(rawUrl(selected?.rawCommit || ref, path), as);
 
     let ref = null;
     let mainPath = null;
@@ -293,7 +315,9 @@
       ref = selected.ref;
       mainPath = selected.path;
       mainText = await readFile(ref, mainPath);
-      if (mainText == null) throw new Error('GitHub could not read this file. Check the token’s repository access.');
+      if (mainText == null) throw new Error(selected.rawCommit
+        ? 'Could not read this file on the selected GitHub branch.'
+        : 'GitHub could not read this file. Check the token’s repository access.');
     } else if (loc.kind === 'file') {
       // raw.githubusercontent.com takes branch and path joined by "/", so a
       // branch with slashes needs no special care: any split gives the same URLs.
@@ -690,9 +714,7 @@
 
   /** Reopen a known file in a public repo without needing a saved GitHub token. */
   async function openExactPublic(input, exact, options) {
-    const result = await apiSession('', options).openLink(input, undefined, exact);
-    if (!result) throw new Error('Could not open this GitHub bookmark. The repository may have moved or become private.');
-    return result;
+    return apiSession('', options).openPublicFile(input, exact);
   }
 
   return { parseUrl, splits, importFile, links, bookmarklet, search, connect, openExactPublic };
