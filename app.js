@@ -2339,10 +2339,14 @@
     cancelNotePush(target.key);
     const token = gistToken();
     const marker = token ? outboxScope(token) + Date.now() + ':' + Math.random() : null;
-    if (marker && readNotes(target.key)) store.set(NOTE_OUTBOX + target.key, marker);
+    let kept = true; // whether a reload still finds this push (its outbox marker)
+    if (marker && readNotes(target.key)) {
+      try { localStorage.setItem(NOTE_OUTBOX + target.key, marker); } catch (e) { kept = false; }
+    }
     pendingNotePushes.set(target.key, {
       target, token, marker, timer: setTimeout(() => flushNotePush(target.key), 2500),
     });
+    return kept;
   }
 
   /** Restore only queued papers for the current sync login, without rereading every paper. */
@@ -2631,17 +2635,24 @@
     if (!paper) return Promise.reject(new Error('no paper is open'));
     const target = paper;
     cancelNotePush(target.key);
+    let resumable = true; // whether the clear still reaches GitHub after a reload
     const run = async () => {
       const current = paper?.key === target.key ? paper : target;
-      current.record = NotesSync.clear(NotesSync.merge(readNotes(current.key), current.record), parts);
+      const cleared = NotesSync.clear(NotesSync.merge(readNotes(current.key), current.record), parts);
+      // Nothing changes on screen unless the clear itself was saved here.
+      if (!writeNotes(current.key, cleared)) throw new Error('this browser could not save the change (its storage may be full).');
+      current.record = cleared;
       if (current === paper) showRecord();
-      else writeNotes(current.key, current.record);
-      queueNotePush(current);
+      resumable = queueNotePush(current);
       return current;
     };
-    notesSyncing = notesSyncing.then(run, run);
-    return notesSyncing.then((current) => flushNotePush(current.key)).then(() => {
-      if (gistToken() && navigator.onLine === false) return 'Cleared here. GitHub will sync when you reconnect.';
+    const job = notesSyncing.then(run, run);
+    notesSyncing = job.catch(() => {});
+    return job.then((current) => flushNotePush(current.key)).then(() => {
+      if (gistToken() && navigator.onLine === false) {
+        return resumable ? 'Cleared here. GitHub will sync when you reconnect.'
+          : 'Cleared here. Keep this page open until you reconnect, so GitHub clears it too.';
+      }
       const err = gistToken() ? store.get('texglass:gist-error') : '';
       return err ? `Cleared here. GitHub sync failed (${err}); it clears there on the next sync.` : 'Cleared this paper.';
     });
@@ -6002,6 +6013,12 @@
     const current = opened;
     const gh = current.gh;
     if (!gh?.links?.view || githubRefresh.hidden || githubRefresh.disabled) return;
+    // A changed paper would leave a half-written note without its passage:
+    // the reader finishes or cancels it first.
+    if (margin?.readNoteDraft?.()) {
+      flashStatus('Save or cancel the note you are writing, then refresh.');
+      return;
+    }
     moreBtn.focus({ preventScroll: true });
     clearTimeout(statusTimer);
     statusTimer = null;
