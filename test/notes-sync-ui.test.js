@@ -255,7 +255,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   });
 }
 
-test('an offline edit syncs for its original paper after switching papers and reconnecting', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+for (const reload of [false, true]) {
+test('offline notes sync for the original paper after switching' + (reload ? ', reloading,' : '') + ' and reconnecting', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
@@ -275,14 +276,130 @@ test('an offline edit syncs for its original paper after switching papers and re
       buffer: Buffer.from(DOC.replace('A Paper on Bounds', 'A Different Paper').replace('main difficulty', 'central argument')),
     });
     await page.waitForFunction(() => document.querySelector('#preview').textContent.includes('central argument'));
-    await context.setOffline(false);
+    if (reload) {
+      // Serve the viewer shell from the test routes, as the service worker would.
+      // Keep the app's network status offline through the reload.
+      await page.addInitScript(() => {
+        if (sessionStorage.getItem('test-offline')) Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+      });
+      await page.evaluate(() => sessionStorage.setItem('test-offline', '1'));
+      await context.setOffline(false);
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector('#preview').textContent.includes('central argument'));
+      assert.equal(await page.evaluate(() => navigator.onLine), false);
+      await page.evaluate(() => {
+        sessionStorage.removeItem('test-offline');
+        delete navigator.onLine;
+        window.dispatchEvent(new Event('online'));
+      });
+    } else await context.setOffline(false);
     const text = () => [...gists.values()][0]?.files['texglass-notes.json']?.content || '';
     for (let n = 0; n < 50 && !text().includes('main difficulty'); n++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    assert.ok(text().includes('main difficulty'), 'the original paper was uploaded without reopening it');
     const papers = JSON.parse(text()).papers;
     assert.equal(papers[first.record.paper]?.notes[0]?.anchor.quote, 'main difficulty');
     assert.ok(Object.keys(papers).every((k) => !k.includes('second.tex')));
     assert.ok(await page.locator('#preview').textContent().then((s) => s.includes('central argument')));
+  } finally { await browser.close(); }
+});
+}
+
+test('Save without edits does not restore the same note after it was deleted in another tab', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ns = require('../src/notes-sync.js');
+    const paper = ns.paperKey({ name: 'bounds.tex', source: DOC });
+    const key = 'texglass:notes:' + paper;
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1260, height: 800 } });
+    await serve(context);
+    const first = await context.newPage();
+    await openDoc(first);
+    const record = ns.track(ns.empty(paper), [{ id: 'a', note: 'Original', anchor: { quote: 'main difficulty' } }], new Date(2000, 0, 1));
+    await first.evaluate(({ key, record }) => localStorage.setItem(key, JSON.stringify(record)), { key, record });
+    await first.reload();
+    const second = await context.newPage();
+    await openDoc(second);
+    await second.getByRole('button', { name: 'All my notes', exact: true }).click();
+    await first.bringToFront();
+    await first.locator('.tg-mcard-user[data-id="a"] .tg-mcard-edit').evaluate((el) => el.click());
+    assert.equal(await first.locator('.tg-mcard-input').inputValue(), 'Original');
+    await first.evaluate((key) => {
+      addEventListener('storage', (e) => {
+        if (e.key === key && JSON.parse(e.newValue || '{}').deleted?.a) document.body.dataset.receivedDelete = 'yes';
+      });
+    }, key);
+    await second.evaluate(() => {
+      const el = document.querySelector('[data-note-delete="a"]');
+      el.click(); el.click();
+    });
+    await first.waitForFunction(() => document.body.dataset.receivedDelete === 'yes');
+    await first.locator('.tg-mnote-save').click();
+    const result = (await stored(first)).record;
+    assert.equal(result.notes.length, 0);
+    assert.ok(result.deleted.a);
+    assert.deepEqual(await first.evaluate(() => window.TeXglassViewer.notes()), []);
+  } finally { await browser.close(); }
+});
+
+test('importing a multi-paper backup syncs imported notes without opening those papers', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ns = require('../src/notes-sync.js');
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    await serve(context);
+    const gists = await fakeGist(context, 'tok');
+    const page = await context.newPage();
+    await page.addInitScript(() => localStorage.setItem('texglass:gist-token', 'tok'));
+    await openDoc(page);
+    await page.waitForFunction(() => !!localStorage.getItem('texglass:gist-synced'));
+    const papers = Object.fromEntries(['second.tex', 'third.tex'].map((name) => {
+      const key = ns.paperKey({ name, source: DOC });
+      return [key, ns.track(ns.empty(key), [{ id: name, note: name, anchor: { quote: 'main difficulty' } }])];
+    }));
+    await page.setInputFiles('#notes-file', {
+      name: 'backup.texglass.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ papers })),
+    });
+    await page.waitForFunction(() => /Imported notes for 2 papers/.test(document.querySelector('#status').textContent));
+    const remote = () => JSON.parse([...gists.values()][0]?.files['texglass-notes.json']?.content || '{}').papers || {};
+    for (let n = 0; n < 60 && Object.keys(remote()).length < 2; n++) await new Promise((r) => setTimeout(r, 100));
+    for (const [key, record] of Object.entries(papers)) assert.equal(remote()[key]?.notes[0]?.note, record.notes[0].note);
+    await page.waitForFunction(() => !Object.keys(localStorage).some((k) => k.startsWith('texglass:notes-outbox:')));
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes()), []);
+  } finally { await browser.close(); }
+});
+
+test('one-paper Gist backups retain their paper key, while a per-paper export imports here', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ns = require('../src/notes-sync.js');
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    await serve(context);
+    const page = await context.newPage();
+    await openDoc(page);
+    const b = ns.paperKey({ name: 'bounds.tex', source: DOC });
+    const a = ns.paperKey({ name: 'other.tex', source: DOC });
+    const read = (key) => page.evaluate((key) => JSON.parse(localStorage.getItem('texglass:notes:' + key)), key);
+    const file = (name, text) => page.setInputFiles('#notes-file', { name, mimeType: 'application/json', buffer: Buffer.from(text) });
+    for (const bookmarks of [false, true]) {
+      const note = { id: 'backup-' + bookmarks, note: 'Only on the original paper', anchor: { quote: 'main difficulty' } };
+      const papers = { [a]: ns.track(ns.empty(a), [note]) };
+      if (bookmarks) papers.library = { notes: [] };
+      await file('backup.texglass.json', JSON.stringify({ papers }));
+      await page.waitForFunction(({ a, id }) =>
+        JSON.parse(localStorage.getItem('texglass:notes:' + a))?.notes.some((n) => n.id === id),
+      { a, id: note.id }, { timeout: 4000 });
+      assert.ok((await read(a))?.notes.some((n) => n.id === note.id));
+      assert.equal(await read(b), null);
+    }
+    const copy = { id: 'ordinary-export', note: 'Copy here', anchor: { quote: 'main difficulty' } };
+    await file('ordinary.texglass.json', ns.toFile(ns.track(ns.empty(a), [copy])));
+    await page.waitForFunction(() => window.TeXglassViewer.notes().some((n) => n.id === 'ordinary-export'));
+    assert.equal((await read(b)).notes[0].id, copy.id);
   } finally { await browser.close(); }
 });

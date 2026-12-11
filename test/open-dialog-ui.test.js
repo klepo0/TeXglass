@@ -1164,3 +1164,75 @@ test('learning a bookmark’s ref kind never overwrites a bookmark another tab r
     assert.equal(entry.ghRefKind, undefined);
   } finally { await browser.close(); }
 });
+
+test('Refresh from GitHub waits while a note is being written, so the draft never loses its passage', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, serviceWorkers: 'block' });
+    await serve(page);
+    let revision = 1, reads = 0;
+    await page.route('https://raw.githubusercontent.com/**', (route) => {
+      reads++;
+      return route.fulfill({ body: '\\documentclass{article}\\begin{document}A steady passage to annotate.\n\nRevision ' + revision + ' line.\\end{document}', headers: CORS });
+    });
+    await page.route('https://api.github.com/**', (route) => route.fulfill({ status: 404, headers: CORS }));
+    await page.goto('https://texglass.test/index.html?gh=' + encodeURIComponent('https://github.com/ada/notes/blob/main/paper.tex'));
+    const preview = page.locator('#preview');
+    await preview.getByText('Revision 1 line.').waitFor();
+    await page.evaluate(() => {
+      const p = [...document.querySelectorAll('#preview p')].find((el) => el.textContent.includes('steady passage'));
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    await page.locator('.tg-hlbar-note').click();
+    const input = page.locator('.tg-mcard-input');
+    await input.fill('Half-written thought');
+    const refresh = async () => {
+      await page.click('#more');
+      await page.getByRole('menuitem', { name: 'Refresh from GitHub' }).click();
+    };
+    const before = reads;
+    revision = 2;
+    await refresh();
+    await page.locator('#status').getByText('Save or cancel the note you are writing, then refresh.').waitFor();
+    assert.equal(reads, before, 'nothing was downloaded');
+    assert.equal(await input.inputValue(), 'Half-written thought');
+    assert.equal(await preview.getByText('Revision 1 line.').count(), 1);
+
+    // A note started while the download is held is protected as well.
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await page.unroute('https://raw.githubusercontent.com/**');
+    await page.route('https://raw.githubusercontent.com/**', async (route) => {
+      reads++;
+      await held;
+      return route.fulfill({ body: '\\documentclass{article}\\begin{document}A steady passage to annotate.\n\nRevision ' + revision + ' line.\\end{document}', headers: CORS });
+    });
+    await page.locator('.tg-mnote-cancel').click();
+    await refresh();
+    await page.waitForFunction(() => /Refreshing/.test(document.querySelector('#status').textContent));
+    await page.evaluate(() => {
+      const p = [...document.querySelectorAll('#preview p')].find((el) => el.textContent.includes('steady passage'));
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    await page.locator('.tg-hlbar-note').click();
+    await input.fill('Started during the download');
+    release();
+    await page.locator('#status').getByText(/Refresh canceled to keep the note you are writing/).waitFor();
+    assert.equal(await input.inputValue(), 'Started during the download');
+    assert.equal(await preview.getByText('Revision 1 line.').count(), 1);
+
+    await page.locator('.tg-mnote-save').click();
+    await refresh();
+    await preview.getByText('Revision 2 line.').waitFor();
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.notes()[0].note), 'Started during the download');
+  } finally { await browser.close(); }
+});
