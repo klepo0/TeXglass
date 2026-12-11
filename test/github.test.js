@@ -374,3 +374,23 @@ test('an exact public bookmark uses one API request even with many inputs and fi
   assert.deepEqual(calls.filter((url) => url.includes('api.github.com')), [lookup]);
   assert.equal(calls.length, 72);
 });
+
+test('an exact public bookmark still opens from raw files when the API is rate-limited', async () => {
+  const branch = 'draft/review';
+  const lookup = 'https://api.github.com/repos/o/r/commits/draft%2Freview';
+  const root = 'https://raw.githubusercontent.com/o/r/draft/review/';
+  const calls = [];
+  const fetch = async (url) => {
+    calls.push(url);
+    // a secondary limit: 403 with no remaining count
+    if (url === lookup) return new Response('{}', { status: 403, headers: { 'retry-after': '60' } });
+    if (url === root + 'paper.tex') return new Response('\\documentclass{article}\\begin{document}\\input{intro}\\end{document}');
+    if (url === root + 'intro.tex') return new Response('An introduction.');
+    return new Response(null, { status: 404 });
+  };
+  const hit = await G.openExactPublic('https://github.com/o/r/blob/draft/review/paper.tex', { ref: branch, path: 'paper.tex' }, { fetch });
+  assert.equal(hit.file.ref, branch);
+  assert.equal(hit.file.opened || hit.file.path, 'paper.tex');
+  assert.match(hit.file.source, /An introduction/);
+  assert.deepEqual(calls.filter((url) => url.includes('api.github.com')), [lookup]);
+});

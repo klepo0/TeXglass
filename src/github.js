@@ -123,7 +123,10 @@
       const refused = (msg) => Object.assign(new Error(msg), { auth: true, status: res.status });
       if (res.status === 401) throw refused('GitHub could not authenticate this token. Reconnect with a valid token.');
       if (res.status === 403 || res.status === 429) {
-        if (res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub’s rate limit was reached. Try again later or connect a GitHub token.');
+        // Without a token every 403 is a limit (GitHub's secondary limits send no remaining count).
+        if (!credential || res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0') {
+          throw Object.assign(new Error('GitHub’s rate limit was reached. Try again later or connect a GitHub token.'), { limited: true });
+        }
         throw refused('GitHub denied access. Check the token’s repository selection, Contents read permission and any organization approval.');
       }
       // 422: a branch, tag or commit that does not exist (asked for by name in a link)
@@ -228,7 +231,16 @@
         // Anonymous branch resolution costs one API request. Read the whole
         // project from the immutable raw commit, never from a split URL.
         const repo = { full_name: loc.owner + '/' + loc.repo, private: false };
-        const commit = await request(repoPath(repo) + '/commits/' + encodeURIComponent(exact.ref), signal, 'json', true);
+        let commit;
+        try {
+          commit = await request(repoPath(repo) + '/commits/' + encodeURIComponent(exact.ref), signal, 'json', true);
+        } catch (e) {
+          if (signal?.aborted || (!e.limited && !(e instanceof TypeError))) throw e;
+          // Anonymous API requests run out fast on a shared network. Raw files
+          // have no such limit: read them by branch name (not pinned to one commit).
+          const file = await importFile(input, { fetch: doFetch, selected: { ...exact, tree: () => null } });
+          return { repo, file };
+        }
         if (!/^[0-9a-f]{40}$/i.test(commit?.sha || '')) throw new Error('Could not find the selected GitHub branch or commit.');
         const file = await importFile(input, {
           fetch: doFetch,
