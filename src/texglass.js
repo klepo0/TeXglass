@@ -988,7 +988,9 @@
   };
   MATH_MACROS['\\si'] = (ctx) => { optBracket(ctx); return inMath(ctx, siUnit(group(ctx))); };
   MATH_MACROS['\\unit'] = (ctx) => {
-    const value = optBracket(ctx);
+    // siunitx's options are key=value (per-mode=symbol); the units package's value is not
+    let value = optBracket(ctx);
+    if (value !== null && /=/.test(value)) value = null;
     const unit = siUnit(group(ctx));
     return inMath(ctx, value !== null ? `${siNumber(value)}\\,${unit}` : unit);
   };
@@ -1802,23 +1804,34 @@
   function parseXparseSpec(spec) {
     const out = [];
     let i = 0;
-    const str = spec.replace(/[+!>]\{[^{}]*\}|[+!]/g, '');
+    const str = spec;
+    // a token after t, r, d, R or D: one character or a control sequence (t\foo)
+    const token = () => {
+      const cs = /^\\(?:[A-Za-z@]+|.)/.exec(str.slice(i));
+      const t = cs ? cs[0] : str[i];
+      i += t ? t.length : 1;
+      return t;
+    };
     while (i < str.length) {
       const c = str[i++];
       if (/\s/.test(c)) continue;
+      // modifiers before an argument type: long (+), no space before it (!),
+      // processors (>{…}, ={…}); a test or delimiter token is never one
+      if (c === '+' || c === '!') continue;
+      if (c === '>' || c === '=') { i = readArg(str, i).end; continue; }
       if (c === 's' || c === 'm' || c === 'o' || c === 'g') out.push({ type: c });
-      else if (c === 't') out.push({ type: 't', char: str[i++] });
+      else if (c === 't') out.push({ type: 't', char: token() });
       else if (c === 'O' || c === 'G') {
         const g = readArg(str, i);
         out.push({ type: c.toLowerCase(), def: g.content });
         i = g.end;
       } else if (c === 'r' || c === 'd') {
-        out.push({ type: c, open: str[i], close: str[i + 1] });
-        i += 2;
+        const open = token();
+        out.push({ type: c, open, close: token() });
       } else if (c === 'R' || c === 'D') {
-        const open = str[i];
-        const close = str[i + 1];
-        const g = readArg(str, i + 2);
+        const open = token();
+        const close = token();
+        const g = readArg(str, i);
         out.push({ type: c.toLowerCase(), open, close, def: g.content });
         i = g.end;
       } else if (c === 'e' || c === 'E') {
@@ -1868,9 +1881,9 @@
       const at = skipWhite(src, j);
       if (a.type === 's' || a.type === 't') {
         const ch = a.type === 's' ? '*' : a.char;
-        const hit = src[at] === ch;
+        const hit = !!ch && src.startsWith(ch, at) && !(/^\\[A-Za-z@]/.test(ch) && /[A-Za-z@]/.test(src[at + ch.length] || ''));
         args.push(hit ? '\\BooleanTrue' : '\\BooleanFalse');
-        if (hit) j = at + 1;
+        if (hit) j = at + ch.length;
       } else if (a.type === 'o') {
         const o = readOpt(src, j);
         args.push(o ? o.content : a.def !== undefined ? a.def : NO_VALUE);
@@ -3179,11 +3192,12 @@
           };
           m['\\ytableaushort'] = (ctx) => {
             const prefix = optBracket(ctx) || '';
-            return draw(ctx, group(ctx).split(',').map((row) => ytableauCells(row, prefix)));
+            return draw(ctx, splitTop(group(ctx), (t, k) => (t[k] === ',' ? 1 : 0)).map((row) => ytableauCells(row, prefix)));
           };
           m['\\texglassYtableau'] = (ctx) => draw(ctx, splitTop(group(ctx), rowSep)
             .map((row) => splitTop(row, cellSep).map((c) => (/^\s*\\none\s*$/.test(c) ? null : c.replace(/^\s*\*\([^)]*\)/, '').trim()))));
         }
+        if (this.siunitxQty && !this.macros.qty) m['\\qty'] = MATH_MACROS['\\SI'];
         m['\\texglassInlineTikz'] = this.macros.tikz ? '\\tikz' : (ctx) => {
           const opts = optBracket(ctx);
           const raw = optGroup(ctx);
@@ -3238,6 +3252,9 @@
       this.ulemEmph = /\\usepackage\s*(?:\[(?![^\]]*\bnormalem\b)[^\]]*\])?\s*\{[^}]*\bulem\b[^}]*\}/.test(pre);
       this.youngtab = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{(?:[^{}]*,)?\s*youngtab\s*(?:,[^{}]*)?\}/.test(pre);
       // amsmidx: \index{name}{entry} takes two arguments
+      // siunitx v3's \qty{3}{\metre}, unless the physics package (whose \qty is a bracket) is loaded
+      this.siunitxQty = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*siunitx\s*(?:,[^{}]*)?\}/.test(pre)
+        && !/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*physics\s*(?:,[^{}]*)?\}/.test(pre);
       this.amsmidx = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*amsmidx\s*(?:,[^{}]*)?\}/.test(pre);
       if (/\\chapter\b/.test(src)) {
         this.topLevel = 'chapter';
@@ -4090,9 +4107,9 @@
           const html = this.flow(box.content, true);
           return res(style ? `<span style="display:inline-block;${style}">${html}</span>` : html, box.end);
         }
-        case 'SI': case 'si': case 'unit': case 'unitfrac': case 'num': case 'ang': case 'SIrange': case 'numrange': {
-          if (this.macros[name]) break;
-          const groups = { SI: 2, si: 1, unit: 1, unitfrac: 2, num: 1, ang: 1, SIrange: 3, numrange: 2 }[name];
+        case 'SI': case 'si': case 'unit': case 'unitfrac': case 'num': case 'ang': case 'SIrange': case 'numrange': case 'qty': {
+          if (this.macros[name] || (name === 'qty' && !this.siunitxQty)) break;
+          const groups = { SI: 2, qty: 2, si: 1, unit: 1, unitfrac: 2, num: 1, ang: 1, SIrange: 3, numrange: 2 }[name];
           let j = i;
           for (let k = 0; k < groups; k++) {
             const o = readOpt(src, j);

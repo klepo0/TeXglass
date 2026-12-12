@@ -1797,6 +1797,8 @@
     let rowSep = 0;
     let colSep = 0;
     const nodeOpts = [];
+    // draw= / fill= on the matrix: an outline (or background) around all its cells
+    const frame = [];
     for (const o of opts) {
       const [k, v] = keyVal(o);
       if (k === 'matrix of math nodes') math = true;
@@ -1805,7 +1807,12 @@
       else if (k === 'column sep') colSep = len(v, 0);
       else if (k === 'nodes' || k === 'every node/.style') nodeOpts.push(unbrace(v || ''));
       else if (/^(?:anchor|ampersand replacement)$/.test(k)) continue;
-      else if (!/^(?:matrix|draw|inner sep|outer sep)$/.test(k)) nodeOpts.push(o);
+      else if (k === 'draw' || k === 'fill') frame.push(o);
+      else if (!/^(?:matrix|inner sep|outer sep)$/.test(k)) {
+        nodeOpts.push(o);
+        // line styles also apply to the matrix's own outline
+        if (/^(?:thick|thin|very thick|ultra thick|semithick|dashed|dotted|densely dashed|densely dotted|loosely dashed|loosely dotted|rounded corners|line width)$/.test(k)) frame.push(o);
+      }
     }
     const amp = opts.map((o) => keyVal(o)).find(([k]) => k === 'ampersand replacement');
     const cellSep = amp ? amp[1].trim() : '&';
@@ -1828,6 +1835,10 @@
     const flat = cloneState(st);
     flat.tf = [1, 0, 0, 1, 0, 0];
     let text = '';
+    if (frame.some((o) => /^\s*(?:draw|fill)\b/.test(o))) {
+      const pad = 0.15;
+      text += `\\path[${frame.join(',')}] (${(cx - total / 2 - pad).toFixed(3)}cm,${(cy - height / 2 - pad).toFixed(3)}cm) rectangle (${(cx + total / 2 + pad).toFixed(3)}cm,${(cy + height / 2 + pad).toFixed(3)}cm);\n`;
+    }
     grid.forEach((row, i) => row.forEach((cell, j) => {
       const own = name ? ` (${name}-${i + 1}-${j + 1})` : '';
       const px = cx - total / 2 + xs[j];

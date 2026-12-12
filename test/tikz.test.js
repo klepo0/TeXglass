@@ -428,3 +428,22 @@ test('perpendicular coordinates, \\foreach options before the variable and font-
   assert.equal(pic.nodes.filter((n) => !n.name).length, 3);
   assert.equal(pic.paths.length, 2);
 });
+
+test('a TikZ \\matrix with draw gets an outline around its cells', () => {
+  const pic = (o) => {
+    const { html } = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+\matrix (m) [matrix of math nodes${o}] { a & b \\ c & d \\ };
+\end{tikzpicture}
+\end{document}`);
+    assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+    return models(html, 'data-tikz')[0];
+  };
+  assert.equal(pic('').paths.length, 0);
+  const boxed = pic(',draw');
+  assert.equal(boxed.paths.length, 1);
+  assert.ok(boxed.paths[0].draw);
+  const cells = boxed.nodes.filter((n) => n.name);
+  assert.equal(cells.length, 4);
+  assert.ok(cells.every((n) => !n.draw), 'the cells themselves are not boxed');
+});

@@ -2481,3 +2481,41 @@ test('\\raisebox in running text moves its box instead of printing the length', 
   assert.match(out.html, /vertical-align:middle">mid/);
   assert.match(out.html, /top:-1ex">z/);
 });
+
+test('xparse test tokens such as t! are kept, not read as modifiers', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{xparse}
+\NewDocumentCommand{\markx}{t!m}{\IfBooleanTF{#1}{YES}{NO}:#2}
+\NewDocumentCommand{\plus}{+t+ m}{\IfBooleanTF{#1}{P}{Q}#2}`, String.raw`A \markx!{hit} B \markx{miss} C $\markx!{in}$ \plus+{y}`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /YES:hit/);
+  assert.match(t, /NO:miss/);
+  assert.match(t, /YES:in/);
+  assert.match(t, /Py/);
+  assert.doesNotMatch(t, /!/);
+});
+
+test('siunitx \\unit options are not printed as a value; units \\unit[10] and physics \\qty still work', () => {
+  const si = strictKatex(docOf('\\usepackage{siunitx}', 'A \\unit[per-mode=symbol]{\\metre\\per\\second} $\\unit[per-mode=symbol]{\\metre\\per\\second}$ \\qty{3}{\\metre} $\\qty{4}{\\second}$'));
+  assert.deepEqual(katexErrors(si.html), []);
+  const t = visible(si.html).replace(/<[^>]+>/g, '');
+  assert.doesNotMatch(t, /per|mode|symbol/);
+  assert.match(t, /3\s*m/);
+  assert.match(t, /4\s*s/);
+  const old = strictKatex(docOf('\\usepackage{units,physics}', '\\unit[10]{Oe} and $\\qty(x)$'));
+  assert.deepEqual(katexErrors(old.html), []);
+  const u = visible(old.html).replace(/<[^>]+>/g, '');
+  assert.match(u, /10\s*Oe/);
+  assert.match(u, /\(x\)/);
+});
+
+test('\\ytableaushort splits rows only at top-level commas', () => {
+  const { html } = strictKatex(docOf('\\usepackage{ytableau}', String.raw`$\ytableaushort{{a,b}c,d}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const [pic] = [...html.matchAll(/data-tikz="([^"]+)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"')));
+  assert.equal(pic.nodes.length, 3);
+  const rows = new Map();
+  for (const n of pic.nodes) rows.set(n.at[1].toFixed(3), (rows.get(n.at[1].toFixed(3)) || 0) + 1);
+  assert.deepEqual([...rows.values()].sort(), [1, 2]);
+  assert.match(html, /a,b/);
+});
