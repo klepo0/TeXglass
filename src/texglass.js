@@ -956,7 +956,8 @@
     weber: 'Wb', becquerel: 'Bq', gray: 'Gy', sievert: 'Sv', lumen: 'lm', lux: 'lx', radian: 'rad', steradian: 'sr',
     liter: 'L', litre: 'L', tonne: 't', bar: 'bar', barn: 'b', decibel: 'dB', minute: 'min', hour: 'h', day: 'd',
     degree: '{}^{\\circ}', arcminute: '\\text{′}', arcsecond: '\\text{″}', degreeCelsius: '{}^{\\circ}\\mathrm{C}',
-    astronomicalunit: 'au', parsec: 'pc', dalton: 'Da', molar: 'M', dB: 'dB',
+    astronomicalunit: 'au', parsec: 'pc', dalton: 'Da', molar: 'M', dB: 'dB', elementarycharge: '\\mathit{e}',
+    planckbar: '\\hbar', electronmass: '\\mathit{m}_\\mathrm{e}', speedoflight: '\\mathit{c}', bohr: '\\mathit{a}_0',
     keV: 'keV', MeV: 'MeV', GeV: 'GeV', TeV: 'TeV', nm: 'nm', um: '\\text{μ}m', mm: 'mm', km: 'km', ms: 'ms', us: '\\text{μ}s',
     ns: 'ns', ps: 'ps', fs: 'fs', Hz: 'Hz', kHz: 'kHz', MHz: 'MHz', GHz: 'GHz', mA: 'mA', kV: 'kV', mV: 'mV', mW: 'mW',
     kW: 'kW', MW: 'MW', GW: 'GW', K: 'K', mK: 'mK', g: 'g', kg: 'kg', mg: 'mg', mol: 'mol', mmol: 'mmol', L: 'L', mL: 'mL',
@@ -1069,6 +1070,12 @@
     '\\pmatrix': '\\begin{pmatrix}#1\\end{pmatrix}',
     // layout that draws nothing in a formula
     '\\ignorespaces': '',
+    '\\noindent': '',
+    '\\thicklines': '',
+    '\\thinlines': '',
+    // \MakeUppercase{iv} (Roman numerals in a subscript): the letters, not commands, in capitals
+    '\\MakeUppercase': (ctx) => group(ctx).replace(/(\\[A-Za-z@]+)|[a-z]+/g, (m, cs) => cs || m.toUpperCase()),
+    '\\MakeLowercase': (ctx) => group(ctx).replace(/(\\[A-Za-z@]+)|[A-Z]+/g, (m, cs) => cs || m.toLowerCase()),
     '\\offinterlineskip': '',
     '\\nointerlineskip': '',
     '\\selectfont': '',
