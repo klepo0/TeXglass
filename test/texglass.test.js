@@ -2531,3 +2531,14 @@ test('xparse delimiters that are control sequences are read whole, in text and i
   assert.match(t, /M: ApBqC/);
   assert.doesNotMatch(t, /NoValue|⟨|⟩/);
 });
+
+test('a control-word argument stays separate from letters after it in the body', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{xparse}
+\newcommand{\short}{Z}
+\NewDocumentCommand{\testword}{O{q}m}{#2suffix (#1)}
+\newcommand{\plainword}[1]{#1tail}`, String.raw`P: \testword{\short} and \plainword{\short}. M: $\testword{\short}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /P: Zsuffix \(q\) and Ztail\./);
+  assert.match(t, /M: Zsuffix\s*\(q\)/);
+});

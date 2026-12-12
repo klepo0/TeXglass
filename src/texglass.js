@@ -1842,6 +1842,18 @@
     return out;
   }
 
+  /**
+   * A macro body with its arguments put in. An argument that ends in a control
+   * word stays one token before letters that follow it in the body (#1suffix with
+   * #1 = \\short is \\short{}suffix, not \\shortsuffix).
+   */
+  function putArgs(body, args) {
+    return body.replace(/#(\d)/g, (_, d, at) => {
+      const a = args[d - 1] !== undefined ? args[d - 1] : '';
+      return /\\[A-Za-z@]+$/.test(a) && /^[A-Za-z@]/.test(body.slice(at + 2)) ? a + '{}' : a;
+    });
+  }
+
   const NO_VALUE = '-NoValue-';
   /**
    * An xparse command's body with its arguments put in and its \IfBooleanTF,
@@ -1849,7 +1861,7 @@
    * \BooleanFalse, missing optional arguments -NoValue-).
    */
   function xparseBody(body, args) {
-    let out = body.replace(/#(\d)/g, (_, d) => (args[d - 1] !== undefined ? args[d - 1] : ''));
+    let out = putArgs(body, args);
     const re = /\\(IfBoolean|IfNoValue|IfValue)(TF|T|F)(?![A-Za-z@])/;
     for (let guard = 0; guard < 200; guard++) {
       const m = re.exec(out);
@@ -4958,7 +4970,7 @@
       this.expanding.set(key, open + 1);
       this.nesting++;
       try {
-        const body = m.body.replace(/#(\d)/g, (_, d) => (args[d - 1] !== undefined ? args[d - 1] : ''));
+        const body = putArgs(m.body, args);
         // Math-only macros (\R -> \mathbb{R}) are sometimes used in text; TeX
         // would complain, we just render them as math.
         if (this.isMathBody(body, 0)) return { html: this.inlineMath(body), end: j };
