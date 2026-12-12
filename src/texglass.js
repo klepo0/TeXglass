@@ -1087,6 +1087,36 @@
     '\\usefont': (ctx) => { ctx.consumeArgs(4); return ''; },
     '\\marginpar': (ctx) => { optBracket(ctx); group(ctx); return ''; },
   });
+  // l3fp's \fpeval{415.1/60} and \inteval{3*4}: plain arithmetic is worked out (anything else stays as written)
+  const arithmetic = (src) => {
+    let i = 0;
+    const s = src.replace(/\s+/g, '');
+    const num = () => {
+      if (s[i] === '(') { i++; const v = sum(); if (s[i++] !== ')') throw new Error('paren'); return v; }
+      if (s[i] === '-') { i++; return -num(); }
+      if (s[i] === '+') { i++; return num(); }
+      const m = /^(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i.exec(s.slice(i));
+      if (!m) throw new Error('number');
+      i += m[0].length;
+      return parseFloat(m[0]);
+    };
+    const prod = () => { let v = num(); while (s[i] === '*' || s[i] === '/') v = s[i++] === '*' ? v * num() : v / num(); return v; };
+    const sum = () => { let v = prod(); while (s[i] === '+' || s[i] === '-') v = s[i++] === '+' ? v + prod() : v - prod(); return v; };
+    const v = sum();
+    if (i !== s.length || !Number.isFinite(v)) throw new Error('rest');
+    return v;
+  };
+  for (const [name, round] of [['fpeval', false], ['inteval', true]]) {
+    MATH_MACROS['\\' + name] = (ctx) => {
+      const expr = group(ctx);
+      try {
+        const v = arithmetic(expr);
+        return String(round ? Math.round(v) : Number(v.toPrecision(15)));
+      } catch (e) {
+        return `{${expr}}`;
+      }
+    };
+  }
   // \got / \goth: the old fraktur switch, {\got g} or \text{\got R}
   MATH_MACROS['\\got'] = MATH_MACROS['\\goth'] = (ctx) => inMath(ctx, `\\mathfrak{${group(ctx)}}`);
   // scalerel's \scaleto{x}{3pt}: x at its own size

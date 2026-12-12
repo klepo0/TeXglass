@@ -2341,6 +2341,8 @@ $v=\unit{\meter\per\second}$, $\num{1.2e3}$; in text \SI{3}{\kilo\gram}, \si{\he
   const t = visible(html).replace(/<[^>]+>/g, '');
   for (const s of ['5.6', 'T', 'A', 'MeV', 'Oe', 'm/s', '3', 'kg', 'Hz', '30']) assert.ok(t.includes(s), s);
   assert.doesNotMatch(t, /\\SI|\\si\b|\\ang/);
+  // l3fp arithmetic inside a number
+  assert.match(strictKatex(docOf('\\usepackage{siunitx}', 'Took \\num{\\fpeval{415.1/60}} min, $\\inteval{3*(4+1)}$.')).html, /6\.918333[^]*15/);
   // a paper's own \num stays its own
   const own = strictKatex(docOf('\\newcommand{\\num}[2]{#1e#2}', 'Value \\num{2.69}{-7} and $\\num{1}{2}$.')).html;
   assert.deepEqual(katexErrors(own), []);
