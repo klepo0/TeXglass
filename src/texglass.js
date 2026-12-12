@@ -1037,6 +1037,8 @@
     // plain TeX's \oalign{x\cr\hidewidth.\hidewidth}: drawn like \ooalign, one over the other
     '\\oalign': MATH_MACROS['\\ooalign'],
     // cancel's \cancelto{value}{x}: struck out, with the value it tends to
+    // hyperref's \texorpdfstring{TeX}{bookmark text}: the TeX
+    '\\texorpdfstring': (ctx) => { const tex = group(ctx); group(ctx); return `{${tex}}`; },
     '\\cancelto': '{\\cancel{#2}}^{\\,#1}',
     // babel: the language changes nothing in a formula
     '\\selectlanguage': (ctx) => { group(ctx); return ''; },
@@ -3065,6 +3067,15 @@
           // a macro that changes category codes (\catcode`\^^M=\active…, set up for
           // verbatim code) draws nothing in a formula
           if (isSetupOnly(name)) { m['\\' + name] = ''; continue; }
+          // a test of whether the argument is empty (\def\ifempty#1{\ifx\@empty#1\@empty
+          // \expandafter\@firstoftwo\else…\fi}, or with \@car#1@\@nil, \relax#1\relax or
+          // \detokenize): KaTeX has no \ifx, so the branch is picked here
+          const emptyTest = mac.nargs === 1 && !mac.delims && /^\s*(?:\\expandafter\s*)?\\ifx?\s*(?:\\@empty\s*#1\s*\\@empty|\\relax\s*#1\s*\\relax|\\relax\s*\\detokenize\s*\{#1\}\s*\\relax|\\@car\s*#1\s*@\s*\\@nil\s*@\s*\\@empty)([^]*?)\\else(?![A-Za-z@])([^]*?)\\fi\s*$/.exec(mac.body);
+          if (emptyTest) {
+            const branch = (b) => b.replace(/\\expandafter(?![A-Za-z@])\s*/g, '').trim();
+            m['\\' + name] = (ctx) => (group(ctx).trim() ? branch(emptyTest[2]) : branch(emptyTest[1]));
+            continue;
+          }
           // a test of the paper's own that it never made with \newif: false (not
           // etoolbox's \ifdef{…}{…}{…} and the like, which have no \fi)
           if (/\\fi(?![A-Za-z@])/.test(mac.body)) for (const r of mac.body.matchAll(/\\(if[A-Za-z@]*)/g)) {
@@ -4059,6 +4070,26 @@
           this._katexMacros = null;
           return res('', a.end);
         }
+        case 'raisebox': {
+          // \raisebox{2pt}{…} in running text: moved up or down; one lowered by
+          // about half its own height (\raisebox{-.5\height}{\includegraphics…}) is
+          // centred on the line, other moves by its own size are dropped
+          if (this.macros[name]) break;
+          const lift = readArg(src, i);
+          if (lift.end === i) break;
+          let j = lift.end;
+          for (let k = 0; k < 2; k++) { const o = readOpt(src, j); if (o) j = o.end; }
+          const box = readArg(src, j);
+          if (box.end === j) break;
+          const v = lift.content.replace(/\s+/g, '');
+          const len = /^([+-]?(?:\d+\.?\d*|\.\d+))(pt|bp|em|ex|cm|mm|in)$/.exec(v);
+          const rel = /^([+-]?(?:\d+\.?\d*|\.\d+)?)\\(?:height|totalheight)$/.exec(v);
+          const f = rel ? parseFloat(rel[1].replace(/^([+-]?)$/, '$11')) : 0;
+          const style = len ? `position:relative;top:${-parseFloat(len[1])}${len[2] === 'bp' ? 'pt' : len[2]}`
+            : rel && f <= -0.3 && f >= -0.7 ? 'vertical-align:middle' : '';
+          const html = this.flow(box.content, true);
+          return res(style ? `<span style="display:inline-block;${style}">${html}</span>` : html, box.end);
+        }
         case 'SI': case 'si': case 'unit': case 'unitfrac': case 'num': case 'ang': case 'SIrange': case 'numrange': {
           if (this.macros[name]) break;
           const groups = { SI: 2, si: 1, unit: 1, unitfrac: 2, num: 1, ang: 1, SIrange: 3, numrange: 2 }[name];
@@ -4920,7 +4951,7 @@
      * themselves ($…$, \ensuremath) or hold links are left as text.
      */
     isMathBody(body, depth, seen) {
-      if (/\$|\\\(|\\(?:ensuremath|url|href|text[a-z]*|begin|(?:sub)*section|paragraph|chapter|item)(?![A-Za-z])/.test(body)) return false;
+      if (/\$|\\\(|(?<!\\)\\\[|\\(?:ensuremath|url|href|text[a-z]*|begin|(?:sub)*section|paragraph|chapter|item)(?![A-Za-z])/.test(body)) return false;
       // keys of labels, references and citations are names, not maths (sec:related_work)
       body = body.replace(/\\(?:label|[cC]?ref|eqref|autoref|pageref|cite[a-zA-Z]*|nocite|includegraphics|input|include)\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\}/g, '');
       if (MATH_ONLY.test(body)) return true;

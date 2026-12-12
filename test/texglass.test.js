@@ -2454,3 +2454,30 @@ test('a wrapper macro around a section with an underscore in its label stays tex
   assert.doesNotMatch(out.html, /\[I:\\section/);
   assert.match(text(out.html), /see Section\s*1/);
 });
+
+test('a macro whose body is a display \\[…\\] stays a display when its argument is maths', () => {
+  const { html } = strictKatex(docOf('\\newcommand{\\showrule}[1]{\\[#1\\]}', 'Rules: {\\showrule{\\frac{a}{b}}} and \\showrule{c}.'));
+  assert.deepEqual(katexErrors(html), []);
+  assert.equal((html.match(/katex-display/g) || []).length, 2);
+});
+
+test('a paper\'s own test for an empty argument picks its branch in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\long\def\@first#1#2{#1}
+\long\def\@second#1#2{#2}
+\long\def\ifblank#1{\expandafter\ifx\@car#1@\@nil @\@empty
+  \expandafter\@first\else\expandafter\@second\fi}
+\newcommand{\opt}[1]{\ifblank{#1}{\varnothing}{\{#1\}}}`, String.raw`$\opt{} \ne \opt{x}$ and $\texorpdfstring{\alpha}{alpha}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /∅/);
+  assert.match(t, /\{x\}/);
+  assert.doesNotMatch(t, /alpha/);
+});
+
+test('\\raisebox in running text moves its box instead of printing the length', () => {
+  const out = plain(docOf('', 'A \\raisebox{2pt}{up} B \\raisebox{-.5\\height}{mid} C \\raisebox{1ex}[0pt][0pt]{z}.'));
+  assert.doesNotMatch(text(out.html), /2pt|height|0pt/);
+  assert.match(out.html, /top:-2pt">up/);
+  assert.match(out.html, /vertical-align:middle">mid/);
+  assert.match(out.html, /top:-1ex">z/);
+});
