@@ -1722,6 +1722,25 @@
    * (required delimited) and d<open><close> / D…{default} (optional delimited).
    * Other types (v, b, e…) are read as m. The + and ! prefixes are dropped.
    */
+  /** The cells of one \ytableaushort row: single characters, {groups} or \none (no box). */
+  function ytableauCells(row, prefix) {
+    const out = [];
+    const src = row.trim();
+    for (let i = 0; i < src.length;) {
+      if (/\s/.test(src[i])) { i++; continue; }
+      if (src[i] === '{') { const g = readGroup(src, i); out.push(prefix + g.content); i = g.end; continue; }
+      if (src[i] === '\\') {
+        const m = /^\\([A-Za-z@]+|.)/.exec(src.slice(i));
+        out.push(m[1] === 'none' ? null : prefix + m[0]);
+        i += m[0].length;
+        continue;
+      }
+      out.push(prefix + src[i]);
+      i++;
+    }
+    return out;
+  }
+
   function parseXparseSpec(spec) {
     const out = [];
     let i = 0;
@@ -2084,6 +2103,21 @@
   function textEnvsInMath(tex) {
     tex = tex.replace(/\\begin\s*\{(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\}/g, '{\\$1 ')
       .replace(/\\end\s*\{(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\}/g, '}');
+    // a minipage of text in a formula (often an align row that is a sentence): its
+    // lines as text, stacked; the width and position are KaTeX's
+    const mini = /\\begin\s*\{minipage\}\s*(?:\[[^\]]*\]\s*){0,3}/g;
+    let p;
+    for (let guard = 0; guard < 20 && (p = mini.exec(tex)); guard++) {
+      const at = p.index + p[0].length;
+      if (tex[at] !== '{') continue;
+      const width = readGroup(tex, at);
+      const e = findVerbatimAwareEnd(tex, width.end, 'minipage') || { contentEnd: tex.length, end: tex.length };
+      const lines = splitTop(tex.slice(width.end, e.contentEnd).replace(/\n\s*\n/g, '\\\\'), rowSep)
+        .map((l) => l.replace(/\\(?:noindent|par|centering|raggedright)(?![A-Za-z@])/g, '').trim()).filter(Boolean);
+      const box = `\\begin{array}{@{}l@{}}${lines.map((l) => `\\text{${l}}`).join('\\\\')}\\end{array}`;
+      tex = tex.slice(0, p.index) + box + tex.slice(e.end);
+      mini.lastIndex = p.index + 1;
+    }
     const re = /\\begin\s*\{tabular\}\s*(?:\[[^\]]*\]\s*)?/g;
     let m;
     for (let guard = 0; guard < 50 && (m = re.exec(tex)); guard++) {
@@ -2305,6 +2339,8 @@
 
   function plainTexMath(tex, display) {
     tex = mathColors(fencedSmallMatrices(tex));
+    // ytableau's environment, drawn by the \texglassYtableau macro (see katexMacros)
+    tex = tex.replace(/\\begin\s*\{ytableau\}([\s\S]*?)\\end\s*\{ytableau\}/g, (_, body) => `\\texglassYtableau{${body}}`);
     // Plain TeX's \aligned … \endaligned spelling for an AMS sub-display.
     tex = tex.replace(/(?<!\\)\\aligned(?![A-Za-z@])([\s\S]*?)(?<!\\)\\endaligned(?![A-Za-z@])/g, '\\begin{aligned}$1\\end{aligned}');
     if (/\\vcenter\s*\{\s*\\offinterlineskip\s*\\halign/.test(tex)) tex = vcenterHalign(tex);
@@ -2678,7 +2714,7 @@
       // the paper's environments first, so what they bring in (\ref, \footnote) is read like the rest
       tex = this.mathEnvs(tex);
       if (/\\begin\s*\{blockarray\}/.test(tex)) tex = blockArrays(tex);
-      if (/\\begin\s*\{(?:tabular|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\}/.test(tex)) tex = textEnvsInMath(tex);
+      if (/\\begin\s*\{(?:tabular|minipage|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\}/.test(tex)) tex = textEnvsInMath(tex);
       if (/\\footnote(?![A-Za-z@])/.test(tex)) tex = this.mathFootnotes(tex);
       const missing = this.options.sourceMap && this.known ? new Set() : null;
       tex = this.sizeDoubles(tripleBars(arraySpecs(this.mathRefs(tex, missing)), this.triple));
@@ -3051,18 +3087,47 @@
             return drawing || '\\text{[unsupported Young diagram]}';
           };
         }
+        // ytableau: \ydiagram{3,1+2}, \ytableaushort{ab,c} and \begin{ytableau} a & b \\ c \end{ytableau}
+        // (written as \texglassYtableau by plainTexMath), drawn as TikZ boxes with their entries
+        if (!this.macros.ydiagram) {
+          const sizeKey = '\\texglassYtableauBox';
+          m[sizeKey] = String(this.ytableauBox || 1.2);
+          const draw = (ctx, rows) => this.youngTableau(rows, Number(ctx.macros.get(sizeKey))) || '\\text{[unsupported Young tableau]}';
+          m['\\ytableausetup'] = (ctx) => {
+            const opts = group(ctx);
+            const box = /(?:^|,)\s*boxsize\s*=\s*([\d.]+)\s*(em|pt|ex)/.exec(opts);
+            if (/(?:^|,)\s*smalltableaux/.test(opts)) ctx.macros.set(sizeKey, '0.6', true);
+            else if (/(?:^|,)\s*(?:nosmalltableaux|boxsize\s*=\s*normal)/.test(opts)) ctx.macros.set(sizeKey, '1.2', true);
+            else if (box) ctx.macros.set(sizeKey, String(parseFloat(box[1]) * (box[2] === 'pt' ? 0.1 : box[2] === 'ex' ? 0.43 : 1)), true);
+            return '';
+          };
+          m['\\ydiagram'] = (ctx) => {
+            optBracket(ctx);
+            const spec = group(ctx);
+            return draw(ctx, spec.split(',').map((part) => {
+              const r = /^\s*(?:(\d+)\s*\+\s*)?(\d+)\s*$/.exec(part);
+              return r ? Array(Number(r[1] || 0)).fill(null).concat(Array(Number(r[2])).fill('')) : [];
+            }));
+          };
+          m['\\ytableaushort'] = (ctx) => {
+            const prefix = optBracket(ctx) || '';
+            return draw(ctx, group(ctx).split(',').map((row) => ytableauCells(row, prefix)));
+          };
+          m['\\texglassYtableau'] = (ctx) => draw(ctx, splitTop(group(ctx), rowSep)
+            .map((row) => splitTop(row, cellSep).map((c) => (/^\s*\\none\s*$/.test(c) ? null : c.replace(/^\s*\*\([^)]*\)/, '').trim()))));
+        }
         m['\\texglassInlineTikz'] = this.macros.tikz ? '\\tikz' : (ctx) => {
           const opts = optBracket(ctx);
           const raw = optGroup(ctx);
           if (raw === null) return '\\tikz';
           const fallback = '\\tikz' + (opts === null ? '' : '[' + opts + ']') + '{' + raw + '}';
           if (this.inPicture || this.params.size || !tikz()) return fallback;
-          // Restrict inline math pictures to anonymous path drawings.
-          // Named nodes, labels, styles with TeX bodies, and nested pictures
-          // are left unsupported rather than rendered misleadingly.
-          if (!/^\s*\\(?:draw|filldraw|fill|path)(?![A-Za-z@])/.test(raw) ||
-              /[{}#$]/.test(raw) ||
-              /\\(?!draw\b|filldraw\b|fill\b|path\b)/.test(raw)) return fallback;
+          // Inline math pictures: paths, nodes and coordinates (\circled{1} as
+          // \tikz[baseline=(char.base)]{\node[circle,draw] (char) {#1};}). Styles
+          // with TeX bodies and nested pictures are left unsupported rather than
+          // rendered misleadingly; so is a picture TikZ support cannot fully draw.
+          if (!/^\s*\\(?:draw|filldraw|fill|path|node|coordinate)(?![A-Za-z@])/.test(raw) ||
+              /#|\\(?:tikz|begin|foreach|pgf[A-Za-z]*|def|newcommand|tikzset|pic)(?![A-Za-z@])/.test(raw)) return fallback;
           const options = opts?.replace(/(^|,)\s*baseline\s*(?=,|$)/g, '$1baseline=0pt');
           return this.inlineTikzMarker((options != null ? '[' + options + ']' : '') + raw) || fallback;
         };
@@ -3918,7 +3983,27 @@
         // siunitx and units quantities in running text: set as the maths they are
         // (MATH_MACROS), with their [options] and {arguments} (a paper's own
         // \unit or \num is a user macro and never gets here).
+        // ytableau in running text: the drawings are maths pictures; the setup sets the box size for those that follow
+        case 'ydiagram': case 'ytableaushort': {
+          if (this.macros[name]) break;
+          let j = i;
+          const o = readOpt(src, j);
+          if (o) j = o.end;
+          const a = readArg(src, j);
+          return res(this.inlineMath(`\\${name}${src.slice(i, a.end)}`), a.end);
+        }
+        case 'ytableausetup': {
+          if (this.macros[name]) break;
+          const a = readArg(src, i);
+          const box = /(?:^|,)\s*boxsize\s*=\s*([\d.]+)\s*(em|pt|ex)/.exec(a.content);
+          if (/(?:^|,)\s*smalltableaux/.test(a.content)) this.ytableauBox = 0.6;
+          else if (/(?:^|,)\s*(?:nosmalltableaux|boxsize\s*=\s*normal)/.test(a.content)) this.ytableauBox = 1.2;
+          else if (box) this.ytableauBox = parseFloat(box[1]) * (box[2] === 'pt' ? 0.1 : box[2] === 'ex' ? 0.43 : 1);
+          this._katexMacros = null;
+          return res('', a.end);
+        }
         case 'SI': case 'si': case 'unit': case 'unitfrac': case 'num': case 'ang': case 'SIrange': case 'numrange': {
+          if (this.macros[name]) break;
           const groups = { SI: 2, si: 1, unit: 1, unitfrac: 2, num: 1, ang: 1, SIrange: 3, numrange: 2 }[name];
           let j = i;
           for (let k = 0; k < groups; k++) {
@@ -4935,6 +5020,7 @@
         return `<pre class="verbatim"><code>${escapeHtml(code.replace(/^\n/, '').replace(/\s+$/, ''))}</code></pre>`;
       }
       if (name === 'math') return this.inlineMath(body);
+      if (name === 'ytableau' && !this.envs?.ytableau) return this.inlineMath(`\\begin{ytableau}${body}\\end{ytableau}`);
       if (name === 'mathpar' && this.macros['mpr@inferrule']) {
         const o = readOpt(body, 0);
         const content = o ? body.slice(o.end) : body;
@@ -5491,6 +5577,22 @@
       return this.inlineTikzMarker(`[baseline=${baseline}]${cells.join('')}`);
     }
 
+    /** A Young tableau: rows of cells, each an entry ('' for an empty box) or null for no box. */
+    youngTableau(rows, side) {
+      if (!Number.isFinite(side) || side < 0.15 || side > 5 || !rows.length || rows.length > 64) return null;
+      const count = rows.reduce((n, r) => n + r.length, 0);
+      if (!count || count > 256) return null;
+      const coord = (n) => (n * side).toFixed(4) + 'em';
+      const cells = [];
+      rows.forEach((row, y) => row.forEach((entry, x) => {
+        if (entry === null) return;
+        cells.push(`\\draw (${coord(x)},${coord(-y)}) rectangle (${coord(x + 1)},${coord(-y - 1)});`);
+        if (entry.trim()) cells.push(`\\node at (${coord(x + 0.5)},${coord(-y - 0.5)}) {$${entry.trim()}$};`);
+      }));
+      const baseline = `${(-rows.length * side / 2 - 0.25).toFixed(4)}em`;
+      return this.inlineTikzMarker(`[baseline=${baseline}]${cells.join('')}`);
+    }
+
     inlineTikzMarker(body) {
       this.trees ||= { byName: Object.create(null), list: [] };
       const cache = this.inlineTikzCache ||= new Map();
@@ -5903,6 +6005,33 @@
    */
   function expandEnvShorthands(text, map) {
     const DEFINERS = ['newcommand', 'renewcommand', 'providecommand', 'def', 'gdef', 'edef', 'xdef'];
+    // a paper's own name for \begin or \end (\def\bg{\begin}, then \def\be{\bg{equation}}):
+    // written out first, so the shorthands that use it are seen as halves of environments
+    const names = /\\(?:(?:re)?newcommand\*?|[gex]?def)\s*(?:\{\s*\\([A-Za-z@]+)\s*\}|\\([A-Za-z@]+))\s*\{\s*\\(begin|end)\s*\}/g;
+    for (const n of [...text.matchAll(names)]) {
+      const name = n[1] || n[2];
+      const use = new RegExp(String.raw`\\${name}(?![A-Za-z@])(?=\s*\{)`, 'g');
+      const out = [];
+      const outMap = map ? [] : null;
+      let last = 0;
+      for (const m of text.matchAll(use)) {
+        if (/\\(?:(?:re)?newcommand|providecommand)\*?\s*\{?\s*$|\\(?:[gex]?def|let)\s*$/.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
+        const word = '\\' + n[3];
+        out.push(text.slice(last, m.index), word);
+        if (outMap) {
+          for (let k = last; k < m.index; k++) outMap.push(map[k]);
+          for (let k = 0; k < word.length; k++) outMap.push(map[m.index]);
+        }
+        last = m.index + m[0].length;
+      }
+      if (!out.length) continue;
+      out.push(text.slice(last));
+      if (outMap) {
+        for (let k = last; k < text.length; k++) outMap.push(map[k]);
+        map = outMap;
+      }
+      text = out.join('');
+    }
     for (let pass = 0; pass < 3; pass++) {
       const definers = DEFINERS.slice();
       const alias = /\\(?:(?:re)?newcommand\*?\s*\{\s*\\([A-Za-z@]+)\s*\}\s*\{\s*|let\s*\\([A-Za-z@]+)\s*=?\s*)\\((?:re)?newcommand|providecommand|[gex]?def)(?![A-Za-z@])\s*\}?/g;

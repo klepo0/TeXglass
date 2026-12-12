@@ -2015,7 +2015,14 @@ $A\ltlCircle B$ $C_{\ltlCircle}$`;
   assert.doesNotMatch(html, /katex-error|math-error|color:#cc0000/);
   assert.equal((html.match(/tg-diagram tg-tikz tg-tree/g) || []).length, 2);
   assert.match(html, /data-tikz="/);
-  const unsupported = realMath(String.raw`$A\tikz{\node (n) at (0,0) {x};}B$`).html;
+  // a node with its label, as in \circled{1}, is drawn too
+  const circled = realMath(String.raw`
+\newcommand*\circled[1]{\tikz[baseline=(char.base)]{\node[shape=circle,draw,inner sep=1pt] (char) {#1};}}
+$A\circled{1}B$`).html;
+  assert.doesNotMatch(circled, /katex-error|math-error|color:#cc0000/);
+  assert.match(circled, /tg-tree[^]*data-tikz="[^"]*circle[^]*class="tikz-node"/);
+  // loops and nested pictures are not
+  const unsupported = realMath(String.raw`$A\tikz{\foreach \i in {1,2} \node (n) at (\i,0) {x};}B$`).html;
   assert.match(unsupported, /color:#cc0000|katex-error|math-error/);
   assert.doesNotMatch(unsupported, /data-tikz=/);
   const defined = strictKatex(String.raw`\newcommand{\tikz}[1]{#1}$\tikz{z}$`).html;
