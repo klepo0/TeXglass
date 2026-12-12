@@ -914,6 +914,25 @@ test('a macro that calls itself does not hang the renderer', () => {
   assert.ok(out.warnings.some((w) => /expands without end/.test(w)));
 });
 
+test('a long chain of macros, each calling the next, stops before the stack runs out', () => {
+  // Package code (an author's copy of biblatex) nests hundreds of different
+  // macros; a worker's stack ran out ("Maximum call stack size exceeded").
+  let defs = '';
+  for (let k = 0; k < 3000; k++) defs += `\\def\\c${k.toString(26).replace(/\d/g, (d) => 'qrstuvwxyz'[d])}{${k + 1 < 3000 ? `\\c${(k + 1).toString(26).replace(/\d/g, (d) => 'qrstuvwxyz'[d])}` : 'end'}}\n`;
+  const out = plain(`\\documentclass{article}\n${defs}\\begin{document}\nStart \\cq{} done.\n\\end{document}`);
+  assert.match(text(out.html), /Start\s+done\./);
+  assert.ok(out.warnings.some((w) => /expands without end/.test(w)));
+});
+
+test('a macro that makes a fresh copy of itself each time it runs is still stopped', () => {
+  // \\let\\again\\tmp inside \\tmp makes a new definition of \\again on every
+  // run, so counting nested runs per definition let it go hundreds deep.
+  const src = '\\documentclass{article}\n\\def\\tmp{x\\let\\again\\tmp\\again}\\let\\again\\tmp' +
+    '\n\\begin{document}\nStart \\again{} end.\n\\end{document}';
+  const out = plain(src);
+  assert.match(text(out.html), /Start x{1,8}\s*end\./);
+});
+
 test('a math-only check over many macros that use each other stays fast', () => {
   // Each \\mK uses the previous one twice: the math-only check used to walk every path.
   let defs = '\\def\\mA{x}\n';
@@ -1996,7 +2015,14 @@ $A\ltlCircle B$ $C_{\ltlCircle}$`;
   assert.doesNotMatch(html, /katex-error|math-error|color:#cc0000/);
   assert.equal((html.match(/tg-diagram tg-tikz tg-tree/g) || []).length, 2);
   assert.match(html, /data-tikz="/);
-  const unsupported = realMath(String.raw`$A\tikz{\node (n) at (0,0) {x};}B$`).html;
+  // a node with its label, as in \circled{1}, is drawn too
+  const circled = realMath(String.raw`
+\newcommand*\circled[1]{\tikz[baseline=(char.base)]{\node[shape=circle,draw,inner sep=1pt] (char) {#1};}}
+$A\circled{1}B$`).html;
+  assert.doesNotMatch(circled, /katex-error|math-error|color:#cc0000/);
+  assert.match(circled, /tg-tree[^]*data-tikz="[^"]*circle[^]*class="tikz-node"/);
+  // loops and nested pictures are not
+  const unsupported = realMath(String.raw`$A\tikz{\foreach \i in {1,2} \node (n) at (\i,0) {x};}B$`).html;
   assert.match(unsupported, /color:#cc0000|katex-error|math-error/);
   assert.doesNotMatch(unsupported, /data-tikz=/);
   const defined = strictKatex(String.raw`\newcommand{\tikz}[1]{#1}$\tikz{z}$`).html;
@@ -2300,4 +2326,219 @@ $x+\ref{item}$ and \ref{item}.
   assert.match(html, /<mo>\+<\/mo><mrow><mtext>H<\/mtext>(?:<mstyle[^>]*>)?<msub><mi>α<\/mi><mn>1<\/mn><\/msub>/);
   assert.doesNotMatch(html, /<mtext>Hα1<\/mtext>/);
   assert.deepEqual(warnings, []);
+});
+
+// --- render dashboard: package commands in formulas (made-up examples) -------
+
+const docOf = (pre, body) => `\\documentclass{article}\n${pre}\n\\begin{document}\n${body}\n\\end{document}`;
+const katexErrors = (html) => (html.match(/class="math-error[^"]*"[^>]*title="[^"]*"/g) || []);
+
+test('siunitx and units quantities render in formulas and in running text', () => {
+  const { html } = strictKatex(docOf('\\usepackage{siunitx}',
+    String.raw`Fields $H=\SI{5.6}{\tesla}$, $a=\SI{7.5}{\angstrom}$, $E=\SI{60}{\MeV}$, $\unit[10]{Oe}$,
+$v=\unit{\meter\per\second}$, $\num{1.2e3}$; in text \SI{3}{\kilo\gram}, \si{\hertz}, \ang{30;5;2} and \SIrange{1}{2}{\meter}.`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  for (const s of ['5.6', 'T', 'A', 'MeV', 'Oe', 'm/s', '3', 'kg', 'Hz', '30']) assert.ok(t.includes(s), s);
+  assert.doesNotMatch(t, /\\SI|\\si\b|\\ang/);
+  // l3fp arithmetic inside a number
+  assert.match(strictKatex(docOf('\\usepackage{siunitx}', 'Took \\num{\\fpeval{415.1/60}} min, $\\inteval{3*(4+1)}$.')).html, /6\.918333[^]*15/);
+  // a paper's own \num stays its own
+  const own = strictKatex(docOf('\\newcommand{\\num}[2]{#1e#2}', 'Value \\num{2.69}{-7} and $\\num{1}{2}$.')).html;
+  assert.deepEqual(katexErrors(own), []);
+  assert.match(own, /2\.69e-7/);
+});
+
+test('xparse commands with stars and optional arguments work in formulas and text', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{xparse}
+\NewDocumentCommand\nrm{s m o}{\IfBooleanTF{#1}{|#2|}{\left|#2\right|}\IfNoValueF{#3}{_{#3}}}
+\DeclareDocumentCommand{\pair}{m m O{X}}{\langle #1, #2 \rangle_{#3}}
+\NewDocumentCommand{\word}{m}{[#1]}`, String.raw`$\nrm{x}[A] + \nrm*{y} + \pair{a}{b} + \pair{a}{b}[Y]$ and \word{hi}.`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /\[hi\]/);
+  assert.ok(t.includes('X') && t.includes('Y'));
+  assert.doesNotMatch(t, /IfBoolean|NoValue/);
+});
+
+test('text symbols, colour mixes, old font switches and astronomy shorthands render in formulas', () => {
+  const { html } = strictKatex(docOf('\\usepackage{xcolor}\\newcommand{\\dum}{\\mathord{\\color{black!33}\\bullet}}',
+    String.raw`$\textmu\textgamma \text{\textGamma} \textless \textendash$, $\mit x$, $ {\sl y}$, $\text{\got g}$,
+$12\fdg8 \la 13\arcdeg$, $\Earth\Moon$, $\timeform{-0D.375}$, $\boxempty \iddots \mapsfrom \leftsquigarrow$,
+$\dum$ then $|\dum|$, $\textcolor[rgb]{1,0,0.5}{z}$, $\cases{a & b\cr c & d}$, $\pmatrix{1&2\cr3&4}$,
+$\text{\tiny\arraycolsep=0.4\arraycolsep$\begin{array}{cc}1&2\end{array}$}\hspace{\arraycolsep}$,
+$\renewcommand{\arraystretch}{1.5}\begin{array}{c}a\end{array}$, $\fontsize{8}{9}\selectfont x\discretionary{}{}{y}\ignorespaces$,
+$\stackrel{\rm def}{\hbox{\cleaders\hbox{$=$}\hfill}}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /color:#ababab/);
+  assert.match(html, /color:#ff0080/);
+});
+
+test('the average integral built from box registers and a package that redefines \\\\ keep their formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\def\Xint#1{\mathchoice
+{\XXint\displaystyle\textstyle{#1}}%
+{\XXint\textstyle\scriptstyle{#1}}%
+{\XXint\scriptstyle\scriptscriptstyle{#1}}%
+{\XXint\scriptscriptstyle\scriptscriptstyle{#1}}%
+\!\int}
+\def\XXint#1#2#3{{\setbox0=\hbox{$#1{#2#3}{\int}$ }
+\vcenter{\hbox{$#2#3$ }}\kern-.6\wd0}}
+\def\avint{\Xint-}
+\makeatletter
+\newcommand\names{{\def\\{, \ignorespaces}A\\B}}
+\makeatother`, String.raw`$\avint_B f\,dx$ and \names.
+\begin{align}
+a &= b \label{one}\\=& c
+\end{align}`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '').replace(/\s/g, '');
+  assert.ok(t.includes('(1)') && t.includes('(2)'), 'both rows numbered');
+});
+
+test('a saved copy made with \\let does not keep a new definition of the command out of formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\let\underdot=\d
+\renewcommand{\d}[1]{\mathrm{d}#1\,}
+\let\savedeg\degree \let\degree\relax \let\degree\savedeg`, String.raw`$\int f\d{x}$ and $90\degree$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /<mi mathvariant="normal">d<\/mi>/);
+});
+
+test('a paper name for \\begin still makes environment shorthands', () => {
+  const out = plain(docOf(String.raw`\def\bg{\begin}\def\be{\bg{equation}}\def\ee{\end{equation}}\def\fr{\frac}`,
+    String.raw`Text
+\be\label{e1}
+a = \fr{1}{2}
+\ee
+more.`));
+  assert.match(out.html, /\[D:[^\]]*\\fr\{1\}\{2\}/);
+});
+
+test('minipage text inside an align row is set as text', () => {
+  const { html } = strictKatex(docOf('', String.raw`\begin{align*}
+a &= b \quad \begin{minipage}{300pt}
+for each $x\le y$ there is
+
+a second line\end{minipage}
+\end{align*}`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(visible(html).replace(/<[^>]+>/g, ''), /for\seach[^]*there\sis[^]*a\ssecond\sline/);
+});
+
+test('ytableau diagrams and tableaux are drawn, with their entries', () => {
+  const { html } = strictKatex(docOf('\\usepackage{ytableau}',
+    String.raw`$\ydiagram{3,1+2}$ and \ytableaushort{ab\none,c{10}} and
+\begin{ytableau} 1 & 2 \\ 3 \end{ytableau} \ytableausetup{smalltableaux} \ydiagram{2}.`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /unsupported Young tableau|color:#cc0000/);
+  const pictures = [...html.matchAll(/data-tikz="([^"]+)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"')));
+  assert.equal(pictures.length, 4);
+  assert.deepEqual(pictures.map((p) => p.paths.length), [5, 4, 3, 2]);
+  assert.deepEqual(pictures.map((p) => p.nodes.length), [0, 4, 3, 0]);
+  // smalltableaux halves the boxes of the diagrams after it
+  assert.ok(pictures[3].bbox[2] - pictures[3].bbox[0] < (pictures[0].bbox[2] - pictures[0].bbox[0]) / 2);
+});
+
+test('newcommandx optional arguments, multi-line parboxes, \\cancelto and babel commands work in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{newcommandx,cancel,babel}
+\newcommandx{\lg}[3][1=,3=]{\log_{#1}^{#3}(#2)}`, String.raw`$\lg{n}^{O(1)} + \lg[2]{n}[3]$ and \lg{x}.
+$\left\langle\parbox{60pt}{\begin{center}
+3 vertices \\ $A$, $B$
+\end{center}}\right\rangle$, $\cancelto{0}{x}$, $\selectlanguage{english}\foreignlanguage{french}{oui}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(visible(html).replace(/<[^>]+>/g, ''), /3\svertices[^]*A/);
+});
+
+test('a wrapper macro around a section with an underscore in its label stays text', () => {
+  const out = plain(docOf('\\newcommand{\\rev}[1]{#1}', '\\rev{\\section{Related}\\label{sec:a_b}} \\rev{see Section~\\ref{sec:a_b}}.'));
+  assert.match(out.html, /<h2[^>]*>[^]*Related/);
+  assert.doesNotMatch(out.html, /\[I:\\section/);
+  assert.match(text(out.html), /see Section\s*1/);
+});
+
+test('a macro whose body is a display \\[…\\] stays a display when its argument is maths', () => {
+  const { html } = strictKatex(docOf('\\newcommand{\\showrule}[1]{\\[#1\\]}', 'Rules: {\\showrule{\\frac{a}{b}}} and \\showrule{c}.'));
+  assert.deepEqual(katexErrors(html), []);
+  assert.equal((html.match(/katex-display/g) || []).length, 2);
+});
+
+test('a paper\'s own test for an empty argument picks its branch in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\long\def\@first#1#2{#1}
+\long\def\@second#1#2{#2}
+\long\def\ifblank#1{\expandafter\ifx\@car#1@\@nil @\@empty
+  \expandafter\@first\else\expandafter\@second\fi}
+\newcommand{\opt}[1]{\ifblank{#1}{\varnothing}{\{#1\}}}`, String.raw`$\opt{} \ne \opt{x}$ and $\texorpdfstring{\alpha}{alpha}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /∅/);
+  assert.match(t, /\{x\}/);
+  assert.doesNotMatch(t, /alpha/);
+});
+
+test('\\raisebox in running text moves its box instead of printing the length', () => {
+  const out = plain(docOf('', 'A \\raisebox{2pt}{up} B \\raisebox{-.5\\height}{mid} C \\raisebox{1ex}[0pt][0pt]{z}.'));
+  assert.doesNotMatch(text(out.html), /2pt|height|0pt/);
+  assert.match(out.html, /top:-2pt">up/);
+  assert.match(out.html, /vertical-align:middle">mid/);
+  assert.match(out.html, /top:-1ex">z/);
+});
+
+test('xparse test tokens such as t! are kept, not read as modifiers', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{xparse}
+\NewDocumentCommand{\markx}{t!m}{\IfBooleanTF{#1}{YES}{NO}:#2}
+\NewDocumentCommand{\plus}{+t+ m}{\IfBooleanTF{#1}{P}{Q}#2}`, String.raw`A \markx!{hit} B \markx{miss} C $\markx!{in}$ \plus+{y}`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /YES:hit/);
+  assert.match(t, /NO:miss/);
+  assert.match(t, /YES:in/);
+  assert.match(t, /Py/);
+  assert.doesNotMatch(t, /!/);
+});
+
+test('siunitx \\unit options are not printed as a value; units \\unit[10] and physics \\qty still work', () => {
+  const si = strictKatex(docOf('\\usepackage{siunitx}', 'A \\unit[per-mode=symbol]{\\metre\\per\\second} $\\unit[per-mode=symbol]{\\metre\\per\\second}$ \\qty{3}{\\metre} $\\qty{4}{\\second}$'));
+  assert.deepEqual(katexErrors(si.html), []);
+  const t = visible(si.html).replace(/<[^>]+>/g, '');
+  assert.doesNotMatch(t, /per|mode|symbol/);
+  assert.match(t, /3\s*m/);
+  assert.match(t, /4\s*s/);
+  const old = strictKatex(docOf('\\usepackage{units,physics}', '\\unit[10]{Oe} and $\\qty(x)$'));
+  assert.deepEqual(katexErrors(old.html), []);
+  const u = visible(old.html).replace(/<[^>]+>/g, '');
+  assert.match(u, /10\s*Oe/);
+  assert.match(u, /\(x\)/);
+});
+
+test('\\ytableaushort splits rows only at top-level commas', () => {
+  const { html } = strictKatex(docOf('\\usepackage{ytableau}', String.raw`$\ytableaushort{{a,b}c,d}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const [pic] = [...html.matchAll(/data-tikz="([^"]+)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"')));
+  assert.equal(pic.nodes.length, 3);
+  const rows = new Map();
+  for (const n of pic.nodes) rows.set(n.at[1].toFixed(3), (rows.get(n.at[1].toFixed(3)) || 0) + 1);
+  assert.deepEqual([...rows.values()].sort(), [1, 2]);
+  assert.match(html, /a,b/);
+});
+
+test('xparse delimiters that are control sequences are read whole, in text and in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{xparse}
+\NewDocumentCommand{\grab}{r\langle\rangle m}{A#1B#2C}
+\NewDocumentCommand{\pick}{d() m}{\IfNoValueTF{#1}{N}{V#1}:#2}`, String.raw`T: \grab\langle x\rangle{y} and \pick(u){w} \pick{z}. M: $\grab\langle p\rangle{q}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /T: AxByC/);
+  assert.match(t, /Vu:w N:z/);
+  assert.match(t, /M: ApBqC/);
+  assert.doesNotMatch(t, /NoValue|⟨|⟩/);
+});
+
+test('a control-word argument stays separate from letters after it in the body', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{xparse}
+\newcommand{\short}{Z}
+\NewDocumentCommand{\testword}{O{q}m}{#2suffix (#1)}
+\newcommand{\plainword}[1]{#1tail}`, String.raw`P: \testword{\short} and \plainword{\short}. M: $\testword{\short}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /P: Zsuffix \(q\) and Ztail\./);
+  assert.match(t, /M: Zsuffix\s*\(q\)/);
 });
