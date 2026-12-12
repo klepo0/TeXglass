@@ -171,8 +171,10 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   the column shrink to fit. Tables span `\multirow` cells down their rows. `.eps` figures are drawn too, also ones with
   compressed (including LZW), masked or indexed-colour images; when an `.eps`
   can't be drawn, the author's `-eps-converted-to.pdf` copy is shown instead.
-  Young diagrams from `youngtab` (`\yng(3,2,1)`) and small inline `\tikz`
-  drawings inside formulas are drawn too.
+  Young diagrams from `youngtab` (`\yng(3,2,1)`) and `ytableau`
+  (`\ydiagram`, `\ytableaushort` and the `ytableau` environment, with their
+  entries) and small inline `\tikz` drawings inside formulas (also with
+  nodes, such as a circled number) are drawn too.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line (`\todo[inline]` stays in the line).
   - Drag the line between the text and the margin to resize it, or use
@@ -1978,12 +1980,22 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\nonumber`, `\notag`. The physics package's macros (`\abs`, `\norm`,
   `\qty`, `\dv`, …) work out of the box, and so does amsmath's `\sideset`
   (`\sideset{}{'}\sum`). Common symbols from other packages that KaTeX lacks
-  (`\centernot`, `\bigtimes`, `\longhookrightarrow`, `\lightning`, `\agt`, …)
-  are drawn too.
+  (`\centernot`, `\bigtimes`, `\longhookrightarrow`, `\lightning`, `\agt`,
+  `\mapsfrom`, `\iddots`, astronomy's `\fdg` and `\Sun`, …) are drawn too, and
+  so are text symbols used in a formula (`\textmu`, `\textless`, textgreek's
+  `\textgamma`). Quantities from `siunitx` and `units` (`\SI{5}{\tesla}`,
+  `\si`, `\num`, `\ang`, `\unit[10]{Oe}`) work in formulas and in running
+  text, colour mixes such as `\color{black!30}` work in formulas, and plain
+  TeX's `\cases{…}`, `\matrix{…}` and `\pmatrix{…}` are drawn as their
+  environments. The TeX FAQ's average integral (`\Xint-` built from
+  `\setbox0`) is drawn as an integral with a bar.
 - **Macros**: `\newcommand`, `\renewcommand`, `\def` (delimited parameters
-  too), `\let`, `\DeclareMathOperator`, in math and text, and those in a
+  too), `\let`, `\DeclareMathOperator`, xparse's `\NewDocumentCommand` and
+  its siblings (stars and optional arguments, with `\IfBooleanTF` and
+  `\IfNoValueTF`), `newcommandx`'s optional arguments, in math and text, and those in a
   paper's own `.sty` files when imported from arXiv. Shortcuts for half an
-  environment (`\def\be{\begin{equation}}` … `\ee`) work, and TeX
+  environment (`\def\be{\begin{equation}}` … `\ee`) work, also through a
+  paper's own name for `\begin` (`\def\bg{\begin}`), and TeX
   conditionals in macros (`\ifx`, `\ifmmode`, `\ifnum`, flags made with
   `\newif`, `\iffalse … \fi` around text) show only the branch TeX would
   take. A paper's own environments (`\newenvironment`) work inside formulas
@@ -1991,8 +2003,10 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   usual symbol. Plain TeX fonts made with `\font` work for sans serif
   (`cmss`) and the Washington Cyrillic fonts (`wncyr`, as in
   `\font\cyr=wncyr10` and `\text{\cyr SH}` for Ш).
-- **Text in formulas**: `\mbox`, `\text`, `\parbox`, `\textsc` and
-  `\footnote` inside maths, with `$…$` of their own. A `tabular` written
+- **Text in formulas**: `\mbox`, `\text`, `\parbox` (lines broken with `\\`
+  stay lines), `\textsc` and `\footnote` inside maths, with `$…$` of their
+  own. A `minipage` in a formula (as a sentence in an `align` row) is set as
+  lines of text. A `tabular` written
   inside a formula becomes a table of text with maths in its cells, and
   `\includegraphics` inside a formula (such as
   `\vcenter{\hbox{\includegraphics[height=2cm]{fig}}}` or
@@ -2031,6 +2045,9 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   grid cell that holds an object next to an arrow (`A \rTo^f`) is drawn as a
   formula. Old-style `\tikzstyle{name}=[…]` and `\foreach` loops that set
   values with `\pgfmathsetmacro` work; a `\shade` is filled with its colour.
+  A TikZ `\matrix of math nodes` (commutative diagrams drawn before
+  `tikz-cd`) places its cells as nodes `(m-1-2)` that the arrows connect, and
+  perpendicular coordinates such as `(a |- b)` work.
   Heavier TikZ shows its source.
 
 Anything unknown is skipped gracefully. There is no TeX install and no compile
