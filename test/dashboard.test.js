@@ -114,6 +114,7 @@ test('each set of papers is its own file, and no paper is in two sets', () => {
   const { SETS } = require('../dashboard/pick-corpus.js');
   assert.equal(path.basename(corpusFile(1)), 'papers.json');
   assert.equal(path.basename(corpusFile(2)), 'papers-2.json');
+  assert.equal(path.basename(corpusFile(3)), 'papers-3.json');
   const seen = new Map();
   for (const n of Object.keys(SETS).map(Number)) {
     const papers = JSON.parse(fs.readFileSync(corpusFile(n), 'utf8'));
@@ -148,6 +149,27 @@ function tarGz(files) {
   blocks.push(Buffer.alloc(1024));
   return zlib.gzipSync(Buffer.concat(blocks));
 }
+
+test('set 3 picks papers by their tables, algorithms and macros, and skips slides', async () => {
+  const { difficulty } = require('../dashboard/pick-corpus.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pick-'));
+  const write = (name, tex) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, tarGz({ 'main.tex': tex }));
+    return { file, type: 'application/gzip' };
+  };
+  const body = '\\begin{document}\n\\begin{tabular}{cc}a&b\\end{tabular}\n\\begin{longtable}{c}x\\end{longtable}\n' +
+    '\\begin{algorithm}\\begin{algorithmic}\\STATE x\\end{algorithmic}\\end{algorithm}\n% \\begin{tabular}{c}\\end{tabular}\n\\end{document}\n';
+  const paper = await difficulty('9901.00001', write('a.tgz', '\\documentclass{article}\n\\newcommand{\\R}{\\mathbb R}\n' + body), 'tables');
+  assert.equal(paper.tables, 2, 'tabular and longtable, not the commented one');
+  assert.equal(paper.algorithms, 2);
+  assert.equal(paper.macros, 1);
+  assert.ok(paper.score > 0);
+  const slides = await difficulty('9901.00002', write('b.tgz', '\\documentclass[t]{beamer}\n' + body), 'tables');
+  assert.equal(slides.score, 0, 'beamer slides are not picked');
+  const old = await difficulty('9901.00001', write('c.tgz', '\\documentclass{article}\n' + body));
+  assert.equal(old.tables, undefined, 'set 2 keeps its TikZ/diagram score');
+});
 
 test('a run in the browser notices maths, figures and diagrams the viewer could not show', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;

@@ -1,8 +1,8 @@
-# Render dashboard: every night, open two fixed sets of about 200 arXiv papers
-# each (dashboard/papers.json and dashboard/papers-2.json) in the web viewer in
-# headless Chromium and record what broke. Results go to the render-dashboard
-# branch as results.json and results-2.json, which the page at /dashboard/ on
-# GitHub Pages reads (?set=2 for the second set). Free: GitHub-hosted runner,
+# Render dashboard: every night, open three fixed sets of about 200 arXiv papers
+# each (dashboard/papers.json, papers-2.json and papers-3.json) in the web viewer
+# in headless Chromium and record what broke. Results go to the render-dashboard
+# branch as results.json, results-2.json and results-3.json, which the page at
+# /dashboard/ on GitHub Pages reads (?set=2 or ?set=3 for the other sets). Free: GitHub-hosted runner,
 # GITHUB_TOKEN only, no secrets.
 #
 # Paper sources are kept in the Actions cache, so each paper is downloaded from
@@ -53,6 +53,7 @@ jobs:
           if git fetch --depth=1 origin render-dashboard; then
             git show FETCH_HEAD:results.json > "$RUNNER_TEMP/prev.json" || true
             git show FETCH_HEAD:results-2.json > "$RUNNER_TEMP/prev-2.json" || true
+            git show FETCH_HEAD:results-3.json > "$RUNNER_TEMP/prev-3.json" || true
           fi
 
       - name: Render set 1
@@ -64,8 +65,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: node dashboard/run.js --set 2 --out "$RUNNER_TEMP/out-2" --prev "$RUNNER_TEMP/prev-2.json"
 
+      - name: Render set 3
+        id: run3
+        if: ${{ !cancelled() }}
+        run: node dashboard/run.js --set 3 --out "$RUNNER_TEMP/out-3" --prev "$RUNNER_TEMP/prev-3.json"
+
       - name: Save paper sources
-        if: always() && (steps.run.outputs.downloaded != '0' || steps.run2.outputs.downloaded != '0')
+        if: always() && (steps.run.outputs.downloaded != '0' || steps.run2.outputs.downloaded != '0' || steps.run3.outputs.downloaded != '0')
         uses: actions/cache/save@v4
         with:
           path: .dashboard-cache
@@ -86,7 +92,7 @@ jobs:
             git -C "$dir" rm -rf --quiet .
           fi
           files=README.md
-          for n in '' -2; do
+          for n in '' -2 -3; do
             if [ -f "$RUNNER_TEMP/out$n/results.json" ]; then
               cp "$RUNNER_TEMP/out$n/results.json" "$dir/results$n.json"
               files="$files results$n.json"

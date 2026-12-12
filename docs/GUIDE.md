@@ -2110,7 +2110,7 @@ or with `npx texglass --ai-prompt`.
 ## Render dashboard
 
 Every night the [render dashboard](https://klepo0.github.io/TeXglass/dashboard/)
-checks 390 arXiv papers across two sets. It flags math errors, missing
+checks 585 arXiv papers across three sets. It flags math errors, missing
 figures, undrawn diagrams and render failures, and compares each set with its
 previous run. Load time measures when the preview settles, not when the text
 first becomes readable. See the [dashboard README](../dashboard/README.md).

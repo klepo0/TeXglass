@@ -6,6 +6,7 @@
  *
  *   node dashboard/pick-corpus.js > dashboard/papers.json          # set 1
  *   node dashboard/pick-corpus.js --set 2 > dashboard/papers-2.json # set 2
+ *   node dashboard/pick-corpus.js --set 3 > dashboard/papers-3.json # set 3
  *
  * Set 1: for each arXiv category and year, the first paper submitted in March
  * that has a LaTeX source, plus papers that rendered badly when someone opened
@@ -13,6 +14,11 @@
  * Set 2: other categories and years, papers submitted in October, and of the
  * first few with a LaTeX source the one with the most TikZ, diagrams and
  * macros of its own, so the set leans towards the papers that are hard to draw.
+ * Set 3: more categories and years again, papers submitted in June, and of the
+ * first few with a LaTeX source the one with the most tables, algorithms,
+ * code listings and macros of its own (no beamer slides), so the set leans
+ * towards tabular, algorithmic and macro-heavy writing in fields the first two
+ * sets barely touch (astrophysics, materials, experiments, databases, …).
  * Papers already in an earlier set are skipped.
  *
  * Asks arXiv's API and source server politely: one request every 3 seconds.
@@ -61,27 +67,52 @@ const SETS = {
     },
     known: [],
   },
+  3: {
+    month: '06',
+    years: [2009, 2013, 2016, 2021, 2024],
+    candidates: 6,
+    tries: 3,
+    take: 'hardest',
+    score: 'tables',
+    categories: {
+      maths: ['math.GM', 'math.NT', 'math.PR', 'math.AP', 'math.DG', 'math.FA', 'math.OA', 'math.RT', 'math.LO',
+        'math.DS', 'math.ST', 'math.NA', 'math.CA'],
+      physics: ['astro-ph.GA', 'astro-ph.SR', 'cond-mat.mtrl-sci', 'cond-mat.supr-con', 'cond-mat.quant-gas',
+        'cond-mat.dis-nn', 'hep-ex', 'nucl-ex', 'nlin.CD', 'physics.atom-ph', 'physics.plasm-ph', 'physics.data-an', 'gr-qc'],
+      cs: ['cs.CG', 'cs.DB', 'cs.NI', 'cs.IR', 'cs.SC', 'cs.MA', 'cs.CC', 'cs.DS', 'cs.CR'],
+      other: ['stat.AP', 'stat.CO', 'q-fin.ST', 'q-bio.NC'],
+    },
+    known: [],
+  },
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const UA = 'TeXglass-render-dashboard/1 (+https://github.com/klepo0/TeXglass)';
 
 async function candidates(cat, year, month, max) {
-  const q = `cat:${cat} AND submittedDate:[${year}${month}010000 TO ${year}${month}312359]`;
+  const last = new Date(Date.UTC(year, Number(month), 0)).getUTCDate(); // 30 for June: arXiv's API fails on June 31
+  const q = `cat:${cat} AND submittedDate:[${year}${month}010000 TO ${year}${month}${last}2359]`;
   const url = `https://export.arxiv.org/api/query?search_query=${encodeURIComponent(q)}&sortBy=submittedDate&sortOrder=ascending&max_results=${max}`;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const res = await fetch(url, { headers: { 'user-agent': UA } });
-    await sleep(3000);
+    await sleep(3000 * (attempt + 1));
     if (!res.ok) continue;
     const xml = await res.text();
+    // When busy, arXiv's API answers 200 with an error entry instead of papers: ask again.
+    if (xml.includes('arxiv.org/api/errors')) continue;
     return [...xml.matchAll(/<entry>[\s\S]*?<id>https?:\/\/arxiv\.org\/abs\/([^<]+?)(v\d+)?<\/id>[\s\S]*?<title>([\s\S]*?)<\/title>/g)]
       .map((m) => ({ id: m[1], title: m[3].replace(/\s+/g, ' ').trim() }));
   }
   return [];
 }
 
-/** How hard a paper looks to draw: TikZ pictures, other diagrams and the macros it defines. */
-async function difficulty(id, src) {
+/**
+ * How hard a paper looks to draw. The default score counts TikZ pictures, other
+ * diagrams and the macros it defines; score 'tables' counts tables, algorithms,
+ * code listings and macros instead, and gives beamer slides nothing.
+ */
+async function difficulty(id, src, kind) {
+  const none = { tikz: 0, diagrams: 0, macros: 0, tables: 0, algorithms: 0, score: 0 };
   try {
     const bytes = fs.readFileSync(src.file);
     const paper = await Arxiv.importPaper(id, { fetch: async () => new Response(bytes, { headers: { 'content-type': src.type || 'application/gzip' } }) });
@@ -90,9 +121,15 @@ async function difficulty(id, src) {
     const tikz = count(/\\begin\s*\{tikzpicture\}|\\tikz\b/g);
     const diagrams = count(/\\begin\s*\{(?:tikzcd|xy|xymatrix|picture|pspicture|feynman|quantikz|circuitikz|forest|diagram)\}|\\xymatrix|\\begin\s*\{CD\}/g);
     const macros = count(/\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator|def|let|newenvironment|DeclareRobustCommand|NewDocumentCommand)\b/g);
+    const tables = count(/\\begin\s*\{(?:tabular[x*]?|tabulary|longtable|supertabular|tabu|NiceTabular|deluxetable\*?)\}/g);
+    const algorithms = count(/\\begin\s*\{(?:algorithm\*?|algorithmic|algorithm2e|procedure|function|lstlisting|verbatim|minted|codebox|pseudocode)\}|\\lstinputlisting\b/g);
+    if (kind === 'tables') {
+      if (/\\documentclass\s*(\[[^\]]*\])?\s*\{beamer\}/.test(tex)) return none;
+      return { tikz, diagrams, macros, tables, algorithms, score: 3 * Math.min(tables, 30) + 4 * Math.min(algorithms, 20) + Math.min(macros, 150) / 3 };
+    }
     return { tikz, diagrams, macros, score: 3 * Math.min(tikz, 30) + 3 * Math.min(diagrams, 30) + Math.min(macros, 150) / 3 };
   } catch (e) {
-    return { tikz: 0, diagrams: 0, macros: 0, score: 0 };
+    return none;
   }
 }
 
@@ -126,8 +163,9 @@ async function main() {
           if (!src || src.kind !== 'tex') continue;
           const entry = { id: c.id, field, cat, year, title: c.title };
           if (set.take === 'first') { best = entry; break; }
-          const d = await difficulty(c.id, src);
-          Object.assign(entry, { tikz: d.tikz, diagrams: d.diagrams, macros: d.macros });
+          const d = await difficulty(c.id, src, set.score);
+          if (set.score === 'tables') Object.assign(entry, { tables: d.tables, algorithms: d.algorithms, macros: d.macros });
+          else Object.assign(entry, { tikz: d.tikz, diagrams: d.diagrams, macros: d.macros });
           if (!best || d.score > best.score) best = Object.assign(entry, { score: d.score });
           if (++looked >= set.tries) break;
         }
@@ -135,7 +173,8 @@ async function main() {
         delete best.score;
         papers.push(best);
         have.add(best.id);
-        log(`${cat} ${year}: ${best.id} ${best.title}${best.tikz != null ? ` (tikz ${best.tikz}, diagrams ${best.diagrams}, macros ${best.macros})` : ''}`);
+        const counts = Object.entries(best).filter(([k]) => ['tikz', 'diagrams', 'tables', 'algorithms', 'macros'].includes(k));
+        log(`${cat} ${year}: ${best.id} ${best.title}${counts.length ? ` (${counts.map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}`);
       }
     }
   }

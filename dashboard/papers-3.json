@@ -1,0 +1,1952 @@
+[
+ {
+  "id": "0906.2185",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2009,
+  "title": "Higher order fractional derivatives",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 57
+ },
+ {
+  "id": "1306.0458",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2013,
+  "title": "Simple Zeros Of The Zeta Function",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 21
+ },
+ {
+  "id": "1606.03950",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2016,
+  "title": "The real parts of the nontrivial Riemann zeta function zeros",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 2
+ },
+ {
+  "id": "2106.00625",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2021,
+  "title": "The moment-generating function of the log-normal distribution, how zero-entropy principle unveils an asymmetry under the reciprocal of an action",
+  "tables": 3,
+  "algorithms": 0,
+  "macros": 3
+ },
+ {
+  "id": "2406.08510",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2024,
+  "title": "A rational approximation of the two-term Machin-like formula for $π$",
+  "tables": 0,
+  "algorithms": 11,
+  "macros": 3
+ },
+ {
+  "id": "0906.0421",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2009,
+  "title": "The Local Jacquet-Langlands Correspondence Via Fourier Analysis",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 87
+ },
+ {
+  "id": "1306.0133",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2013,
+  "title": "Twisted Bhargava Cubes",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 117
+ },
+ {
+  "id": "1606.00152",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2016,
+  "title": "Equidistribution of curves in homogeneous spaces and Dirichlet's approximation theorem for matrices",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 3811
+ },
+ {
+  "id": "2106.00298",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2021,
+  "title": "Gaps between prime divisors and analogues in Diophantine geometry",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 141
+ },
+ {
+  "id": "2406.06557",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2024,
+  "title": "Some properties of the generalized p-adic gamma function",
+  "tables": 3,
+  "algorithms": 0,
+  "macros": 5
+ },
+ {
+  "id": "0906.0153",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2009,
+  "title": "Computational methods for stochastic relations and Markovian couplings",
+  "tables": 1,
+  "algorithms": 8,
+  "macros": 52
+ },
+ {
+  "id": "1306.0082",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2013,
+  "title": "Hölder Regularity For Integro-Differential Equations With Nonlinear Directional Dependence",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 156
+ },
+ {
+  "id": "1606.00277",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2016,
+  "title": "Crossing Numbers of Random Two-Bridge Knots",
+  "tables": 3,
+  "algorithms": 1,
+  "macros": 25
+ },
+ {
+  "id": "2106.00324",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2021,
+  "title": "Variational principles for asymptotic variance of general Markov processes",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 121
+ },
+ {
+  "id": "2406.00564",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2024,
+  "title": "Probabilistic approach to homogenization for a type of multivalued Dirichlet-Neumann problems",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 132
+ },
+ {
+  "id": "0906.0203",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2009,
+  "title": "Divergence of infinite-variance nonradial solutions to the 3d NLS equation",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 39
+ },
+ {
+  "id": "1306.0099",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2013,
+  "title": "Supercritical problems in domains with thin toroidal holes",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 28
+ },
+ {
+  "id": "1606.00086",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2016,
+  "title": "Existence of arbitrarily smooth solutions of the LLG equation in 3D with natural boundary conditions",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 106
+ },
+ {
+  "id": "2106.00226",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2021,
+  "title": "Families of hybridizable interior penalty discontinuous Galerkin methods for degenerate advection-diffusion-reaction problems",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 286
+ },
+ {
+  "id": "2406.00354",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2024,
+  "title": "Semilinear Schrödinger equations with Hardy potentials involving the distance to a boundary submanifold and gradient source nonlinearities",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 305
+ },
+ {
+  "id": "0906.0290",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2009,
+  "title": "PIGTIKAL (puzzles in geometry that I know and love)",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 88
+ },
+ {
+  "id": "1306.0120",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2013,
+  "title": "Completeness of compact Lorentzian manifolds with Abelian holonomy",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 255
+ },
+ {
+  "id": "1606.00156",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2016,
+  "title": "Fibrations and log-symplectic structures",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 50
+ },
+ {
+  "id": "2106.00246",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2021,
+  "title": "Real graded Lie algebras, Galois cohomology, and classification of trivectors in R^9",
+  "tables": 12,
+  "algorithms": 0,
+  "macros": 218
+ },
+ {
+  "id": "2406.00499",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2024,
+  "title": "Conformal Transformation of Kernels: A Geometric Perspective on Text Classification",
+  "tables": 94,
+  "algorithms": 0,
+  "macros": 12
+ },
+ {
+  "id": "0906.0221",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2009,
+  "title": "Biseparating maps on generalized Lipschitz spaces",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 44
+ },
+ {
+  "id": "1306.0083",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2013,
+  "title": "Generalized Shemesh criterion, common invariant subspaces and irreducible completely positive superoperators",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 103
+ },
+ {
+  "id": "1606.00221",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2016,
+  "title": "Diameter two properties, convexity and smoothness",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 114
+ },
+ {
+  "id": "2106.00331",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2021,
+  "title": "Compact retractions and Schauder decompositions in Banach spaces",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 67
+ },
+ {
+  "id": "2406.00412",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2024,
+  "title": "Essential norm of generalized Integral type Operators from Mixed-Norm to Zygmund-Type Spaces",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 14
+ },
+ {
+  "id": "0906.0656",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2009,
+  "title": "On the zeroth L^2-homology of a quantum group",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 122
+ },
+ {
+  "id": "1306.0062",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2013,
+  "title": "Cauchy-Binet for Pseudo-Determinants",
+  "tables": 1,
+  "algorithms": 6,
+  "macros": 23
+ },
+ {
+  "id": "1606.00328",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2016,
+  "title": "A classification of the commutative Banach perfect semi-fields of characteristic 1. Applications",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 32
+ },
+ {
+  "id": "2106.01697",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2021,
+  "title": "Quantum sets and Gelfand spectra (Ortho-sets and Gelfand spectra)",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 64
+ },
+ {
+  "id": "2406.00304",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2024,
+  "title": "Crossed product splitting of intermediate operator algebras via 2-cocycles",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 90
+ },
+ {
+  "id": "0906.0077",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2009,
+  "title": "Linear time equivalence of Littlewood--Richardson coefficient symmetry maps",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 209
+ },
+ {
+  "id": "1306.0074",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2013,
+  "title": "Rouquier's conjecture and diagrammatic algebra",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 199
+ },
+ {
+  "id": "1606.00102",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2016,
+  "title": "Twisted Coxeter elements and Folded AR-quivers via Dynkin diagram automorphisms:II",
+  "tables": 0,
+  "algorithms": 8,
+  "macros": 81
+ },
+ {
+  "id": "2106.00437",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2021,
+  "title": "Homological duality for covering groups of reductive $p$-adic groups",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 273
+ },
+ {
+  "id": "2406.00254",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2024,
+  "title": "Defect Invariant Nakayama Algebras",
+  "tables": 0,
+  "algorithms": 4,
+  "macros": 113
+ },
+ {
+  "id": "0906.1168",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2009,
+  "title": "Definable versions of theorems by Kirszbraun and Helly",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 158
+ },
+ {
+  "id": "1306.0449",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2013,
+  "title": "On supercompactness and the continuum function",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 59
+ },
+ {
+  "id": "1606.00290",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2016,
+  "title": "Notes on a reduction property for GLP-algebras",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 227
+ },
+ {
+  "id": "2106.00312",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2021,
+  "title": "Maximal towers and ultrafilter bases in computability",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 123
+ },
+ {
+  "id": "2406.00912",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2024,
+  "title": "Definable convolution and idempotent Keisler measures III. Generic stability, generic transitivity, and revised Newelski's conjecture",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 117
+ },
+ {
+  "id": "0906.0045",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2009,
+  "title": "The densest sequence in the unit circle",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 54
+ },
+ {
+  "id": "1306.0055",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2013,
+  "title": "Quantifying model uncertainty in non-Gaussian dynamical systems with observations on mean exit time or escape probability",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 29
+ },
+ {
+  "id": "1606.00132",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2016,
+  "title": "The centralizer of $C^r$-generic diffeomorphisms at hyperbolic basic sets is trivial",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 92
+ },
+ {
+  "id": "2106.02519",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2021,
+  "title": "Consensus Based Sampling",
+  "tables": 7,
+  "algorithms": 0,
+  "macros": 54
+ },
+ {
+  "id": "2406.00336",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2024,
+  "title": "Multiple-arc optimization of low-thrust earth-moon orbit transfers leveraging implicit costate transformation",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 24
+ },
+ {
+  "id": "0906.0346",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2009,
+  "title": "Semiparametric Estimation of a Noise Model with Quantization Errors",
+  "tables": 0,
+  "algorithms": 2,
+  "macros": 27
+ },
+ {
+  "id": "1306.0113",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2013,
+  "title": "Trust, but verify: benefits and pitfalls of least-squares refitting in high dimensions",
+  "tables": 3,
+  "algorithms": 0,
+  "macros": 59
+ },
+ {
+  "id": "1606.00092",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2016,
+  "title": "Testing for Common Breaks in a Multiple Equations System",
+  "tables": 3,
+  "algorithms": 0,
+  "macros": 18
+ },
+ {
+  "id": "2106.00418",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2021,
+  "title": "Post-Contextual-Bandit Inference",
+  "tables": 7,
+  "algorithms": 2,
+  "macros": 101
+ },
+ {
+  "id": "2406.00369",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2024,
+  "title": "Algebraic Geometrical Analysis of Metropolis Algorithm When Parameters Are Non-identifiable",
+  "tables": 7,
+  "algorithms": 0,
+  "macros": 58
+ },
+ {
+  "id": "0906.0344",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2009,
+  "title": "A new identity linking coefficients of a certain class of homogeneous polynomials and Gauss hypergeometric functions",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 28
+ },
+ {
+  "id": "1306.0132",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2013,
+  "title": "A multi-fidelity stochastic collocation method using locally improved reduced-order models",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 17
+ },
+ {
+  "id": "1606.00123",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2016,
+  "title": "Exponential sum approximations for $t^{-β}$",
+  "tables": 1,
+  "algorithms": 2,
+  "macros": 365
+ },
+ {
+  "id": "2106.00260",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2021,
+  "title": "An adaptive scalable fully implicit algorithm based on stabilized finite element for reduced visco-resistive MHD",
+  "tables": 5,
+  "algorithms": 2,
+  "macros": 561
+ },
+ {
+  "id": "2406.00280",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2024,
+  "title": "Incompressible Navier-Stokes solve on noisy quantum hardware via a hybrid quantum-classical scheme",
+  "tables": 5,
+  "algorithms": 0,
+  "macros": 157
+ },
+ {
+  "id": "0906.0659",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2009,
+  "title": "Jacob's ladders and the tangent law for short parts of the Hardy-Littlewood integral",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 9
+ },
+ {
+  "id": "1306.0231",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2013,
+  "title": "An improved algorithm and a Fortran 90 module for computing the conical function $P^m_{-1/2+iτ}(x)$",
+  "tables": 0,
+  "algorithms": 1,
+  "macros": 22
+ },
+ {
+  "id": "1606.00297",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2016,
+  "title": "Transport and large deviations for Schrodinger operators and Mather measures",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 65
+ },
+ {
+  "id": "2106.00303",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2021,
+  "title": "The measures with $L^2$-bounded Riesz transform satisfying a subcritical Wolff-type energy condition",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 133
+ },
+ {
+  "id": "2406.00774",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2024,
+  "title": "Bilinear embedding for perturbed divergence-form operator with complex coefficients on irregular domains",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 130
+ },
+ {
+  "id": "0906.0227",
+  "field": "physics",
+  "cat": "astro-ph.GA",
+  "year": 2009,
+  "title": "NH3 in the Galactic Center is formed in Cool Conditions",
+  "tables": 5,
+  "algorithms": 0,
+  "macros": 0
+ },
+ {
+  "id": "1306.0507",
+  "field": "physics",
+  "cat": "astro-ph.GA",
+  "year": 2013,
+  "title": "Submillimeter ALMA Observations of the Dense Gas in the Low-Luminosity Type-1 Active Nucleus of NGC 1097",
+  "tables": 10,
+  "algorithms": 0,
+  "macros": 0
+ },
+ {
+  "id": "1606.00140",
+  "field": "physics",
+  "cat": "astro-ph.GA",
+  "year": 2016,
+  "title": "On the Host Galaxy of GRB 150101B and the Associated Active Galactic Nucleus",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 5
+ },
+ {
+  "id": "2106.00392",
+  "field": "physics",
+  "cat": "astro-ph.GA",
+  "year": 2021,
+  "title": "Impact of astrophysical binary coalescence timescales on the rate of lensed gravitational wave events",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 187
+ },
+ {
+  "id": "2406.00342",
+  "field": "physics",
+  "cat": "astro-ph.GA",
+  "year": 2024,
+  "title": "Nexus: A framework for conrolled simulations of idealised galaxies",
+  "tables": 3,
+  "algorithms": 0,
+  "macros": 146
+ },
+ {
+  "id": "0906.0192",
+  "field": "physics",
+  "cat": "astro-ph.SR",
+  "year": 2009,
+  "title": "Dynamic Magnetography of Solar Flaring Loops",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 3
+ },
+ {
+  "id": "1306.0328",
+  "field": "physics",
+  "cat": "astro-ph.SR",
+  "year": 2013,
+  "title": "Gas and dust in the TW Hydrae Association as seen by the Herschel Space Observatory",
+  "tables": 6,
+  "algorithms": 0,
+  "macros": 1
+ },
+ {
+  "id": "1606.00089",
+  "field": "physics",
+  "cat": "astro-ph.SR",
+  "year": 2016,
+  "title": "Three-dimensional simulations of gravitationally confined detonations compared to observations of SN 1991T",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 21
+ },
+ {
+  "id": "2106.00386",
+  "field": "physics",
+  "cat": "astro-ph.SR",
+  "year": 2021,
+  "title": "Radio Detection of PSR J1813-1749 in HESS J1813-178: The Most Scattered Pulsar Known",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 33
+ },
+ {
+  "id": "2406.00517",
+  "field": "physics",
+  "cat": "astro-ph.SR",
+  "year": 2024,
+  "title": "The Complex Star Formation History of the Halo of NGC 5128 (Cen A)",
+  "tables": 18,
+  "algorithms": 0,
+  "macros": 8
+ },
+ {
+  "id": "0906.0225",
+  "field": "physics",
+  "cat": "cond-mat.mtrl-sci",
+  "year": 2009,
+  "title": "The interpolation approach to nonextensive quantum systems",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 3
+ },
+ {
+  "id": "1306.0198",
+  "field": "physics",
+  "cat": "cond-mat.mtrl-sci",
+  "year": 2013,
+  "title": "Shear instability in skin tissue",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 16
+ },
+ {
+  "id": "1606.00165",
+  "field": "physics",
+  "cat": "cond-mat.mtrl-sci",
+  "year": 2016,
+  "title": "Substitutional 4d and 5d Impurities in Graphene",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 8
+ },
+ {
+  "id": "2106.00440",
+  "field": "physics",
+  "cat": "cond-mat.mtrl-sci",
+  "year": 2021,
+  "title": "Multiple field-induced phases in the frustrated triangular magnet Cs$_3$Fe$_2$Br$_9$",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 40
+ },
+ {
+  "id": "2406.00293",
+  "field": "physics",
+  "cat": "cond-mat.mtrl-sci",
+  "year": 2024,
+  "title": "Ferroelectricity in oxygen-terminated 2D carbides of lanthanide elements",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 34
+ },
+ {
+  "id": "0906.0400",
+  "field": "physics",
+  "cat": "cond-mat.supr-con",
+  "year": 2009,
+  "title": "Measurement of electron correlations in LixCoO2 (x=0.0 - 0.35) using 59Co nuclear magnetic resonance and nuclear quadrupole resonance techniques",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 0
+ },
+ {
+  "id": "1306.0141",
+  "field": "physics",
+  "cat": "cond-mat.supr-con",
+  "year": 2013,
+  "title": "Inverse proximity effect and influence of disorder on triplet supercurrents in strongly spin-polarized ferromagnets",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 71
+ },
+ {
+  "id": "1606.00302",
+  "field": "physics",
+  "cat": "cond-mat.supr-con",
+  "year": 2016,
+  "title": "Field dependence of the vortex core size probed by STM",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 0
+ },
+ {
+  "id": "2106.00475",
+  "field": "physics",
+  "cat": "cond-mat.supr-con",
+  "year": 2021,
+  "title": "Magnetic field behaviour in $s+is$ and $s+id$ superconductors: twisting of applied and spontaneous fields",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 35
+ },
+ {
+  "id": "2406.00557",
+  "field": "physics",
+  "cat": "cond-mat.supr-con",
+  "year": 2024,
+  "title": "Anisotropic Paramagnetic Peak Effect in Reversible Magnetization of Crystalline Miassite Superconductor $\\text{Rh}_{17}\\text{S}_{15}$",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 30
+ },
+ {
+  "id": "0906.0333",
+  "field": "physics",
+  "cat": "cond-mat.quant-gas",
+  "year": 2009,
+  "title": "Critical point of the two-dimensional Bose gas: an S-matrix approach",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 129
+ },
+ {
+  "id": "1306.0300",
+  "field": "physics",
+  "cat": "cond-mat.quant-gas",
+  "year": 2013,
+  "title": "Emergence of Reflectionless Scattering from Linearizations of Integrable PDEs around Solitons",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 37
+ },
+ {
+  "id": "1606.00188",
+  "field": "physics",
+  "cat": "cond-mat.quant-gas",
+  "year": 2016,
+  "title": "Strongly correlated Fermi superfluid near an orbital Feshbach resonance: Stability, equation of state and Leggett mode",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 14
+ },
+ {
+  "id": "2106.00234",
+  "field": "physics",
+  "cat": "cond-mat.quant-gas",
+  "year": 2021,
+  "title": "From ETH to algebraic relaxation of OTOCs in systems with conserved quantities",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 132
+ },
+ {
+  "id": "2406.00757",
+  "field": "physics",
+  "cat": "cond-mat.quant-gas",
+  "year": 2024,
+  "title": "Controlling Vortex Lattice Structure of Binary Bose-Einstein Condensates via Disorder Induced Vortex Pinning",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 34
+ },
+ {
+  "id": "0906.0206",
+  "field": "physics",
+  "cat": "cond-mat.dis-nn",
+  "year": 2009,
+  "title": "The Mechanism of Localization in Weakly Coupled Disordered Grains",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 8
+ },
+ {
+  "id": "1306.0112",
+  "field": "physics",
+  "cat": "cond-mat.dis-nn",
+  "year": 2013,
+  "title": "Deciphering the global organization of clustering in real complex networks",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 8
+ },
+ {
+  "id": "1606.00316",
+  "field": "physics",
+  "cat": "cond-mat.dis-nn",
+  "year": 2016,
+  "title": "Large Deviations of the Finite-Time Magnetization of the Curie-Weiss Random Field Ising Model",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 141
+ },
+ {
+  "id": "2106.00231",
+  "field": "physics",
+  "cat": "cond-mat.dis-nn",
+  "year": 2021,
+  "title": "Inverse Anderson transition in photonic cages",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 105
+ },
+ {
+  "id": "2406.00879",
+  "field": "physics",
+  "cat": "cond-mat.dis-nn",
+  "year": 2024,
+  "title": "Quantum Equilibrium Propagation: Gradient-Descent Training of Quantum Systems",
+  "tables": 4,
+  "algorithms": 0,
+  "macros": 72
+ },
+ {
+  "id": "0906.0229",
+  "field": "physics",
+  "cat": "hep-ex",
+  "year": 2009,
+  "title": "W/Z+Jets and W/Z+Heavy Flavor Jets at the Tevatron",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 69
+ },
+ {
+  "id": "1306.0205",
+  "field": "physics",
+  "cat": "hep-ex",
+  "year": 2013,
+  "title": "126 GeV Higgs boson in the top-seesaw model",
+  "tables": 5,
+  "algorithms": 0,
+  "macros": 115
+ },
+ {
+  "id": "1606.00097",
+  "field": "physics",
+  "cat": "hep-ex",
+  "year": 2016,
+  "title": "Production of Charmed Tetraquarks from $B_c$ and $B$ decays",
+  "tables": 10,
+  "algorithms": 0,
+  "macros": 1
+ },
+ {
+  "id": "2106.00482",
+  "field": "physics",
+  "cat": "hep-ex",
+  "year": 2021,
+  "title": "Measurement of the time-integrated mixing probability $χ_d$ with a semileptonic double-tagging strategy and $34.6 {\\rm fb}^{-1}$ of Belle II collision data",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 451
+ },
+ {
+  "id": "2406.00651",
+  "field": "physics",
+  "cat": "hep-ex",
+  "year": 2024,
+  "title": "Extended Scotogenic Model of Neutrino Mass and Proton Decay",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 22
+ },
+ {
+  "id": "0906.0469",
+  "field": "physics",
+  "cat": "nucl-ex",
+  "year": 2009,
+  "title": "System-size dependence of Lambda and Xi production in nucleus--nucleus collisions at 40A and 158A GeV measured at the CERN Super Proton Synchrotron",
+  "tables": 6,
+  "algorithms": 0,
+  "macros": 78
+ },
+ {
+  "id": "1306.0098",
+  "field": "physics",
+  "cat": "nucl-ex",
+  "year": 2013,
+  "title": "Hyperfine-induced effects on the linear polarization of the K$α_1$ emission from helium-like ions",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 21
+ },
+ {
+  "id": "1606.00201",
+  "field": "physics",
+  "cat": "nucl-ex",
+  "year": 2016,
+  "title": "Coulomb dissociation of $^{20,21}$N",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 41
+ },
+ {
+  "id": "2106.00516",
+  "field": "physics",
+  "cat": "nucl-ex",
+  "year": 2021,
+  "title": "The extremes of neutron richness",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 93
+ },
+ {
+  "id": "2406.00397",
+  "field": "physics",
+  "cat": "nucl-ex",
+  "year": 2024,
+  "title": "A saga on the $γ$-decay branching ratio of the Hoyle state",
+  "tables": 11,
+  "algorithms": 0,
+  "macros": 31
+ },
+ {
+  "id": "0906.0427",
+  "field": "physics",
+  "cat": "nlin.CD",
+  "year": 2009,
+  "title": "Magnetic reversals in a simple model of MHD",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 32
+ },
+ {
+  "id": "1306.0313",
+  "field": "physics",
+  "cat": "nlin.CD",
+  "year": 2013,
+  "title": "Transition from wave turbulence to dynamical crumpling in vibrated elastic plates",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 30
+ },
+ {
+  "id": "1606.00364",
+  "field": "physics",
+  "cat": "nlin.CD",
+  "year": 2016,
+  "title": "Rotating Leaks in the Stadium Billiard",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 30
+ },
+ {
+  "id": "2106.01339",
+  "field": "physics",
+  "cat": "nlin.CD",
+  "year": 2021,
+  "title": "Transition criteria and phase space structures in a three degree of freedom system with dissipation",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 62
+ },
+ {
+  "id": "2406.01208",
+  "field": "physics",
+  "cat": "nlin.CD",
+  "year": 2024,
+  "title": "Synchronization of two coupled massive oscillators in the time-delayed Kuramoto model",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 37
+ },
+ {
+  "id": "0906.0443",
+  "field": "physics",
+  "cat": "physics.atom-ph",
+  "year": 2009,
+  "title": "A model analysis of rotationally inelastic Ar + H$_2$O scattering in an electric field",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 165
+ },
+ {
+  "id": "1306.0067",
+  "field": "physics",
+  "cat": "physics.atom-ph",
+  "year": 2013,
+  "title": "A Method for Measuring the $6S_{1/2} \\leftrightarrow 5D_{3/2}$ Magnetic Dipole Transition Moment in {Ba}$^{+}$",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 6
+ },
+ {
+  "id": "1606.00218",
+  "field": "physics",
+  "cat": "physics.atom-ph",
+  "year": 2016,
+  "title": "Competition between Spin Echo and Spin Self-Rephasing in a Trapped Atom Interferometer",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 30
+ },
+ {
+  "id": "2106.00330",
+  "field": "physics",
+  "cat": "physics.atom-ph",
+  "year": 2021,
+  "title": "Optical excitation of ultra-relativistic partially stripped ions",
+  "tables": 6,
+  "algorithms": 0,
+  "macros": 3
+ },
+ {
+  "id": "2406.00927",
+  "field": "physics",
+  "cat": "physics.atom-ph",
+  "year": 2024,
+  "title": "Double, triple, and quadruple magic wavelengths for cesium ground, excited, and Rydberg states",
+  "tables": 8,
+  "algorithms": 0,
+  "macros": 33
+ },
+ {
+  "id": "0906.0334",
+  "field": "physics",
+  "cat": "physics.plasm-ph",
+  "year": 2009,
+  "title": "The scaling of forced collisionless reconnection in two and three dimensions",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 61
+ },
+ {
+  "id": "1306.0420",
+  "field": "physics",
+  "cat": "physics.plasm-ph",
+  "year": 2013,
+  "title": "Using XFELs for Probing of Complex Interaction Dynamics of Ultra-Intense Lasers with Solid Matter",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 47
+ },
+ {
+  "id": "1606.00367",
+  "field": "physics",
+  "cat": "physics.plasm-ph",
+  "year": 2016,
+  "title": "The effect of a longitudinal density gradient on electron plasma wake field acceleration",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 4
+ },
+ {
+  "id": "2106.00432",
+  "field": "physics",
+  "cat": "physics.plasm-ph",
+  "year": 2021,
+  "title": "Invertible Surrogate Models: Joint surrogate modelling and reconstruction of Laser-Wakefield Acceleration by invertible neural networks",
+  "tables": 7,
+  "algorithms": 0,
+  "macros": 480
+ },
+ {
+  "id": "2406.00467",
+  "field": "physics",
+  "cat": "physics.plasm-ph",
+  "year": 2024,
+  "title": "Generalized Fluid Models of the Braginskii Type. Part 2. The Boltzmann Operator",
+  "tables": 5,
+  "algorithms": 0,
+  "macros": 83
+ },
+ {
+  "id": "0906.1109",
+  "field": "physics",
+  "cat": "physics.data-an",
+  "year": 2009,
+  "title": "Analysis of major failures in Europe's power grid",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 9
+ },
+ {
+  "id": "1306.0215",
+  "field": "physics",
+  "cat": "physics.data-an",
+  "year": 2013,
+  "title": "Cross-border Portfolio Investment Networks and Indicators for Financial Crises",
+  "tables": 5,
+  "algorithms": 0,
+  "macros": 19
+ },
+ {
+  "id": "1606.00391",
+  "field": "physics",
+  "cat": "physics.data-an",
+  "year": 2016,
+  "title": "Comment on \"Benchmarking Compressed Sensing, Super-Resolution, and Filter Diagonalization\"",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 10
+ },
+ {
+  "id": "2106.00792",
+  "field": "physics",
+  "cat": "physics.data-an",
+  "year": 2021,
+  "title": "Latent Space Refinement for Deep Generative Models",
+  "tables": 7,
+  "algorithms": 0,
+  "macros": 71
+ },
+ {
+  "id": "2406.00600",
+  "field": "physics",
+  "cat": "physics.data-an",
+  "year": 2024,
+  "title": "Kolmogorov-Arnold Network for Satellite Image Classification in Remote Sensing",
+  "tables": 5,
+  "algorithms": 2,
+  "macros": 62
+ },
+ {
+  "id": "0906.0235",
+  "field": "physics",
+  "cat": "gr-qc",
+  "year": 2009,
+  "title": "Nonlinear electrodynamics in 3D gravity with torsion",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 101
+ },
+ {
+  "id": "1306.0086",
+  "field": "physics",
+  "cat": "gr-qc",
+  "year": 2013,
+  "title": "Hawking Radiation from Small Black Holes at Strong Coupling and Large N",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 32
+ },
+ {
+  "id": "1606.00082",
+  "field": "physics",
+  "cat": "gr-qc",
+  "year": 2016,
+  "title": "Inclusion of a perfect fluid term into the Einstein-Hilbert action",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 19
+ },
+ {
+  "id": "2106.00193",
+  "field": "physics",
+  "cat": "gr-qc",
+  "year": 2021,
+  "title": "An optimized PyCBC search for gravitational waves from intermediate-mass black hole mergers",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 38
+ },
+ {
+  "id": "2406.00283",
+  "field": "physics",
+  "cat": "gr-qc",
+  "year": 2024,
+  "title": "High priority targets for transient gravitational waves from glitching pulsars",
+  "tables": 8,
+  "algorithms": 0,
+  "macros": 4
+ },
+ {
+  "id": "0906.2461",
+  "field": "cs",
+  "cat": "cs.CG",
+  "year": 2009,
+  "title": "Continuous Blooming of Convex Polyhedra",
+  "tables": 0,
+  "algorithms": 4,
+  "macros": 13
+ },
+ {
+  "id": "1306.0242",
+  "field": "cs",
+  "cat": "cs.CG",
+  "year": 2013,
+  "title": "On lattices, distinct distances, and the Elekes-Sharir framework",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 31
+ },
+ {
+  "id": "1606.00112",
+  "field": "cs",
+  "cat": "cs.CG",
+  "year": 2016,
+  "title": "Nearest-Neighbor Searching Under Uncertainty II",
+  "tables": 4,
+  "algorithms": 0,
+  "macros": 225
+ },
+ {
+  "id": "2106.00220",
+  "field": "cs",
+  "cat": "cs.CG",
+  "year": 2021,
+  "title": "Integer Coordinates for Intrinsic Geometry Processing",
+  "tables": 1,
+  "algorithms": 9,
+  "macros": 201
+ },
+ {
+  "id": "2406.02300",
+  "field": "cs",
+  "cat": "cs.CG",
+  "year": 2024,
+  "title": "Point-Level Topological Representation Learning on Point Clouds",
+  "tables": 5,
+  "algorithms": 4,
+  "macros": 56
+ },
+ {
+  "id": "0906.2459",
+  "field": "cs",
+  "cat": "cs.DB",
+  "year": 2009,
+  "title": "Exact Indexing for Massive Time Series Databases under Time Warping Distance",
+  "tables": 24,
+  "algorithms": 0,
+  "macros": 8
+ },
+ {
+  "id": "1306.1689",
+  "field": "cs",
+  "cat": "cs.DB",
+  "year": 2013,
+  "title": "Verification of Query Completeness over Processes [Extended Version]",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 208
+ },
+ {
+  "id": "1606.00200",
+  "field": "cs",
+  "cat": "cs.DB",
+  "year": 2016,
+  "title": "A Fast Order-Based Approach for Core Maintenance",
+  "tables": 6,
+  "algorithms": 4,
+  "macros": 62
+ },
+ {
+  "id": "2106.01074",
+  "field": "cs",
+  "cat": "cs.DB",
+  "year": 2021,
+  "title": "Database Reasoning Over Text",
+  "tables": 11,
+  "algorithms": 1,
+  "macros": 109
+ },
+ {
+  "id": "2406.00376",
+  "field": "cs",
+  "cat": "cs.DB",
+  "year": 2024,
+  "title": "Approaching 100% Confidence in Stream Summary through ReliableSketch",
+  "tables": 19,
+  "algorithms": 2,
+  "macros": 69
+ },
+ {
+  "id": "0906.0557",
+  "field": "cs",
+  "cat": "cs.NI",
+  "year": 2009,
+  "title": "An Axiomatic Theory of Fairness in Network Resource Allocation",
+  "tables": 4,
+  "algorithms": 0,
+  "macros": 119
+ },
+ {
+  "id": "1306.0183",
+  "field": "cs",
+  "cat": "cs.NI",
+  "year": 2013,
+  "title": "Cell-Level Modeling of IEEE 802.11 WLANs",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 11
+ },
+ {
+  "id": "1606.00191",
+  "field": "cs",
+  "cat": "cs.NI",
+  "year": 2016,
+  "title": "A Survey of Anticipatory Mobile Networking: Context-Based Classification, Prediction Methodologies, and Optimization Techniques",
+  "tables": 7,
+  "algorithms": 0,
+  "macros": 43
+ },
+ {
+  "id": "2106.00541",
+  "field": "cs",
+  "cat": "cs.NI",
+  "year": 2021,
+  "title": "MalPhase: Fine-Grained Malware Detection Using Network Flow Data",
+  "tables": 5,
+  "algorithms": 0,
+  "macros": 12
+ },
+ {
+  "id": "2406.00359",
+  "field": "cs",
+  "cat": "cs.NI",
+  "year": 2024,
+  "title": "Location Privacy in B5G/6G: Systematization of Knowledge",
+  "tables": 48,
+  "algorithms": 0,
+  "macros": 31
+ },
+ {
+  "id": "0906.0612",
+  "field": "cs",
+  "cat": "cs.IR",
+  "year": 2009,
+  "title": "Community detection in graphs",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 8
+ },
+ {
+  "id": "1306.0271",
+  "field": "cs",
+  "cat": "cs.IR",
+  "year": 2013,
+  "title": "KERT: Automatic Extraction and Ranking of Topical Keyphrases from Content-Representative Document Titles",
+  "tables": 6,
+  "algorithms": 0,
+  "macros": 163
+ },
+ {
+  "id": "1606.00411",
+  "field": "cs",
+  "cat": "cs.IR",
+  "year": 2016,
+  "title": "Temporal Topic Modeling to Assess Associations between News Trends and Infectious Disease Outbreaks",
+  "tables": 27,
+  "algorithms": 2,
+  "macros": 9
+ },
+ {
+  "id": "2106.00314",
+  "field": "cs",
+  "cat": "cs.IR",
+  "year": 2021,
+  "title": "Dual Graph enhanced Embedding Neural Network for CTR Prediction",
+  "tables": 6,
+  "algorithms": 0,
+  "macros": 17
+ },
+ {
+  "id": "2406.00247",
+  "field": "cs",
+  "cat": "cs.IR",
+  "year": 2024,
+  "title": "Large Language Models for Relevance Judgment in Product Search",
+  "tables": 14,
+  "algorithms": 0,
+  "macros": 15
+ },
+ {
+  "id": "0906.0937",
+  "field": "cs",
+  "cat": "cs.SC",
+  "year": 2009,
+  "title": "Spherical Distribution of 5 Points with Maximal Distance Sum",
+  "tables": 1,
+  "algorithms": 1,
+  "macros": 615
+ },
+ {
+  "id": "1306.3062",
+  "field": "cs",
+  "cat": "cs.SC",
+  "year": 2013,
+  "title": "An implementation of CAD in Maple utilising problem formulation, equational constraints and truth-table invariance",
+  "tables": 1,
+  "algorithms": 4,
+  "macros": 8
+ },
+ {
+  "id": "1606.01140",
+  "field": "cs",
+  "cat": "cs.SC",
+  "year": 2016,
+  "title": "The Complexity of Computing all Subfields of an Algebraic Number Field",
+  "tables": 4,
+  "algorithms": 18,
+  "macros": 2
+ },
+ {
+  "id": "2106.03676",
+  "field": "cs",
+  "cat": "cs.SC",
+  "year": 2021,
+  "title": "Learning a performance metric of Buchberger's algorithm",
+  "tables": 14,
+  "algorithms": 1,
+  "macros": 28
+ },
+ {
+  "id": "2406.00938",
+  "field": "cs",
+  "cat": "cs.SC",
+  "year": 2024,
+  "title": "A Synergistic Approach In Network Intrusion Detection By Neurosymbolic AI",
+  "tables": 3,
+  "algorithms": 0,
+  "macros": 59
+ },
+ {
+  "id": "0906.2667",
+  "field": "cs",
+  "cat": "cs.MA",
+  "year": 2009,
+  "title": "The use of dynamic distance potential fields for pedestrian flow around corners",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 19
+ },
+ {
+  "id": "1306.1956",
+  "field": "cs",
+  "cat": "cs.MA",
+  "year": 2013,
+  "title": "Rendezvous of Two Robots with Constant Memory",
+  "tables": 0,
+  "algorithms": 14,
+  "macros": 18
+ },
+ {
+  "id": "1606.01380",
+  "field": "cs",
+  "cat": "cs.MA",
+  "year": 2016,
+  "title": "Effective Multi-Robot Spatial Task Allocation using Model Approximations",
+  "tables": 8,
+  "algorithms": 0,
+  "macros": 4
+ },
+ {
+  "id": "2106.00198",
+  "field": "cs",
+  "cat": "cs.MA",
+  "year": 2021,
+  "title": "Gradient play in stochastic games: stationary points, convergence, and sample complexity",
+  "tables": 4,
+  "algorithms": 2,
+  "macros": 46
+ },
+ {
+  "id": "2406.01637",
+  "field": "cs",
+  "cat": "cs.MA",
+  "year": 2024,
+  "title": "Teams of LLM Agents can Exploit Zero-Day Vulnerabilities",
+  "tables": 6,
+  "algorithms": 0,
+  "macros": 62
+ },
+ {
+  "id": "0906.0205",
+  "field": "cs",
+  "cat": "cs.CC",
+  "year": 2009,
+  "title": "A Survey of Tree Convex Sets Test",
+  "tables": 2,
+  "algorithms": 3,
+  "macros": 489
+ },
+ {
+  "id": "1306.0153",
+  "field": "cs",
+  "cat": "cs.CC",
+  "year": 2013,
+  "title": "Lower Bounds for RAMs and Quantifier Elimination",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 385
+ },
+ {
+  "id": "1606.00898",
+  "field": "cs",
+  "cat": "cs.CC",
+  "year": 2016,
+  "title": "Factoring Polynomials over Finite Fields using Drinfeld Modules with Complex Multiplication",
+  "tables": 0,
+  "algorithms": 3,
+  "macros": 24
+ },
+ {
+  "id": "2106.00287",
+  "field": "cs",
+  "cat": "cs.CC",
+  "year": 2021,
+  "title": "Junta Distance Approximation with Sub-Exponential Queries",
+  "tables": 0,
+  "algorithms": 7,
+  "macros": 156
+ },
+ {
+  "id": "2406.01057",
+  "field": "cs",
+  "cat": "cs.CC",
+  "year": 2024,
+  "title": "Knapsack with Vertex Cover, Set Cover, and Hitting Set",
+  "tables": 3,
+  "algorithms": 4,
+  "macros": 156
+ },
+ {
+  "id": "0906.0328",
+  "field": "cs",
+  "cat": "cs.DS",
+  "year": 2009,
+  "title": "Rivisiting Token/Bucket Algorithms in New Applications",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 48
+ },
+ {
+  "id": "1306.0155",
+  "field": "cs",
+  "cat": "cs.DS",
+  "year": 2013,
+  "title": "Dynamic Ad Allocation: Bandits with Budgets",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 82
+ },
+ {
+  "id": "1606.00581",
+  "field": "cs",
+  "cat": "cs.DS",
+  "year": 2016,
+  "title": "Online Budgeted Truthful Matching",
+  "tables": 0,
+  "algorithms": 6,
+  "macros": 220
+ },
+ {
+  "id": "2106.00274",
+  "field": "cs",
+  "cat": "cs.DS",
+  "year": 2021,
+  "title": "Analysis of classifiers robust to noisy labels",
+  "tables": 9,
+  "algorithms": 0,
+  "macros": 42
+ },
+ {
+  "id": "2406.00339",
+  "field": "cs",
+  "cat": "cs.DS",
+  "year": 2024,
+  "title": "Turnstile $\\ell_p$ leverage score sampling with applications",
+  "tables": 4,
+  "algorithms": 4,
+  "macros": 15
+ },
+ {
+  "id": "0906.0724",
+  "field": "cs",
+  "cat": "cs.CR",
+  "year": 2009,
+  "title": "Dynamic Data Flow Analysis via Virtual Code Integration (aka The SpiderPig case)",
+  "tables": 10,
+  "algorithms": 13,
+  "macros": 485
+ },
+ {
+  "id": "1306.0281",
+  "field": "cs",
+  "cat": "cs.CR",
+  "year": 2013,
+  "title": "Classical Hardness of Learning with Errors",
+  "tables": 0,
+  "algorithms": 1,
+  "macros": 320
+ },
+ {
+  "id": "1606.00629",
+  "field": "cs",
+  "cat": "cs.CR",
+  "year": 2016,
+  "title": "RankSign: an efficient signature algorithm based on the rank metric",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 10
+ },
+ {
+  "id": "2106.00217",
+  "field": "cs",
+  "cat": "cs.CR",
+  "year": 2021,
+  "title": "Toward a Secure Crowdsourced Location Tracking System",
+  "tables": 25,
+  "algorithms": 0,
+  "macros": 921
+ },
+ {
+  "id": "2406.00240",
+  "field": "cs",
+  "cat": "cs.CR",
+  "year": 2024,
+  "title": "Exploring Vulnerabilities and Protections in Large Language Models: A Survey",
+  "tables": 4,
+  "algorithms": 0,
+  "macros": 72
+ },
+ {
+  "id": "0906.0198",
+  "field": "other",
+  "cat": "stat.AP",
+  "year": 2009,
+  "title": "Some Numerical Results on the Rank of Generic Three-Way Arrays over R",
+  "tables": 4,
+  "algorithms": 0,
+  "macros": 328
+ },
+ {
+  "id": "1306.0331",
+  "field": "other",
+  "cat": "stat.AP",
+  "year": 2013,
+  "title": "A new algorithm for complex non orthogonal joint diagonalization based on Shear and Givens rotations",
+  "tables": 8,
+  "algorithms": 0,
+  "macros": 64
+ },
+ {
+  "id": "1606.00252",
+  "field": "other",
+  "cat": "stat.AP",
+  "year": 2016,
+  "title": "Testing High Dimensional Covariance Matrices, with Application to Detecting Schizophrenia Risk Genes",
+  "tables": 5,
+  "algorithms": 0,
+  "macros": 760
+ },
+ {
+  "id": "2106.00356",
+  "field": "other",
+  "cat": "stat.AP",
+  "year": 2021,
+  "title": "Predicting COVID-19 Spread from Large-Scale Mobility Data",
+  "tables": 5,
+  "algorithms": 2,
+  "macros": 26
+ },
+ {
+  "id": "2406.00326",
+  "field": "other",
+  "cat": "stat.AP",
+  "year": 2024,
+  "title": "From day-ahead to mid and long-term horizons with econometric electricity price forecasting models",
+  "tables": 25,
+  "algorithms": 0,
+  "macros": 235
+ },
+ {
+  "id": "0906.2530",
+  "field": "other",
+  "cat": "stat.CO",
+  "year": 2009,
+  "title": "Observed Universality of Phase Transitions in High-Dimensional Geometry, with Implications for Modern Data Analysis and Signal Processing",
+  "tables": 20,
+  "algorithms": 10,
+  "macros": 88
+ },
+ {
+  "id": "1306.0063",
+  "field": "other",
+  "cat": "stat.CO",
+  "year": 2013,
+  "title": "Wormhole Hamiltonian Monte Carlo",
+  "tables": 0,
+  "algorithms": 4,
+  "macros": 16
+ },
+ {
+  "id": "1606.00451",
+  "field": "other",
+  "cat": "stat.CO",
+  "year": 2016,
+  "title": "Graph-Guided Banding of the Covariance Matrix",
+  "tables": 5,
+  "algorithms": 1,
+  "macros": 57
+ },
+ {
+  "id": "2106.00797",
+  "field": "other",
+  "cat": "stat.CO",
+  "year": 2021,
+  "title": "QLSD: Quantised Langevin stochastic dynamics for Bayesian federated learning",
+  "tables": 13,
+  "algorithms": 10,
+  "macros": 713
+ },
+ {
+  "id": "2406.00778",
+  "field": "other",
+  "cat": "stat.CO",
+  "year": 2024,
+  "title": "Bayesian Joint Additive Factor Models for Multiview Learning",
+  "tables": 13,
+  "algorithms": 2,
+  "macros": 168
+ },
+ {
+  "id": "0906.0392",
+  "field": "other",
+  "cat": "q-fin.ST",
+  "year": 2009,
+  "title": "Asymptotic Behavior of the Stock Price Distribution Density and Implied Volatility in Stochastic Volatility Models",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 0
+ },
+ {
+  "id": "1306.0938",
+  "field": "other",
+  "cat": "q-fin.ST",
+  "year": 2013,
+  "title": "The Dirichlet Portfolio Model: Uncovering the Hidden Composition of Hedge Fund Investments",
+  "tables": 3,
+  "algorithms": 0,
+  "macros": 6
+ },
+ {
+  "id": "1606.02871",
+  "field": "other",
+  "cat": "q-fin.ST",
+  "year": 2016,
+  "title": "The study of Thai stock market across the 2008 financial crisis",
+  "tables": 1,
+  "algorithms": 0,
+  "macros": 10
+ },
+ {
+  "id": "2106.02131",
+  "field": "other",
+  "cat": "q-fin.ST",
+  "year": 2021,
+  "title": "Dynamic Shrinkage Estimation of the High-Dimensional Minimum-Variance Portfolio",
+  "tables": 2,
+  "algorithms": 0,
+  "macros": 108
+ },
+ {
+  "id": "2406.00459",
+  "field": "other",
+  "cat": "q-fin.ST",
+  "year": 2024,
+  "title": "Machine Learning Methods for Pricing Financial Derivatives",
+  "tables": 50,
+  "algorithms": 12,
+  "macros": 54
+ },
+ {
+  "id": "0906.0564",
+  "field": "other",
+  "cat": "q-bio.NC",
+  "year": 2009,
+  "title": "Coherent states, fractals and brain waves",
+  "tables": 0,
+  "algorithms": 0,
+  "macros": 59
+ },
+ {
+  "id": "1306.2293",
+  "field": "other",
+  "cat": "q-bio.NC",
+  "year": 2013,
+  "title": "The Compositional Nature of Verb and Argument Representations in the Human Brain",
+  "tables": 10,
+  "algorithms": 0,
+  "macros": 85
+ },
+ {
+  "id": "1606.00144",
+  "field": "other",
+  "cat": "q-bio.NC",
+  "year": 2016,
+  "title": "Derivatives and inverse of a linear-nonlinear multi-layer spatial vision model",
+  "tables": 17,
+  "algorithms": 0,
+  "macros": 6
+ },
+ {
+  "id": "2106.00790",
+  "field": "other",
+  "cat": "q-bio.NC",
+  "year": 2021,
+  "title": "Statistical Mechanics of Neural Processing of Object Manifolds",
+  "tables": 0,
+  "algorithms": 8,
+  "macros": 4
+ },
+ {
+  "id": "2406.01352",
+  "field": "other",
+  "cat": "q-bio.NC",
+  "year": 2024,
+  "title": "Position: An Inner Interpretability Framework for AI Inspired by Lessons from Cognitive Neuroscience",
+  "tables": 0,
+  "algorithms": 2,
+  "macros": 176
+ }
+]
