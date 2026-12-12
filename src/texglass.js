@@ -1891,10 +1891,17 @@
       } else if (a.type === 'g') {
         if (src[at] === '{') { const g = readArg(src, j); args.push(g.content); j = g.end; } else args.push(a.def !== undefined ? a.def : NO_VALUE);
       } else if (a.type === 'r' || a.type === 'd') {
-        if (src[at] === a.open) {
-          const e = findDelim(src, at + 1, a.close);
-          args.push(src.slice(at + 1, e));
-          j = Math.min(src.length, e + 1);
+        // the delimiters may be control sequences (r\langle\rangle): whole tokens
+        const isTok = (k, tok) => !!tok && src.startsWith(tok, k) && !(/^\\[A-Za-z@]/.test(tok) && /[A-Za-z@]/.test(src[k + tok.length] || ''));
+        if (isTok(at, a.open)) {
+          let e = at + a.open.length;
+          for (;;) {
+            e = findDelim(src, e, a.close);
+            if (e >= src.length || isTok(e, a.close)) break;
+            e += a.close.length;
+          }
+          args.push(src.slice(at + a.open.length, e).trim());
+          j = Math.min(src.length, e + a.close.length);
         } else args.push(a.def !== undefined ? a.def : NO_VALUE);
       } else {
         const g = readArg(src, j);

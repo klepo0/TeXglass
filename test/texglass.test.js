@@ -2519,3 +2519,15 @@ test('\\ytableaushort splits rows only at top-level commas', () => {
   assert.deepEqual([...rows.values()].sort(), [1, 2]);
   assert.match(html, /a,b/);
 });
+
+test('xparse delimiters that are control sequences are read whole, in text and in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{xparse}
+\NewDocumentCommand{\grab}{r\langle\rangle m}{A#1B#2C}
+\NewDocumentCommand{\pick}{d() m}{\IfNoValueTF{#1}{N}{V#1}:#2}`, String.raw`T: \grab\langle x\rangle{y} and \pick(u){w} \pick{z}. M: $\grab\langle p\rangle{q}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /T: AxByC/);
+  assert.match(t, /Vu:w N:z/);
+  assert.match(t, /M: ApBqC/);
+  assert.doesNotMatch(t, /NoValue|⟨|⟩/);
+});
