@@ -2013,6 +2013,8 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\raisebox{-0.5\height}{…}`, also from a macro) shows the figure in place.
   `\ref` and `\eqref` give their numbers even when a macro brings them into
   a formula.
+  In running text, `\raisebox{2pt}{…}` moves its box up or down, and
+  `\raisebox{-.5\height}{…}` centres it on the line.
 - **Plain TeX**: `\eqno` and `\leqno`, `\buildrel … \over`, `\eqalign`,
   `\displaylines`, `\centerline`, `\romannumeral`, names made with
   `\csname … \endcsname`, rules drawn with `\vrule height … depth … width …`
