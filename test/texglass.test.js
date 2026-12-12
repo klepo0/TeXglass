@@ -2327,3 +2327,111 @@ $x+\ref{item}$ and \ref{item}.
   assert.doesNotMatch(html, /<mtext>Hα1<\/mtext>/);
   assert.deepEqual(warnings, []);
 });
+
+// --- render dashboard: package commands in formulas (made-up examples) -------
+
+const docOf = (pre, body) => `\\documentclass{article}\n${pre}\n\\begin{document}\n${body}\n\\end{document}`;
+const katexErrors = (html) => (html.match(/class="math-error[^"]*"[^>]*title="[^"]*"/g) || []);
+
+test('siunitx and units quantities render in formulas and in running text', () => {
+  const { html } = strictKatex(docOf('\\usepackage{siunitx}',
+    String.raw`Fields $H=\SI{5.6}{\tesla}$, $a=\SI{7.5}{\angstrom}$, $E=\SI{60}{\MeV}$, $\unit[10]{Oe}$,
+$v=\unit{\meter\per\second}$, $\num{1.2e3}$; in text \SI{3}{\kilo\gram}, \si{\hertz}, \ang{30;5;2} and \SIrange{1}{2}{\meter}.`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  for (const s of ['5.6', 'T', 'A', 'MeV', 'Oe', 'm/s', '3', 'kg', 'Hz', '30']) assert.ok(t.includes(s), s);
+  assert.doesNotMatch(t, /\\SI|\\si\b|\\ang/);
+  // a paper's own \num stays its own
+  const own = strictKatex(docOf('\\newcommand{\\num}[2]{#1e#2}', 'Value \\num{2.69}{-7} and $\\num{1}{2}$.')).html;
+  assert.deepEqual(katexErrors(own), []);
+  assert.match(own, /2\.69e-7/);
+});
+
+test('xparse commands with stars and optional arguments work in formulas and text', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{xparse}
+\NewDocumentCommand\nrm{s m o}{\IfBooleanTF{#1}{|#2|}{\left|#2\right|}\IfNoValueF{#3}{_{#3}}}
+\DeclareDocumentCommand{\pair}{m m O{X}}{\langle #1, #2 \rangle_{#3}}
+\NewDocumentCommand{\word}{m}{[#1]}`, String.raw`$\nrm{x}[A] + \nrm*{y} + \pair{a}{b} + \pair{a}{b}[Y]$ and \word{hi}.`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /\[hi\]/);
+  assert.ok(t.includes('X') && t.includes('Y'));
+  assert.doesNotMatch(t, /IfBoolean|NoValue/);
+});
+
+test('text symbols, colour mixes, old font switches and astronomy shorthands render in formulas', () => {
+  const { html } = strictKatex(docOf('\\usepackage{xcolor}\\newcommand{\\dum}{\\mathord{\\color{black!33}\\bullet}}',
+    String.raw`$\textmu\textgamma \text{\textGamma} \textless \textendash$, $\mit x$, $ {\sl y}$, $\text{\got g}$,
+$12\fdg8 \la 13\arcdeg$, $\Earth\Moon$, $\timeform{-0D.375}$, $\boxempty \iddots \mapsfrom \leftsquigarrow$,
+$\dum$ then $|\dum|$, $\textcolor[rgb]{1,0,0.5}{z}$, $\cases{a & b\cr c & d}$, $\pmatrix{1&2\cr3&4}$,
+$\text{\tiny\arraycolsep=0.4\arraycolsep$\begin{array}{cc}1&2\end{array}$}\hspace{\arraycolsep}$,
+$\renewcommand{\arraystretch}{1.5}\begin{array}{c}a\end{array}$, $\fontsize{8}{9}\selectfont x\discretionary{}{}{y}\ignorespaces$,
+$\stackrel{\rm def}{\hbox{\cleaders\hbox{$=$}\hfill}}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /color:#ababab/);
+  assert.match(html, /color:#ff0080/);
+});
+
+test('the average integral built from box registers and a package that redefines \\\\ keep their formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\def\Xint#1{\mathchoice
+{\XXint\displaystyle\textstyle{#1}}%
+{\XXint\textstyle\scriptstyle{#1}}%
+{\XXint\scriptstyle\scriptscriptstyle{#1}}%
+{\XXint\scriptscriptstyle\scriptscriptstyle{#1}}%
+\!\int}
+\def\XXint#1#2#3{{\setbox0=\hbox{$#1{#2#3}{\int}$ }
+\vcenter{\hbox{$#2#3$ }}\kern-.6\wd0}}
+\def\avint{\Xint-}
+\makeatletter
+\newcommand\names{{\def\\{, \ignorespaces}A\\B}}
+\makeatother`, String.raw`$\avint_B f\,dx$ and \names.
+\begin{align}
+a &= b \label{one}\\=& c
+\end{align}`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '').replace(/\s/g, '');
+  assert.ok(t.includes('(1)') && t.includes('(2)'), 'both rows numbered');
+});
+
+test('a saved copy made with \\let does not keep a new definition of the command out of formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\let\underdot=\d
+\renewcommand{\d}[1]{\mathrm{d}#1\,}
+\let\savedeg\degree \let\degree\relax \let\degree\savedeg`, String.raw`$\int f\d{x}$ and $90\degree$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /<mi mathvariant="normal">d<\/mi>/);
+});
+
+test('a paper name for \\begin still makes environment shorthands', () => {
+  const out = plain(docOf(String.raw`\def\bg{\begin}\def\be{\bg{equation}}\def\ee{\end{equation}}\def\fr{\frac}`,
+    String.raw`Text
+\be\label{e1}
+a = \fr{1}{2}
+\ee
+more.`));
+  assert.match(out.html, /\[D:[^\]]*\\fr\{1\}\{2\}/);
+});
+
+test('minipage text inside an align row is set as text', () => {
+  const { html } = strictKatex(docOf('', String.raw`\begin{align*}
+a &= b \quad \begin{minipage}{300pt}
+for each $x\le y$ there is
+
+a second line\end{minipage}
+\end{align*}`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(visible(html).replace(/<[^>]+>/g, ''), /for\seach[^]*there\sis[^]*a\ssecond\sline/);
+});
+
+test('ytableau diagrams and tableaux are drawn, with their entries', () => {
+  const { html } = strictKatex(docOf('\\usepackage{ytableau}',
+    String.raw`$\ydiagram{3,1+2}$ and \ytableaushort{ab\none,c{10}} and
+\begin{ytableau} 1 & 2 \\ 3 \end{ytableau} \ytableausetup{smalltableaux} \ydiagram{2}.`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /unsupported Young tableau|color:#cc0000/);
+  const pictures = [...html.matchAll(/data-tikz="([^"]+)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"')));
+  assert.equal(pictures.length, 4);
+  assert.deepEqual(pictures.map((p) => p.paths.length), [5, 4, 3, 2]);
+  assert.deepEqual(pictures.map((p) => p.nodes.length), [0, 4, 3, 0]);
+  // smalltableaux halves the boxes of the diagrams after it
+  assert.ok(pictures[3].bbox[2] - pictures[3].bbox[0] < (pictures[0].bbox[2] - pictures[0].bbox[0]) / 2);
+});
