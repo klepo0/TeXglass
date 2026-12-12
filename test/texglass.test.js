@@ -2447,3 +2447,10 @@ $\left\langle\parbox{60pt}{\begin{center}
   assert.deepEqual(katexErrors(html), []);
   assert.match(visible(html).replace(/<[^>]+>/g, ''), /3\svertices[^]*A/);
 });
+
+test('a wrapper macro around a section with an underscore in its label stays text', () => {
+  const out = plain(docOf('\\newcommand{\\rev}[1]{#1}', '\\rev{\\section{Related}\\label{sec:a_b}} \\rev{see Section~\\ref{sec:a_b}}.'));
+  assert.match(out.html, /<h2[^>]*>[^]*Related/);
+  assert.doesNotMatch(out.html, /\[I:\\section/);
+  assert.match(text(out.html), /see Section\s*1/);
+});

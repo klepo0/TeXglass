@@ -4920,7 +4920,9 @@
      * themselves ($…$, \ensuremath) or hold links are left as text.
      */
     isMathBody(body, depth, seen) {
-      if (/\$|\\\(|\\(?:ensuremath|url|href|text[a-z]*|begin)(?![A-Za-z])/.test(body)) return false;
+      if (/\$|\\\(|\\(?:ensuremath|url|href|text[a-z]*|begin|(?:sub)*section|paragraph|chapter|item)(?![A-Za-z])/.test(body)) return false;
+      // keys of labels, references and citations are names, not maths (sec:related_work)
+      body = body.replace(/\\(?:label|[cC]?ref|eqref|autoref|pageref|cite[a-zA-Z]*|nocite|includegraphics|input|include)\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\}/g, '');
       if (MATH_ONLY.test(body)) return true;
       if (depth > 8) return false;
       // Each macro is looked into once: package code (an author's own copy of
