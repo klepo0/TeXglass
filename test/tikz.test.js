@@ -391,3 +391,40 @@ test('snake, zigzag and coil decorations are drawn as waves', () => {
     assert.ok(m.bbox[3] - m.bbox[1] > 0.1, `${d}: goes up and down`);
   }
 });
+
+test('a TikZ \\matrix of math nodes becomes named nodes that paths connect, whatever the picture scale', () => {
+  const { html } = plain(String.raw`\begin{document}
+\begin{tikzpicture}[scale=3]
+\matrix (m) [matrix of math nodes, row sep=3em, column sep=2em] { A & B \\ C & D \\ };
+\path[->] (m-1-1) edge node[above] {$f$} (m-1-2) edge (m-2-1) (m-1-2) edge (m-2-2) (m-2-1) edge (m-2-2);
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const [pic] = models(html, 'data-tikz');
+  const names = pic.nodes.map((n) => n.name).filter(Boolean).sort();
+  assert.deepEqual(names, ['m-1-1', 'm-1-2', 'm-2-1', 'm-2-2']);
+  const at = Object.fromEntries(pic.nodes.filter((n) => n.name).map((n) => [n.name, n.at]));
+  assert.ok(at['m-1-1'][0] < at['m-1-2'][0] && at['m-1-1'][1] > at['m-2-1'][1]);
+  assert.ok(Math.abs(at['m-1-1'][0] - at['m-2-1'][0]) < 1e-6);
+  // row sep 3em is about a centimetre: not scaled by scale=3
+  assert.ok(at['m-1-1'][1] - at['m-2-1'][1] < 2);
+  assert.ok(pic.paths.length >= 4);
+  assert.match(html, /\[I:A\][^]*\[I:D\]/);
+});
+
+test('perpendicular coordinates, \\foreach options before the variable and font-size environments are drawn', () => {
+  const { html } = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+\node (a) at (2,0) {}; \node (b) at (0,3) {};
+\node (c) at (a|-b) {}; \draw (a) -- (b -| a);
+\foreach[count=\i] \j in {1,2,3} \node at (\i,1) {$\j$};
+\begin{scriptsize}\draw (0,0) -- (1,1);\end{scriptsize}
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const [pic] = models(html, 'data-tikz');
+  const c = pic.nodes.find((n) => n.name === 'c');
+  assert.deepEqual(c.at, [2, 3]);
+  assert.equal(pic.nodes.filter((n) => !n.name).length, 3);
+  assert.equal(pic.paths.length, 2);
+});

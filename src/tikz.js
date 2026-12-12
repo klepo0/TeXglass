@@ -1038,7 +1038,7 @@
     above: 90, below: 270, right: 0, left: 180, 'above right': 45, 'above left': 135, 'below right': 315, 'below left': 225,
   };
   const OPPOSITE = { above: 'south', below: 'north', left: 'east', right: 'west', 'above left': 'south east', 'above right': 'south west', 'below left': 'north east', 'below right': 'north west' };
-  const UNSUPPORTED = /\\(matrix|pic|graph|datavisualization|pgfplot|addplot|tdplot\w*|spy)\b|\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|polaraxis|groupplot)\}|\bchild\s*[{[]|\bpath picture\b/;
+  const UNSUPPORTED = /\\(pic|graph|datavisualization|pgfplot|addplot|tdplot\w*|spy)\b|\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|polaraxis|groupplot)\}|\bchild\s*[{[]|\bpath picture\b/;
 
   // --- expressions (pgfmath subset) -------------------------------------------
 
@@ -1374,6 +1374,14 @@
       return Object.assign({}, p, { dx: (p.dx || 0) + shift[0], dy: (p.dy || 0) + shift[1] });
     };
     if (s[0] === '$' && s[s.length - 1] === '$') return withShift(this.calc(s.slice(1, -1), st));
+    // perpendicular coordinates: (a |- b) is a's x and b's y, (a -| b) b's x and a's y
+    const perp = /^(.+?)\s*(\|-|-\|)\s*(.+)$/.exec(s);
+    if (perp && !/^\(|\)$/.test(s)) {
+      const side = (t) => this.toXY(this.coordinate(t.replace(/^\((.*)\)$/, '$1'), st));
+      const a = side(perp[1]);
+      const b = side(perp[3]);
+      return withShift(perp[2] === '|-' ? [a[0], b[1]] : [b[0], a[1]]);
+    }
     const parts = splitTop(s, ',');
     const val = (x) => evaluate(unbrace(x));
     if (parts.length === 2) {
@@ -1506,7 +1514,7 @@
         const e = findEnd(s, j + env[0].length, name);
         let inner = s.slice(j + env[0].length, e.contentEnd);
         const t = cloneState(st);
-        if (name === 'scope' || name === 'pgfonlayer') {
+        if (name === 'scope' || name === 'pgfonlayer' || /^(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|center)$/.test(name)) {
           let k2 = skipWs(inner, 0);
           if (inner[k2] === '[' && name === 'scope') {
             const oe = matchGroup(inner, k2);
@@ -1617,6 +1625,7 @@
         return undefined;
       }
       case 'node': return this.path('node ' + stmt, st, {});
+      case 'matrix': return this.matrix(stmt, st);
       case 'coordinate': return this.path('coordinate ' + stmt, st, {});
       case 'foreach': return this.foreach(whole, at, st);
       case 'def': case 'pgfmathsetmacro': case 'pgfmathtruncatemacro': case 'newcommand': case 'renewcommand':
@@ -1759,23 +1768,99 @@
     return text;
   };
 
+  /**
+   * \matrix (m) [matrix of math nodes, row sep=2em, column sep=3em] { A & B \\ C & D \\ };
+   * the cells become nodes m-1-1, m-1-2, … on a grid (centred on the matrix's
+   * position), which the paths that follow connect. Cells that are not text
+   * (a \node of their own) are not drawn.
+   */
+  TikzParser.prototype.matrix = function (stmt, st) {
+    let rest = stmt.trim();
+    let name = null;
+    let at = '(0,0)';
+    const opts = [];
+    for (let guard = 0; guard < 8; guard++) {
+      let m;
+      if ((m = /^\(([^()]*)\)\s*/.exec(rest))) { name = m[1].trim(); rest = rest.slice(m[0].length); continue; }
+      if (rest[0] === '[') { const e = matchGroup(rest, 0); opts.push(...splitTop(rest.slice(1, e - 1), ',')); rest = rest.slice(e).trim(); continue; }
+      if ((m = /^at\s*(\([^()]*\))\s*/.exec(rest))) { at = m[1]; rest = rest.slice(m[0].length); continue; }
+      break;
+    }
+    if (rest[0] !== '{') { this.partial = true; return undefined; }
+    const body = rest.slice(1, matchGroup(rest, 0) - 1);
+    const CM = { cm: 1, mm: 0.1, pt: 1 / 28.45, em: 0.35, ex: 0.15, in: 2.54, bp: 1 / 28.35 };
+    const len = (v, d) => {
+      const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(cm|mm|pt|em|ex|in|bp)?/.exec(v || '');
+      return m ? parseFloat(m[1]) * (CM[m[2] || 'cm']) : d;
+    };
+    let math = false;
+    let rowSep = 0;
+    let colSep = 0;
+    const nodeOpts = [];
+    for (const o of opts) {
+      const [k, v] = keyVal(o);
+      if (k === 'matrix of math nodes') math = true;
+      else if (k === 'matrix of nodes') math = false;
+      else if (k === 'row sep') rowSep = len(v, 0);
+      else if (k === 'column sep') colSep = len(v, 0);
+      else if (k === 'nodes' || k === 'every node/.style') nodeOpts.push(unbrace(v || ''));
+      else if (/^(?:anchor|ampersand replacement)$/.test(k)) continue;
+      else if (!/^(?:matrix|draw|inner sep|outer sep)$/.test(k)) nodeOpts.push(o);
+    }
+    const amp = opts.map((o) => keyVal(o)).find(([k]) => k === 'ampersand replacement');
+    const cellSep = amp ? amp[1].trim() : '&';
+    const rows = splitTop(body, '\\\\').map((r) => r.replace(/^\s*\[[^\]]*\]/, '')).filter((r, k, all) => r.trim() || k < all.length - 1);
+    const grid = rows.map((r) => (cellSep === '&' ? splitTop(r, '&') : r.split(cellSep)).map((c) => c.trim()));
+    if (!grid.length || grid.some((r) => r.some((c) => /\\(?:node|draw|path|matrix)\b/.test(c)))) { this.partial = true; return undefined; }
+    // column widths and row heights from the length of what is in them
+    const cols = Math.max(...grid.map((r) => r.length));
+    const width = (c) => Math.max(0.3, c.replace(/\\[A-Za-z]+|[{}^_$]/g, '').length * (math ? 0.2 : 0.18));
+    const colW = Array.from({ length: cols }, (_, j) => Math.max(0.3, ...grid.map((r) => (r[j] ? width(r[j]) : 0))));
+    const rowH = 0.5;
+    const xs = [];
+    let x = 0;
+    for (let j = 0; j < cols; j++) { xs.push(x + colW[j] / 2); x += colW[j] + colSep + 0.25; }
+    const total = x - colSep - 0.25;
+    const height = grid.length * rowH + (grid.length - 1) * (rowSep + 0.2);
+    // the cells keep their sizes and gaps whatever the picture's scale, as in TikZ:
+    // laid out around the matrix's position without the picture's transformation
+    const [cx, cy] = this.toXY(this.coordinate(at.slice(1, -1), st));
+    const flat = cloneState(st);
+    flat.tf = [1, 0, 0, 1, 0, 0];
+    let text = '';
+    grid.forEach((row, i) => row.forEach((cell, j) => {
+      const own = name ? ` (${name}-${i + 1}-${j + 1})` : '';
+      const px = cx - total / 2 + xs[j];
+      const py = cy + height / 2 - rowH / 2 - i * (rowH + rowSep + 0.2);
+      const label = cell ? (math ? `$${cell}$` : cell) : '';
+      text += `\\node[${nodeOpts.join(',')}]${own} at (${px.toFixed(3)}cm,${py.toFixed(3)}cm) {${label}};\n`;
+    }));
+    this.run(text, flat);
+    return undefined;
+  };
+
   /** \foreach \x [count=\i] in {1,...,5} { body }  or  ... in {..} \draw ...; */
   TikzParser.prototype.foreach = function (whole, at, st) {
     let i = skipWs(whole, at);
+    // the options may also come first: \foreach[count=\i] \x in …
+    let lead = null;
+    if (whole[i] === '[') {
+      lead = [i, matchGroup(whole, i)];
+      i = skipWs(whole, lead[1]);
+    }
     const vars = /^(\\[A-Za-z]+(?:\s*\/\s*\\[A-Za-z]+)*)\s*/.exec(whole.slice(i));
     if (!vars) { this.skipTo = statementEnd(whole, i) + 1; this.partial = true; return; }
     const names = vars[1].split('/').map((v) => v.trim().slice(1));
     i += vars[0].length;
     let count = null;
     let evalVar = null;
-    if (whole[i] === '[') {
-      const e = matchGroup(whole, i);
-      for (const o of splitTop(whole.slice(i + 1, e - 1), ',')) {
+    for (const [from, e] of [lead, whole[i] === '[' ? [i, matchGroup(whole, i)] : null].filter(Boolean)) {
+      for (const o of splitTop(whole.slice(from + 1, e - 1), ',')) {
         const [k, v] = keyVal(o);
         if (k === 'count') count = v.replace(/\s+from.*$/, '').trim().slice(1);
         if (k === 'evaluate') { const m = /^\\(\w+)\s+as\s+\\(\w+)\s+using\s+(.*)$/.exec(v || ''); if (m) evalVar = m.slice(1); }
       }
-      i = skipWs(whole, e);
+      if (from === i) i = skipWs(whole, e);
     }
     const inKw = /^in\s*/.exec(whole.slice(i));
     if (!inKw) { this.skipTo = statementEnd(whole, i) + 1; this.partial = true; return; }
