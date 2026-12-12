@@ -547,7 +547,19 @@
     // more boxes of text that may hold maths of their own: \parbox[t]{15em}{… $x$ …},
     // \textsc{$\lambda$-terms} (KaTeX has no small capitals), \rotatebox{-90}{$\to$}
     // (drawn unturned)
-    '\\parbox': (ctx) => { optBracket(ctx); ctx.consumeArgs(1); return `\\text{${group(ctx)}}`; },
+    // (a \parbox of several lines, perhaps centred, is a column of lines of text)
+    '\\parbox': (ctx) => {
+      optBracket(ctx);
+      optBracket(ctx);
+      optBracket(ctx);
+      ctx.consumeArgs(1);
+      const content = group(ctx);
+      const align = /\\(?:centering|begin\s*\{center\})/.test(content) ? 'c' : /\\(?:raggedleft|begin\s*\{flushright\})/.test(content) ? 'r' : 'l';
+      const body = content.replace(/\\(?:begin|end)\s*\{(?:center|flushleft|flushright)\}|\\(?:centering|raggedright|raggedleft|noindent|par)(?![A-Za-z@])/g, '');
+      const lines = splitTop(body, rowSep).map((l) => l.trim()).filter(Boolean);
+      if (lines.length < 2) return `\\text{${body}}`;
+      return `\\begin{array}{${align}}${lines.map((l) => `\\text{${l}}`).join('\\\\')}\\end{array}`;
+    },
     '\\textsc': '\\text{#1}',
     '\\rotatebox': (ctx) => { optBracket(ctx); ctx.consumeArgs(1); return `\\text{${group(ctx)}}`; },
     // \framebox[width][pos]{…} and \makebox[width][pos]{…}: a framed or plain box of text
@@ -1021,6 +1033,13 @@
   for (const [name, ch] of Object.entries(TEXT_SYMBOLS)) MATH_MACROS['\\' + name] = `\\text{${ch}}`;
   Object.assign(MATH_MACROS, {
     '\\textsl': '\\textit{#1}',
+    // plain TeX's \oalign{x\cr\hidewidth.\hidewidth}: drawn like \ooalign, one over the other
+    '\\oalign': MATH_MACROS['\\ooalign'],
+    // cancel's \cancelto{value}{x}: struck out, with the value it tends to
+    '\\cancelto': '{\\cancel{#2}}^{\\,#1}',
+    // babel: the language changes nothing in a formula
+    '\\selectlanguage': (ctx) => { group(ctx); return ''; },
+    '\\foreignlanguage': (ctx) => { optBracket(ctx); group(ctx); return `\\text{${group(ctx)}}`; },
     // old font switches: \sl (slanted) and \mit (math italic); \got / \goth (fraktur)
     '\\sl': '\\it',
     '\\mit': '\\it',
@@ -4179,7 +4198,19 @@
           if (oldStyle) { implicitNargs = Number(oldStyle[2]); nameSource = oldStyle[1]; }
           const key = nameSource.replace(/^\\/, '');
           if (TG_COMMANDS.has(key) || this.lockedDef(key)) return res('', body.end);
-          if (name !== 'providecommand' || !this.macros[key]) {
+          // newcommandx's optional arguments anywhere: \newcommandx{\x}[3][1=,3=]{…}
+          const xopts = name === 'newcommandx' && def && /^\s*\d+\s*=/.test(def.content) ? def.content : null;
+          if (xopts && (name !== 'providecommand' || !this.macros[key])) {
+            const defaults = {};
+            for (const part of splitTop(xopts, (t, k) => (t[k] === ',' ? 1 : 0))) {
+              const kv = /^\s*(\d+)\s*=([^]*)$/.exec(part);
+              if (kv) defaults[kv[1]] = kv[2].trim().replace(/^\{([^]*)\}$/, '$1');
+            }
+            const n = nargs ? parseInt(nargs.content, 10) || 0 : 0;
+            const xparse = Array.from({ length: n }, (_, k) => (defaults[k + 1] !== undefined ? { type: 'o', def: defaults[k + 1] } : { type: 'm' }));
+            this.macros[key] = { nargs: 0, def: null, body: body.content, xparse };
+            this._katexMacros = null;
+          } else if (name !== 'providecommand' || !this.macros[key]) {
             this.macros[key] = { nargs: implicitNargs ?? (nargs ? parseInt(nargs.content, 10) || 0 : 0), def: def ? def.content : null, body: body.content };
             this._katexMacros = null;
           }
