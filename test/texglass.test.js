@@ -2435,3 +2435,13 @@ test('ytableau diagrams and tableaux are drawn, with their entries', () => {
   // smalltableaux halves the boxes of the diagrams after it
   assert.ok(pictures[3].bbox[2] - pictures[3].bbox[0] < (pictures[0].bbox[2] - pictures[0].bbox[0]) / 2);
 });
+
+test('newcommandx optional arguments, multi-line parboxes, \\cancelto and babel commands work in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{newcommandx,cancel,babel}
+\newcommandx{\lg}[3][1=,3=]{\log_{#1}^{#3}(#2)}`, String.raw`$\lg{n}^{O(1)} + \lg[2]{n}[3]$ and \lg{x}.
+$\left\langle\parbox{60pt}{\begin{center}
+3 vertices \\ $A$, $B$
+\end{center}}\right\rangle$, $\cancelto{0}{x}$, $\selectlanguage{english}\foreignlanguage{french}{oui}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(visible(html).replace(/<[^>]+>/g, ''), /3\svertices[^]*A/);
+});
