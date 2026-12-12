@@ -914,6 +914,25 @@ test('a macro that calls itself does not hang the renderer', () => {
   assert.ok(out.warnings.some((w) => /expands without end/.test(w)));
 });
 
+test('a long chain of macros, each calling the next, stops before the stack runs out', () => {
+  // Package code (an author's copy of biblatex) nests hundreds of different
+  // macros; a worker's stack ran out ("Maximum call stack size exceeded").
+  let defs = '';
+  for (let k = 0; k < 3000; k++) defs += `\\def\\c${k.toString(26).replace(/\d/g, (d) => 'qrstuvwxyz'[d])}{${k + 1 < 3000 ? `\\c${(k + 1).toString(26).replace(/\d/g, (d) => 'qrstuvwxyz'[d])}` : 'end'}}\n`;
+  const out = plain(`\\documentclass{article}\n${defs}\\begin{document}\nStart \\cq{} done.\n\\end{document}`);
+  assert.match(text(out.html), /Start\s+done\./);
+  assert.ok(out.warnings.some((w) => /expands without end/.test(w)));
+});
+
+test('a macro that makes a fresh copy of itself each time it runs is still stopped', () => {
+  // \\let\\again\\tmp inside \\tmp makes a new definition of \\again on every
+  // run, so counting nested runs per definition let it go hundreds deep.
+  const src = '\\documentclass{article}\n\\def\\tmp{x\\let\\again\\tmp\\again}\\let\\again\\tmp' +
+    '\n\\begin{document}\nStart \\again{} end.\n\\end{document}';
+  const out = plain(src);
+  assert.match(text(out.html), /Start x{1,8}\s*end\./);
+});
+
 test('a math-only check over many macros that use each other stays fast', () => {
   // Each \\mK uses the previous one twice: the math-only check used to walk every path.
   let defs = '\\def\\mA{x}\n';

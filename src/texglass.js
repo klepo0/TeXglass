@@ -2192,6 +2192,7 @@
   // Limits on user macro expansion (see expandMacro).
   const MACRO_NESTING = 4;
   const MACRO_EXPANSIONS = 200000;
+  const MACRO_DEPTH = 60;
 
   class Renderer {
     constructor(options, known) {
@@ -2228,7 +2229,8 @@
       this.target = null; // what a \label currently refers to
       this.ids = 0;
       this.depth = 0;
-      this.expanding = new Map(); // macro -> how many of its expansions are open
+      this.expanding = new Map(); // macro name -> how many of its expansions are open
+      this.nesting = 0; // macro expansions open, all macros together
       this.expansions = 0;
       this.listDepth = 0;
       this.listDefaults = new Map();
@@ -4112,7 +4114,7 @@
         if (alias && alias[1] !== name && !this.isMathBody(mac.body, 0) && !this.macros[alias[1]] && !this.isCond(alias[1])) return this.command(alias[1], src, i, inline);
         const listEnd = this.defineLetterList(mac, src, i);
         if (listEnd !== null) return res('', listEnd);
-        return this.expandMacro(mac, src, i, inline);
+        return this.expandMacro(mac, src, i, inline, name);
       }
 
       // Page-layout lengths and plain TeX spacing (\textwidth 16cm, \vskip 2pt plus 1pt):
@@ -4313,7 +4315,7 @@
       return call.end + list[0].length;
     }
 
-    expandMacro(m, src, i, inline) {
+    expandMacro(m, src, i, inline, name) {
       const args = [];
       let j = i;
       if (m.delims) {
@@ -4348,16 +4350,21 @@
       // meaning of a command we cannot keep apart, as \let\old\cmd then
       // \def\cmd{...\old...}) would expand forever, or exponentially often
       // when it calls itself twice. Stop at a few nested expansions of the same
-      // macro, and after a generous number of expansions in all.
-      const open = this.expanding.get(m) || 0;
-      if (open >= MACRO_NESTING || ++this.expansions > MACRO_EXPANSIONS) {
+      // macro, and after a generous number of expansions in all. A macro that
+      // redefines itself and then runs (package loops like \edef\x{…\x}\x)
+      // is a new definition each time, so count by name; and stop at a depth
+      // the browser's stack (smaller in a worker) can hold whatever the macros.
+      const key = name || m;
+      const open = this.expanding.get(key) || 0;
+      if (open >= MACRO_NESTING || this.nesting >= MACRO_DEPTH || ++this.expansions > MACRO_EXPANSIONS) {
         if (!this.expansionWarned) {
           this.expansionWarned = true;
           this.warnings.push('A macro expands without end; its deeper expansions are left out.');
         }
         return { html: '', end: j };
       }
-      this.expanding.set(m, open + 1);
+      this.expanding.set(key, open + 1);
+      this.nesting++;
       try {
         const body = m.body.replace(/#(\d)/g, (_, d) => (args[d - 1] !== undefined ? args[d - 1] : ''));
         // Math-only macros (\R -> \mathbb{R}) are sometimes used in text; TeX
@@ -4365,7 +4372,8 @@
         if (this.isMathBody(body, 0)) return { html: this.inlineMath(body), end: j };
         return { html: this.flow(body, true), end: j };
       } finally {
-        this.expanding.set(m, open);
+        this.expanding.set(key, open);
+        this.nesting--;
       }
     }
 
