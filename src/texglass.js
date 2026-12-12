@@ -3000,8 +3000,9 @@
           // dash or = laid over the integral sign that follows
           if (mac.nargs === 3 && /\\setbox\s*0\s*=?\s*\\hbox\s*\{\s*\$\s*#1\s*\{#2#3\}\s*\{?\s*\\int/.test(mac.body) && /\\kern\s*-[\d.]+\s*\\wd\s*0/.test(mac.body)) {
             m['\\' + name] = (ctx) => {
-              const [, style, sign] = ctx.consumeArgs(3).map(tokText);
-              return `\\mathrlap{\\mkern6mu${style}{${sign}}}`;
+              const [outer, style, sign] = ctx.consumeArgs(3).map(tokText);
+              const kern = /display/.test(outer) ? 7 : /scriptscript/.test(outer) ? 2.5 : /script/.test(outer) ? 3 : 4.5;
+              return `\\mathrlap{\\mkern${kern}mu\\vcenter{\\hbox{$${style}{${sign}}$}}}`;
             };
             continue;
           }
