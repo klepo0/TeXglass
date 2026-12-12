@@ -1,8 +1,8 @@
 # Render dashboard
 
-Every night `.github/workflows/render-dashboard.yml` opens each paper in two
-fixed sets, [papers.json](papers.json) (set 1) and [papers-2.json](papers-2.json)
-(set 2), in the web viewer (`index.html?arxiv=<id>`, the same
+Every night `.github/workflows/render-dashboard.yml` opens each paper in three
+fixed sets, [papers.json](papers.json) (set 1), [papers-2.json](papers-2.json)
+(set 2) and [papers-3.json](papers-3.json) (set 3), in the web viewer (`index.html?arxiv=<id>`, the same
 import path people use) in headless Chromium and records:
 
 - maths KaTeX could not render (undefined macros, parse errors),
@@ -12,9 +12,9 @@ import path people use) in headless Chromium and records:
 - papers that never finished rendering (2 minutes) or took longer than 20 seconds.
 
 The results go to the `render-dashboard` branch as `results.json` (set 1) and
-`results-2.json` (set 2), and
+`results-2.json` (set 2) and `results-3.json` (set 3), and
 [the dashboard page](https://klepo0.github.io/TeXglass/dashboard/) reads them
-from there (`?set=2`, or the buttons at the top, for set 2). Use the tested commit in each set to match a report to the code it ran.
+from there (`?set=2` or `?set=3`, or the buttons at the top, for the other sets). Use the tested commit in each set to match a report to the code it ran.
 Each set keeps its own history: the clean-render rate and median load time over time, newly broken
 and newly fixed papers since the last run, how many papers have each kind of
 failure, the macros, commands, figure types and packages affecting the most
@@ -64,5 +64,22 @@ one with the most TikZ pictures, other diagrams (tikz-cd, xy, picture, …) and
 macros of its own; five slots had no paper with a LaTeX source. Each entry
 records those counts (`tikz`, `diagrams`, `macros`).
 `node dashboard/pick-corpus.js --set 2 > dashboard/papers-2.json` rebuilds it.
+
+Set 3, `papers-3.json` (195 papers, picked 2026-12-12), leans towards tables,
+algorithms and macro-heavy writing and repeats none of sets 1 and 2. It covers 39
+arXiv categories, each in 2009, 2013, 2016, 2021 and 2024: maths again (number
+theory, analysis, operator algebras, numerical analysis, …), physics the other
+sets barely touch (astrophysics of galaxies and stars, materials, superconductors,
+quantum gases, particle and nuclear experiments, chaos, atomic and plasma
+physics, data analysis, gravity), computer science full of tables and pseudocode
+(computational geometry, databases, networking, information retrieval, symbolic
+computation, multi-agent systems, complexity, algorithms, cryptography) and applied
+statistics, computational statistics, statistical finance and neuroscience. For
+each it looks at the first three papers submitted in June that have a LaTeX
+source and takes the one with the most tables, algorithms and code listings and
+macros of its own; beamer slides are never taken. Each entry records those counts
+(`tables`, `algorithms`, `macros`).
+`node dashboard/pick-corpus.js --set 3 > dashboard/papers-3.json` rebuilds it.
+
 A new set goes in `papers-<n>.json`, with its own entry in `pick-corpus.js`, a
 `--set <n>` step in the workflow and a button on the page.
