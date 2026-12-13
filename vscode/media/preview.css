@@ -30,7 +30,7 @@ body { padding: 0; }
   z-index: 1;
   pointer-events: none;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--flash) 60%, transparent);
+  background: var(--flash);
   opacity: 0;
   animation: sync-mark 2.4s ease-out;
 }

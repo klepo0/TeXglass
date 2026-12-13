@@ -868,6 +868,33 @@ const BLOCK_HEAD = /^<div class="src-block" data-s="(\d+)" data-e="(\d+)">/;
 
 // --- the preview panel --------------------------------------------------------------
 
+/**
+ * Light up line `line` of editor `ed` for a moment, so the eye finds where a
+ * jump from the preview landed. The colour is the theme's own range highlight
+ * (what Go to Line shows), so it suits every theme. One flash at a time.
+ */
+const FLASH_MS = 1200;
+let lineFlash = null;
+function flashLine(ed, line) {
+  if (lineFlash) lineFlash.clear();
+  const type = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground'),
+  });
+  const range = new vscode.Range(line, 0, line, 0);
+  ed.setDecorations(type, [range]);
+  const flash = {
+    clear() {
+      clearTimeout(flash.timer);
+      type.dispose();
+      if (lineFlash === flash) lineFlash = null;
+    },
+  };
+  flash.timer = setTimeout(() => flash.clear(), FLASH_MS);
+  lineFlash = flash;
+  return flash;
+}
+
 class Preview {
   constructor(context, converter, panel, uri) {
     this.context = context;
@@ -1740,6 +1767,7 @@ ${INK_FILTERS}
     const pos = ed.document.validatePosition(new vscode.Position(Math.max(0, line), col || 0));
     ed.selection = new vscode.Selection(pos, pos);
     ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    flashLine(ed, pos.line);
     this.holdPreview();
   }
 
