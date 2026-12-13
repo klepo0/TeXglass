@@ -149,7 +149,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Step through a proof** one sentence, equation or list item at a time, like a slide reveal.
 - **Scratch pad** beside the paper, left or right, with as many pages as you need: write with a stylus (with palm rejection after the first pen stroke), a finger or the mouse in four colours and four thicknesses with an eraser (tap it again for your pen, hold it with a finger while the pen rubs out, or use a pen's eraser end) and scribble to erase (scribble over a mistake to rub it out; can be turned off), bring in pinned theorems and equations with their maths drawn (or straight from a hover preview), paste pictures, lasso and move ink and cards together, and save a page as a PNG or as a note in the paper's margin. It stays on your device.
 - **Make slides** beside the paper: drag paragraphs, theorems, formulas, pins and notes onto 16:9 slides, type your own text and maths, move, resize and split boxes, then present full screen with speaker notes or print to PDF.
-- **Notation on hover** and a **notation index** of the paper's macros and defined symbols.
+- **Notation on hover** and a **notation index** of the paper's macros and defined symbols; pin the ones you need, archive the ones you know.
 - **Reading progress** per result and section, with **What should I read next?**
 - **Compare versions**: arXiv v1 against v2 (or any two drafts), with changed, new and removed theorems, proofs, equations and text marked, matched by label rather than by line.
 

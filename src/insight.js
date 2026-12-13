@@ -1769,9 +1769,11 @@
       const tex = el.dataset.tex || '';
       const idx = getIndex();
       const out = [];
+      const archived = archivedSet(); // the reader archived these: no note for them
       // symbols one sentence introduces together share one note
       const bySentence = new Map();
       for (const d of definitionsUsed(idx.defs, el)) {
+        if (archived.has('s:' + d.key)) continue;
         const at = d.text ? sentenceAround(d.run.text, d.at)[0] : -1;
         const same = d.text && out.find((n) => n.s.run === d.run && bySentence.get(n) === at);
         if (same) { same.group.push(d); continue; }
@@ -1782,7 +1784,7 @@
       const macros = [];
       for (const name of commandsIn(tex)) {
         const e = idx.byName.get(name);
-        if (e) macros.push(e);
+        if (e && !archived.has('m:' + e.name)) macros.push(e);
       }
       macros.sort((a, b) => a.count - b.count);
       for (const e of macros) out.push({ kind: 'macro', e });
@@ -2015,6 +2017,12 @@
           togglePin(pinB.dataset.pin);
           return;
         }
+        const arch = e.target.closest('[data-archive]');
+        if (arch) {
+          e.preventDefault();
+          setArchived(arch.dataset.archive, !archivedSet().has(arch.dataset.archive));
+          return;
+        }
         if (e.target.closest('[data-pin-used]')) {
           e.preventDefault();
           setUsedPinned(!usedPinned, true);
@@ -2191,6 +2199,11 @@
       body.addEventListener('toggle', (e) => {
         const g = e.target;
         if (!g.matches || !g.matches('.insight-group') || g.dataset.searchOpened) return;
+        if (g.dataset.group === 'archived') { // folded unless opened by hand
+          if (!view.openGroups) view.openGroups = new Set();
+          if (g.open) view.openGroups.add('archived'); else view.openGroups.delete('archived');
+          return;
+        }
         if (!view.closedGroups) view.closedGroups = new Set();
         if (g.open) view.closedGroups.delete(g.dataset.group);
         else view.closedGroups.add(g.dataset.group);
@@ -2382,6 +2395,33 @@
     function togglePin(key) {
       setPin(key, allPins().has(key) ? '' : 'self'); // the Notation tab fills again through editsChanged
     }
+    /**
+     * Archive a Notation row (its key) or bring it back: an archived row leaves the
+     * list (for the Archived group at its end) and hover previews. Archiving unpins it.
+     */
+    function setArchived(key, on) {
+      if (!isNotationKey(key) || archivedSet().has(key) === !!on) return;
+      const both = [key, archiveTwin(key)].filter(Boolean);
+      const pinned = on ? both.filter((k) => allPins().has(k)) : [];
+      for (const k of pinned) setEdit('pin', k, { d: '' }, true);
+      if (on) setEdit('hide', key, { h: true }, true);
+      else for (const k of both) if (edits.hide[k] && edits.hide[k].h) setEdit('hide', k, { h: false }, true);
+      const unpin = pinned.length > 0;
+      editsChanged('hide', { label: `${on ? 'Archived' : 'Unarchived'} ${nameOfKey(key)}` });
+      if (unpin) {
+        // it left the pins too: whoever shows them hears of it
+        if (opts.onPinsChange) opts.onPinsChange();
+        pinsChanged();
+      }
+    }
+    const ARCHIVE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v3H2z M3 6v7h10V6 M6.5 8.5h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    const UNARCHIVE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v3H2z M3 6v7h10V6 M8 12V8 M6.3 9.7 8 8l1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    /** A row's Archive button (Unarchive in the Archived group). */
+    const archiveBtn = (key, what) => {
+      const on = archivedSet().has(key);
+      return `<button type="button" class="insight-archive" data-archive="${esc(key)}" aria-pressed="${on}" title="${on ? 'Unarchive: back in the list and on hover' : 'Archive: hide it from this list and from hover (find it under Archived at the end)'}" aria-label="${on ? 'Unarchive' : 'Archive'} ${esc(what)}">${on ? UNARCHIVE_ICON : ARCHIVE_ICON}</button>`;
+    };
+
     /** Keep the pinned rows in this order (keys): they take the places in the reading order the rows had. */
     function orderPins(keys, focusKey) {
       const was = Array.from(notationPins());
@@ -2429,15 +2469,15 @@
       const body = String(e.mac.body);
       return `<tr data-k="${id}"><td class="insight-sym-cell">${sample ? `<span class="insight-sym" data-sym="${esc(sample)}"></span>` : ''}</td>` +
         `<td class="insight-cmd"><code>\\${esc(e.name)}</code></td><td class="insight-def"><code>${esc(body.length > 90 ? body.slice(0, 87) + '…' : body)}</code></td>` +
-        `<td class="insight-first"><a href="#" data-go="" data-e="${id}">${esc(where(e.first))}</a><span class="insight-uses">${e.count} formula${e.count > 1 ? 's' : ''}</span>${pinBtn('m:' + e.name, '\\' + e.name)}</td></tr>`;
+        `<td class="insight-first"><a href="#" data-go="" data-e="${id}">${esc(where(e.first))}</a><span class="insight-uses">${e.count} formula${e.count > 1 ? 's' : ''}</span>${pinBtn('m:' + e.name, '\\' + e.name)}${archiveBtn('m:' + e.name, '\\' + e.name)}</td></tr>`;
     }
     function symbolRow(s, id) {
-      return `<li data-k="${id}"><span class="insight-sym" data-sym="${esc(s.tex)}"><code>${esc(s.tex)}</code></span><span class="insight-sym-src"></span><span class="insight-row-end"><a href="#" data-go="" data-e="${id}">${esc(where(s.el))}</a>${pinBtn('s:' + s.key, s.tex)}</span></li>`;
+      return `<li data-k="${id}"><span class="insight-sym" data-sym="${esc(s.tex)}"><code>${esc(s.tex)}</code></span><span class="insight-sym-src"></span><span class="insight-row-end"><a href="#" data-go="" data-e="${id}">${esc(where(s.el))}</a>${pinBtn('s:' + s.key, s.tex)}${archiveBtn('s:' + s.key, s.tex)}</span></li>`;
     }
-    function groupHtml(view, g, extra) {
+    function groupHtml(view, g, extra, isOpen) {
       const ms = g.rows.filter((e) => e.type === 'm');
       const ss = g.rows.filter((e) => e.type === 's');
-      const open = !(view.closedGroups && view.closedGroups.has(g.id));
+      const open = isOpen != null ? isOpen : !(view.closedGroups && view.closedGroups.has(g.id));
       return `<details class="insight-group${extra || ''}" data-group="${esc(g.id)}"${open ? ' open' : ''}><summary>${esc(g.title)} <span class="insight-count">${g.rows.length}</span></summary>` +
         (ms.length ? `<table class="insight-table"><tbody>${ms.map((e) => macroRow(e.it, e.id)).join('')}</tbody></table>` : '') +
         (ss.length ? `<ol class="insight-symbols">${ss.map((e) => symbolRow(e.it, e.id)).join('')}</ol>` : '') +
@@ -2503,7 +2543,8 @@
       const key = sec ? String(sec.order) : '';
       if (box.dataset.sec === key && box.childNodes.length) return;
       box.dataset.sec = key;
-      const rows = sec ? usedIn(idx, sec) : [];
+      const archived = archivedSet(); // the reader archived these
+      const rows = sec ? usedIn(idx, sec).filter((e) => !archived.has(e.pin)) : [];
       if (!rows.length) { box.innerHTML = ''; return; }
       const open = !(view.closedGroups && view.closedGroups.has('used'));
       const chip = (e) => {
@@ -2562,7 +2603,10 @@
         body.innerHTML = '<p class="insight-empty">This document defines no notation of its own: no macros used in its formulas, and no symbols defined with := or in words such as "let X denote".</p>' + (view.side ? hoverBox() : '');
         return;
       }
-      const entries = entriesOf(idx);
+      const archived = archivedSet();
+      const all = entriesOf(idx);
+      const entries = all.filter((e) => !archived.has(e.pin));
+      const gone = all.filter((e) => archived.has(e.pin));
       const q = view.query || '';
       let html = '<div class="insight-tools">' +
         `<input class="insight-filter" type="search" placeholder="Search by symbol or meaning" aria-label="Search the notation by symbol or meaning" value="${esc(q)}">` +
@@ -2578,6 +2622,8 @@
       if (view.side) html += `<div class="insight-stuck">${pinnedHtml}${usedPinned ? usedHtml : ''}</div>${usedPinned ? '' : usedHtml}`;
       else html += pinnedHtml;
       html += groupsOf(entries, notationOrder).map((g) => groupHtml(view, g)).join('');
+      // archived rows at the end, folded until the reader opens them
+      if (gone.length) html += groupHtml(view, { id: 'archived', title: 'Archived', rows: gone }, ' insight-group-archived', !!(view.openGroups && view.openGroups.has('archived')));
       html += '<p class="insight-nomatch" hidden>Nothing matches. Try a command name (norm), a letter (alpha or α) or a word from the sentence that introduces the symbol.</p>';
       if (view.side) html += hoverBox();
       const keep = body.scrollTop;
@@ -2686,7 +2732,21 @@
     const pinMap = () => new Map(Array.from(allPins()).filter(([k]) => !isNotationKey(k)));
     /** The Notation tab's pinned rows, in the reading order. */
     const notationPins = () => new Set(inReadingOrder(Array.from(allPins().keys()).filter(isNotationKey)));
-    const hiddenSet = () => new Set(Object.entries(edits.hide).filter(([, e]) => e && e.h).map(([k]) => k));
+    /** The results hidden from the map (a Notation row's key there means it is archived, see archivedSet). */
+    const hiddenSet = () => new Set(Object.entries(edits.hide).filter(([k, e]) => e && e.h && !isNotationKey(k)).map(([k]) => k));
+    /** The Notation rows the reader archived ("m:<macro>", "s:<symbol>"): left out of the list and of hover. */
+    // A macro and the symbol the text introduces with it (\\cH, "let \\cH be…") are one thing to archive.
+    const archiveTwin = (k) => (k.startsWith('m:') ? 's:\\' + k.slice(2) : /^s:\\[A-Za-z@]+$/.test(k) ? 'm:' + k.slice(3) : null);
+    const archivedSet = () => {
+      const out = new Set();
+      for (const [k, e] of Object.entries(edits.hide)) {
+        if (!e || !e.h || !isNotationKey(k)) continue;
+        out.add(k);
+        const twin = archiveTwin(k);
+        if (twin) out.add(twin);
+      }
+      return out;
+    };
     const posOf = () => {
       const out = {};
       for (const [k, e] of Object.entries(edits.pos)) if (e && Number.isFinite(e.x) && Number.isFinite(e.y)) out[k] = e;
@@ -2868,6 +2928,7 @@
         if (n > 1) return ch.every(([, kk]) => !meaning('pin', b.pin[kk])) ? `Unpinned ${n}` : `Changed ${n} pins`;
         return v.d ? `Pinned ${nameOfKey(k)}${WITH[v.d] || ''}` : `Unpinned ${nameOfKey(k)}`;
       }
+      if (p === 'hide' && isNotationKey(k)) return n > 1 ? `Changed ${n} archived notations` : v.h ? `Archived ${nameOfKey(k)}` : `Unarchived ${nameOfKey(k)}`;
       if (p === 'hide') return n > 1 ? `Changed ${n} hidden results` : v.h ? `Hid ${nameOfKey(k)}` : `Showed ${nameOfKey(k)} again`;
       if (p === 'link') {
         if (n > 1) return `Changed ${n} links`;
@@ -2905,7 +2966,7 @@
       const all = part === 'all';
       if ((all || part === 'link') && graph) applyLinks(graph, edits.link);
       for (const v of views) if (v.tab === 'deps' && v.isShown()) fillDeps(v);
-      if (all || part === 'pin' || part === 'note') for (const v of views) if (v.tab === 'notation' && v.isShown()) fillNotation(v);
+      if (all || part === 'pin' || part === 'note' || part === 'hide') for (const v of views) if (v.tab === 'notation' && v.isShown()) fillNotation(v);
       markPins();
       if ((all || part === 'link') && focusState) refocus();
       if ((all || part === 'pin' || part === 'link' || part === 'view' || part === 'note') && opts.onPinsChange) opts.onPinsChange();
@@ -3010,7 +3071,7 @@
     }
 
     /** Whether the map differs from the paper's: moved, pinned, hidden or relinked anything. */
-    const changedFromPaper = () => ['pos', 'pin', 'hide', 'link'].some((p) => Object.entries(edits[p]).some(([k, e]) => meaning(p, e) != null && !(p === 'pin' && isNotationKey(k))));
+    const changedFromPaper = () => ['pos', 'pin', 'hide', 'link'].some((p) => Object.entries(edits[p]).some(([k, e]) => meaning(p, e) != null && !((p === 'pin' || p === 'hide') && isNotationKey(k))));
     /**
      * The map as the paper has it: TeXglass's layout, nothing hidden, no links of
      * the reader's own or taken away, no pins. Pin sets stay as they are.
@@ -3019,7 +3080,7 @@
       if (locked) return;
       for (const p of ['pos', 'pin', 'hide', 'link']) {
         for (const [k, e] of Object.entries(edits[p])) {
-          if (meaning(p, e) == null || (p === 'pin' && isNotationKey(k))) continue; // the Notation tab's pins stay
+          if (meaning(p, e) == null || ((p === 'pin' || p === 'hide') && isNotationKey(k))) continue; // the Notation tab's pins and archive stay
           setEdit(p, k, p === 'pos' ? {} : p === 'pin' ? { d: '' } : p === 'hide' ? { h: false } : { s: '' }, true);
         }
       }

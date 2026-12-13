@@ -1331,6 +1331,14 @@ body.text-resizing #preview { transition: none; }
 @media (pointer: coarse) { .tg-ref-scratch { width: 36px; height: 36px; opacity: 0.8; } .tg-ref-scratch svg { width: 17px; height: 17px; } }
 .insight-row-end { display: inline-flex; align-items: center; gap: 2px; justify-content: space-between; }
 .insight-group-used > summary .insight-pin { margin-left: 6px; }
+/* Archive a Notation row: shown on hover (always on touch); archived rows sit folded at the end */
+.insight-archive { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; margin-left: 2px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); opacity: 0; cursor: pointer; vertical-align: middle; }
+.insight-archive svg { width: 14px; height: 14px; }
+.insight-symbols li:hover .insight-archive, .insight-table tr:hover .insight-archive, .insight-archive:focus-visible, .insight-archive[aria-pressed="true"] { opacity: 0.75; }
+.insight-archive:hover, .insight-archive:focus-visible { opacity: 1; color: var(--accent); }
+@media (pointer: coarse) { .insight-archive { width: 36px; height: 36px; opacity: 0.6; } .insight-archive svg { width: 17px; height: 17px; } }
+.insight-group-archived > summary { color: var(--muted); }
+.insight-group-archived .insight-sym, .insight-group-archived code { opacity: 0.7; }
 .insight-group-pinned { background: var(--code-bg); border-radius: 6px; padding: 2px 8px 4px; margin: 6px 0 4px; }
 .insight-group-pinned .insight-table tr:first-child, .insight-group-pinned .insight-symbols li:first-child { border-top-color: transparent; }
 /* Pinned rows reorder by dragging their handle (pointer events: mouse, pen, touch). */
