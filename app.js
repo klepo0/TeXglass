@@ -5713,6 +5713,9 @@
    */
   function classifyQuery(v) {
     const gh = window.TeXglassGitHub;
+    // "oai …", "anthropic …" or "ai: …": search AI companies' math preprints.
+    const ai = window.TeXglassAIPreprints && TeXglassAIPreprints.parsePrefix(v);
+    if (ai) return { kind: 'ai-search', source: ai.source, value: ai.query };
     // "github …" or its short form "gh …" / "gh:owner/repo": open owner/repo (or a link), else search GitHub.
     const m = /^(?:github|gh)(?:[:\s]+|$)([\s\S]*)$/i.exec(v);
     if (m) {
@@ -5786,8 +5789,10 @@
     const scroll = st.page > 1 ? arxivContent.scrollTop : 0;
     arxivResults.textContent = '';
     const frag = document.createDocumentFragment();
-    for (const r of st.results) {
+    const shown = st.source === 'ai' ? st.results.slice(0, st.page * 25) : st.results;
+    for (const r of shown) {
       if (st.source === 'github') { frag.appendChild(githubResult(r)); continue; }
+      if (st.source === 'ai') { frag.appendChild(aiResult(r, !st.aiSource)); continue; }
       const li = document.createElement('li');
       li.className = 'preprint';
       const btn = document.createElement('button');
@@ -5815,7 +5820,9 @@
       more.type = 'button';
       more.className = 'preprints-more';
       more.textContent = 'Show more';
-      more.addEventListener('click', () => (st.source === 'github' ? searchGitHub(st.query, st.page + 1) : searchArxiv(st.query, st.page + 1)));
+      more.addEventListener('click', () => (st.source === 'github' ? searchGitHub(st.query, st.page + 1)
+        : st.source === 'ai' ? searchAIPreprints(st.aiSource, st.query, st.page + 1)
+          : searchArxiv(st.query, st.page + 1)));
       const li = document.createElement('li');
       li.appendChild(more);
       frag.appendChild(li);
@@ -5935,6 +5942,7 @@
       if (q.kind === 'arxiv-open') return importArxiv(v);
       if (q.kind === 'gh-open') return importGitHub(q.value);
       if (q.kind === 'gh-search') return searchGitHub(q.value, 1);
+      if (q.kind === 'ai-search') return searchAIPreprints(q.source, q.value, 1);
     }
     const shortcut = TeXglassArxiv.parseSearchShortcuts?.(v) || { query: v, filters: {} };
     if (shortcut.error) {
@@ -6713,16 +6721,20 @@
   });
 
 
-  // --- browsing OpenAI's math preprints -------------------------------------
+  // --- browsing AI companies' math preprints (src/ai-preprints.js) ----------
 
   const ppDialog = $('preprints-dialog');
   const ppList = $('preprints-list');
   const ppSearch = $('preprints-search');
+  const ppSource = $('preprints-source');
   const ppDiscipline = $('preprints-discipline');
   const ppMessage = $('preprints-message');
+  const ppRepo = $('preprints-repo');
   const PP_PAGE = 40; // families shown before "Show more"
-  let ppCatalogue = null; // { families, disciplines } once loaded
-  let ppLoading = null;
+  const AIP = window.TeXglassAIPreprints;
+  const ppCatalogues = {}; // source id → { families, disciplines } once loaded
+  const ppLoadingBy = {};
+  let ppCatalogue = null; // the catalogue of the source shown in the dialog
   let ppShown = PP_PAGE;
   let ppBusy = false;
 
@@ -6768,6 +6780,31 @@
     return out;
   }
 
+  /** One manuscript as a list item: a button that opens its LaTeX, and a PDF link. */
+  function preprintItem(m, meta, onError) {
+    const item = document.createElement('li');
+    item.className = 'preprint';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preprint-open';
+    const pdfOnly = m.source === 'anthropic' && !m.tex;
+    btn.title = pdfOnly ? 'Only the PDF of this paper is on GitHub; TeXglass looks for its LaTeX once more' : 'Open the LaTeX source in TeXglass';
+    btn.innerHTML = `<span class="preprint-title">${richText(m.title)}</span>` +
+      (m.note ? ` <span class="preprint-note">${richText(m.note)}</span>` : '') +
+      (meta || pdfOnly ? `<span class="arxiv-result-meta">${richText([meta, pdfOnly && 'PDF only'].filter(Boolean).join(' · '))}</span>` : '') +
+      (m.abstract ? `<span class="preprint-abstract">${richText(m.abstract)}</span>` : '');
+    btn.addEventListener('click', () => openPreprint(m, btn, onError));
+    const pdf = document.createElement('a');
+    pdf.className = 'preprint-pdf';
+    pdf.href = AIP.links(m).pdf;
+    pdf.target = '_blank';
+    pdf.rel = 'noopener';
+    pdf.textContent = 'PDF';
+    pdf.title = 'The PDF on GitHub';
+    item.append(btn, pdf);
+    return item;
+  }
+
   function renderPreprints() {
     const matches = ppMatches();
     ppList.textContent = '';
@@ -6775,33 +6812,17 @@
     for (const { family: f, manuscripts } of matches.slice(0, ppShown)) {
       const li = document.createElement('li');
       li.className = 'preprint-family';
-      li.innerHTML = `<div class="preprint-family-head"><span class="preprint-family-num">${f.number}</span>` +
-        `<span class="preprint-family-title">${richText(f.title)}</span>` +
-        (f.discipline ? `<span class="preprint-discipline">${richText(f.discipline)}</span>` : '') + '</div>' +
-        `<p class="preprint-family-desc">${richText(f.description)}</p>`;
+      // A family of one paper by the same name needs no heading of its own.
+      const bare = manuscripts.length === 1 && manuscripts[0].title === f.title && !f.description;
+      if (!bare) {
+        li.innerHTML = `<div class="preprint-family-head">${f.number ? `<span class="preprint-family-num">${f.number}</span>` : ''}` +
+          `<span class="preprint-family-title">${richText(f.title)}</span>` +
+          (f.discipline ? `<span class="preprint-discipline">${richText(f.discipline)}</span>` : '') + '</div>' +
+          (f.description ? `<p class="preprint-family-desc">${richText(f.description)}</p>` : '');
+      }
       const ul = document.createElement('ul');
       ul.className = 'preprint-manuscripts';
-      for (const m of manuscripts) {
-        const item = document.createElement('li');
-        item.className = 'preprint';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'preprint-open';
-        btn.title = 'Open the LaTeX source in TeXglass';
-        btn.innerHTML = `<span class="preprint-title">${richText(m.title)}</span>` +
-          (m.note ? ` <span class="preprint-note">${richText(m.note)}</span>` : '') +
-          `<span class="preprint-abstract">${richText(m.abstract)}</span>`;
-        btn.addEventListener('click', () => openPreprint(m, btn));
-        const pdf = document.createElement('a');
-        pdf.className = 'preprint-pdf';
-        pdf.href = TeXglassOpenAIMath.links(m).pdf;
-        pdf.target = '_blank';
-        pdf.rel = 'noopener';
-        pdf.textContent = 'PDF';
-        pdf.title = 'The PDF on GitHub';
-        item.append(btn, pdf);
-        ul.appendChild(item);
-      }
+      for (const m of manuscripts) ul.appendChild(preprintItem(m));
       li.appendChild(ul);
       frag.appendChild(li);
     }
@@ -6823,59 +6844,82 @@
     }
     const papers = matches.reduce((n, x) => n + x.manuscripts.length, 0);
     if (!ppBusy) {
+      const groups = ppSource.value === 'openai'
+        ? ` in ${matches.length} result famil${matches.length === 1 ? 'y' : 'ies'}` : '';
       ppSay(matches.length
-        ? `${papers} manuscript${papers === 1 ? '' : 's'} in ${matches.length} result famil${matches.length === 1 ? 'y' : 'ies'}. Click one to open its LaTeX source.`
+        ? `${papers} ${ppSource.value === 'openai' ? 'manuscript' : 'paper'}${papers === 1 ? '' : 's'}${groups}. Click one to open its LaTeX source.`
         : 'Nothing matches that search.');
     }
   }
 
-  function loadPreprints() {
-    if (ppCatalogue) return Promise.resolve(ppCatalogue);
-    if (!ppLoading) {
-      ppSay('Loading the catalogue from github.com/openai/math…');
-      ppLoading = TeXglassOpenAIMath.loadCatalogue().then((cat) => {
-        ppCatalogue = cat;
-        for (const d of cat.disciplines.slice().sort()) {
-          const o = document.createElement('option');
-          o.value = o.textContent = d;
-          ppDiscipline.appendChild(o);
-        }
-        return cat;
-      }).finally(() => { ppLoading = null; });
+  /** A source's catalogue, loaded once. */
+  function loadPreprints(id = 'openai') {
+    if (ppCatalogues[id]) return Promise.resolve(ppCatalogues[id]);
+    if (!ppLoadingBy[id]) {
+      ppLoadingBy[id] = AIP.loadCatalogue(id).then((cat) => (ppCatalogues[id] = cat))
+        .finally(() => { delete ppLoadingBy[id]; });
     }
-    return ppLoading;
+    return ppLoadingBy[id];
   }
 
-  async function openPreprintsDialog() {
-    if (!window.TeXglassOpenAIMath) return;
+  function showPpSource(id) {
+    const src = AIP.source(id) || AIP.SOURCES[0];
+    ppSource.value = src.id;
+    ppRepo.href = src.url;
+    ppRepo.textContent = `${src.full} on GitHub`;
+    ppCatalogue = ppCatalogues[src.id] || null;
+    ppDiscipline.replaceChildren(new Option('All disciplines', ''));
+    for (const d of (ppCatalogue ? ppCatalogue.disciplines : []).slice().sort()) ppDiscipline.appendChild(new Option(d, d));
+    ppDiscipline.hidden = !ppCatalogue || !ppCatalogue.disciplines.length;
+    ppShown = PP_PAGE;
+  }
+
+  async function openPreprintsDialog(id) {
+    if (!AIP) return;
+    if (typeof id !== 'string') id = ppSource.value || 'openai';
     if (!ppDialog.open) {
       if (ppDialog.showModal) ppDialog.showModal();
       else ppDialog.setAttribute('open', '');
     }
     ppSearch.focus();
+    showPpSource(id);
+    if (!ppCatalogue) {
+      ppList.replaceChildren();
+      ppSay(`Loading the list from github.com/${AIP.source(id).full}…`);
+    }
     try {
-      await loadPreprints();
+      await loadPreprints(id);
+      if (ppSource.value !== id) return; // switched meanwhile
+      showPpSource(id);
       renderPreprints();
     } catch (e) {
-      ppSay(e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message, true);
+      if (ppSource.value === id) ppSay(e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message, true);
     }
   }
 
-  async function openPreprint(m, btn) {
+  /**
+   * Open a manuscript. Errors go to onError(text) when given (the Open
+   * dialog's results), otherwise to the preprints dialog.
+   */
+  async function openPreprint(m, btn, onError) {
     if (ppBusy) return false;
     ppBusy = true;
     if (btn) btn.disabled = true;
-    ppSay(`Downloading “${m.title}” from GitHub…`);
+    const say = onError ? (t, w) => onError(t, w) : ppSay;
+    const where = AIP.sourceName(m);
+    const title = m.title.replace(/<[^>]+>/g, '');
+    say(`Downloading “${title}” from GitHub…`);
     showStatus('Opening from GitHub…');
     let failed = null;
     try {
-      const file = await TeXglassOpenAIMath.openManuscript(m);
+      const file = await AIP.openManuscript(m);
       fileHandle = null;
-      load(file.source, `${m.folder}.tex`, file.images, { links: file.links, path: `openai/math/${file.path}` });
-      fileName.title = m.title;
+      load(file.source, `${m.folder}.tex`, file.images, { links: file.links, path: `${where}/${file.path}` });
+      fileName.title = title;
       if (ppDialog.open) ppDialog.close();
+      if (arxivDialog.open) arxivDialog.close();
       const more = file.files.length > 1 ? ` with ${file.files.length - 1} included file${file.files.length > 2 ? 's' : ''}` : '';
-      flashStatus(`Opened ${file.path.split('/').pop()} from openai/math${more}`);
+      flashStatus(`Opened ${file.path.split('/').pop()} from ${where}${more}`);
     } catch (e) {
       failed = e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message;
       showStatus('');
@@ -6884,24 +6928,75 @@
       if (btn) btn.disabled = false;
     }
     if (failed) {
-      // Show why in the list, opening it if the paper was asked for by link.
-      if (!ppDialog.open) await openPreprintsDialog();
-      ppSay(failed, true);
+      if (onError) onError(failed, true);
+      else {
+        // Show why in the list, opening it if the paper was asked for by link.
+        if (!ppDialog.open) await openPreprintsDialog(m.source || 'openai');
+        ppSay(failed, true);
+      }
     }
     return !failed;
   }
 
-  /** ?preprint=<folder>: open that manuscript straight away. */
+  /** ?preprint=<folder> (openai/math) or ?preprint=anthropic:<folder>: open that manuscript straight away. */
   async function openPreprintByFolder(folder) {
+    const pre = /^(openai|anthropic):(.+)$/.exec(folder);
+    const id = pre ? pre[1] : 'openai';
+    if (pre) folder = pre[2];
     try {
-      const cat = await loadPreprints();
-      const m = TeXglassOpenAIMath.byFolder(cat.families, folder);
-      if (m) return openPreprint(m);
-      showStatus(`There is no preprint ${folder} in openai/math.`, true);
+      const cat = await loadPreprints(id);
+      for (const f of cat.families) for (const m of f.manuscripts) if (m.folder === folder) return openPreprint(m);
+      showStatus(`There is no preprint ${folder} in ${AIP.source(id).full}.`, true);
     } catch (e) {
       showStatus(e.message, true);
     }
     return false;
+  }
+
+  /** "oai …", "anthropic …" or "ai: …" in the Open dialog: search the AI preprints. */
+  async function searchAIPreprints(id, query, page = 1) {
+    const run = ++searchRun;
+    if (!AIP) return;
+    const ids = id ? [id] : AIP.SOURCES.map((s) => s.id);
+    const names = ids.map((x) => AIP.source(x).name).join(' and ');
+    if (page === 1) {
+      searchState = null;
+      arxivResults.replaceChildren();
+      showResults(false);
+      arxivContent.scrollTop = 0;
+    }
+    arxivSay(page === 1 ? `Searching ${names}'s math preprints…` : 'Loading more…');
+    arxivGo.disabled = true;
+    try {
+      const cats = {};
+      const got = await Promise.allSettled(ids.map((x) => loadPreprints(x)));
+      got.forEach((r, i) => { if (r.status === 'fulfilled') cats[ids[i]] = r.value; });
+      if (run !== searchRun) return;
+      if (!Object.keys(cats).length) throw got[0].reason;
+      const hits = AIP.search(cats, query);
+      searchState = { source: 'ai', aiSource: id, query, page, results: hits, more: hits.length > page * 25 };
+      renderSearch();
+      const n = hits.length;
+      arxivSay(n
+        ? `${n.toLocaleString()} ${names} preprint${n === 1 ? '' : 's'}${query ? ' match' + (n === 1 ? 'es' : '') : ''}. Click one to open its LaTeX source.`
+        : `No ${names} preprints match that search.`, !n);
+    } catch (e) {
+      if (run !== searchRun) return;
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      arxivSay(offline ? 'Searching needs an internet connection.' : `Search failed: ${e.message || e}`, true);
+    } finally {
+      if (run === searchRun) arxivGo.disabled = false;
+    }
+  }
+
+  /** One AI-preprint hit in the Open dialog's results. */
+  function aiResult(hit, several) {
+    const m = hit.manuscript;
+    const f = hit.family;
+    const src = AIP.source(m.source || 'openai');
+    const famTitle = f.title !== m.title ? f.title : '';
+    const meta = [several ? src.name : '', f.number ? `${f.number}. ${famTitle}` : famTitle, f.discipline].filter(Boolean).join(' · ');
+    return preprintItem(m, meta, arxivSay);
   }
 
   let ppTimer = null;
@@ -6918,10 +7013,17 @@
     if (ppCatalogue) renderPreprints();
     ppList.scrollTop = 0;
   });
-  $('preprints').addEventListener('click', openPreprintsDialog);
+  ppSource.addEventListener('change', () => {
+    ppDiscipline.value = '';
+    ppList.scrollTop = 0;
+    openPreprintsDialog(ppSource.value);
+  });
+  $('preprints').addEventListener('click', () => openPreprintsDialog());
+  $('arxiv-ai-openai').addEventListener('click', () => openPreprintsDialog('openai'));
+  $('arxiv-ai-anthropic').addEventListener('click', () => openPreprintsDialog('anthropic'));
   $('preprints-close').addEventListener('click', () => ppDialog.close());
   ppDialog.addEventListener('click', (e) => { if (e.target === ppDialog) ppDialog.close(); });
-  if (!window.TeXglassOpenAIMath) $('preprints').hidden = true;
+  if (!AIP) $('preprints').hidden = $('arxiv-ai-hint').hidden = true;
 
   function loadWelcome() {
     fileHandle = null;
@@ -6929,7 +7031,7 @@
       '\\section*{Welcome to TeXglass}\n' +
         'Press \\textbf{Open} above (Ctrl+K) to search arXiv, type \\texttt{github} and words to search GitHub, ' +
         'paste an arXiv id or a GitHub link, or open a \\texttt{.tex} file from this computer. You can also drop one on this page, ' +
-        'or browse \\textbf{OAI preprints}, OpenAI\'s mathematical preprints, and read one here.\n\n' +
+        'or browse \\textbf{AI preprints}, the mathematical preprints of OpenAI and Anthropic, and read one here.\n\n' +
         'Math such as $\\int_0^1 x^2\\,dx = \\tfrac13$ is rendered with KaTeX.\n\n' +
         'New here? \\href{?tour}{\\textbf{Take the tour}}: a short paper with notes on what to try, from previews on hover ' +
         'to the dependency map and stepping through a proof.',

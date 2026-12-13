@@ -623,6 +623,9 @@ img.graphic { max-width: 100%; height: auto; }
 .preprints-close:hover { border-color: var(--rule); color: var(--ink); }
 .preprints-filters { display: flex; gap: 8px; padding: 0 20px; }
 .preprints-filters input { flex: 1; min-width: 0; }
+.preprints-filters { flex-wrap: wrap; }
+.preprints-filters input { min-width: 12em; }
+.preprints-filters select[hidden] { display: none; }
 .preprints-filters select {
   font: inherit;
   font-size: 14px;
