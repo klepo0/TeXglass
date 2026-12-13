@@ -495,11 +495,16 @@ test('the assistant: enlarged to a side panel beside the paper, resizable, remem
     const dock = await page.evaluate(() => { const d = document.querySelector('.tg-note-dock'); return { t: getComputedStyle(d).translate, right: innerWidth - d.getBoundingClientRect().right }; });
     assert.equal(dock.t, 'none');
     assert.ok(Math.abs(dock.right - shift - 14) <= 1, JSON.stringify(dock));
+    // a reload in the small window keeps the saved width for later too
+    await page.reload();
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.click('.tg-ai-fab');
+    await page.waitForFunction(() => Math.abs(document.querySelector('.tg-ai').getBoundingClientRect().width - 480) <= 1);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForFunction((w) => Math.abs(document.querySelector('.tg-ai').getBoundingClientRect().width - w) <= 2, w);
-
-    // closing hides the column and the divider; reopening comes back docked, same width
     await page.click('.tg-ai-close');
+
+    // closing hid the column and the divider; reopening comes back docked, same width
     assert.equal(await page.isVisible('.tg-ai-resizer'), false);
     assert.ok(Math.abs(await paneWidth() - before) <= 2, 'the paper gets its width back');
     await page.reload();

@@ -581,7 +581,13 @@
       }
       if (save) { store.set(K + 'width', width == null ? '' : String(width)); dockShift(); }
     };
-    if (width) setWidth(width, false);
+    // the saved width as it was: a small window now only narrows it in CSS (60vw),
+    // so it comes back when the window grows; the divider clamps what it sets
+    if (width) {
+      width = Math.max(MIN, Math.round(width));
+      panel.style.setProperty('--tg-ai-width', width + 'px');
+      grip.setAttribute('aria-valuenow', String(width));
+    }
     // put the panel where it belongs now: docked, full screen or the small window
     function place() {
       const docked = wide && !narrow();
