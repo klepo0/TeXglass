@@ -1808,12 +1808,17 @@
         `<div class="insight-note-where">Macro, ${first}${e.count > 1 ? ` · ${e.count} formulas` : ''}</div>${popPinBtn('m:' + e.name, '\\' + e.name)}${popArchiveBtn('m:' + e.name, '\\' + e.name)}</div>`;
     }
 
-    function showNotes(el) {
+    // Symbols archived from the preview on screen: key → { what, pins: [[key, d]] } (the pins
+    // the archive took away, for Undo). Each keeps its Undo line until the preview closes.
+    let popArchived = new Map();
+    function showNotes(el, keep) {
+      if (!keep) popArchived = new Map();
       const notes = notesFor(el);
-      if (!notes.length) return;
+      if (!notes.length && !popArchived.size) return;
       const body = document_.createElement('div');
       body.className = 'ref-popover-body insight-pop-body';
-      body.innerHTML = '<div class="insight-pop-title">Notation</div>' + notes.map((n) => noteHtml(n, el)).join('');
+      const undoLines = Array.from(popArchived, ([key, a]) => `<div class="insight-note insight-note-archived"><span><code>${esc(a.what)}</code> archived: it no longer shows on hover or in the Notation list.</span> <button type="button" class="insight-pop-unarchive" data-pop-unarchive="${esc(key)}" aria-label="Undo: bring back ${esc(a.what)}">Undo</button></div>`);
+      body.innerHTML = '<div class="insight-pop-title">Notation</div>' + notes.map((n) => noteHtml(n, el)).join('') + undoLines.join('');
       const boxes = body.querySelectorAll('.insight-note');
       notes.forEach((n, k) => {
         const box = boxes[k];
@@ -1871,21 +1876,28 @@
         // archive it from its preview: the note gives way to a line that can take it back
         e.preventDefault();
         const key = arch.dataset.popArchive;
-        const box = arch.closest('.insight-note');
+        const el = popFor;
+        // the pins archiving takes away (the row's and its macro/symbol twin's), for Undo
+        const pins = [key, archiveTwin(key)].filter((k) => k && allPins().has(k)).map((k) => [k, allPins().get(k)]);
         setArchived(key, true);
-        box.className = 'insight-note insight-note-archived';
-        box.innerHTML = `<span><code>${esc(arch.dataset.what)}</code> archived: it no longer shows on hover or in the Notation list.</span> <button type="button" class="insight-pop-unarchive" data-pop-unarchive="${esc(key)}">Undo</button>`;
-        const undo = box.querySelector('[data-pop-unarchive]');
+        popArchived.set(key, { what: arch.dataset.what, pins });
+        // the other symbols of the formula (also ones the same sentence introduced) stay
+        if (el) showNotes(el, true);
+        const undo = pop.querySelector(`[data-pop-unarchive="${CSS.escape(key)}"]`);
         if (undo) undo.focus();
         return;
       }
       const back = e.target.closest('[data-pop-unarchive]');
       if (back) {
         e.preventDefault();
-        setArchived(back.dataset.popUnarchive, false);
+        const key = back.dataset.popUnarchive;
+        const a = popArchived.get(key);
+        popArchived.delete(key);
+        setArchived(key, false);
+        for (const [k, d] of (a && a.pins) || []) setPin(k, d); // pinned as before
         const el = popFor;
-        if (el) showNotes(el); // the note is back
-        const again = pop.querySelector(`[data-pop-archive="${CSS.escape(back.dataset.popUnarchive)}"]`);
+        if (el) showNotes(el, true); // its note is back; the other Undo lines stay
+        const again = pop.querySelector(`[data-pop-archive="${CSS.escape(key)}"]`) || pop.querySelector('[data-pop-unarchive]');
         if (again) again.focus();
         return;
       }
