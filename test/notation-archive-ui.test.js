@@ -211,6 +211,32 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-pinned'));
     assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'Clear all leaves it in the list');
     assert.match(await listed(), /\\cH/);
+
+    // Undo and redo show what was shown, even when every replayed entry gets the same stamp
+    const step = (what) => page.evaluate((what) => {
+      const was = Date.prototype.toISOString;
+      Date.prototype.toISOString = () => '2099-06-01T00:00:00.000Z'; // one clock tick for the whole replay
+      try { window.TeXglassViewer.insight()[what](); } finally { Date.prototype.toISOString = was; }
+      const i = window.TeXglassViewer.insight();
+      return {
+        pinned: i.pinnedList().some((x) => x.key === 'm:cH'),
+        archived: !!document.querySelector('.side-insight .insight-group-archived [data-archive="m:cH"]'),
+      };
+    }, what);
+    const openArchived = () => page.evaluate(() => { const g = document.querySelector('.side-insight .insight-group-archived'); if (g) g.open = true; });
+    // the archive won the merge: Unarchive, Undo → archived (not the old pin), Redo → in the list, unpinned
+    r = await merged('2099-01-01T00:00:07Z', '2099-01-01T00:00:08Z');
+    await openArchived();
+    await page.click('.side-insight .insight-group-archived [data-archive="m:cH"]');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-archived'));
+    assert.deepEqual(await step('undo'), { pinned: false, archived: true });
+    assert.deepEqual(await step('redo'), { pinned: false, archived: false });
+    // the pin won the merge: Unpin, Undo → pinned (not the old archive), Redo → in the list, unpinned
+    r = await merged('2099-01-01T00:00:11Z', '2099-01-01T00:00:10Z');
+    await page.click('.side-insight .insight-group-pinned [data-pin="m:cH"]');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-pinned'));
+    assert.deepEqual(await step('undo'), { pinned: true, archived: false });
+    assert.deepEqual(await step('redo'), { pinned: false, archived: false });
   } finally {
     await browser.close();
   }

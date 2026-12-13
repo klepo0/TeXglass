@@ -2763,19 +2763,19 @@
     // A Notation row both pinned and archived (a pin set opened again, a merge from another
     // device, an import) is whichever the reader did last: read from the stamps, never written.
     /** When the row (or its macro/symbol twin) was pinned last: its newest pin's stamp, or null. */
-    const pinnedAt = (k) => {
+    const pinnedAt = (k, E = edits) => {
       let t = null;
       for (const x of [k, archiveTwin(k)]) {
-        const e = x && edits.pin[x];
+        const e = x && (E.pin || {})[x];
         if (e && e.d && (t === null || String(e.t || '') > t)) t = String(e.t || '');
       }
       return t;
     };
     /** Whether a Notation row's archive stands: set, and newer than any pin of it. */
-    const archiveStands = (k) => {
-      const h = edits.hide[archiveKeyOf(k)];
+    const archiveStands = (k, E = edits) => {
+      const h = (E.hide || {})[archiveKeyOf(k)];
       if (!h || !h.h) return false;
-      const p = pinnedAt(k);
+      const p = pinnedAt(k, E);
       return p === null || String(h.t || '') > p;
     };
     const allPins = () => new Map(Object.entries(edits.pin).filter(([k, e]) => e && e.d && !(isNotationKey(k) && archiveStands(k))).map(([k, e]) => [k, e.d]));
@@ -3116,7 +3116,24 @@
     }
 
     /** Write the values of `target` wherever the changes differ from it. */
+    /**
+     * A copy of the changes with each Notation row's overridden pin or archive written
+     * as none, so that replaying it (with new stamps, all alike) shows what it showed.
+     */
+    function settledCopy(E) {
+      const out = Object.assign({}, E, { pin: Object.assign({}, E.pin), hide: Object.assign({}, E.hide) });
+      for (const [k, e] of Object.entries(E.pin || {})) {
+        if (!e || !e.d || !isNotationKey(k)) continue;
+        const ak = archiveKeyOf(k);
+        const h = (E.hide || {})[ak];
+        if (!h || !h.h) continue;
+        if (archiveStands(k, E)) out.pin[k] = Object.assign({}, e, { d: '' });
+        else out.hide[ak] = Object.assign({}, h, { h: false });
+      }
+      return out;
+    }
     function moveTo(target) {
+      target = settledCopy(target);
       const EMPTY = { pos: {}, pin: { d: '' }, hide: { h: false }, link: { s: '' }, view: { p: null }, note: { n: '', o: null } };
       for (const [p, k] of diff(edits, target)) {
         const v = (target[p] || {})[k];
