@@ -89,7 +89,8 @@ and [browser extension privacy policy](https://klepo0.github.io/TeXglass/privacy
   - **moves the cursor** to what you click in the preview: a word or the
     start of a paragraph, or a formula with Ctrl/Cmd+click or a double-click;
     text from another file (an `\input` file, with *Files* loaded) opens that
-    file in the editor first;
+    file in the editor first; the line the cursor lands on lights up for a
+    moment;
   - as in the VS Code preview: a plain **click on a formula copies its
     LaTeX**, **hovering a reference or citation previews** what it points to,
     and **sections and proofs fold** (click a heading or the arrow; *Proofs*
@@ -111,7 +112,7 @@ and [browser extension privacy policy](https://klepo0.github.io/TeXglass/privacy
     snapshot, refreshed with *Reload*.
 
   The panel only reads the project: the one thing it does to the editor is
-  move the cursor when you click. Overleaf's PDF stays the final version.
+  move the cursor when you click (and light up that line). Overleaf's PDF stays the final version.
   Drag the panel's left edge to resize it; the page narrows to make room.
   **Full page** (the four-corners button in its toolbar) hides Overleaf's
   editor and PDF so the preview fills the page; Overleaf's toolbar and left

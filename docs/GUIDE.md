@@ -128,7 +128,7 @@ letters are ignored while you type in a text field.
 | <kbd>Ctrl+=</kbd> (also <kbd>Ctrl+Shift+=</kbd>, <kbd>Ctrl+Numpad +</kbd>) | **TeXglass: Zoom In**. |
 | <kbd>Ctrl+-</kbd> (also <kbd>Ctrl+Shift+-</kbd>, <kbd>Ctrl+Numpad -</kbd>) | **TeXglass: Zoom Out**. |
 | <kbd>Ctrl+0</kbd> (also <kbd>Ctrl+Numpad 0</kbd>) | **TeXglass: Reset Zoom**. |
-| <kbd>Ctrl+click</kbd> or double-click | In the preview: put the editor's cursor on that spot of the source. |
+| <kbd>Ctrl+click</kbd> or double-click | In the preview: put the editor's cursor on that spot of the source, its line lit up for a moment. |
 
 Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
 `texglass.`.
@@ -1511,8 +1511,9 @@ editor.
 - **Follow**: scrolls along with the editor (turn it off to read on your own)
   and marks the paragraph holding the cursor.
 - Click in the preview to move the editor's cursor there (a formula: Ctrl+click
-  or double-click); the preview stays put while the editor scrolls to it. Text
-  from an `\input` file opens that file first.
+  or double-click); the preview stays put while the editor scrolls to it, and
+  that line of the editor lights up for a moment. Text from an `\input` file
+  opens that file first.
 - Click a formula to copy it, or a theorem's name to copy its `\label` (in the
   preview and in hover previews), hover previews, folding and **Hide proofs**,
   **Contents** (left or right), the **pin** with everything pinned (see
@@ -1551,7 +1552,8 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
 - **Copy a label**: click a theorem's name, in the preview or in a hover
   preview, to copy its `\label` key (`texglass.clickToCopyMath` switches this
   off with formula copying).
-- **Jump to source**: Ctrl+click or double-click in the preview;
+- **Jump to source**: Ctrl+click or double-click in the preview; the editor's
+  cursor goes there and its line lights up for a moment.
   <kbd>Ctrl+K V</kbd> or <kbd>Ctrl+K J</kbd> brings the cursor's spot to the preview,
   highlighted (<kbd>Ctrl+K V</kbd> opens the preview first if it is closed).
 - **Multi-file documents**: `\input`, `\include`, `\subfile`, `\import`,

@@ -21,7 +21,8 @@
  *   { type: 'hello' }             send everything again
  *
  * It never changes the document: the only thing it does to the editor is
- * move the cursor when the reader clicks the preview.
+ * move the cursor when the reader clicks the preview (and light up that line
+ * for a moment).
  *
  * Finding the editor without relying on Overleaf's page layout:
  *   - CodeMirror keeps a handle on the .cm-content element (cmTile, or cmView
@@ -240,6 +241,49 @@
       v.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
     }
     v.focus();
+    flashLine(v, pos);
+  }
+
+  /**
+   * Light up the line at `pos` for a moment, so the eye finds where a click in
+   * the preview landed. A band laid in the editor's scroller, the way
+   * CodeMirror lays its own selection and cursor layers, so it scrolls with
+   * the text and never touches the document. Translucent yellow reads on Overleaf's
+   * light and dark themes alike.
+   */
+  const FLASH_MS = 1200;
+  let lineFlash = null;
+  function flashLine(v, pos) {
+    if (lineFlash) lineFlash.remove();
+    const band = document.createElement('div');
+    band.className = 'texglass-line-flash';
+    lineFlash = band;
+    // After the editor has scrolled there and measured the lines it now shows.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (lineFlash !== band) return;
+      let block;
+      try { block = v.lineBlockAt(pos); } catch (e) { return; }
+      const scroller = v.scrollDOM;
+      if (!block || !scroller || !scroller.isConnected || typeof v.documentTop !== 'number') return;
+      // Document coordinates: from the top of the scrolled content.
+      const top = block.top + v.documentTop - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      Object.assign(band.style, {
+        position: 'absolute', left: '0', width: `${scroller.scrollWidth}px`,
+        top: `${top}px`, height: `${Math.max(block.height, 4)}px`,
+        // Over the text (the cursor's line has its own active-line background,
+        // which would hide a band behind it), and translucent so the text shows.
+        background: 'rgba(255, 196, 0, 0.28)', zIndex: '1', pointerEvents: 'none',
+      });
+      scroller.appendChild(band);
+      const done = () => {
+        band.remove();
+        if (lineFlash === band) lineFlash = null;
+      };
+      if (typeof band.animate === 'function') {
+        band.animate([{ opacity: 1 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], { duration: FLASH_MS, easing: 'ease-out', fill: 'forwards' })
+          .finished.then(done, done);
+      } else setTimeout(done, FLASH_MS);
+    }));
   }
 
   /**
