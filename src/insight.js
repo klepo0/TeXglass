@@ -2401,8 +2401,9 @@
     };
     /** Pin or unpin a Notation row (its key). */
     function togglePin(key) {
-      if (!allPins().has(key) && archivedSet().has(key)) setArchived(key, false); // no pin on a row out of sight
-      setPin(key, allPins().has(key) ? '' : 'self'); // the Notation tab fills again through editsChanged
+      const on = !allPins().has(key);
+      if (on && archivedSet().has(key)) setArchived(key, false); // no pin on a row out of sight
+      setPin(key, on ? 'self' : ''); // the Notation tab fills again through editsChanged
     }
     /**
      * Archive a Notation row (its key) or bring it back: an archived row leaves the
@@ -2759,7 +2760,25 @@
     // One pin model: everything pinned is an entry of edits.pin, results, equations,
     // figures and proofs (the map's) and Notation rows ("m:<macro>", "s:<symbol>") alike.
     const isNotationKey = (k) => /^[ms]:/.test(k);
-    const allPins = () => new Map(Object.entries(edits.pin).filter(([, e]) => e && e.d).map(([k, e]) => [k, e.d]));
+    // A Notation row both pinned and archived (a pin set opened again, a merge from another
+    // device, an import) is whichever the reader did last: read from the stamps, never written.
+    /** When the row (or its macro/symbol twin) was pinned last: its newest pin's stamp, or null. */
+    const pinnedAt = (k) => {
+      let t = null;
+      for (const x of [k, archiveTwin(k)]) {
+        const e = x && edits.pin[x];
+        if (e && e.d && (t === null || String(e.t || '') > t)) t = String(e.t || '');
+      }
+      return t;
+    };
+    /** Whether a Notation row's archive stands: set, and newer than any pin of it. */
+    const archiveStands = (k) => {
+      const h = edits.hide[archiveKeyOf(k)];
+      if (!h || !h.h) return false;
+      const p = pinnedAt(k);
+      return p === null || String(h.t || '') > p;
+    };
+    const allPins = () => new Map(Object.entries(edits.pin).filter(([k, e]) => e && e.d && !(isNotationKey(k) && archiveStands(k))).map(([k, e]) => [k, e.d]));
     /** The map's pins: results, cited works, equations, figures, proofs. */
     const pinMap = () => new Map(Array.from(allPins()).filter(([k]) => !isNotationKey(k)));
     /** The Notation tab's pinned rows, in the reading order. */
@@ -2770,7 +2789,7 @@
     const archivedSet = () => {
       const out = new Set();
       for (const [k, e] of Object.entries(edits.hide)) {
-        if (!e || !e.h || !isNotationKey(k)) continue;
+        if (!e || !e.h || !isNotationKey(k) || !archiveStands(k)) continue;
         out.add(k);
         const twin = archiveTwin(k);
         if (twin) out.add(twin);
@@ -2979,25 +2998,8 @@
       if (note) noteTimer = setTimeout(() => { note = null; document_.querySelectorAll('.dep-note').forEach((x) => x.remove()); }, 8000);
     }
 
-    /**
-     * A Notation row both pinned and archived (a pin set opened or reverted, a merge
-     * from another device): the newer decision wins, so it is either back in the list
-     * and pinned, or archived and unpinned. Pin sets keep their members either way.
-     */
-    function settleArchived() {
-      for (const [k, e] of Object.entries(edits.pin)) {
-        if (!e || !e.d || !isNotationKey(k)) continue;
-        const ak = archiveKeyOf(k);
-        const h = edits.hide[ak];
-        if (!h || !h.h) continue;
-        if (String(e.t || '') >= String(h.t || '')) setEdit('hide', ak, { h: false }, true);
-        else setEdit('pin', k, { d: '' }, true);
-      }
-    }
-
     function editsChanged(part, o) {
       o = o || {};
-      if (part === 'pin' || part === 'all' || part === 'hide') settleArchived();
       const before = committed;
       if (!o.history) {
         const label = o.label || describe(committed, edits);
@@ -3137,7 +3139,7 @@
     /** Pin a result, cited work or equation (by key): d 'self' | 'uses' | 'usedBy' | 'both', or '' to unpin. */
     function setPin(key, d) {
       if (!key) return;
-      const had = (edits.pin[key] && edits.pin[key].d) || '';
+      const had = allPins().get(key) || ''; // a pin an archive overrides counts as none
       if (had === (d || '')) return;
       setEdit('pin', key, { d: d || '' });
     }
@@ -3289,7 +3291,7 @@
       // a map saved before sets held everything leaves the Notation rows and passages as they are
       const now = isWholeSet(v) ? allPins() : pinMap();
       for (const k of now.keys()) if (!want.has(k)) setEdit('pin', k, { d: '' }, true);
-      for (const [k, d] of want) if (((edits.pin[k] && edits.pin[k].d) || '') !== d) setEdit('pin', k, { d }, true);
+      for (const [k, d] of want) if ((allPins().get(k) || '') !== d) setEdit('pin', k, { d }, true);
       activeView = name;
       if (name !== null) useSet(name);
       if (isWholeSet(v) && textPins) { try { textPins.set(v.x); } catch (e) { /* the passages stay as they are */ } }

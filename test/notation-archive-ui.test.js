@@ -162,6 +162,32 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     await page.waitForSelector('.side-insight .insight-group-pinned [data-pin="m:R"]');
     assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'no longer archived');
     assert.match(await listed(), /\\R/);
+
+    // From sync or import (merged copies, then refreshEdits): the newer of pin and archive wins, with nothing written
+    const merged = (pinT, hideT) => page.evaluate(([pinT, hideT]) => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith('texglass:loose-map:'));
+      const mine = JSON.parse(localStorage.getItem(key));
+      const other = { pin: { 'm:cH': { d: 'self', t: pinT } }, hide: { 'm:cH': { h: true, t: hideT } } };
+      const m = window.TeXglassNotesSync.mergeMap(mine, other);
+      localStorage.setItem(key, JSON.stringify(m));
+      const insight = window.TeXglassViewer.insight();
+      insight.refreshEdits();
+      return {
+        pinned: insight.pinnedList().some((x) => x.key === 'm:cH'),
+        stored: JSON.parse(localStorage.getItem(key)).hide['m:cH'],
+      };
+    }, [pinT, hideT]);
+    // pinned after it was archived: pinned, in the list
+    let r = await merged('2099-01-01T00:00:02Z', '2099-01-01T00:00:01Z');
+    assert.equal(r.pinned, true);
+    assert.equal(await page.locator('.side-insight .insight-group-pinned [data-pin="m:cH"]').count(), 1);
+    assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0);
+    assert.equal(r.stored.t, '2099-01-01T00:00:01Z', 'the archive entry is left as it came');
+    // archived after it was pinned: archived, out of the pins
+    r = await merged('2099-01-01T00:00:03Z', '2099-01-01T00:00:04Z');
+    assert.equal(r.pinned, false);
+    assert.equal(await page.locator('.side-insight .insight-group-pinned [data-pin="m:cH"]').count(), 0);
+    assert.equal(await page.locator('.side-insight .insight-group-archived [data-archive="m:cH"]').count(), 1);
   } finally {
     await browser.close();
   }
