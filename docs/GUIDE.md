@@ -1288,7 +1288,10 @@ install; after the first visit it opens and renders offline.
     `a=Terence Tao`, `y=2025` or `y=2025-2026` work on their own.
     A shortcut search replaces any previous author and year filters, but keeps
     the sort order. **Clear filters** restores the default search. Refined searches use [DataCite](https://datacite.org); ordinary
-    searches can also fall back to OpenAlex and Semantic Scholar.
+    searches can also fall back to OpenAlex and Semantic Scholar. Abstracts
+    stay folded so the list is quick to scan: **Abstract ▸** beside a result
+    shows that one (and folds any other you opened); click the title to open
+    the paper. The same goes for the AI preprint lists below;
   - paste an arXiv id or link to open the source, including the authors' own
     `.sty` files, bibliography and figures (including `.eps` and `.pdf`);
   - type `gh` (or `github`) and words to **search GitHub** for repositories

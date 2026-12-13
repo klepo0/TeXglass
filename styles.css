@@ -687,7 +687,17 @@ img.graphic { max-width: 100%; height: auto; }
   line-height: 1.45;
   margin-top: 2px;
 }
-.preprint:hover .preprint-abstract, .preprint:focus-within .preprint-abstract { -webkit-line-clamp: unset; }
+.preprint:not(.abstract-folded):hover .preprint-abstract, .preprint:not(.abstract-folded):focus-within .preprint-abstract { -webkit-line-clamp: unset; }
+/* Search results: abstracts folded until their Abstract button is pressed (app.js addAbstractToggle). */
+.preprint.abstract-folded .preprint-abstract { display: none; }
+.preprint.abstract-folded.abstract-open .preprint-abstract { display: block; -webkit-line-clamp: unset; }
+.preprint-abstract-toggle {
+  flex: none; font: inherit; font-size: 12px; color: var(--muted); white-space: nowrap;
+  padding: 2px 0 0; border: 0; background: none; cursor: pointer;
+}
+.preprint-abstract-toggle::after { content: ' ▸'; }
+.preprint-abstract-toggle[aria-expanded="true"]::after { content: ' ▾'; }
+.preprint-abstract-toggle:hover, .preprint-abstract-toggle[aria-expanded="true"] { color: var(--accent); }
 .preprint-pdf { font-size: 12px; color: var(--muted); white-space: nowrap; padding-top: 2px; }
 .preprint-pdf:hover { color: var(--accent); }
 /* Saved papers, for offline reading (app.js, src/library.js) */

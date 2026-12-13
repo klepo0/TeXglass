@@ -153,6 +153,14 @@ test('Open dialog: "oai" and "ai:" search the preprints, and a result opens', { 
     assert.equal(await page.locator('#arxiv-results .preprint-open').count(), 1);
     assert.match(await page.textContent('#arxiv-results .preprint-title'), /New bounds/);
     assert.match(await page.textContent('#arxiv-message'), /1 OpenAI preprint matches/);
+    // The abstract stays folded until its Abstract button is pressed.
+    assert.equal(await page.isVisible('#arxiv-results .preprint-abstract'), false);
+    await page.hover('#arxiv-results .preprint-open');
+    assert.equal(await page.isVisible('#arxiv-results .preprint-abstract'), false, 'hovering does not unfold it');
+    await page.click('#arxiv-results .preprint-abstract-toggle');
+    assert.equal(await page.isVisible('#arxiv-results .preprint-abstract'), true);
+    assert.equal(await page.getAttribute('#arxiv-results .preprint-abstract-toggle', 'aria-expanded'), 'true');
+    assert.equal(await page.evaluate(() => document.getElementById('arxiv-dialog').open), true, 'the toggle does not open the paper');
 
     await page.fill('#arxiv-input', 'ai: knots');
     await page.press('#arxiv-input', 'Enter');
@@ -176,6 +184,14 @@ test('Open dialog: "oai" and "ai:" search the preprints, and a result opens', { 
     await page.click('#preprints');
     await page.selectOption('#preprints-source', 'anthropic');
     await page.waitForFunction(() => /3 papers/.test(document.getElementById('preprints-message').textContent));
+    // Only the clicked abstract unfolds; opening another folds the first.
+    const toggles = page.locator('#preprints-list .preprint-abstract-toggle');
+    assert.equal(await toggles.count(), 1, 'only the paper with an abstract has a toggle');
+    assert.equal(await page.locator('#preprints-list .preprint-abstract:visible').count(), 0);
+    await toggles.first().click();
+    assert.equal(await page.locator('#preprints-list .preprint-abstract:visible').count(), 1);
+    await toggles.first().click();
+    assert.equal(await page.locator('#preprints-list .preprint-abstract:visible').count(), 0);
     assert.equal(await page.textContent('#preprints-repo'), 'anthropics/formal-math on GitHub');
     assert.equal(await page.isVisible('#preprints-discipline'), false);
     await page.selectOption('#preprints-source', 'openai');

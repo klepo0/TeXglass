@@ -5758,6 +5758,39 @@
     arxivDialog.classList.toggle('has-results', on);
   }
 
+  /**
+   * Search results keep their abstracts folded: an Abstract button beside the
+   * result shows that one abstract (and folds any other open in the same
+   * list); clicking the title still opens the paper.
+   */
+  function addAbstractToggle(li) {
+    const abs = li.querySelector('.preprint-abstract');
+    if (!abs) return;
+    li.classList.add('abstract-folded');
+    abs.id = abs.id || `abstract-${++abstractIds}`;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'preprint-abstract-toggle';
+    toggle.textContent = 'Abstract';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', abs.id);
+    toggle.title = 'Show or hide the abstract';
+    toggle.addEventListener('click', () => {
+      const open = !li.classList.contains('abstract-open');
+      const list = li.closest('.preprints-list');
+      if (open && list) {
+        for (const other of list.querySelectorAll('.preprint.abstract-open')) {
+          other.classList.remove('abstract-open');
+          other.querySelector('.preprint-abstract-toggle')?.setAttribute('aria-expanded', 'false');
+        }
+      }
+      li.classList.toggle('abstract-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+    li.insertBefore(toggle, li.querySelector('.preprint-pdf'));
+  }
+  let abstractIds = 0;
+
   /** One GitHub repository in the results: click to open its main .tex file. */
   function githubResult(r) {
     const li = document.createElement('li');
@@ -5813,6 +5846,7 @@
       abs.textContent = 'arXiv';
       abs.title = 'The abstract page on arxiv.org';
       li.append(btn, abs);
+      if (r.abstract) addAbstractToggle(li);
       frag.appendChild(li);
     }
     if (st.more) {
@@ -6802,6 +6836,7 @@
     pdf.textContent = 'PDF';
     pdf.title = 'The PDF on GitHub';
     item.append(btn, pdf);
+    if (m.abstract) addAbstractToggle(item);
     return item;
   }
 
