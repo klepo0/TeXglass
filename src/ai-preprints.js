@@ -127,26 +127,43 @@
   const stripComments = (t) => t.replace(/(^|[^\\])%.*$/gm, '$1');
   const isMain = (t) => /\\documentclass/.test(stripComments(t)) && /\\begin\s*\{document\}/.test(t);
 
+  /**
+   * A file of the repository: { text }, { missing: true } when GitHub says it
+   * is not there (404), or { error } when it could not be read (no
+   * connection, 5xx, rate limit), which says nothing about whether it exists.
+   */
   async function readRaw(src, path, doFetch) {
+    let res;
     try {
-      const res = await doFetch(`${RAW}/${src.full}/${src.ref}/${encodePath(path)}`);
-      return res.ok ? await res.text() : null;
+      res = await doFetch(`${RAW}/${src.full}/${src.ref}/${encodePath(path)}`);
     } catch (e) {
-      return null;
+      return { error: `Could not reach GitHub (${e.message}). Check your connection.` };
+    }
+    if (res.status === 404) return { missing: true };
+    if (!res.ok) return { error: `GitHub answered ${res.status} for ${path}.` };
+    try {
+      return { text: await res.text() };
+    } catch (e) {
+      return { error: `Could not read ${path} from GitHub (${e.message}).` };
     }
   }
 
-  /** The first candidate that is a whole LaTeX document, or null. */
-  async function findTex(src, folder, pdf, doFetch, all) {
+  /**
+   * Look for a paper's main .tex file among every usual place: { path } when
+   * found, { absent: true } only when GitHub answered for every place and
+   * none holds one, else { error } (try again later).
+   */
+  async function findTex(src, folder, pdf, doFetch) {
     const cands = texCandidates(folder, pdf);
-    const first = all ? cands : cands.slice(0, 3);
-    for (let i = 0; i < first.length; i += 3) {
-      const batch = first.slice(i, i + 3);
-      const texts = await Promise.all(batch.map((p) => readRaw(src, p, doFetch)));
-      const hit = batch.findIndex((p, j) => texts[j] != null && isMain(texts[j]));
-      if (hit >= 0) return batch[hit];
+    let error = null;
+    for (let i = 0; i < cands.length; i += 3) {
+      const batch = cands.slice(i, i + 3);
+      const got = await Promise.all(batch.map((p) => readRaw(src, p, doFetch)));
+      const hit = batch.findIndex((p, j) => got[j].text != null && isMain(got[j].text));
+      if (hit >= 0) return { path: batch[hit] };
+      error = error || (got.find((g) => g.error) || {}).error || null;
     }
-    return null;
+    return error ? { error } : { absent: true };
   }
 
   async function loadAnthropic(options) {
@@ -161,7 +178,10 @@
     if (!res.ok) throw new Error(`Could not read the list of ${src.full} (GitHub answered ${res.status}).`);
     const projects = parseFormalMathIndex(await res.text());
     const families = await Promise.all(projects.map(async (p) => {
-      const readmeText = await readRaw(src, `${p.folder}/README.md`, doFetch) || '';
+      const got = await readRaw(src, `${p.folder}/README.md`, doFetch);
+      // A README that could not be read would lose the folder's papers: fail, so the list can be loaded again.
+      if (got.error) throw new Error(`Could not read the list of ${src.full}: ${got.error}`);
+      const readmeText = got.text || '';
       const readme = parseReadme(readmeText);
       const title = readme.title || p.folder;
       let papers;
@@ -172,14 +192,19 @@
           .filter((x) => x.pdf.startsWith(p.pdf.replace(/\/?$/, '/')) || !p.pdf)
           .map((x) => ({ title: x.title, pdf: x.pdf, abstract: '' }));
       }
-      const manuscripts = await Promise.all(papers.map(async (x) => ({
-        source: 'anthropic',
-        title: x.title,
-        folder: p.folder,
-        pdf: x.pdf,
-        abstract: x.abstract,
-        tex: await findTex(src, p.folder, x.pdf, doFetch, false),
-      })));
+      // tex: the path, null once GitHub has confirmed there is none (shown as
+      // "PDF only"), undefined when the lookup failed and is tried again on opening.
+      const manuscripts = await Promise.all(papers.map(async (x) => {
+        const found = await findTex(src, p.folder, x.pdf, doFetch);
+        return {
+          source: 'anthropic',
+          title: x.title,
+          folder: p.folder,
+          pdf: x.pdf,
+          abstract: x.abstract,
+          tex: found.path || (found.absent ? null : undefined),
+        };
+      }));
       const single = manuscripts.length === 1;
       return {
         number: '',
@@ -231,13 +256,19 @@
     if (m.source !== 'anthropic') return OpenAIMath.openManuscript(m, options);
     const src = source('anthropic');
     const doFetch = (options && options.fetch) || fetch;
-    const tex = m.tex || await findTex(src, m.folder, m.pdf, doFetch, true);
-    if (!tex) {
-      const e = new Error(`${src.full} publishes only the PDF of “${m.title.replace(/<[^>]+>/g, '')}”, not its LaTeX source, so TeXglass cannot show it. Use the PDF link instead.`);
+    const title = m.title.replace(/<[^>]+>/g, '');
+    // Look again even when the list said "PDF only": the source may have been added since.
+    const found = m.tex ? { path: m.tex } : await findTex(src, m.folder, m.pdf, doFetch);
+    if (found.error) {
+      throw new Error(`Could not look for the LaTeX source of “${title}”: ${found.error} Try again in a moment.`);
+    }
+    if (found.absent) {
+      m.tex = null;
+      const e = new Error(`${src.full} publishes only the PDF of “${title}”, not its LaTeX source, so TeXglass cannot show it. Use the PDF link instead.`);
       e.pdfOnly = true;
       throw e;
     }
-    m.tex = tex;
+    const tex = m.tex = found.path;
     const file = await GitHub.importFile(`${src.url}/blob/${src.ref}/${encodePath(tex)}`, Object.assign({}, options, { findRoot: false }));
     return Object.assign(file, { manuscript: m, paperLinks: links(m) });
   }

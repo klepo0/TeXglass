@@ -6821,7 +6821,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'preprint-open';
-    const pdfOnly = m.source === 'anthropic' && !m.tex;
+    const pdfOnly = m.source === 'anthropic' && m.tex === null; // null: GitHub confirmed there is no .tex
     btn.title = pdfOnly ? 'Only the PDF of this paper is on GitHub; TeXglass looks for its LaTeX once more' : 'Open the LaTeX source in TeXglass';
     btn.innerHTML = `<span class="preprint-title">${richText(m.title)}</span>` +
       (m.note ? ` <span class="preprint-note">${richText(m.note)}</span>` : '') +
@@ -7004,17 +7004,27 @@
     arxivGo.disabled = true;
     try {
       const cats = {};
+      const failed = [];
       const got = await Promise.allSettled(ids.map((x) => loadPreprints(x)));
-      got.forEach((r, i) => { if (r.status === 'fulfilled') cats[ids[i]] = r.value; });
+      got.forEach((r, i) => {
+        if (r.status === 'fulfilled') cats[ids[i]] = r.value;
+        else failed.push({ id: ids[i], reason: r.reason });
+      });
       if (run !== searchRun) return;
       if (!Object.keys(cats).length) throw got[0].reason;
       const hits = AIP.search(cats, query);
       searchState = { source: 'ai', aiSource: id, query, page, results: hits, more: hits.length > page * 25 };
       renderSearch();
       const n = hits.length;
-      arxivSay(n
-        ? `${n.toLocaleString()} ${names} preprint${n === 1 ? '' : 's'}${query ? ' match' + (n === 1 ? 'es' : '') : ''}. Click one to open its LaTeX source.`
-        : `No ${names} preprints match that search.`, !n);
+      // Name only the collections that were searched, and the ones that could not be.
+      const searched = ids.filter((x) => cats[x]).map((x) => AIP.source(x).name).join(' and ');
+      const missed = failed.map((f) => {
+        const why = f.reason instanceof TypeError ? 'GitHub could not be reached' : String(f.reason && f.reason.message || f.reason);
+        return `${AIP.source(f.id).name}'s list could not be loaded (${why.replace(/\.$/, '')}), so it was not searched. Search again to retry.`;
+      }).join(' ');
+      arxivSay((n
+        ? `${n.toLocaleString()} ${searched} preprint${n === 1 ? '' : 's'}${query ? ' match' + (n === 1 ? 'es' : '') : ''}. Click one to open its LaTeX source.`
+        : `No ${searched} preprints match that search.`) + (missed ? ' ' + missed : ''), !n || !!missed);
     } catch (e) {
       if (run !== searchRun) return;
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false;

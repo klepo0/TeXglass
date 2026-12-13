@@ -55,6 +55,8 @@ function fakeFetch(files) {
     seen.push(url);
     const body = files[url];
     if (body === undefined) return { ok: false, status: 404 };
+    if (body instanceof Error) throw body;
+    if (typeof body === 'number') return { ok: false, status: body };
     return { ok: true, status: 200, text: async () => body, json: async () => body, blob: async () => new Blob([body]) };
   };
   f.seen = seen;
@@ -109,6 +111,27 @@ test('a paper with LaTeX opens; a PDF-only paper says so', async () => {
   assert.ok(!fetch.seen.some((u) => /api\.github\.com/.test(u)), 'no API requests');
 });
 
+test('a failed .tex lookup is not "PDF only": it stays unknown and opening says to try again', async () => {
+  for (const failure of [503, new TypeError('Failed to fetch')]) {
+    // GitHub fails for walks/paper.tex while it answers for everything else.
+    const files = { ...ANTHROPIC_FILES, [`${ARAW}/walks/paper.tex`]: failure };
+    const fetch = fakeFetch(files);
+    const cat = await A.loadCatalogue('anthropic', { fetch });
+    const walks = cat.families[0].manuscripts[0];
+    assert.equal(walks.tex, undefined, 'unknown, not null');
+    assert.equal(cat.families[1].manuscripts[0].tex, null, 'every place answered 404: PDF only');
+    await assert.rejects(A.openManuscript(walks, { fetch }), (e) => !e.pdfOnly && /Could not look for the LaTeX source.*Try again/.test(e.message));
+    assert.equal(walks.tex, undefined);
+    // Once GitHub answers again, the same paper opens.
+    files[`${ARAW}/walks/paper.tex`] = WALKS_TEX;
+    const file = await A.openManuscript(walks, { fetch });
+    assert.equal(file.path, 'walks/paper.tex');
+  }
+  // A folder README that cannot be read fails the whole list (so it is retried) rather than dropping papers.
+  const fetch = fakeFetch({ ...ANTHROPIC_FILES, [`${ARAW}/knots/README.md`]: 503 });
+  await assert.rejects(A.loadCatalogue('anthropic', { fetch }), /Could not read the list of anthropics\/formal-math/);
+});
+
 test('search spans the collections, title hits first', async () => {
   const fetch = fakeFetch({ ...ANTHROPIC_FILES, [`${ORAW}/CONTENTS.md`]: OPENAI_CONTENTS });
   const cats = { openai: await A.loadCatalogue('openai', { fetch }), anthropic: await A.loadCatalogue('anthropic', { fetch }) };
@@ -138,6 +161,7 @@ test('Open dialog: "oai" and "ai:" search the preprints, and a result opens', { 
     await page.route('https://api.github.com/**', (route) => { api.push(route.request().url()); route.fulfill({ status: 403, body: '' }); });
     await page.route('https://raw.githubusercontent.com/**', (route) => {
       const body = files[route.request().url()];
+      if (typeof body === 'number') return route.fulfill({ status: body, headers: { 'access-control-allow-origin': '*' }, body: '' });
       route.fulfill(body === undefined
         ? { status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' }
         : { headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body });
@@ -161,6 +185,23 @@ test('Open dialog: "oai" and "ai:" search the preprints, and a result opens', { 
     assert.equal(await page.isVisible('#arxiv-results .preprint-abstract'), true);
     assert.equal(await page.getAttribute('#arxiv-results .preprint-abstract-toggle', 'aria-expanded'), 'true');
     assert.equal(await page.evaluate(() => document.getElementById('arxiv-dialog').open), true, 'the toggle does not open the paper');
+
+    // One collection failing: the other's results stay, and the message says which was not searched.
+    const readme = files[`${ARAW}/README.md`];
+    files[`${ARAW}/README.md`] = 503;
+    await page.fill('#arxiv-input', 'ai: lazy walks');
+    await page.press('#arxiv-input', 'Enter');
+    await page.waitForFunction(() => /could not be loaded/.test(document.getElementById('arxiv-message').textContent));
+    const msg = await page.textContent('#arxiv-message');
+    assert.match(msg, /^No OpenAI preprints match that search\. Anthropic's list could not be loaded \(.*503.*\), so it was not searched\. Search again to retry\.$/);
+    await page.fill('#arxiv-input', 'ai: ramsey');
+    await page.press('#arxiv-input', 'Enter');
+    await page.waitForFunction(() => /^1 OpenAI preprint matches.*Anthropic's list could not be loaded/.test(document.getElementById('arxiv-message').textContent));
+    assert.equal(await page.locator('#arxiv-results .preprint-open').count(), 1, 'partial results are kept');
+    files[`${ARAW}/README.md`] = readme;
+    await page.fill('#arxiv-input', 'ai: lazy walks');
+    await page.press('#arxiv-input', 'Enter');
+    await page.waitForFunction(() => /^1 OpenAI and Anthropic preprint matches\. Click/.test(document.getElementById('arxiv-message').textContent));
 
     await page.fill('#arxiv-input', 'ai: knots');
     await page.press('#arxiv-input', 'Enter');
