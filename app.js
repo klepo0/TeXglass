@@ -5386,6 +5386,8 @@
     };
     assistant = TeXglassAssistant.attach({
       document,
+      // its side panel docks into the row beside the paper (and the Contents side panel)
+      dock: $('panes'),
       tools,
       store,
       session,

@@ -433,3 +433,82 @@ test('the assistant: an answer stops when the source is edited in the reader', {
     await browser.close();
   }
 });
+
+test('the assistant: enlarged to a side panel beside the paper, resizable, remembered; full screen on a phone', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.addInitScript(() => {
+      sessionStorage.setItem('texglass:ai-key:anthropic', 'sk-ant-test');
+      localStorage.setItem('texglass:coach', '1');
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+    const paneWidth = () => page.evaluate(() => document.getElementById('preview').closest('.pane').getBoundingClientRect().width);
+    const before = await paneWidth();
+
+    await page.click('.tg-ai-fab');
+    await page.waitForSelector('.tg-ai-ask:not([hidden])');
+    assert.equal(await page.getAttribute('.tg-ai-wide', 'aria-label'), 'Open as a side panel');
+    await page.fill('.tg-ai-input', 'half-typed');
+    await page.click('.tg-ai-wide');
+    // a column at the right of the paper, full height; the paper made room for it
+    assert.equal(await page.evaluate(() => document.querySelector('.tg-ai').parentElement.id), 'panes');
+    const box = await page.locator('.tg-ai').boundingBox();
+    assert.ok(Math.abs(box.x + box.width - 1280) <= 1, JSON.stringify(box));
+    assert.ok(Math.abs(box.width - 400) <= 1, 'default width 400px: ' + box.width);
+    const panes = await page.locator('#panes').boundingBox();
+    assert.ok(Math.abs(box.y - panes.y) <= 1 && Math.abs(box.height - panes.height) <= 1, 'as tall as the side panel row');
+    assert.ok(await paneWidth() < before - 350, 'the paper is narrower, not covered');
+    assert.equal(await page.getAttribute('.tg-ai-wide', 'aria-pressed'), 'true');
+    assert.equal(await page.getAttribute('.tg-ai', 'role'), 'complementary');
+    assert.equal(await page.inputValue('.tg-ai-input'), 'half-typed', 'the chat moved with its draft');
+    assert.equal(await page.isVisible('.tg-ai-fab'), false, 'the droid steps aside');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.tg-note-dock')).visibility), 'visible');
+
+    // drag the divider wider; arrow keys; remembered
+    const grip = await page.locator('.tg-ai-resizer').boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2 - 100, grip.y + 200, { steps: 5 });
+    await page.mouse.up();
+    const wider = (await page.locator('.tg-ai').boundingBox()).width;
+    assert.ok(Math.abs(wider - 500) <= 3, 'dragged to ~500px: ' + wider);
+    await page.focus('.tg-ai-resizer');
+    await page.keyboard.press('ArrowRight');
+    const w = Number(await page.evaluate(() => localStorage.getItem('texglass:ai-width')));
+    assert.ok(Math.abs(w - (wider - 20)) <= 3, 'arrow key narrows and saves: ' + w);
+
+    // closing hides the column and the divider; reopening comes back docked, same width
+    await page.click('.tg-ai-close');
+    assert.equal(await page.isVisible('.tg-ai-resizer'), false);
+    assert.ok(Math.abs(await paneWidth() - before) <= 2, 'the paper gets its width back');
+    await page.reload();
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.click('.tg-ai-fab');
+    assert.equal(await page.evaluate(() => document.querySelector('.tg-ai').parentElement.id), 'panes');
+    assert.ok(Math.abs((await page.locator('.tg-ai').boundingBox()).width - w) <= 2);
+
+    // on a phone: the whole screen
+    await page.setViewportSize({ width: 390, height: 760 });
+    await page.waitForFunction(() => document.querySelector('.tg-ai').classList.contains('tg-ai-full'));
+    const full = await page.locator('.tg-ai').boundingBox();
+    assert.ok(full.x <= 1 && full.y <= 1 && full.width >= 389 && full.height >= 759, JSON.stringify(full));
+    assert.equal(await page.getAttribute('.tg-ai-wide', 'aria-label'), 'Back to a small window');
+    // and back to the small window (the bottom sheet there)
+    await page.click('.tg-ai-wide');
+    const sheet = await page.locator('.tg-ai').boundingBox();
+    assert.ok(sheet.y > 100 && sheet.height < 760 * 0.8, JSON.stringify(sheet));
+    assert.equal(await page.getAttribute('.tg-ai-wide', 'aria-label'), 'Full screen');
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:ai-docked')), '');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
