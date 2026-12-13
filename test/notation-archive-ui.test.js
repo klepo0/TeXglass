@@ -197,6 +197,20 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     assert.equal(r.pinned, false);
     assert.equal(await page.locator('.side-insight .insight-group-pinned [data-pin="m:cH"]').count(), 0);
     assert.equal(await page.locator('.side-insight .insight-group-archived [data-archive="m:cH"]').count(), 1);
+    // …and Unarchive does not bring back the pin the archive overrode
+    await page.evaluate(() => { const g = document.querySelector('.side-insight .insight-group-archived'); if (g) g.open = true; });
+    await page.click('.side-insight .insight-group-archived [data-archive="m:cH"]');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-archived'));
+    assert.equal(await page.locator('.side-insight .insight-group-pinned [data-pin="m:cH"]').count(), 0, 'the old pin stays gone');
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.insight().pinnedList().some((x) => x.key === 'm:cH')), false);
+
+    // a newer synced pin over an older archive, then Unpin everything: not archived again
+    r = await merged('2099-01-01T00:00:06Z', '2099-01-01T00:00:05Z');
+    assert.equal(r.pinned, true);
+    await page.evaluate(() => window.TeXglassViewer.insight().unpinAll());
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-pinned'));
+    assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'Clear all leaves it in the list');
+    assert.match(await listed(), /\\cH/);
   } finally {
     await browser.close();
   }

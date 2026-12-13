@@ -2915,8 +2915,33 @@
 
     /** Keep a change: part 'pos' | 'pin' | 'hide' | 'link' | 'view', key, its new value. */
     function setEdit(part, key, value, quiet) {
-      edits = Object.assign({}, edits, { [part]: Object.assign({}, edits[part], { [key]: Object.assign({}, value, { t: new Date().toISOString() }) }) });
+      if (!replaying && isNotationKey(key)) settleNotation(part, key, value);
+      writeEdit(part, key, value);
       if (!quiet) editsChanged(part);
+    }
+    function writeEdit(part, key, value) {
+      edits = Object.assign({}, edits, { [part]: Object.assign({}, edits[part], { [key]: Object.assign({}, value, { t: new Date().toISOString() }) }) });
+    }
+    let replaying = false; // undo and redo write the old entries back as they were
+    /**
+     * Every change the reader makes to a Notation row's pin or archive settles the
+     * other one, so that a state a merge left overridden (an older archive under a
+     * newer pin, or an older pin under a newer archive) cannot come back later:
+     * pinning ends any archive and unpinning ends an overridden one (also for
+     * Clear all and pin sets); unarchiving ends a pin the archive overrode.
+     * Reading synced or imported copies writes nothing (see archiveStands).
+     */
+    function settleNotation(part, key, value) {
+      if (part === 'pin') {
+        const ak = archiveKeyOf(key);
+        const h = edits.hide[ak];
+        if (h && h.h && (value.d || !archiveStands(key))) writeEdit('hide', ak, { h: false });
+      } else if (part === 'hide' && !value.h) {
+        for (const k of [key, archiveTwin(key)]) {
+          const e = k && edits.pin[k];
+          if (e && e.d && archiveStands(k)) writeEdit('pin', k, { d: '' });
+        }
+      }
     }
     function saveEdits() {
       try { if (opts.edits) opts.edits.set(edits); } catch (e) { /* keep them for this visit */ }
@@ -3097,7 +3122,8 @@
         const v = (target[p] || {})[k];
         const clean = v && meaning(p, v) != null ? Object.assign({}, v) : Object.assign({}, EMPTY[p]);
         delete clean.t;
-        setEdit(p, k, clean, true);
+        replaying = true;
+        try { setEdit(p, k, clean, true); } finally { replaying = false; }
       }
     }
     function undo() {
@@ -3141,18 +3167,7 @@
       if (!key) return;
       const had = allPins().get(key) || ''; // a pin an archive overrides counts as none
       if (had === (d || '')) return;
-      dropMaskedArchive(key, !!d);
       setEdit('pin', key, { d: d || '' });
-    }
-    /**
-     * Pinning or unpinning a Notation row by hand settles it: pinning takes it out of
-     * the archive, and an archive a newer pin overrode (a pin set opened again, a pin synced from elsewhere) goes for good,
-     * so that unpinning later leaves the row in the list.
-     */
-    function dropMaskedArchive(key, pinning) {
-      if (!isNotationKey(key)) return;
-      const ak = archiveKeyOf(key);
-      if (edits.hide[ak] && edits.hide[ak].h && (pinning || !archiveStands(key))) setEdit('hide', ak, { h: false }, true);
     }
     /** Add pins (from a shared view): [[key, d]], leaving the ones already pinned as they are. The number added. */
     function addPins(entries) {
@@ -3304,8 +3319,7 @@
       for (const k of now.keys()) if (!want.has(k)) setEdit('pin', k, { d: '' }, true);
       for (const [k, d] of want) {
         if ((allPins().get(k) || '') === d) continue;
-        setEdit('pin', k, { d }, true);
-        dropMaskedArchive(k); // the set brings its rows back from Archived
+        setEdit('pin', k, { d }, true); // a row the set pins comes back from Archived (settleNotation)
       }
       activeView = name;
       if (name !== null) useSet(name);
