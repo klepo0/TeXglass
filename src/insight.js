@@ -2020,7 +2020,15 @@
         const arch = e.target.closest('[data-archive]');
         if (arch) {
           e.preventDefault();
-          setArchived(arch.dataset.archive, !archivedSet().has(arch.dataset.archive));
+          const key = arch.dataset.archive;
+          const on = !archivedSet().has(key);
+          const hadFocus = body.contains(document_.activeElement);
+          // the row after it in the same list, to carry on from once it has gone
+          const all = Array.from(body.querySelectorAll(on ? '.insight-group:not(.insight-group-archived):not(.insight-group-pinned) [data-archive]' : '.insight-group-archived [data-archive]'));
+          const at = all.indexOf(arch);
+          const near = (all.slice(at + 1).concat(all.slice(0, at).reverse())).map((b) => b.dataset.archive).filter((k) => k !== key && k !== archiveTwin(key));
+          setArchived(key, on);
+          if (hadFocus) focusAfterArchive(view, on ? [] : [key, archiveTwin(key)].filter(Boolean), near, !on);
           return;
         }
         if (e.target.closest('[data-pin-used]')) {
@@ -2393,6 +2401,7 @@
     };
     /** Pin or unpin a Notation row (its key). */
     function togglePin(key) {
+      if (!allPins().has(key) && archivedSet().has(key)) setArchived(key, false); // no pin on a row out of sight
       setPin(key, allPins().has(key) ? '' : 'self'); // the Notation tab fills again through editsChanged
     }
     /**
@@ -2404,8 +2413,8 @@
       const both = [key, archiveTwin(key)].filter(Boolean);
       const pinned = on ? both.filter((k) => allPins().has(k)) : [];
       for (const k of pinned) setEdit('pin', k, { d: '' }, true);
-      if (on) setEdit('hide', key, { h: true }, true);
-      else for (const k of both) if (edits.hide[k] && edits.hide[k].h) setEdit('hide', k, { h: false }, true);
+      // one entry for the pair (its canonical key), so the newest decision wins on every device
+      setEdit('hide', archiveKeyOf(key), { h: !!on }, true);
       const unpin = pinned.length > 0;
       editsChanged('hide', { label: `${on ? 'Archived' : 'Unarchived'} ${nameOfKey(key)}` });
       if (unpin) {
@@ -2413,6 +2422,27 @@
         if (opts.onPinsChange) opts.onPinsChange();
         pinsChanged();
       }
+    }
+    /**
+     * Keep the keyboard in the list after an archive or an unarchive: on the row
+     * brought back (restored keys, in its place in the list), else on the nearest row
+     * left where the button was (near keys), else on the Archived heading.
+     */
+    function focusAfterArchive(view, restored, near, fromArchived) {
+      const b = view.body;
+      const MAIN = '.insight-group:not(.insight-group-archived):not(.insight-group-pinned):not(.insight-group-used) [data-archive]';
+      const find = (sel, k) => Array.from(b.querySelectorAll(sel)).find((x) => x.dataset.archive === k);
+      let btn = null;
+      for (const k of restored) if (!btn) btn = find(MAIN, k);
+      for (const k of near) if (!btn) btn = find(fromArchived ? '.insight-group-archived [data-archive]' : MAIN, k);
+      if (btn) {
+        const g = btn.closest('details');
+        if (g && !g.open) g.open = true;
+        btn.focus();
+        return;
+      }
+      const head = b.querySelector('.insight-group-archived > summary') || b.querySelector('.insight-filter');
+      if (head) head.focus();
     }
     const ARCHIVE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v3H2z M3 6v7h10V6 M6.5 8.5h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
     const UNARCHIVE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v3H2z M3 6v7h10V6 M8 12V8 M6.3 9.7 8 8l1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
@@ -2469,10 +2499,10 @@
       const body = String(e.mac.body);
       return `<tr data-k="${id}"><td class="insight-sym-cell">${sample ? `<span class="insight-sym" data-sym="${esc(sample)}"></span>` : ''}</td>` +
         `<td class="insight-cmd"><code>\\${esc(e.name)}</code></td><td class="insight-def"><code>${esc(body.length > 90 ? body.slice(0, 87) + '…' : body)}</code></td>` +
-        `<td class="insight-first"><a href="#" data-go="" data-e="${id}">${esc(where(e.first))}</a><span class="insight-uses">${e.count} formula${e.count > 1 ? 's' : ''}</span>${pinBtn('m:' + e.name, '\\' + e.name)}${archiveBtn('m:' + e.name, '\\' + e.name)}</td></tr>`;
+        `<td class="insight-first"><a href="#" data-go="" data-e="${id}">${esc(where(e.first))}</a><span class="insight-uses">${e.count} formula${e.count > 1 ? 's' : ''}</span>${archivedSet().has('m:' + e.name) ? '' : pinBtn('m:' + e.name, '\\' + e.name)}${archiveBtn('m:' + e.name, '\\' + e.name)}</td></tr>`;
     }
     function symbolRow(s, id) {
-      return `<li data-k="${id}"><span class="insight-sym" data-sym="${esc(s.tex)}"><code>${esc(s.tex)}</code></span><span class="insight-sym-src"></span><span class="insight-row-end"><a href="#" data-go="" data-e="${id}">${esc(where(s.el))}</a>${pinBtn('s:' + s.key, s.tex)}${archiveBtn('s:' + s.key, s.tex)}</span></li>`;
+      return `<li data-k="${id}"><span class="insight-sym" data-sym="${esc(s.tex)}"><code>${esc(s.tex)}</code></span><span class="insight-sym-src"></span><span class="insight-row-end"><a href="#" data-go="" data-e="${id}">${esc(where(s.el))}</a>${archivedSet().has('s:' + s.key) ? '' : pinBtn('s:' + s.key, s.tex)}${archiveBtn('s:' + s.key, s.tex)}</span></li>`;
     }
     function groupHtml(view, g, extra, isOpen) {
       const ms = g.rows.filter((e) => e.type === 'm');
@@ -2735,8 +2765,6 @@
     /** The results hidden from the map (a Notation row's key there means it is archived, see archivedSet). */
     const hiddenSet = () => new Set(Object.entries(edits.hide).filter(([k, e]) => e && e.h && !isNotationKey(k)).map(([k]) => k));
     /** The Notation rows the reader archived ("m:<macro>", "s:<symbol>"): left out of the list and of hover. */
-    // A macro and the symbol the text introduces with it (\\cH, "let \\cH be…") are one thing to archive.
-    const archiveTwin = (k) => (k.startsWith('m:') ? 's:\\' + k.slice(2) : /^s:\\[A-Za-z@]+$/.test(k) ? 'm:' + k.slice(3) : null);
     const archivedSet = () => {
       const out = new Set();
       for (const [k, e] of Object.entries(edits.hide)) {
@@ -5562,7 +5590,14 @@
     };
   }
 
-  const api = { attach, sidePanel, dependencyGraph, usersOf, searchByUse, notationIndex, kindOfSymbol, alphaOf, greekQuery, definedSymbol, proseDefinitions, texTokens, patternOf, occurrences, layout, foldGroups, mentionsIn };
+  // A macro and the symbol the text introduces with it (\\cH, "let \\cH be…") are one
+  // thing to archive, kept under one key ("m:cH") so that copies merge to one decision.
+  /** The key an archive of this Notation row is kept under. */
+  const archiveKeyOf = (k) => (/^s:\\[A-Za-z@]+$/.test(k) ? 'm:' + k.slice(3) : k);
+  /** The other row the same archive covers ("m:cH" ↔ "s:\\cH"), or null. */
+  const archiveTwin = (k) => (k.startsWith('m:') ? 's:\\' + k.slice(2) : /^s:\\[A-Za-z@]+$/.test(k) ? 'm:' + k.slice(3) : null);
+
+  const api = { archiveKeyOf, archiveTwin, attach, sidePanel, dependencyGraph, usersOf, searchByUse, notationIndex, kindOfSymbol, alphaOf, greekQuery, definedSymbol, proseDefinitions, texTokens, patternOf, occurrences, layout, foldGroups, mentionsIn };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TeXglassInsight = api;
 })(typeof self !== 'undefined' ? self : this);

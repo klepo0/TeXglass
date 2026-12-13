@@ -9,6 +9,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
+const NotesSync = require('../src/notes-sync.js');
+const { archiveKeyOf, archiveTwin } = require('../src/insight.js');
+
 let chromium = null;
 try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
 
@@ -26,6 +29,23 @@ Let $\\cH$ be a separable Hilbert space. We denote by $\\mu$ the Gaussian measur
 \\section{Setting}
 \\begin{theorem} For all $x\\in\\cH, t \\in \\R$, $\\norm{x} \\le t$. \\end{theorem}
 \\end{document}`;
+
+test('a macro and its symbol share one archive entry, so the newest decision wins after a merge', () => {
+  assert.equal(archiveKeyOf('s:\\cH'), 'm:cH');
+  assert.equal(archiveKeyOf('m:cH'), 'm:cH');
+  assert.equal(archiveKeyOf('s:x_n'), 's:x_n');
+  assert.equal(archiveTwin('m:cH'), 's:\\cH');
+  assert.equal(archiveTwin('s:\\cH'), 'm:cH');
+  assert.equal(archiveTwin('s:x_n'), null);
+  // A archives the macro, B (offline) archives the symbol, then A unarchives: unarchived on both
+  const at = (k, h, t) => ({ map: { hide: { [archiveKeyOf(k)]: { h, t } } } });
+  const a = at('m:cH', false, '2026-12-13T10:03:00Z');
+  const b = at('s:\\cH', true, '2026-12-13T10:02:00Z');
+  for (const m of [NotesSync.mergeMap(a.map, b.map), NotesSync.mergeMap(b.map, a.map)]) {
+    assert.deepEqual(Object.keys(m.hide), ['m:cH']);
+    assert.equal(m.hide['m:cH'].h, false);
+  }
+});
 
 test('archive a notation: out of the list and hover, back from Archived', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
@@ -79,6 +99,11 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     assert.equal(await arch.locator('[data-archive="s:\\\\cH"]').count(), 1);
     assert.match(await arch.textContent(), /\\cH/);
 
+    // no pin on a row out of sight
+    await arch.locator('summary').click();
+    assert.equal(await arch.locator('[data-pin]').count(), 0, 'no Pin in Archived');
+    await arch.locator('summary').click();
+
     // not on hover any more (the other macros of the formula still are)
     const notes = await hoverNotes();
     assert.doesNotMatch(notes, /mathcal\{H\}/);
@@ -94,6 +119,19 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     await page.click('.side-insight .insight-group-archived > summary');
     await page.click('.side-insight [data-order="kind"]');
     assert.equal(await page.locator('.side-insight .insight-group-archived').evaluate((d) => d.open), true);
+
+    // the keyboard stays in the list: Enter on Archive moves on to the next row
+    const focused = () => page.evaluate(() => { const a = document.activeElement; return a && a.closest('.side-insight') ? (a.dataset.archive || a.tagName) : null; });
+    await page.focus(`${main} [data-archive="m:norm"]`);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group:not(.insight-group-archived) [data-archive="m:norm"]'));
+    const next = await focused();
+    assert.ok(next && next !== 'm:norm', `focus stays in the list (${next})`);
+    // and Enter on Unarchive lands on the row brought back
+    await page.focus('.side-insight .insight-group-archived [data-archive="m:norm"]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-archived [data-archive="m:norm"]'));
+    assert.equal(await focused(), 'm:norm');
 
     // back from Archived
     await page.click('.side-insight .insight-group-archived [data-archive="m:cH"]');
