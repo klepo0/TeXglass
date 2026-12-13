@@ -133,11 +133,35 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-archived [data-archive="m:norm"]'));
     assert.equal(await focused(), 'm:norm');
 
+    // with a search on, focus skips rows the search hides
+    await page.fill('.side-insight .insight-filter', 'norm');
+    await page.focus(`${main} [data-archive="m:norm"]`);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group:not(.insight-group-archived) [data-archive="m:norm"]'));
+    assert.ok(await page.evaluate(() => { const a = document.activeElement; return !!a && !!a.closest('.side-insight') && !a.closest('[hidden]') && a.getClientRects().length > 0; }), 'focus lands on something visible in the list');
+    await page.fill('.side-insight .insight-filter', '');
+    await page.click('.side-insight .insight-group-archived > summary').catch(() => {});
+    await page.evaluate(() => { const g = document.querySelector('.side-insight .insight-group-archived'); if (g) g.open = true; });
+    await page.click('.side-insight .insight-group-archived [data-archive="m:norm"]');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-archived [data-archive="m:norm"]'));
+
     // back from Archived
     await page.click('.side-insight .insight-group-archived [data-archive="m:cH"]');
     await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-archived'));
     assert.match(await listed(), /\\cH/);
     assert.match(await hoverNotes(), /mathcal\{H\}/);
+
+    // a pin set holding an archived row: reverting to it brings the row back, pinned
+    await page.click(`${main} [data-pin="m:R"]`);
+    await page.waitForSelector('.side-insight .insight-group-pinned');
+    await page.evaluate(() => window.TeXglassViewer.insight().saveView('Set A'));
+    await page.click(`${main} [data-archive="m:R"]`);
+    await page.waitForSelector('.side-insight .insight-group-archived');
+    assert.equal(await page.locator('.side-insight .insight-group-pinned').count(), 0);
+    await page.evaluate(() => window.TeXglassViewer.insight().loadView('Set A', true));
+    await page.waitForSelector('.side-insight .insight-group-pinned [data-pin="m:R"]');
+    assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'no longer archived');
+    assert.match(await listed(), /\\R/);
   } finally {
     await browser.close();
   }

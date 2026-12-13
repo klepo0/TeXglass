@@ -2431,7 +2431,9 @@
     function focusAfterArchive(view, restored, near, fromArchived) {
       const b = view.body;
       const MAIN = '.insight-group:not(.insight-group-archived):not(.insight-group-pinned):not(.insight-group-used) [data-archive]';
-      const find = (sel, k) => Array.from(b.querySelectorAll(sel)).find((x) => x.dataset.archive === k);
+      // a row the search filters out cannot take the keyboard
+      const shown = (x) => !x.closest('[hidden]') && !!x.getClientRects().length;
+      const find = (sel, k) => Array.from(b.querySelectorAll(sel)).find((x) => x.dataset.archive === k && shown(x));
       let btn = null;
       for (const k of restored) if (!btn) btn = find(MAIN, k);
       for (const k of near) if (!btn) btn = find(fromArchived ? '.insight-group-archived [data-archive]' : MAIN, k);
@@ -2441,7 +2443,7 @@
         btn.focus();
         return;
       }
-      const head = b.querySelector('.insight-group-archived > summary') || b.querySelector('.insight-filter');
+      const head = [b.querySelector('.insight-group-archived > summary'), b.querySelector('.insight-filter')].find((x) => x && shown(x));
       if (head) head.focus();
     }
     const ARCHIVE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v3H2z M3 6v7h10V6 M6.5 8.5h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
@@ -2977,8 +2979,25 @@
       if (note) noteTimer = setTimeout(() => { note = null; document_.querySelectorAll('.dep-note').forEach((x) => x.remove()); }, 8000);
     }
 
+    /**
+     * A Notation row both pinned and archived (a pin set opened or reverted, a merge
+     * from another device): the newer decision wins, so it is either back in the list
+     * and pinned, or archived and unpinned. Pin sets keep their members either way.
+     */
+    function settleArchived() {
+      for (const [k, e] of Object.entries(edits.pin)) {
+        if (!e || !e.d || !isNotationKey(k)) continue;
+        const ak = archiveKeyOf(k);
+        const h = edits.hide[ak];
+        if (!h || !h.h) continue;
+        if (String(e.t || '') >= String(h.t || '')) setEdit('hide', ak, { h: false }, true);
+        else setEdit('pin', k, { d: '' }, true);
+      }
+    }
+
     function editsChanged(part, o) {
       o = o || {};
+      if (part === 'pin' || part === 'all' || part === 'hide') settleArchived();
       const before = committed;
       if (!o.history) {
         const label = o.label || describe(committed, edits);
