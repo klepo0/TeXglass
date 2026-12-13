@@ -57,6 +57,9 @@
 
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+  // the head's enlarge button: out to a side panel, back to the small window
+  const WIDE = '<svg class="tg-ai-wide-on" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>';
+  const NARROW = '<svg class="tg-ai-wide-off" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg>';
   const DROID = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
     '<path d="M12 3v2.2"/><circle cx="12" cy="2.6" r="0.9" fill="currentColor" stroke="none"/>' +
     '<rect x="4.5" y="5.5" width="15" height="11" rx="4.5"/><circle cx="9.3" cy="11" r="1.4" fill="currentColor" stroke="none"/><circle cx="14.7" cy="11" r="1.4" fill="currentColor" stroke="none"/>' +
@@ -216,6 +219,7 @@
       '<button type="button" class="tg-ai-new" title="New chat" aria-label="New chat">New chat</button>' +
       '<button type="button" class="tg-ai-gear" title="Provider and key" aria-label="Provider and key" aria-pressed="false">' +
       '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="14" r="4"/><path d="M11 11l8.5-8.5M16 6l2.5 2.5M14 8l2 2"/></svg></button>' +
+      '<button type="button" class="tg-ai-wide" aria-pressed="false">' + WIDE + NARROW + '</button>' +
       '<button type="button" class="tg-ai-close" aria-label="Close">×</button></div>' +
       '<form class="tg-ai-setup" hidden>' +
       '<p class="tg-ai-intro">Use your own AI account. TeXglass sends your questions and the parts of the paper the assistant reads straight to the provider you choose, with your key; nothing goes through TeXglass. Your own notes, pins and slide decks are sent only if you say yes when the assistant asks for them.</p>' +
@@ -540,6 +544,118 @@
       if (b) send(CHIPS[+b.dataset.chip][1]);
     });
 
+    // --- the side panel: the chat docked beside the paper, full height ------------------
+    // On a wide window the panel moves into o.dock (the row that holds the side panel
+    // and the paper) as its last column, so the paper makes room for it; a divider
+    // resizes it as the side panel's does. On a phone (or with no dock) it fills the screen.
+
+    const wideBtn = $('.tg-ai-wide');
+    const grip = doc.createElement('div');
+    grip.className = 'tg-ai-resizer';
+    grip.setAttribute('role', 'separator');
+    grip.setAttribute('aria-orientation', 'vertical');
+    grip.setAttribute('aria-label', 'Resize the assistant panel');
+    grip.tabIndex = 0;
+    grip.title = 'Drag to resize · double-click to reset';
+    grip.hidden = true;
+    const home = o.container || doc.body;
+    const narrow = () => !o.dock || (win.matchMedia ? win.matchMedia('(max-width: 760px)').matches : false);
+    let wide = store.get(K + 'docked') === '1';
+    const MIN = 280;
+    const maxWidth = () => Math.max(MIN, Math.round(win.innerWidth * 0.6));
+    let width = parseFloat(store.get(K + 'width')) || null;
+    // the floating buttons at the right edge move over by this much (styles.css --tg-ai-dock)
+    const dockShift = () => {
+      const on = wide && !panel.hidden && !narrow() && panel.parentNode === o.dock;
+      doc.body.classList.toggle('tg-ai-docked', on);
+      if (on) doc.body.style.setProperty('--tg-ai-dock', Math.round(panel.getBoundingClientRect().width + grip.getBoundingClientRect().width) + 'px');
+      else doc.body.style.removeProperty('--tg-ai-dock');
+    };
+    const setWidth = (w, save) => {
+      if (w == null) { width = null; panel.style.removeProperty('--tg-ai-width'); grip.removeAttribute('aria-valuenow'); }
+      else {
+        width = Math.round(Math.min(maxWidth(), Math.max(MIN, w)));
+        // on the panel itself, not on <body>, so a drag does not restyle the whole paper
+        panel.style.setProperty('--tg-ai-width', width + 'px');
+        grip.setAttribute('aria-valuenow', String(width));
+      }
+      if (save) { store.set(K + 'width', width == null ? '' : String(width)); dockShift(); }
+    };
+    // the saved width as it was: a small window now only narrows it in CSS (60vw),
+    // so it comes back when the window grows; the divider clamps what it sets
+    if (width) {
+      width = Math.max(MIN, Math.round(width));
+      panel.style.setProperty('--tg-ai-width', width + 'px');
+      grip.setAttribute('aria-valuenow', String(width));
+    }
+    // put the panel where it belongs now: docked, full screen or the small window
+    function place() {
+      const docked = wide && !narrow();
+      const at = doc.activeElement;
+      const hadFocus = panel.contains(at);
+      if (docked && panel.parentNode !== o.dock) o.dock.append(grip, panel);
+      else if (!docked && panel.parentNode !== home) home.append(panel);
+      if (!docked && grip.parentNode) grip.remove();
+      if (hadFocus && at && at.isConnected && doc.activeElement !== at) at.focus({ preventScroll: true });
+      panel.classList.toggle('tg-ai-docked', docked);
+      panel.classList.toggle('tg-ai-full', wide && !docked);
+      panel.setAttribute('role', docked ? 'complementary' : 'dialog');
+      grip.hidden = !docked || panel.hidden;
+      wideBtn.setAttribute('aria-pressed', wide ? 'true' : 'false');
+      const say = wide ? 'Back to a small window' : narrow() ? 'Full screen' : 'Open as a side panel';
+      wideBtn.title = say;
+      wideBtn.setAttribute('aria-label', say);
+      dockShift();
+    }
+    function setWide(on) {
+      wide = !!on;
+      store.set(K + 'docked', wide ? '1' : '');
+      place();
+    }
+    wideBtn.addEventListener('click', () => { setWide(!wide); wideBtn.focus({ preventScroll: true }); });
+    if (win.matchMedia) {
+      const mq = win.matchMedia('(max-width: 760px)');
+      const re = () => place();
+      if (mq.addEventListener) mq.addEventListener('change', re);
+      else if (mq.addListener) mq.addListener(re);
+    }
+    // a narrower window: a wide panel set on a big screen shrinks to 60% of it
+    // (styles.css), keeping its saved width for later; the buttons beside it follow
+    let fitting = 0;
+    win.addEventListener('resize', () => {
+      if (fitting) return;
+      fitting = win.requestAnimationFrame(() => { fitting = 0; dockShift(); });
+    });
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      const start = e.clientX;
+      const from = panel.getBoundingClientRect().width;
+      doc.body.classList.add('side-resizing');
+      // at most one width a frame, so the paper is laid out once a frame
+      let x = start, frame = 0;
+      const apply = () => { frame = 0; setWidth(from + start - x, false); };
+      const move = (ev) => { x = ev.clientX; if (!frame) frame = win.requestAnimationFrame(apply); };
+      const up = () => {
+        if (frame) { win.cancelAnimationFrame(frame); apply(); }
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', up);
+        grip.removeEventListener('pointercancel', up);
+        doc.body.classList.remove('side-resizing');
+        setWidth(panel.getBoundingClientRect().width, true);
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+      grip.addEventListener('pointercancel', up);
+    });
+    grip.addEventListener('dblclick', () => setWidth(null, true));
+    grip.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      setWidth(panel.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? 20 : -20), true);
+    });
+
     // --- open, close, on, off ----------------------------------------------------------
 
     let enabled = false;
@@ -548,6 +664,7 @@
       panel.hidden = false;
       fab.setAttribute('aria-expanded', 'true');
       doc.body.classList.add('tg-ai-open');
+      place();
       if (!ready()) showSetup(true);
       else { showSetup(false); input.focus(); }
     }
@@ -556,6 +673,7 @@
       panel.hidden = true;
       fab.setAttribute('aria-expanded', 'false');
       doc.body.classList.remove('tg-ai-open');
+      place();
       fab.focus({ preventScroll: true });
     }
     fab.addEventListener('click', () => (panel.hidden ? open() : close()));
@@ -572,10 +690,11 @@
       enabled = !!on;
       fab.hidden = !enabled;
       doc.body.classList.toggle('tg-ai-on', enabled);
-      if (!enabled) { if (running) running.abort(); panel.hidden = true; doc.body.classList.remove('tg-ai-open'); fab.setAttribute('aria-expanded', 'false'); }
+      if (!enabled) { if (running) running.abort(); panel.hidden = true; doc.body.classList.remove('tg-ai-open'); fab.setAttribute('aria-expanded', 'false'); place(); }
     }
 
-    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, panel, button: fab };
+    place();
+    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, panel, button: fab, setWide, isWide: () => wide };
   }
 
   return { attach, answerHtml, systemPrompt, PROVIDERS, API };

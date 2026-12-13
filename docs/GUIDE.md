@@ -1167,6 +1167,16 @@ what is on screen, notes on the main results, slides from your pins. **New
 chat** starts over; **Stop** ends an answer in progress; <kbd>Enter</kbd> sends
 and <kbd>Shift+Enter</kbd> starts a new line.
 
+**A bigger chat.** The **enlarge** button (two arrows) in the assistant's
+header turns the small window into a side panel the full height of the
+window, at the right of the paper, which makes room for it (to the right of
+the Contents panel and the scratch pad, if they sit there too). Drag its
+left edge to make it wider or narrower (<kbd>←</kbd>/<kbd>→</kbd> on the
+focused edge; double-click puts back the default width). The paper, note pad
+and Contents panel stay usable beside it. The same button brings back the small
+window; TeXglass remembers your choice and the width. On a phone the enlarge
+button makes the chat fill the screen instead.
+
 **Your own account.** The first time, the key button in the assistant's header
 asks for a provider, an API key and a model:
 
