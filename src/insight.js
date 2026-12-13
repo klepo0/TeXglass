@@ -3141,7 +3141,18 @@
       if (!key) return;
       const had = allPins().get(key) || ''; // a pin an archive overrides counts as none
       if (had === (d || '')) return;
+      dropMaskedArchive(key, !!d);
       setEdit('pin', key, { d: d || '' });
+    }
+    /**
+     * Pinning or unpinning a Notation row by hand settles it: pinning takes it out of
+     * the archive, and an archive a newer pin overrode (a pin set opened again, a pin synced from elsewhere) goes for good,
+     * so that unpinning later leaves the row in the list.
+     */
+    function dropMaskedArchive(key, pinning) {
+      if (!isNotationKey(key)) return;
+      const ak = archiveKeyOf(key);
+      if (edits.hide[ak] && edits.hide[ak].h && (pinning || !archiveStands(key))) setEdit('hide', ak, { h: false }, true);
     }
     /** Add pins (from a shared view): [[key, d]], leaving the ones already pinned as they are. The number added. */
     function addPins(entries) {
@@ -3291,7 +3302,11 @@
       // a map saved before sets held everything leaves the Notation rows and passages as they are
       const now = isWholeSet(v) ? allPins() : pinMap();
       for (const k of now.keys()) if (!want.has(k)) setEdit('pin', k, { d: '' }, true);
-      for (const [k, d] of want) if ((allPins().get(k) || '') !== d) setEdit('pin', k, { d }, true);
+      for (const [k, d] of want) {
+        if ((allPins().get(k) || '') === d) continue;
+        setEdit('pin', k, { d }, true);
+        dropMaskedArchive(k); // the set brings its rows back from Archived
+      }
       activeView = name;
       if (name !== null) useSet(name);
       if (isWholeSet(v) && textPins) { try { textPins.set(v.x); } catch (e) { /* the passages stay as they are */ } }

@@ -162,6 +162,11 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     await page.waitForSelector('.side-insight .insight-group-pinned [data-pin="m:R"]');
     assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'no longer archived');
     assert.match(await listed(), /\\R/);
+    // unpinning it then leaves it in the list: the restore settled the archive
+    await page.click('.side-insight .insight-group-pinned [data-pin="m:R"]');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-pinned'));
+    assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'not archived again');
+    assert.match(await listed(), /\\R/);
 
     // From sync or import (merged copies, then refreshEdits): the newer of pin and archive wins, with nothing written
     const merged = (pinT, hideT) => page.evaluate(([pinT, hideT]) => {
@@ -183,6 +188,10 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     assert.equal(await page.locator('.side-insight .insight-group-pinned [data-pin="m:cH"]').count(), 1);
     assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0);
     assert.equal(r.stored.t, '2099-01-01T00:00:01Z', 'the archive entry is left as it came');
+    // a newer synced pin, then unpinned here: stays in the list
+    await page.click('.side-insight .insight-group-pinned [data-pin="m:cH"]');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-pinned [data-pin="m:cH"]'));
+    assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'not archived again after unpinning');
     // archived after it was pinned: archived, out of the pins
     r = await merged('2099-01-01T00:00:03Z', '2099-01-01T00:00:04Z');
     assert.equal(r.pinned, false);
