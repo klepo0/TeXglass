@@ -138,7 +138,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Hover previews** of references, footnotes, citations (with the cited paper's abstract) and cited theorems.
 - **Go to** any theorem, equation or section by number or `\label` key, and **Back** to where you were after any jump.
 - **Contents** that follows you, folding sections and proofs, search, zoom, a text width you drag, light and dark, and a contrast setting from softer to higher.
-- **Open anything**: arXiv search, GitHub repositories, OpenAI's math preprints, or local files, folders and `.zip` / `.tar.gz` archives.
+- **Open anything**: arXiv search, GitHub repositories, math preprints from OpenAI and Anthropic (type `oai` and a topic), or local files, folders and `.zip` / `.tar.gz` archives.
 
 ### Understand
 

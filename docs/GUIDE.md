@@ -1288,7 +1288,10 @@ install; after the first visit it opens and renders offline.
     `a=Terence Tao`, `y=2025` or `y=2025-2026` work on their own.
     A shortcut search replaces any previous author and year filters, but keeps
     the sort order. **Clear filters** restores the default search. Refined searches use [DataCite](https://datacite.org); ordinary
-    searches can also fall back to OpenAlex and Semantic Scholar.
+    searches can also fall back to OpenAlex and Semantic Scholar. Abstracts
+    stay folded so the list is quick to scan: **Abstract ▸** beside a result
+    shows that one (and folds any other you opened); click the title to open
+    the paper. The same goes for the AI preprint lists below;
   - paste an arXiv id or link to open the source, including the authors' own
     `.sty` files, bibliography and figures (including `.eps` and `.pdf`);
   - type `gh` (or `github`) and words to **search GitHub** for repositories
@@ -1298,6 +1301,16 @@ install; after the first visit it opens and renders offline.
     signing in has run out, or a very large repository (such as openai/math)
     is listed only in part, it looks at the files the README links to and the
     usual names (`main.tex`, `paper/main.tex`, …) instead;
+  - type `oai` (or `openai`) and words to **search OpenAI's math preprints**
+    ([openai/math](https://github.com/openai/math)) by title, abstract or
+    result family, `anthropic:` and words for the papers by Claude in
+    [anthropics/formal-math](https://github.com/anthropics/formal-math), or
+    `ai:` and words for both. A bare `oai` lists every manuscript. Click a
+    result to open its LaTeX source; **PDF** opens the PDF on GitHub. Papers
+    marked *PDF only* have no LaTeX on GitHub yet (most of Anthropic's), so
+    only their PDF can be read. **OpenAI's** and **Anthropic's** below the
+    search box open the full lists. These lists are read from
+    raw.githubusercontent.com and use none of GitHub's hourly allowance;
   - choose **Browse my GitHub repositories** to open a TeX file from a private
     repository. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
     with **Contents: read** (the dialog's **Create a token** link fills in
@@ -1343,9 +1356,14 @@ install; after the first visit it opens and renders offline.
   a file, folder or `.zip` / `.tar.gz` on the page; <kbd>Ctrl+O</kbd> can pick an
   archive too. TeXglass finds the main file. In Chrome and
   Edge a folder chosen this way re-renders when you save any of its files.
-- **OAI preprints…** (at the top of the **…** menu) lists the manuscripts in
-  [openai/math](https://github.com/openai/math), searchable and filtered by
-  discipline.
+- **AI preprints…** (at the top of the **…** menu) lists the mathematical
+  preprints that AI companies publish on GitHub with their LaTeX source:
+  the manuscripts in [openai/math](https://github.com/openai/math), filtered
+  by discipline, and the papers by Claude in
+  [anthropics/formal-math](https://github.com/anthropics/formal-math). Pick
+  the collection in the list at the top, and search titles and abstracts.
+  (Google DeepMind's repositories hold Lean proofs and PDFs but no LaTeX, so
+  they are not listed.)
 - **Take the tour**: on the welcome page, at the end of the **…** menu, or
   `?tour`. It opens [`examples/tour.tex`](../examples/tour.tex), a short paper
   on Grönwall's inequality whose **Try it** notes say what to try at each step:
@@ -1354,7 +1372,8 @@ install; after the first visit it opens and renders offline.
   `texglass.sty` hints. It also compiles with pdfLaTeX, without the notes.
 - **Links**: `?arxiv=2301.00001` (add `&goto=Theorem 4.1` to land on a
   result), a bare `?arxiv` for the search dialog, `?gh=<GitHub link>`,
-  `?preprint=<folder>`, `?tour`. A **bookmarklet** in the Open dialog opens the GitHub
+  `?preprint=<folder>` (openai/math; `?preprint=anthropic:<folder>` for
+  anthropics/formal-math), `?tour`. A **bookmarklet** in the Open dialog opens the GitHub
   page you are on.
 
 **Sharing a paper**
@@ -1425,7 +1444,7 @@ can be bookmarked, saved offline, both or neither.
   where you saved them.
 - Papers you had saved offline before bookmarks existed are bookmarked for you
   the first time you open the new version, and keep their offline copies.
-- Works for any open document (arXiv, GitHub, OAI preprints, your own files).
+- Works for any open document (arXiv, GitHub, AI preprints, your own files).
   The browser is asked to keep offline copies even when space runs low.
 
 **Editing**
@@ -1447,7 +1466,7 @@ can be bookmarked, saved offline, both or neither.
 
 **The … menu**, in groups:
 
-- **Papers**: **OAI preprints…**, **My library…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
+- **Papers**: **AI preprints…**, **My library…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
 - **Save**: save changes to the source (<kbd>Ctrl+S</kbd>).
 - **Present & export**: open **Slides…** (the slide builder), print the full paper or save
   it as a PDF, or open **Export as…** for HTML, HTML with reading tools, EPUB,
@@ -1877,7 +1896,7 @@ text still works as usual.
 
 - The VS Code extension and the command line work fully offline. The web
   viewer works offline after the first visit. New arXiv and GitHub imports,
-  online citation lookups and OAI preprints need a connection. Before you
+  online citation lookups and AI preprints need a connection. Before you
   travel, use **Save offline** for each paper and open it from **My library**
   on the same device. If an arXiv import fails or the connection stalls,
   TeXglass can fall back to that paper's saved copy. Earlier citation lookups

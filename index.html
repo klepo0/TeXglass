@@ -36,6 +36,7 @@
   <script defer src="src/local.js"></script>
   <script defer src="src/github.js"></script>
   <script defer src="src/openai-math.js"></script>
+  <script defer src="src/ai-preprints.js"></script>
   <script defer src="src/find.js"></script>
   <script defer src="src/export.js"></script>
   <script defer src="src/epub.js"></script>
@@ -93,7 +94,7 @@
         <!-- On a phone the toolbar keeps a few large buttons; the rest move up here (app.js, compact toolbar). -->
         <div id="more-compact" class="more-compact" hidden></div>
         <div class="more-head" role="presentation">Papers</div>
-        <button id="preprints" type="button" role="menuitem" title="Browse OpenAI's mathematical preprints on GitHub and open one">OAI preprints…</button>
+        <button id="preprints" type="button" role="menuitem" title="Browse the mathematical preprints that OpenAI and Anthropic publish on GitHub, and open one">AI preprints…</button>
         <button id="library-open" type="button" role="menuitem" title="Your bookmarked papers, with their tags, and the papers saved on this device for offline reading">My library…</button>
         <button id="github-refresh" type="button" role="menuitem" title="Get the current TeX file, its included files and figures from the same GitHub branch" hidden>Refresh from GitHub</button>
         <button id="compare-open" type="button" role="menuitem" title="Compare two versions of this paper (arXiv v1 and v2, or another .tex file): changed, new and removed theorems, proofs, equations and text are marked">Compare versions…</button>
@@ -204,7 +205,7 @@
         <button type="button" id="arxiv-library" class="link-button" aria-haspopup="dialog" aria-controls="library-dialog" hidden>My library</button>
       </div>
       <label for="arxiv-input">
-        <span class="arxiv-label-full">Search arXiv by title or topic, or start with <code>gh</code> (or <code>github</code>) to search GitHub. Paste an arXiv id or a GitHub link, or type <code>gh owner/repo</code>, to open it.</span>
+        <span class="arxiv-label-full">Search arXiv by title or topic, start with <code>gh</code> (or <code>github</code>) to search GitHub, or with <code>oai</code> for OpenAI's math preprints. Paste an arXiv id or a GitHub link, or type <code>gh owner/repo</code>, to open it.</span>
         <span class="arxiv-label-short">Search arXiv or use <code>gh</code> for GitHub.</span>
       </label>
       <input id="arxiv-input" type="search" autocomplete="off" spellcheck="false" placeholder="e.g. Riemann hypothesis or 2301.00001">
@@ -243,6 +244,7 @@
         <ol id="arxiv-results" class="preprints-list arxiv-results" hidden></ol>
         <div class="arxiv-open-tools">
           <p class="local-hint"><button type="button" id="arxiv-my-github" class="link-button" aria-haspopup="dialog" aria-controls="github-browser-dialog">Browse my GitHub repositories</button></p>
+          <p class="local-hint" id="arxiv-ai-hint">AI math preprints: browse <button type="button" id="arxiv-ai-openai" class="link-button" aria-haspopup="dialog" aria-controls="preprints-dialog">OpenAI's</button> or <button type="button" id="arxiv-ai-anthropic" class="link-button" aria-haspopup="dialog" aria-controls="preprints-dialog">Anthropic's</button>, or search them here: type <code>oai</code>, <code>anthropic:</code> or <code>ai:</code> (both) and a topic.</p>
           <div id="library-recent" class="library-recent" hidden>
             <div class="library-recent-head">Recently opened or saved</div>
             <ol id="library-recent-list" class="library-recent-list"></ol>
@@ -375,12 +377,13 @@
 
   <dialog id="preprints-dialog" class="arxiv-dialog preprints-dialog" aria-labelledby="preprints-title">
     <div class="preprints-head">
-      <h2 id="preprints-title">OpenAI math preprints</h2>
+      <h2 id="preprints-title">AI math preprints</h2>
       <a id="preprints-repo" class="gh-link" href="https://github.com/openai/math" target="_blank" rel="noopener">openai/math on GitHub</a>
       <button type="button" id="preprints-close" class="preprints-close" aria-label="Close">×</button>
     </div>
     <div class="preprints-filters">
       <input id="preprints-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search titles and abstracts" aria-label="Search the preprints">
+      <select id="preprints-source" aria-label="Collection" title="Whose preprints to list"><option value="openai">OpenAI (openai/math)</option><option value="anthropic">Anthropic (anthropics/formal-math)</option></select>
       <select id="preprints-discipline" aria-label="Discipline"><option value="">All disciplines</option></select>
     </div>
     <p id="preprints-message" class="arxiv-message" role="status"></p>
