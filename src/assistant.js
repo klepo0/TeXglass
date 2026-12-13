@@ -613,6 +613,13 @@
       if (mq.addEventListener) mq.addEventListener('change', re);
       else if (mq.addListener) mq.addListener(re);
     }
+    // a narrower window: a wide panel set on a big screen shrinks to 60% of it
+    // (styles.css), keeping its saved width for later; the buttons beside it follow
+    let fitting = 0;
+    win.addEventListener('resize', () => {
+      if (fitting) return;
+      fitting = win.requestAnimationFrame(() => { fitting = 0; dockShift(); });
+    });
     grip.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();

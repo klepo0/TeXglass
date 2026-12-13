@@ -485,6 +485,19 @@ test('the assistant: enlarged to a side panel beside the paper, resizable, remem
     const w = Number(await page.evaluate(() => localStorage.getItem('texglass:ai-width')));
     assert.ok(Math.abs(w - (wider - 20)) <= 3, 'arrow key narrows and saves: ' + w);
 
+    // a narrower window: the panel shrinks to fit (60%), the saved width stays for a wider one
+    await page.setViewportSize({ width: 800, height: 800 });
+    await page.waitForFunction(() => Math.abs(document.querySelector('.tg-ai').getBoundingClientRect().width - 480) <= 1);
+    assert.ok(Math.abs(Number(await page.evaluate(() => localStorage.getItem('texglass:ai-width'))) - w) <= 1);
+    const shift = await page.evaluate(() => parseFloat(document.body.style.getPropertyValue('--tg-ai-dock')));
+    assert.ok(shift >= 480 && shift <= 490, 'the floating buttons follow: ' + shift);
+    // the note pad moves by its corner (no transform), so its handle keeps working
+    const dock = await page.evaluate(() => { const d = document.querySelector('.tg-note-dock'); return { t: getComputedStyle(d).translate, right: innerWidth - d.getBoundingClientRect().right }; });
+    assert.equal(dock.t, 'none');
+    assert.ok(Math.abs(dock.right - shift - 14) <= 1, JSON.stringify(dock));
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForFunction((w) => Math.abs(document.querySelector('.tg-ai').getBoundingClientRect().width - w) <= 2, w);
+
     // closing hides the column and the divider; reopening comes back docked, same width
     await page.click('.tg-ai-close');
     assert.equal(await page.isVisible('.tg-ai-resizer'), false);

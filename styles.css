@@ -4151,7 +4151,7 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
   bottom: auto;
   z-index: 3;
   order: 8;
-  flex: 0 0 var(--tg-ai-width, 400px);
+  flex: 0 0 min(var(--tg-ai-width, 400px), 60vw); /* 60vw: as src/assistant.js maxWidth */
   width: auto;
   height: auto;
   min-width: 0;
@@ -4172,7 +4172,10 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
    the note pad stays, and the buttons fixed at the right edge move left of the panel */
 body.tg-ai-docked .tg-ai-fab { display: none; }
 body.tg-ai-open.tg-ai-docked .tg-note-dock { visibility: visible; }
-body.tg-ai-docked :is(.tg-note-dock, .zoom-float, .pins-float) { translate: calc(-1 * var(--tg-ai-dock, 0px)) 0; }
+body.tg-ai-docked :is(.zoom-float, .pins-float) { translate: calc(-1 * var(--tg-ai-dock, 0px)) 0; }
+/* the note pad by its corner, not by a transform: its handle (src/margin.js) reads and
+   writes its place as right/bottom; once moved there, it stays where the reader put it */
+body.tg-ai-docked .tg-note-dock { right: calc(var(--tg-ai-dock, 0px) + 14px); }
 .tg-ai.tg-ai-full { left: 8px; right: 8px; top: 8px; bottom: 8px; width: auto; height: auto; }
 
 @media (max-width: 760px) {
