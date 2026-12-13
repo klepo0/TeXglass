@@ -27,6 +27,7 @@
  *   pos:  { key: { x, y, t } }       where the reader dragged it (no x: back in place)
  *   pin:  { key: { d, t } }          pinned: d 'self', 'uses', 'usedBy', 'both' ('' unpinned)
  *   hide: { key: { h, t } }          hidden from the map (h false: shown again)
+ *                                    (a Notation row's key, "m:<macro>" / "s:<symbol>": archived)
  *   link: { "a > b": { s, t } }      s 'add' (the reader's own arrow), 'del' (a link
  *                                    of the paper taken away) or '' (as the paper has it)
  *   view: { name: { p, s, x, o, t } } a pin set: p the map's pins { key: d } (null: deleted),
