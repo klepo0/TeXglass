@@ -59,6 +59,10 @@ test('jumping to the source lights up the whole line, then clears it', async (t)
   const { t: type, ranges } = decorations[0];
   assert.equal(type.options.isWholeLine, true);
   assert.equal(type.options.backgroundColor.id, 'editor.rangeHighlightBackground');
+  // High-contrast themes give the range highlight only a border.
+  assert.equal(type.options.outlineColor.id, 'editor.rangeHighlightBorder');
+  assert.equal(type.options.outlineStyle, 'solid');
+  assert.equal(type.options.outlineWidth, '1px');
   assert.equal(ranges[0].start.line, 12);
   assert.equal(type.disposed, false);
   t.mock.timers.tick(1300);

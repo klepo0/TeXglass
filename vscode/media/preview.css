@@ -23,11 +23,15 @@ body { padding: 0; }
 #preview code { color: inherit; background: none; padding: 0; border-radius: 0; }
 
 /* The line the editor's cursor is on, after Jump Preview to Cursor (Ctrl+K J).
-   Blocks are containing blocks already (content-visibility in styles.css). */
+   Blocks are containing blocks already (content-visibility in styles.css).
+   The band is painted behind the block's text and formulas (z-index -1 in a
+   block of its own stacking context), so it can be the full flash colour
+   without hiding what it points at. */
+#preview > .src-block:has(> .sync-mark) { isolation: isolate; }
 .sync-mark {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: -1;
   pointer-events: none;
   border-radius: 3px;
   background: var(--flash);

@@ -870,8 +870,9 @@ const BLOCK_HEAD = /^<div class="src-block" data-s="(\d+)" data-e="(\d+)">/;
 
 /**
  * Light up line `line` of editor `ed` for a moment, so the eye finds where a
- * jump from the preview landed. The colour is the theme's own range highlight
- * (what Go to Line shows), so it suits every theme. One flash at a time.
+ * jump from the preview landed. The colours are the theme's own range highlight
+ * (what Go to Line shows): a background, and in high-contrast themes a border,
+ * so it suits every theme. One flash at a time.
  */
 const FLASH_MS = 1200;
 let lineFlash = null;
@@ -880,6 +881,11 @@ function flashLine(ed, line) {
   const type = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
     backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground'),
+    // The high-contrast themes have no range background, only a border (as
+    // VS Code's own range highlight does there); other themes leave it empty.
+    outlineColor: new vscode.ThemeColor('editor.rangeHighlightBorder'),
+    outlineStyle: 'solid',
+    outlineWidth: '1px',
   });
   const range = new vscode.Range(line, 0, line, 0);
   ed.setDecorations(type, [range]);
