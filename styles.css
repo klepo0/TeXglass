@@ -1335,6 +1335,10 @@ body.text-resizing #preview { transition: none; }
 .insight-note { position: relative; }
 .insight-note > .insight-pop-pin { position: absolute; top: 0; right: -4px; opacity: 0.7; }
 .insight-note:has(> .insight-pop-pin) { padding-right: 26px; }
+.insight-note > .insight-pop-archive { position: absolute; top: 0; right: 20px; opacity: 0.7; }
+.insight-note:has(> .insight-pop-archive) { padding-right: 50px; }
+.insight-note-archived { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; color: var(--muted); }
+.insight-pop-unarchive { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 0 2px; font: inherit; text-decoration: underline; }
 .tg-ref-pin { float: right; position: relative; z-index: 1; margin: -2px -4px 2px 8px; opacity: 0.7; }
 /* "To scratch pad" on a preview (app.js scratchButtonFor): beside the pin, the same size */
 .tg-ref-scratch { float: right; position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; margin: -2px 0 2px 4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); opacity: 0.7; cursor: pointer; }

@@ -243,8 +243,11 @@ scroll it. It stays inside the window and closes with <kbd>Esc</kbd>.
   first use), symbols defined with `:=`, and symbols the text introduces in
   words ("let X be", "denote by X", "where X is"), with a link to the
   definition. The **pin** beside each symbol or macro pins it to the top of the
-  **Notation** tab and to the **Pinned** list. Symbols you archived in the
-  **Notation** tab are left out. Turn it off with the checkbox in
+  **Notation** tab and to the **Pinned** list. The **box** beside it archives
+  a symbol you already know: it stops showing on hover and in the **Notation**
+  list (**Undo** in the preview, or **Archived** at the end of the list, brings
+  it back). Symbols archived in the **Notation** tab are left out too. Turn it
+  off with the checkbox in
   the **Notation** tab, or `texglass.notationHover` in VS Code.
 - **Map nodes**: resting on a result in the map (small or large) previews its
   statement.
@@ -432,7 +435,8 @@ toolbar or a swipe in from the edge).
     is kept with the pins. The pin by
     **Used in …** keeps that strip in view too.
   - **Archive** a symbol or macro you already know with the box button by its
-    entry (it shows when you rest on the row; always on phones and tablets):
+    entry, which shows when you rest on the row (always on phones and
+    tablets), or with the same button in its hover preview:
     it leaves the list, the **Used in …** strip and notation on hover, and
     waits folded under **Archived** at the end of the list. Open **Archived**
     and click the button again to bring it back. Archiving a pinned symbol

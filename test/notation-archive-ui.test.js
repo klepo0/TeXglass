@@ -85,6 +85,27 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'no Archived group while nothing is archived');
     assert.match(await hoverNotes(), /mathcal\{H\}/);
 
+    // archive from the hover preview: the note gives way to an Undo line
+    const popArchive = '.insight-popover:not([hidden]) [data-pop-archive="m:cH"]';
+    await page.click(popArchive);
+    await page.waitForSelector('.insight-popover:not([hidden]) .insight-note-archived [data-pop-unarchive="m:cH"]');
+    await page.waitForSelector('.side-insight .insight-group-archived');
+    assert.doesNotMatch(await listed(), /\\cH/);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.popUnarchive), 'm:cH', 'Undo takes the keyboard');
+    // Undo there brings it back, note and all
+    await page.click('.insight-popover:not([hidden]) [data-pop-unarchive="m:cH"]');
+    await page.waitForSelector(popArchive);
+    assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0);
+    assert.match(await listed(), /\\cH/);
+    // archived from the preview, it is gone from the next one
+    await page.click(popArchive);
+    assert.doesNotMatch(await hoverNotes(), /mathcal\{H\}/);
+    await page.mouse.move(5, 650);
+    await page.evaluate(() => { const g = document.querySelector('.side-insight .insight-group-archived'); if (g) g.open = true; });
+    await page.click('.side-insight .insight-group-archived [data-archive="m:cH"]');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-archived'));
+    await load(); // a fresh list: Archived folded again
+
     // pin \cH, then archive it: it leaves the list and its pin
     await page.click(`${main} [data-pin="m:cH"]`);
     await page.waitForSelector('.side-insight .insight-group-pinned');
