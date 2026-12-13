@@ -27,6 +27,7 @@ const DOC = `\\documentclass{article}
 \\section{Introduction}
 Let $\\cH$ be a separable Hilbert space. We denote by $\\mu$ the Gaussian measure on $\\cH$.
 \\section{Setting}
+Let $P$ and $Q$ be fixed real parameters. Then $P+Q$ is real.
 \\begin{theorem} For all $x\\in\\cH, t \\in \\R$, $\\norm{x} \\le t$. \\end{theorem}
 \\end{document}`;
 
@@ -84,6 +85,73 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     assert.match(await listed(), /\\cH/);
     assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0, 'no Archived group while nothing is archived');
     assert.match(await hoverNotes(), /mathcal\{H\}/);
+
+    // archive from the hover preview: the note gives way to an Undo line
+    const popArchive = '.insight-popover:not([hidden]) [data-pop-archive="m:cH"]';
+    await page.click(popArchive);
+    await page.waitForSelector('.insight-popover:not([hidden]) .insight-note-archived [data-pop-unarchive="m:cH"]');
+    await page.waitForSelector('.side-insight .insight-group-archived');
+    assert.doesNotMatch(await listed(), /\\cH/);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.popUnarchive), 'm:cH', 'Undo takes the keyboard');
+    // Undo there brings it back, note and all
+    await page.click('.insight-popover:not([hidden]) [data-pop-unarchive="m:cH"]');
+    await page.waitForSelector(popArchive);
+    assert.equal(await page.locator('.side-insight .insight-group-archived').count(), 0);
+    assert.match(await listed(), /\\cH/);
+    // archived from the preview, it is gone from the next one
+    await page.click(popArchive);
+    assert.doesNotMatch(await hoverNotes(), /mathcal\{H\}/);
+    await page.mouse.move(5, 650);
+    await page.evaluate(() => { const g = document.querySelector('.side-insight .insight-group-archived'); if (g) g.open = true; });
+    await page.click('.side-insight .insight-group-archived [data-archive="m:cH"]');
+    await page.waitForFunction(() => !document.querySelector('.side-insight .insight-group-archived'));
+    await load(); // a fresh list: Archived folded again
+
+    /** Open the preview of the formula whose TeX holds `tex`; its notes as text. */
+    const hoverOn = async (tex) => {
+      await page.mouse.move(5, 650);
+      await page.waitForTimeout(300);
+      const b = await page.locator(`#preview .math[data-tex*="${tex}"]`).first().boundingBox();
+      await page.mouse.move(b.x + 1, b.y + b.height / 2);
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 });
+      await page.waitForSelector('.insight-popover:not([hidden]) .insight-pop-body', { timeout: 5000 });
+      return page.locator('.insight-popover:not([hidden]) .insight-pop-body').textContent();
+    };
+    const inPop = (sel) => page.locator(`.insight-popover:not([hidden]) ${sel}`);
+    // one sentence introduces P and Q: archiving P keeps Q in the preview
+    await hoverOn('P+Q');
+    await inPop('[data-pop-archive="s:P"]').click();
+    await inPop('[data-pop-unarchive="s:P"]').waitFor();
+    assert.equal(await inPop('[data-pop-archive="s:Q"]').count(), 1, 'Q is still there');
+    await inPop('[data-pop-unarchive="s:P"]').click();
+    await inPop('[data-pop-archive="s:P"]').waitFor();
+    // archive P and Q, undo P, then Q by keyboard: they come back in one row, which takes the focus
+    await inPop('[data-pop-archive="s:P"]').click();
+    await inPop('[data-pop-archive="s:Q"]').click();
+    await inPop('[data-pop-unarchive="s:P"]').click();
+    await inPop('[data-pop-unarchive="s:Q"]').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.insight-popover:not([hidden]) [data-pop-unarchive]'));
+    assert.ok(await page.evaluate(() => !!document.activeElement.closest('.insight-popover')), 'focus stays in the preview');
+    assert.ok(await page.evaluate(() => !!document.activeElement.dataset.popArchive), 'on the returned row\'s Archive');
+
+    // two archives in one preview: undoing one keeps the other's Undo
+    await hoverOn('cH, t');
+    await inPop('[data-pop-pin="m:cH"]').click(); // pinned first: Undo pins it again
+    assert.equal(await inPop('[data-pop-pin="m:cH"]').getAttribute('aria-pressed'), 'true');
+    await inPop('[data-pop-archive="m:cH"]').click();
+    await inPop('[data-pop-unarchive="m:cH"]').waitFor();
+    await inPop('[data-pop-archive="m:R"]').click();
+    await inPop('[data-pop-unarchive="m:R"]').waitFor();
+    await inPop('[data-pop-unarchive="m:R"]').click();
+    await inPop('[data-pop-archive="m:R"]').waitFor();
+    assert.equal(await inPop('[data-pop-unarchive="m:cH"]').count(), 1, 'the other Undo stays');
+    await inPop('[data-pop-unarchive="m:cH"]').click();
+    await inPop('[data-pop-archive="m:cH"]').waitFor();
+    assert.equal(await inPop('[data-pop-pin="m:cH"]').getAttribute('aria-pressed'), 'true', 'pinned again after Undo');
+    await inPop('[data-pop-pin="m:cH"]').click(); // unpin for what follows
+    await page.mouse.move(5, 650);
+    await load();
 
     // pin \cH, then archive it: it leaves the list and its pin
     await page.click(`${main} [data-pin="m:cH"]`);

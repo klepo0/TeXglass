@@ -1795,31 +1795,37 @@
       if (n.kind === 'symbol' && n.s.author) {
         const sym = `<span class="insight-sym" data-sym="${esc(n.s.tex)}"><code>${esc(n.s.tex)}</code></span>`;
         return `<div class="insight-note"><div class="insight-note-what">${sym}: </div>` +
-          `<div class="insight-note-where">The author's description${n.s.everywhere ? '' : `, in <a href="#" data-go="s">${esc(where(n.s.el))}</a>`}</div>${popPinBtn('s:' + n.s.key, n.s.tex)}</div>`;
+          `<div class="insight-note-where">The author's description${n.s.everywhere ? '' : `, in <a href="#" data-go="s">${esc(where(n.s.el))}</a>`}</div>${popPinBtn('s:' + n.s.key, n.s.tex)}${popArchiveBtn('s:' + n.s.key, n.s.tex)}</div>`;
       }
       if (n.kind === 'symbol') {
         return `<div class="insight-note"><div class="insight-note-what"></div>` +
-          `<div class="insight-note-where">${n.s.text ? `${n.group.map((d) => `<span class="insight-sym" data-sym="${esc(d.tex)}"><code>${esc(d.tex)}</code></span>`).join(', ')} introduced in` : 'Defined in'} <a href="#" data-go="s">${esc(where(n.s.el))}</a></div>${popPinBtn('s:' + n.s.key, n.s.tex)}</div>`;
+          `<div class="insight-note-where">${n.s.text ? `${n.group.map((d) => `<span class="insight-sym" data-sym="${esc(d.tex)}"><code>${esc(d.tex)}</code></span>`).join(', ')} introduced in` : 'Defined in'} <a href="#" data-go="s">${esc(where(n.s.el))}</a></div>${popPinBtn('s:' + n.s.key, n.s.tex)}${popArchiveBtn('s:' + n.s.key, n.s.tex)}</div>`;
       }
       const e = n.e;
       const sample = sampleOf(e);
       const first = e.first === el ? 'first used here' : `first used in <a href="#" data-go="m">${esc(where(e.first))}</a>`;
       return `<div class="insight-note"><div class="insight-note-what">${sample ? `<span class="insight-sym" data-sym="${esc(sample)}"></span> ` : ''}<code>${esc(definitionOf(e))}</code></div>` +
-        `<div class="insight-note-where">Macro, ${first}${e.count > 1 ? ` · ${e.count} formulas` : ''}</div>${popPinBtn('m:' + e.name, '\\' + e.name)}</div>`;
+        `<div class="insight-note-where">Macro, ${first}${e.count > 1 ? ` · ${e.count} formulas` : ''}</div>${popPinBtn('m:' + e.name, '\\' + e.name)}${popArchiveBtn('m:' + e.name, '\\' + e.name)}</div>`;
     }
 
-    function showNotes(el) {
+    // Symbols archived from the preview on screen: key → { what, pins: [[key, d]] } (the pins
+    // the archive took away, for Undo). Each keeps its Undo line until the preview closes.
+    let popArchived = new Map();
+    function showNotes(el, keep) {
+      if (!keep) popArchived = new Map();
       const notes = notesFor(el);
-      if (!notes.length) return;
+      if (!notes.length && !popArchived.size) return;
       const body = document_.createElement('div');
       body.className = 'ref-popover-body insight-pop-body';
-      body.innerHTML = '<div class="insight-pop-title">Notation</div>' + notes.map((n) => noteHtml(n, el)).join('');
+      const undoLines = Array.from(popArchived, ([key, a]) => `<div class="insight-note insight-note-archived"><span><code>${esc(a.what)}</code> archived: it no longer shows on hover or in the Notation list.</span> <button type="button" class="insight-pop-unarchive" data-pop-unarchive="${esc(key)}" aria-label="Undo: bring back ${esc(a.what)}">Undo</button></div>`);
+      body.innerHTML = '<div class="insight-pop-title">Notation</div>' + notes.map((n) => noteHtml(n, el)).join('') + undoLines.join('');
       const boxes = body.querySelectorAll('.insight-note');
       notes.forEach((n, k) => {
         const box = boxes[k];
         if (n.kind === 'symbol') box.querySelector('.insight-note-what').appendChild(shownOf(n.s, n.group.map((d) => d.el)));
         const go = box.querySelector('a[data-go]');
         if (go) go._target = n.kind === 'symbol' ? n.s.el : n.e.first;
+        box._keys = n.kind === 'symbol' ? n.group.map((d) => 's:' + d.key) : ['m:' + n.e.name]; // what the note is about
         const pin = box.querySelector('[data-pop-pin]');
         if (pin && opts.edits) box.appendChild(setDestination([pin.dataset.popPin]));
       });
@@ -1866,6 +1872,40 @@
       hideTimer = setTimeout(() => hidePop(true), 250);
     });
     pop.addEventListener('click', (e) => {
+      const arch = e.target.closest('[data-pop-archive]');
+      if (arch) {
+        // archive it from its preview: the note gives way to a line that can take it back
+        e.preventDefault();
+        const key = arch.dataset.popArchive;
+        const el = popFor;
+        // the pins archiving takes away (the row's and its macro/symbol twin's), for Undo
+        const pins = [key, archiveTwin(key)].filter((k) => k && allPins().has(k)).map((k) => [k, allPins().get(k)]);
+        setArchived(key, true);
+        popArchived.set(key, { what: arch.dataset.what, pins });
+        // the other symbols of the formula (also ones the same sentence introduced) stay
+        if (el) showNotes(el, true);
+        const undo = pop.querySelector(`[data-pop-unarchive="${CSS.escape(key)}"]`);
+        if (undo) undo.focus();
+        return;
+      }
+      const back = e.target.closest('[data-pop-unarchive]');
+      if (back) {
+        e.preventDefault();
+        const key = back.dataset.popUnarchive;
+        const a = popArchived.get(key);
+        popArchived.delete(key);
+        setArchived(key, false);
+        for (const [k, d] of (a && a.pins) || []) setPin(k, d); // pinned as before
+        const el = popFor;
+        if (el) showNotes(el, true); // its note is back; the other Undo lines stay
+        // its note's Archive button (a row it shares with symbols from the same sentence too),
+        // else another control in the preview, so the keyboard stays in it
+        const twin = archiveTwin(key);
+        const box = Array.from(pop.querySelectorAll('.insight-note')).find((b) => (b._keys || []).some((k) => k === key || k === twin));
+        const again = (box && box.querySelector('[data-pop-archive]')) || pop.querySelector('[data-pop-unarchive], [data-pop-archive], button, a[href]');
+        if (again) again.focus();
+        return;
+      }
       const pin = e.target.closest('[data-pop-pin]');
       if (pin) {
         // pin a symbol or macro from its preview: it joins the Notation tab's pinned rows
@@ -2353,6 +2393,10 @@
     }
 
     /** The pin on a notation preview: pins the symbol (or macro) to the Notation tab. */
+    /** The archive button on a notation preview: hides the symbol (or macro) from hover and the Notation list. */
+    function popArchiveBtn(key, what) {
+      return `<button type="button" class="insight-archive insight-pop-archive" data-pop-archive="${esc(key)}" data-what="${esc(what)}" title="Archive: stop showing it on hover and in the Notation list (bring it back from Archived at the end of the list)" aria-label="Archive ${esc(what)}">${ARCHIVE_ICON}</button>`;
+    }
     function popPinBtn(key, what) {
       const on = allPins().has(key);
       return `<button type="button" class="insight-pin insight-pop-pin" data-pop-pin="${esc(key)}" data-what="${esc(what)}" aria-pressed="${on}" title="${on ? 'Pinned: click to unpin' : 'Pin it: it stays at the top of the Notation tab and joins the Pinned list'}" aria-label="${on ? 'Unpin' : 'Pin'} ${esc(what)}">${PIN_ICON}</button>`;
