@@ -125,6 +125,15 @@ test('archive a notation: out of the list and hover, back from Archived', { skip
     assert.equal(await inPop('[data-pop-archive="s:Q"]').count(), 1, 'Q is still there');
     await inPop('[data-pop-unarchive="s:P"]').click();
     await inPop('[data-pop-archive="s:P"]').waitFor();
+    // archive P and Q, undo P, then Q by keyboard: they come back in one row, which takes the focus
+    await inPop('[data-pop-archive="s:P"]').click();
+    await inPop('[data-pop-archive="s:Q"]').click();
+    await inPop('[data-pop-unarchive="s:P"]').click();
+    await inPop('[data-pop-unarchive="s:Q"]').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.insight-popover:not([hidden]) [data-pop-unarchive]'));
+    assert.ok(await page.evaluate(() => !!document.activeElement.closest('.insight-popover')), 'focus stays in the preview');
+    assert.ok(await page.evaluate(() => !!document.activeElement.dataset.popArchive), 'on the returned row\'s Archive');
 
     // two archives in one preview: undoing one keeps the other's Undo
     await hoverOn('cH, t');

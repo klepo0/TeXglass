@@ -1825,6 +1825,7 @@
         if (n.kind === 'symbol') box.querySelector('.insight-note-what').appendChild(shownOf(n.s, n.group.map((d) => d.el)));
         const go = box.querySelector('a[data-go]');
         if (go) go._target = n.kind === 'symbol' ? n.s.el : n.e.first;
+        box._keys = n.kind === 'symbol' ? n.group.map((d) => 's:' + d.key) : ['m:' + n.e.name]; // what the note is about
         const pin = box.querySelector('[data-pop-pin]');
         if (pin && opts.edits) box.appendChild(setDestination([pin.dataset.popPin]));
       });
@@ -1897,7 +1898,11 @@
         for (const [k, d] of (a && a.pins) || []) setPin(k, d); // pinned as before
         const el = popFor;
         if (el) showNotes(el, true); // its note is back; the other Undo lines stay
-        const again = pop.querySelector(`[data-pop-archive="${CSS.escape(key)}"]`) || pop.querySelector('[data-pop-unarchive]');
+        // its note's Archive button (a row it shares with symbols from the same sentence too),
+        // else another control in the preview, so the keyboard stays in it
+        const twin = archiveTwin(key);
+        const box = Array.from(pop.querySelectorAll('.insight-note')).find((b) => (b._keys || []).some((k) => k === key || k === twin));
+        const again = (box && box.querySelector('[data-pop-archive]')) || pop.querySelector('[data-pop-unarchive], [data-pop-archive], button, a[href]');
         if (again) again.focus();
         return;
       }
