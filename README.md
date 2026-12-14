@@ -43,6 +43,8 @@
 - **Read anywhere, phones and tablets included.** Swipe-in panels, previews
   that open on a tap, notes written with Apple Pencil or a stylus, and a
   home-screen app that works offline.
+- **Ask about a proof, then check the paper.** The [AI assistant](#try-the-ai-assistant)
+  can link an explanation back to the exact result, equation or proof it read.
 - **Your notes go with you.** Highlights, margin notes, reading progress and
   your tagged bookmarks can sync through your own GitHub Gist, with no
   TeXglass server. Slide sync is a separate opt-in. Enable a passphrase
@@ -60,6 +62,32 @@
 | **[arXiv browser extension](browser/README.md)** | **Firefox (desktop and Android):** [Install from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/texglass/). **Chrome:** [Install from the Chrome Web Store](https://chromewebstore.google.com/detail/texglass-for-arxiv/hhejlimpandflkjkikjjpcaedamilnph). **Edge:** see the [browser setup guide](https://github.com/klepo0/TeXglass/blob/main/browser/README.md#chrome-or-edge). | One click from arXiv, alphaXiv, HAL, ResearchGate and Overleaf |
 | **[npm package](https://www.npmjs.com/package/texglass)** | Run `npx texglass paper.tex -o paper.html` to create a standalone HTML page, or `npm install texglass` to use the library. | Command-line conversion and JavaScript projects |
 
+## Try the AI assistant
+
+1. Open Khoa Lê’s [*A stochastic sewing lemma and applications* (arXiv v5)](https://klepo0.github.io/TeXglass/?arxiv=1810.10500v5).
+2. Open the **droid** at the lower right, choose a provider and model using
+   the **key** button, then paste this prompt:
+
+   > Read Theorem 2.1 and the proof of Lemma 2.13. At one dyadic level, why
+   > do the conditional means of the three-point defects add linearly, while
+   > the centred terms get a square-root gain? Explain why the thresholds
+   > are 1 and 1/2, and link to the estimates you use.
+
+3. Click a source in the answer to see the passage, even inside a folded
+   proof. If chat closes, use **Back** to return to the answer. Choose **Save
+   as note** to edit it before saving. **Enlarge** docks chat beside the paper
+   when there is room, or fills the screen on a phone.
+
+The droid uses your provider’s API key or a local Ollama model that supports
+tools. To use your existing Claude or ChatGPT account instead, select a
+passage and choose **askAI** to take the prompt to that app. A compatible
+**desktop** AI app can also read the open paper directly through the optional
+[local MCP connection](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp).
+You type in that app and approve its access in TeXglass. See the
+[setup and privacy guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-assistant-chat-with-your-own-ai-account).
+
+## Finding and studying papers
+
 ### Find a paper
 
 - **Have an arXiv ID or link?** In the web viewer, choose **Open**, paste it,
@@ -70,6 +98,8 @@
   **Open**, optionally after a topic. Edit or clear these filters in
   **Sort & filter**, where you can also sort the full result list. A query with
   either shortcut replaces the previous author and year filters, but keeps the sort order.
+- **Following a GitHub draft?** Use **… → Refresh from GitHub** to reload a
+  file opened from a branch, along with its included files and figures.
 
 ### Pick up where you left off
 
@@ -96,7 +126,9 @@ npx texglass paper.tex --epub -o paper.epub
 Open the HTML in your browser. The default HTML includes the math fonts;
 keep referenced figure files at their relative paths when sharing it.
 `--reader` adds reference previews, Contents, Map and Notation.
-Run `npx texglass --help` for all options. `npx texglass mcp` is the MCP server for [AI apps on your computer](docs/GUIDE.md#ai-apps-on-this-computer-mcp).
+Run `npx texglass --help` for all options. For [AI apps on your computer](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp),
+use `npx -y texglass mcp` with a release that includes the command. To try it
+before that release, run `node bin/texglass.js mcp` from a current checkout.
 
 For JavaScript projects, install with `npm install texglass katex` and render an
 HTML fragment:
@@ -135,10 +167,12 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 
 - **Rendered like the paper**: KaTeX math, numbered theorems, equations and sections, BibTeX, biblatex and amsrefs bibliographies.
 - **Diagrams drawn**: `tikz-cd`, `xymatrix`, `diagrams.sty` grids and TikZ pictures.
+- **More LaTeX rendered directly**: many `\halign` macros, acronym commands,
+  named complexity classes and `mhchem` formulas. See [supported LaTeX](docs/GUIDE.md#what-latex-it-understands) for details.
 - **Hover previews** of references, footnotes, citations (with the cited paper's abstract) and cited theorems.
 - **Go to** any theorem, equation or section by number or `\label` key, and **Back** to where you were after any jump.
 - **Contents** that follows you, folding sections and proofs, search, zoom, a text width you drag, light and dark, and a contrast setting from softer to higher.
-- **Open anything**: arXiv search, GitHub repositories, math preprints from OpenAI and Anthropic (type `oai` and a topic), or local files, folders and `.zip` / `.tar.gz` archives.
+- **Open anything**: arXiv search, GitHub repositories, math preprints from OpenAI and Anthropic (type `oai` or `anthropic` followed by a topic), or local files, folders and `.zip` / `.tar.gz` archives.
 
 ### Understand
 
@@ -157,8 +191,8 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 
 - **Highlights and margin notes** of your own, anchored to the text so they survive a revised version.
 - **askAI** on a selection: copies a prompt with the passage, its statement, definitions and notation, and opens Claude or ChatGPT with it (no API key), or sends it to the built-in AI assistant when it has your key.
-- **AI assistant** (the droid in the corner): chat about the paper with your own API key (Anthropic, OpenAI, Gemini, OpenRouter) or a local Ollama model; it reads the paper, links its answers to the results and passages they rest on, saves an answer as an editable note, and can go to results, write margin notes, pin and make slide decks, each with Undo. Settings hides it.
-- **AI apps on this computer (MCP)**: let Claude Desktop, Cursor, VS Code or Claude Code read and annotate the open paper with your own subscription, through `npx texglass mcp`; TeXglass asks before the app reads, changes anything or sees your notes. Off unless you switch it on.
+- **[AI assistant](#try-the-ai-assistant)**: ask about the current paper, follow links back to the sources it read, and save useful answers as editable notes. It can also jump to results, write margin notes, pin results and make slides, with Undo for changes.
+- **AI apps on this computer (MCP)**: connect a compatible desktop AI app to the web viewer or browser extension through the [local MCP server](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp). Off by default. TeXglass asks what access to grant, and asks separately before sharing your notes, pins or slides.
 - **Handwritten notes look**: ink on squared paper, or chalk on a board in dark mode.
 - **Write with a pen** in the margin on a tablet.
 - **Pins and pin sets**: save a result, proof step, equation, symbol or passage,
@@ -203,7 +237,8 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
   opens 585 arXiv papers across three test sets and reports what rendered, what
   broke, and how long the papers took to load.
 - **Private**: local rendering does not upload source files. Optional sync
-  and sharing can send annotations or copied excerpts. Citation
+  and sharing can send annotations or copied excerpts. If you use a cloud AI
+  provider, the prompts and paper excerpts it reads go to that provider. Citation
   previews ask DataCite and Crossref only when you hover, and can be switched
   off. The extensions and the command line count nothing; the public website
   counts visits with a cookieless counter. Details in the
