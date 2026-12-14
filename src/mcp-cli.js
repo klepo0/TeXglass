@@ -53,6 +53,8 @@ function readTexPath(p) {
   if (!TEX_MAIN.test(file)) throw new Error('path must be a LaTeX file (.tex, .ltx, .latex or .tmd).');
   let st;
   try { st = fs.statSync(file); } catch (e) { throw new Error(`There is no file at ${file}.`); }
+  // a link named .tex must lead to a LaTeX file too
+  if (!TEX_MAIN.test(fs.realpathSync(file))) throw new Error('path must be a LaTeX file (.tex, .ltx, .latex or .tmd).');
   if (!st.isFile()) throw new Error(`${file} is not a file.`);
   if (st.size > MAX_BYTES) throw new Error(`${file} is too large to open.`);
   // the bytes go as they are (the viewer reads Latin-1 files too); the text only to see what it pulls in
@@ -90,14 +92,15 @@ function readTexPath(p) {
   files[name] = bytes0.toString('base64');
   // files with no extension come only when an \\input or \\include names them exactly (as TeX allows)
   const named = (src) => Array.from(src.replace(/(^|[^\\])%.*$/gm, '$1').matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}|\\input\s+([^\s{}\\]+)/g), (m) => (m[1] || m[2]).trim());
+  const realDir = fs.realpathSync(dir);
   const queue = [text].concat(Object.keys(files).filter((k) => /\.(tex|ltx|latex)$/i.test(k) && k !== name).map((k) => Buffer.from(files[k], 'base64').toString('utf8')));
   while (queue.length && count < MAX_FILES) {
     for (const ref of named(queue.shift())) {
       if (path.extname(ref) || files[ref]) continue;
-      const full = path.resolve(dir, ref);
-      if (!full.startsWith(dir + path.sep)) continue; // inside the paper's folder only
-      let st2;
-      try { st2 = fs.statSync(full); } catch (e) { continue; }
+      // inside the paper's folder only, after links are followed (a link out of it is refused)
+      let full, st2;
+      try { full = fs.realpathSync(path.resolve(dir, ref)); st2 = fs.statSync(full); } catch (e) { continue; }
+      if (!full.startsWith(realDir + path.sep)) continue;
       if (!st2.isFile() || bytes + st2.size > MAX_BYTES) continue;
       const buf = fs.readFileSync(full);
       files[ref.split(path.sep).join('/')] = buf.toString('base64');

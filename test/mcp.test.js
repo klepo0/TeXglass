@@ -90,6 +90,14 @@ test('open_tex reads only LaTeX files, with their folder when they pull files in
   const bare = readTexPath(path.join(dir, 'bare.tex'));
   assert.equal(Buffer.from(bare.files.body, 'base64').toString(), 'Body text.');
   assert.ok(!('notes' in bare.files));
+  // links out of the folder are refused, for \\input files and for the file named
+  const outside = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-out-'));
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'SECRET');
+  fs.writeFileSync(path.join(dir, 'linked.tex'), '\\documentclass{article}\\begin{document}\\input{leak}\\end{document}');
+  fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(dir, 'leak'));
+  assert.ok(!('leak' in readTexPath(path.join(dir, 'linked.tex')).files));
+  fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(dir, 'fake.tex'));
+  assert.throws(() => readTexPath(path.join(dir, 'fake.tex')), /LaTeX file/);
   fs.writeFileSync(path.join(dir, 'plot.webp'), 'x');
   assert.ok('plot.webp' in readTexPath(path.join(dir, 'main.tex')).files);
   assert.throws(() => readTexPath(path.join(dir, 'missing.tex')), /no file/);
