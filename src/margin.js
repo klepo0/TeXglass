@@ -994,12 +994,16 @@
       dlg.querySelector('.tg-board-close').focus({ preventScroll: true });
     }
     const hasNoteMarkup = (text) => /[$\\]/.test(text) || opts.noteLinks && /\]\(#/.test(text);
+    // Hosts that do not draw note links (VS Code) show "[Lemma 2](#lem%3Aa)" as its title only.
+    const NOTE_LINK = /\[([^\[\]\n]+)\]\(#[A-Za-z0-9_.:%~-]+\)/g;
+    const shownNote = (text) => (opts.noteLinks ? text : text.replace(NOTE_LINK, '$1'));
     function renderNoteText(text) {
       const key = opts.noteRenderKey?.();
       if (key !== noteRenderKey) {
         noteRenderKey = key;
         noteHtml = new Map();
       }
+      text = shownNote(text);
       if (noteHtml.has(text)) return noteHtml.get(text);
       const plain = plainHtml(text);
       if (!opts.renderNote || !hasNoteMarkup(text)) return plain;
@@ -1866,7 +1870,7 @@
         if (!hasNoteMarkup(text)) return;
         mathTimer = win.setTimeout(async () => {
           try {
-            const html = await opts.renderNote(text);
+            const html = await opts.renderNote(shownNote(text));
             if (!editor.isConnected || ta.value !== text || typeof html !== 'string') return;
             mathPreview.innerHTML = html;
             mathPreview.hidden = !mathPreview.querySelector('.katex, [data-tg-note-source]');

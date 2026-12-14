@@ -369,7 +369,8 @@
       if (pending && input.value === pending.text) input.value = '';
       pending = null;
     }
-    function answer(text, anchor) {
+    /** An answer with its source buttons; withSave adds Save as note (the final reply of a turn). */
+    function answer(text, anchor, withSave = true) {
       const key = turnKey, rev = turnRev;
       const current = () => paperKey() === key && paperRev() === rev && allowed();
       const cited = new Map();
@@ -402,7 +403,7 @@
         if (isOverlay()) close();
         o.showSource?.(ref.el, () => restore(button));
       }));
-      if (!o.editAnswerNote || !o.noteAvailable?.() || !inPaper(anchor) && !cited.size) return;
+      if (!withSave || !o.editAnswerNote || !o.noteAvailable?.() || !inPaper(anchor) && !cited.size) return;
       const actions = doc.createElement('div'), save = doc.createElement('button');
       actions.className = 'tg-ai-answer-actions';
       save.type = 'button';
@@ -578,10 +579,8 @@
           const r = await api.call(f, p, keyOf(id), modelOf(id), systemPrompt(o.paper()), tools, history, signal);
           if (!still()) throw new Stale();
           wait.remove();
-          if (r.text && r.text.trim()) {
-            if (!r.calls.length) answer(r.text, anchor);
-            else line('tg-ai-bot', answerHtml(r.text, o.renderMath));
-          }
+          // text written beside tool calls keeps its source buttons too; only the last reply can be saved
+          if (r.text && r.text.trim()) answer(r.text, anchor, !r.calls.length);
           if (!r.calls.length) {
             if (r.cut) line('tg-ai-error', 'The answer was cut short (too long for one reply).');
             break;

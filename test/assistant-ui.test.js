@@ -671,6 +671,10 @@ test('askAI → Ask assistant: the passage prompt goes to the assistant chat, on
     const noteSource = page.locator('.tg-note-list [data-tg-note-source]');
     await noteSource.first().waitFor();
     assert.match(await noteSource.first().textContent(), /Lemma 2\.1/);
+    // the link sits above the row's Go to passage area: a click opens the cited result
+    const targetId = decodeURIComponent((await noteSource.first().getAttribute('href')).slice(1));
+    await noteSource.first().click();
+    await page.waitForFunction((id) => document.getElementById(id)?.classList.contains('flash'), targetId, { timeout: 3000 });
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
