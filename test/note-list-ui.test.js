@@ -553,3 +553,25 @@ test('All my notes shows equations even when the phone has not drawn them in the
     assert.ok(await notebook.locator('.tg-note-list-quote math msup').count(), 'the quote has full accessible MathML');
   }, { tex, records, engine: webkit, query: '?lazy=1' });
 });
+
+test('desktop: your note stands out from the words quoted from the paper', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  await withReader(t, { viewport: { width: 1300, height: 800 } }, async (page, notebook) => {
+    const row = notebook.getByRole('listitem').filter({ hasText: 'final estimate' });
+    const look = await row.evaluate((li) => {
+      const css = (sel) => getComputedStyle(li.querySelector(sel));
+      const note = css('.tg-note-list-content'), quote = css('.tg-note-list-quote'), paper = getComputedStyle(document.body);
+      return {
+        noteBg: note.backgroundColor, paperBg: paper.backgroundColor, noteColor: note.color, quoteColor: quote.color,
+        noteSize: parseFloat(note.fontSize), quoteSize: parseFloat(quote.fontSize), quoteStyle: quote.fontStyle,
+        tag: li.querySelector('.tg-note-list-quote').tagName,
+        label: getComputedStyle(li.querySelector('.tg-note-list-quote'), '::before').content,
+      };
+    });
+    assert.notEqual(look.noteBg, 'rgba(0, 0, 0, 0)', 'the note sits on a tinted card');
+    assert.notEqual(look.noteColor, look.quoteColor, 'the quote is muted next to the note');
+    assert.ok(look.noteSize > look.quoteSize, 'the note is larger than the quote');
+    assert.equal(look.quoteStyle, 'italic');
+    assert.equal(look.tag, 'BLOCKQUOTE');
+    assert.equal(look.label, '"From the paper"');
+  });
+});
