@@ -21,6 +21,10 @@
  * with the request, as the panel says), otherwise left for the reader to
  * paste. If the clipboard refuses, the whole prompt shows in the panel.
  *
+ * When the built-in AI assistant (src/assistant.js) is set up with the reader's
+ * own key, the panel also offers Ask assistant, which sends the same prompt to
+ * that chat instead (to the provider the reader chose there).
+ *
  *   const ask = TeXglassAskAI.attach({
  *     doc,                              // the rendered document
  *     insight: () => insight,           // optional: src/insight.js, for definitions and notation
@@ -28,6 +32,8 @@
  *     link: () => 'https://arxiv.org/abs/…', // optional
  *     write(text) -> Promise,           // optional; defaults to the clipboard
  *     open(url) {},                     // optional; defaults to window.open
+ *     assistant: () => ai | null,       // optional: the AI assistant when it can take a question now
+ *                                       // (on, set up, paper may be sent): { ask(prompt, shown) }
  *   });
  *   ask.open(range, rect);              // the reader pressed askAI on a selection
  *
@@ -310,18 +316,22 @@
       '<button type="button" role="radio" data-q="simpler">In simpler terms</button></div>' +
       '<textarea class="tg-askai-own" rows="2" placeholder="Or ask your own question…" aria-label="Your own question"></textarea>' +
       '<div class="tg-askai-go">' +
+      '<button type="button" class="tg-askai-assistant" hidden>Ask assistant</button>' +
       '<button type="button" class="tg-askai-open" data-chat="claude">Open Claude</button>' +
       '<button type="button" class="tg-askai-open" data-chat="chatgpt">Open ChatGPT</button>' +
       '<button type="button" class="tg-askai-copy">Copy prompt</button></div>' +
       '<textarea class="tg-askai-full" rows="6" readonly hidden aria-label="The prompt: copy it by hand"></textarea>' +
       '<div class="tg-askai-hint">The prompt holds the passage with the statement, definitions and notation around it. ' +
       '<strong>Open Claude</strong> and <strong>Open ChatGPT</strong> send it to that site in the link they open (a long prompt is left for you to paste); ' +
-      '<strong>Copy prompt</strong> only copies it, so you can read it before sharing.</div>';
+      '<strong>Copy prompt</strong> only copies it, so you can read it before sharing.' +
+      '<span class="tg-askai-hint-ai" hidden> <strong>Ask assistant</strong> sends it to the AI assistant\u2019s chat, so to the provider you set it up with.</span></div>';
     page.body.appendChild(panel);
     const $ = (s) => panel.querySelector(s);
     const status = $('.tg-askai-status');
     const own = $('.tg-askai-own');
     const full = $('.tg-askai-full');
+    const toAssistant = $('.tg-askai-assistant');
+    const assistant = () => { const a = call(opts.assistant); return a && typeof a.ask === 'function' ? a : null; };
 
     let range = null;
     let question = 'explain';
@@ -399,9 +409,11 @@
       setQuestion('explain');
       const p = build();
       $('.tg-askai-quote').textContent = `“${clip(p.quote.replace(/\s+/g, ' '), 160)}”`;
+      // Ask assistant only while the assistant can take it (on, a key set, a paper it may read)
+      toAssistant.hidden = $('.tg-askai-hint-ai').hidden = !assistant();
       place(rect);
       copy();
-      const first = panel.querySelector('.tg-askai-open');
+      const first = panel.querySelector('.tg-askai-go button:not([hidden])');
       if (first && !(win.matchMedia && win.matchMedia('(pointer: coarse)').matches)) first.focus({ preventScroll: true });
     }
     function close() {
@@ -429,6 +441,16 @@
           else say(filled ? `Opening ${name}…` : `Opening ${name}: paste the prompt there`);
         });
         openUrl(url);
+      } else if (b.classList.contains('tg-askai-assistant')) {
+        const a = assistant();
+        if (!a) { b.hidden = $('.tg-askai-hint-ai').hidden = true; say('The assistant is not available now', false); return; }
+        const p = build();
+        const custom = own.value.trim();
+        const label = custom || { explain: 'Explain', why: 'Why is it true?', simpler: 'In simpler terms' }[question] || 'Explain';
+        const shown = `askAI · ${label}\n“${clip(p.quote.replace(/\s+/g, ' '), 200)}”`;
+        const r = a.ask(text, shown);
+        if (r) close();
+        else say('The assistant is not available now');
       } else if (b.classList.contains('tg-askai-copy')) {
         build();
         copy();

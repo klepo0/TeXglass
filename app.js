@@ -45,6 +45,9 @@
         const id = opened.arxiv || (paper && paper.key.startsWith('arxiv:') ? paper.key.slice(6) : '');
         return id ? `https://arxiv.org/abs/${id}` : '';
       },
+      // Ask assistant: the built-in AI assistant, when it is on and set up with a key (and the
+      // paper is not from a private repository); it is attached further down
+      assistant: () => (assistant && !opened.gh?.private && assistant.canAsk() ? assistant : null),
     })
     : null;
   const status = $('status');

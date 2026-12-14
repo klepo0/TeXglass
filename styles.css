@@ -2703,6 +2703,9 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 .tg-askai-full[hidden] { display: none; }
 .tg-askai-go { display: flex; flex-wrap: wrap; gap: 6px; }
 .tg-askai-go .tg-askai-open { font-weight: 600; }
+/* Ask assistant: the built-in AI assistant's chat, when it is set up (src/assistant.js) */
+.tg-askai-go .tg-askai-assistant { font-weight: 600; border-color: var(--accent); color: var(--accent); }
+.tg-askai-go .tg-askai-assistant[hidden], .tg-askai-hint-ai[hidden] { display: none; }
 .tg-askai-hint { margin-top: 8px; color: var(--muted); font-size: 11.5px; }
 @media (pointer: coarse) {
   .tg-hlbar .tg-hlbar-ask { height: 32px; }
