@@ -11,6 +11,7 @@
  *     paper: () => ({ key, doc, title } | null), // key changes when another document is opened or its source
  *                                           // changes; doc only when another document is opened
  *     allowed: () => true,                  // false: this paper is never sent (from a private repository)
+ *     settled: () => promise,               // optional: resolves once the preview shows the current source
  *     WebSocket,                            // optional, for tests
  *   });
  *   link.setEnabled(true | false); link.status(); // 'off' | 'waiting' | 'connected'
@@ -176,6 +177,8 @@
       }
       const t = byName.get(name);
       if (!t) throw new Error(`No tool called ${name}.`);
+      if (o.settled) await o.settled(); // a paper just opened (by the app or the reader) is drawn first
+      if (!c.live()) throw new Error(Gone);
       if (!o.allowed()) throw new Error('This paper is from a private repository: TeXglass does not send it to AI apps.');
       const paper = o.paper();
       const key = paper && paper.key;
@@ -194,6 +197,7 @@
         if (!c.live()) throw new Error(Gone);
         if (!yes) throw new Error('The reader said no. Do not try again unless they ask.');
       }
+      if (o.settled) await o.settled();
       const now = o.paper();
       if ((now && now.key) !== key || !o.allowed()) throw new Error('The reader opened another paper or changed it while TeXglass asked them; call the tool again.');
       const r = await t.run(input || {});

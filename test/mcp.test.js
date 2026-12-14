@@ -341,6 +341,31 @@ test('the viewer link: asks first, refuses private papers, keeps the reader’s 
   assert.equal(link.status(), 'off');
 });
 
+test('the viewer link waits for a paper being drawn before a tool reads it', async () => {
+  const body = { children: [], appendChild(c) { this.children.push(c); return c; } };
+  const el = () => ({ children: [], setAttribute() {}, appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, remove() {}, isConnected: true, focus() {} });
+  const document = { body, visibilityState: 'visible', createElement: el, addEventListener() {}, defaultView: null };
+  const sockets = [];
+  class FakeWS { constructor() { this.sent = []; sockets.push(this); } send(x) { this.sent.push(JSON.parse(x)); } close() {} }
+  let drawn = false, finish;
+  const settled = () => (drawn ? Promise.resolve() : new Promise((r) => { finish = () => { drawn = true; r(); }; }));
+  const seen = [];
+  const tools = [{ name: 'paper_overview', input_schema: {}, run: () => { seen.push(drawn); return { result: { drawn } }; } }];
+  const store = new Map([['texglass:mcp-allow:An AI app', 'read']]);
+  const link = TeXglassMcpLink.attach({ document, tools, session: { get: (k) => store.get(k) || null, set() {} }, paper: () => ({ key: 'k', title: 'T' }), allowed: () => true, settled, WebSocket: FakeWS });
+  link.setEnabled(true);
+  await new Promise((r) => setTimeout(r, 0));
+  sockets[0].onopen();
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'call', id: 1, name: 'paper_overview', input: {} }) });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, [], 'not run while the paper is being drawn');
+  finish();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, [true]);
+  assert.deepEqual(sockets[0].sent.find((m) => m.id === 1).result, { drawn: true });
+  link.setEnabled(false);
+});
+
 test('the viewer page loads the link and lets it reach 127.0.0.1 only on its ports', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, /<script defer src="src\/mcp-link\.js"><\/script>/);
