@@ -55,13 +55,15 @@ function readTexPath(p) {
   try { st = fs.statSync(file); } catch (e) { throw new Error(`There is no file at ${file}.`); }
   if (!st.isFile()) throw new Error(`${file} is not a file.`);
   if (st.size > MAX_BYTES) throw new Error(`${file} is too large to open.`);
-  const text = fs.readFileSync(file, 'utf8');
+  // the bytes go as they are (the viewer reads Latin-1 files too); the text only to see what it pulls in
+  const bytes0 = fs.readFileSync(file);
+  const text = bytes0.toString('utf8');
   const name = path.basename(file);
   const pulls = /\\(input|include|subfile|import|subimport|includegraphics|bibliography|addbibresource|usepackage|RequirePackage)\b/.test(text.replace(/(^|[^\\])%.*$/gm, '$1'));
   const files = {};
   // a TeXmark file opens on its own (the folder loader reads LaTeX mains only)
   if (!pulls || /\.tmd$/i.test(file)) {
-    files[name] = Buffer.from(text, 'utf8').toString('base64');
+    files[name] = bytes0.toString('base64');
     return { files, main: name, name };
   }
   const dir = path.dirname(file);
@@ -85,7 +87,7 @@ function readTexPath(p) {
     }
   };
   walk(dir, '', 0);
-  files[name] = Buffer.from(text, 'utf8').toString('base64');
+  files[name] = bytes0.toString('base64');
   return { files, main: name, name };
 }
 

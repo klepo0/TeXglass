@@ -164,8 +164,9 @@
     /** The whole paper in reading order as text: title, authors, abstract, sections, footnotes, references. */
     function paperText() {
       const out = [];
-      const all = Array.from(rootEl.querySelectorAll(BLOCKS + ', .authors')).filter((el) => {
-        const up = el.parentElement && el.parentElement.closest(BLOCKS + ', .authors');
+      const SEL = BLOCKS + ', .authors, pre';
+      const all = Array.from(rootEl.querySelectorAll(SEL)).filter((el) => {
+        const up = el.parentElement && el.parentElement.closest(SEL);
         return !(up && rootEl.contains(up)) && !el.closest('.ref-popover, .tg-margin, .find-bar');
       });
       for (const b of all) {
@@ -173,6 +174,8 @@
         if (level) out.push('#'.repeat(level) + ' ' + headText(b));
         else if (b.matches('.theorem')) out.push(`**${nameOf(b)}.** ` + host.textOf(b).trim());
         else if (b.matches('.proof')) out.push('*Proof.* ' + host.textOf(b).trim());
+        // code listings (verbatim, lstlisting, minted) keep their lines
+        else if (b.matches('pre')) out.push('```\n' + b.textContent.replace(/\s+$/, '') + '\n```');
         else {
           const t = host.textOf(b).trim();
           if (t) out.push(t);
@@ -196,13 +199,18 @@
      * An item's own \\label key: a result carries it; an equation or a figure is named by the
      * references that point at it (never a reference inside it to something else).
      */
-    function labelOf(el) {
+    function labelOf(el, num) {
       if (el.dataset && el.dataset.label && !el.matches('a')) return el.dataset.label;
       if (el.matches('.theorem, [data-number]')) return undefined;
       const ids = new Set([el.id].concat(Array.from(el.querySelectorAll('[id]'), (x) => x.id)).filter(Boolean));
       if (!ids.size) return undefined;
+      // the rows of an align share the display's id: a reference names its row by data-num
+      const bare = (x) => String(x || '').replace(/[\s()]/g, '');
+      const want = bare(num);
       for (const a of rootEl.querySelectorAll('a.ref[data-label][href^="#"]')) {
-        if (ids.has(decodeURIComponent(a.getAttribute('href').slice(1)))) return a.dataset.label;
+        if (!ids.has(decodeURIComponent(a.getAttribute('href').slice(1)))) continue;
+        if (want && a.dataset.num != null && bare(a.dataset.num) !== want) continue;
+        return a.dataset.label;
       }
       return undefined;
     }
@@ -267,7 +275,7 @@
           return { result: hits.map((t) => ({
             name: one(`${t.label} ${t.num}`), title: t.title || undefined,
             source: ctx?.source(t.el.id ? t.el : t.el.closest('.math-display') || t.el, one(`${t.label} ${t.num}`)),
-            label: labelOf(t.type === 'equation' ? t.block || t.el : t.el),
+            label: t.type === 'equation' ? labelOf(t.block || t.el, t.num) : labelOf(t.el),
             start: cut(host.textOf(t.el.matches('.theorem') ? t.el.querySelector('.thm-body') || t.el : t.el).trim(), 400),
           })) };
         },
@@ -333,7 +341,7 @@
       },
       {
         name: 'read_paper',
-        description: 'The whole paper in reading order, maths as TeX: title, authors, abstract, every section, theorem and proof, figure captions, tables, footnotes and references. Long papers come in pages: call again with from set to the "next" of the last answer until there is no "next".',
+        description: 'The whole paper in reading order, maths as TeX: title, authors, abstract, every section, theorem and proof, figure captions, tables, code listings, footnotes and references. Long papers come in pages: call again with from set to the "next" of the last answer until there is no "next".',
         input_schema: obj({ from: { type: 'integer', description: 'Character to start at (default 0; the "next" of the last page).' } }),
         run(input) {
           needPaper();
@@ -367,7 +375,7 @@
           const section = headingsOf();
           const list = find.collectTargets(rootEl).filter((t) => types.includes(t.type)).map((t) => {
             const el = t.type === 'equation' ? t.block || t.el : t.el;
-            const out = { kind: t.type === 'theorem' ? 'result' : t.type, name: one(`${t.label} ${t.num}`), title: t.title || undefined, section: section(el) || undefined, label: labelOf(el) };
+            const out = { kind: t.type === 'theorem' ? 'result' : t.type, name: one(`${t.label} ${t.num}`), title: t.title || undefined, section: section(el) || undefined, label: labelOf(el, t.type === 'equation' ? t.num : '') };
             const text = t.type === 'theorem' ? host.textOf(el.querySelector('.thm-body') || el) : host.textOf(el);
             out.text = cut(one(text), t.type === 'theorem' ? 300 : 500);
             return out;
