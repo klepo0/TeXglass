@@ -447,3 +447,58 @@ test('a TikZ \\matrix with draw gets an outline around its cells', () => {
   assert.equal(cells.length, 4);
   assert.ok(cells.every((n) => !n.draw), 'the cells themselves are not boxed');
 });
+
+test('xymatrix: @R+= spacing, xymatrixcolsep and rowsep together, \\save … \\restore in an entry', () => {
+  const { html } = plain(String.raw`\newcommand{\corner}{\save*!/dr-1.2pc/dr:(-1,1)@^{|-}\restore}
+\[\xymatrix@R+=15pt@C+=40pt{ A \ar@{=>}[r] & B }\]
+\[\xymatrixcolsep{5pt}\xymatrixrowsep{10pt}\xymatrix{C \ar[r] & D}\]`);
+  const cds = models(html, 'data-cd');
+  assert.equal(cds.length, 2);
+  assert.doesNotMatch(html, /math-error/);
+  assert.match(html, /row-gap:1\.3em;column-gap:1\.1em/);
+});
+
+const draw = (body) => Tikz.tikzpicture(body, { math: (t) => `[${t}]`, text: (t) => t });
+const partial = (html) => /tikz-note|tikz-fallback/.test(html);
+
+test('TikZ trees: children placed by level and sibling distance, edges and edge labels', () => {
+  const html = draw(String.raw`[level distance=10mm, level 1/.style={sibling distance=20mm}]
+\node[circle,draw] (r) {a} child { node {b} child {node {c} edge from parent[draw=none]} child {node {d}} } child { node {e} edge from parent node[right] {x} } child[missing];`);
+  assert.ok(!partial(html), html);
+  const [model] = models(html, 'data-tikz');
+  const at = (name) => model.nodes.find((n) => n.name === name).at;
+  assert.deepEqual(at('r'), [0, 0]);
+  // level 1: 20mm apart, 10mm down; level 2: the default 15mm apart
+  assert.deepEqual(model.nodes.filter((n) => n.at && /^tgtree/.test(n.name) && n.at[1] === -1).map((n) => n.at[0]).sort((a, b) => a - b), [-2, 0]);
+  assert.deepEqual(model.nodes.filter((n) => n.at && n.at[1] === -2).map((n) => n.at[0]).sort((a, b) => a - b), [-2.75, -1.25]);
+  assert.equal(model.paths.length, 3); // one edge per child, none for draw=none or the missing one
+  // options between a node and its children hold for its subtree
+  const [wide] = models(draw(String.raw`\node (r) {a} [sibling distance=40mm] child {node (p) {b}} child {node (q) {c}};`), 'data-tikz');
+  assert.deepEqual(wide.nodes.filter((n) => n.at && n.at[1] === -1.5).map((n) => n.at[0]).sort((a, b) => a - b), [-2, 2]);
+  // tree options on the root node
+  const [right] = models(draw(String.raw`\node[grow=right,level distance=2cm] (r) {A} child {node (c) {B}};`), 'data-tikz');
+  assert.deepEqual(right.nodes.find((n) => n.name === 'c').at, [2, 0]);
+  const [scoped] = models(draw(String.raw`\begin{scope}[grow=right,level distance=2cm]\node (r) {R} child {node (c) {C}};\end{scope}`), 'data-tikz');
+  assert.deepEqual(scoped.nodes.find((n) => n.name === 'c').at, [2, 0]);
+  const [styled] = models(draw(String.raw`\tikzset{mytree/.style={grow=right,level distance=2cm}}\node[mytree] (r) {A} child {node (c) {B}};`), 'data-tikz');
+  assert.deepEqual(styled.nodes.find((n) => n.name === 'c').at, [2, 0]);
+  const [chained] = models(draw(String.raw`\node (r) {A} child[grow=right,level distance=2cm] {node (c) {B} child {node (d) {C}}};`), 'data-tikz');
+  assert.deepEqual(chained.nodes.find((n) => n.name === 'd').at, [4, 0]);
+  const [scaled] = models(draw(String.raw`[x=2cm,grow=right,level distance=1cm]\node (r) {A} child {node (c) {B}};`), 'data-tikz');
+  assert.deepEqual(scaled.nodes.find((n) => n.name === 'c').at, [1, 0]);
+  const [onNode] = models(draw(String.raw`\node (r) {R} child {node[grow=right,level distance=2cm] (c) {C} child {node (d) {D}}};`), 'data-tikz');
+  assert.deepEqual(onNode.nodes.find((n) => n.name === 'd').at, [2, -1.5]);
+  const [global] = models(draw(String.raw`\tikzset{level 1/.style={level distance=2cm,sibling distance=4cm}}\node (r) {R} child {node (a) {A}} child {node (b) {B}};`), 'data-tikz');
+  assert.deepEqual(['a', 'b'].map((k) => global.nodes.find((n) => n.name === k).at), [[-2, -2], [2, -2]]);
+  // a shifted tree keeps its shape
+  const [moved] = models(draw(String.raw`\begin{scope}[xshift=3cm]\node (r) {A} child {node (c) {B} child {node (d) {C}}};\end{scope}`), 'data-tikz');
+  assert.deepEqual(['r', 'c', 'd'].map((k) => moved.nodes.find((n) => n.name === k).at[0]), [3, 3, 3]);
+});
+
+test('TikZ: 3D coordinates, colours defined in the picture, rand and arithmetic macros', () => {
+  assert.ok(!partial(draw(String.raw`\definecolor{qqff}{rgb}{0,0,1}\colorlet{mine}{qqff}\draw[color=mine] (0,0,0) -- (1,0,1);`)));
+  assert.ok(!partial(draw(String.raw`\draw (0,0) -- ({(rand)*2-1},1);`)));
+  const html = Tikz.tikzpicture(String.raw`\node at (2,0.25+\doubleshift) {X};`,
+    { math: (t) => t, text: (t) => t, macros: { shift: { body: '-2.5' }, doubleshift: { body: '2*\\shift' } } });
+  assert.ok(!partial(html));
+});

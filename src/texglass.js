@@ -275,6 +275,108 @@
     return upper ? s.toUpperCase() : s;
   }
 
+  /**
+   * mhchem's \ce{…} as maths, for the usual formulas: upright element symbols,
+   * numbers after an element or bracket as subscripts (H2O), ^ charges,
+   * reaction arrows, and $…$ left as maths.
+   */
+  function chemTex(src, inScript) {
+    let out = '';
+    let k = 0;
+    const s = String(src).trim();
+    const script = () => {
+      // _{…} / ^{…} / _x / ^2- after a symbol
+      const mark = s[k++];
+      if (s[k] === '{') {
+        const g = readGroup(s, k);
+        k = g.end;
+        return `${mark}${chemTex(g.content, true)}`;
+      }
+      const m = /^(?:\d*[+-]|\d+|[A-Za-z])/.exec(s.slice(k)) || [s[k] || ''];
+      k += m[0].length;
+      return `${mark}{\\mathrm{${m[0]}}}`;
+    };
+    while (k < s.length) {
+      const rest = s.slice(k);
+      const arrow = /^(<=>|<->|->|<-)/.exec(rest);
+      if (arrow) { out += { '<=>': '\\rightleftharpoons ', '<->': '\\leftrightarrow ', '->': '\\rightarrow ', '<-': '\\leftarrow ' }[arrow[1]]; k += arrow[1].length; continue; }
+      if (s[k] === '$') {
+        const e = s.indexOf('$', k + 1);
+        if (e < 0) { k++; continue; }
+        out += `{${s.slice(k + 1, e)}}`;
+        k = e + 1;
+        continue;
+      }
+      if (s[k] === '_' || s[k] === '^') { out += script(); continue; }
+      if (s[k] === '\\') {
+        const cs = /^\\(?:[A-Za-z]+|.)/.exec(rest)[0];
+        out += cs + ' ';
+        k += cs.length;
+        continue;
+      }
+      const letters = /^[A-Za-z]+/.exec(rest);
+      if (letters) { out += `\\mathrm{${letters[0]}}`; k += letters[0].length; continue; }
+      const digits = /^\d+(?:\.\d+)?/.exec(rest);
+      if (digits) {
+        // H2O, (SO4)3: an index after a symbol or a bracket; else a stoichiometric number
+        out += /[A-Za-z)\]}]$/.test(s.slice(0, k).trimEnd() === s.slice(0, k) ? s.slice(0, k) : '') ? `_{${digits[0]}}` : digits[0];
+        k += digits[0].length;
+        continue;
+      }
+      if (/\s/.test(s[k])) { out += '\\ '; k++; continue; }
+      // Na+, Cl-, NH4+: a sign right after a species, before a space or the end, is its charge
+      if (!inScript && (s[k] === '+' || s[k] === '-') && /[A-Za-z0-9)\]]$/.test(s.slice(0, k)) && /^[+-]?(?:\s|$)/.test(s.slice(k + 1))) {
+        const sign = s[k + 1] === s[k] ? s[k] + s[k] : s[k];
+        out += `^{${sign.replace(/-/g, '\\text{-}')}}`;
+        k += sign.length;
+        continue;
+      }
+      out += s[k] === '-' ? '\\text{-}' : s[k];
+      k++;
+    }
+    return `{${out}}`;
+  }
+
+  /** A diagram's \tag as maths: in brackets unless starred; a tag with $…$ in it is text, as in LaTeX. */
+  function diagramTagTex(label, star) {
+    const tex = star ? label : `(${label})`;
+    return /(?<!\\)\$/.test(label) ? `\\text{${tex}}` : tex;
+  }
+
+  /** acronym's \acro / \acrodef / \newacro{key}[short]{long} definitions, by key. */
+  function scanAcronyms(src) {
+    const out = Object.create(null);
+    const re = /\\(?:acro|acrodef|newacro)\s*\{([^{}]*)\}\s*(?:\[((?:[^[\]{}]|\{[^{}]*\})*)\])?\s*\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}/g;
+    for (const m of src.matchAll(re)) {
+      const key = m[1].trim();
+      if (!(key in out)) out[key] = { short: m[2] != null ? m[2].trim() : key, long: m[3].trim() };
+    }
+    return out;
+  }
+
+  /** The text of acronym's \ac, \acs, \acl, \acf and their plural (…p) and capitalised (\Ac…) forms. */
+  function acronymText(acronyms, name, key) {
+    const entry = acronyms[key] || { short: key, long: key };
+    const kind = name.replace(/^A/, 'a').replace(/p$/, '');
+    const plural = /p$/.test(name) ? 's' : '';
+    let long = entry.long + plural;
+    if (/^A/.test(name)) long = long.replace(/^[a-z]/, (c) => c.toUpperCase());
+    if (kind === 'acl') return long;
+    if (kind === 'acf') return `${long} (${entry.short}${plural})`;
+    return entry.short + plural;
+  }
+  const ACRONYM_COMMANDS = ['ac', 'acs', 'acl', 'acf', 'acp', 'acsp', 'aclp', 'acfp', 'Ac', 'Acl', 'Acf', 'Acp', 'Aclp', 'Acfp'];
+
+  // complexity: its classes (sans serif) and functions (roman); \newclass and
+  // friends are read as \newcommand (see the text commands)
+  const COMPLEXITY_DEFS = [
+    ...['P', 'NP', 'coNP', 'PSPACE', 'NPSPACE', 'EXP', 'NEXP', 'EXPSPACE', 'L', 'NL', 'coNL', 'PH', 'BPP', 'RP', 'coRP', 'ZPP', 'BQP', 'PP',
+      'AC', 'NC', 'TC', 'ACC', 'SL', 'RL', 'MA', 'AM', 'IP', 'PCP', 'NEXPTIME', 'EXPTIME', 'FP', 'FNP', 'TFNP', 'PPAD', 'PLS', 'UP', 'AP', 'APX', 'PTAS', 'FPTAS']
+      .map((c) => `\\providecommand{\\${c}}{\\ensuremath{\\mathsf{${c}}}}`),
+    ...['SPACE', 'TIME', 'DTIME', 'NTIME', 'DSPACE', 'NSPACE', 'poly', 'polylog', 'negl']
+      .map((c) => `\\providecommand{\\${c}}{\\ensuremath{\\mathrm{${c}}}}`),
+  ].join('\n');
+
   function roman(n, upper) {
     if (n <= 0) return String(n);
     const table = [
@@ -1078,7 +1180,13 @@
     '\\thicklines': '',
     '\\thinlines': '',
     // \MakeUppercase{iv} (Roman numerals in a subscript): the letters, not commands, in capitals
-    '\\MakeUppercase': (ctx) => group(ctx).replace(/(\\[A-Za-z@]+)|[a-z]+/g, (m, cs) => cs || m.toUpperCase()),
+    // (\MakeUppercase{\romannumeral 2}: II)
+    '\\MakeUppercase': (ctx) => {
+      const body = group(ctx);
+      const n = /^\s*\\romannumeral\s*(\d+)\s*$/.exec(body);
+      if (n) return `\\mathrm{${roman(+n[1]).toUpperCase()}}`;
+      return body.replace(/(\\[A-Za-z@]+)|[a-z]+/g, (m, cs) => cs || m.toUpperCase());
+    },
     '\\MakeLowercase': (ctx) => group(ctx).replace(/(\\[A-Za-z@]+)|[A-Z]+/g, (m, cs) => cs || m.toLowerCase()),
     '\\offinterlineskip': '',
     '\\nointerlineskip': '',
@@ -1432,9 +1540,81 @@
   };
   for (const n of ['ht', 'wd', 'dp']) MATH_MACROS['\\' + n] = assignment(true);
   for (const n of ['baselineskip', 'lineskip', 'lineskiplimit']) MATH_MACROS['\\' + n] = assignment(false);
+  // Plain TeX's \halign{template\cr rows} and \ialign (\halign with no
+  // \tabskip), as macros use them to stack symbols: the rows as an array, each
+  // cell put into its column's template (# in it) as a box, so a cell's $…$ is
+  // maths again; \hfil on one side of # aligns the column. \noalign rows only
+  // add space.
+  const halign = (ctx) => {
+    const body = group(ctx);
+    const rows = splitTop(body, (s, i) => commandSep('crcr')(s, i) || commandSep('cr')(s, i));
+    // a definition's ## may still be doubled here
+    const template = splitTop((rows.shift() || '').replace(/##/g, '#'), cellSep);
+    const cells = rows
+      .map((row) => row.replace(/\\noalign\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, ''))
+      .filter((row) => row.trim())
+      .map((row) => splitTop(row, cellSep).map((cell, k) => {
+        const t = template[Math.min(k, template.length - 1)] || '#';
+        const filled = t.includes('#') ? t.replace('#', () => cell) : cell;
+        return `\\hbox{${filled.replace(/\\(?:hfil{1,3}|hss|hidewidth)(?![A-Za-z@])/g, '')}}`;
+      }).join('&'));
+    if (!cells.length) return '';
+    const cols = template.map((t) => {
+      const at = t.indexOf('#');
+      const before = /\\(?:hfil|hss|hidewidth)(?![A-Za-z@])/.test(t.slice(0, Math.max(at, 0)));
+      const after = /\\(?:hfil|hss|hidewidth)(?![A-Za-z@])/.test(t.slice(at + 1));
+      return before && !after ? 'r' : after && !before ? 'l' : 'c';
+    }).join('');
+    // (less the array's padding at both ends, which \halign does not have)
+    return `{\\kern-5pt\\def\\arraystretch{0.7}\\begin{array}{${cols}}${cells.join('\\cr ')}\\end{array}\\kern-5pt}`;
+  };
+  // xy-pic's \save … \restore draws extras beside an entry (a pullback corner,
+  // say): left out, the entry stays
+  MATH_MACROS['\\save'] = (ctx) => {
+    for (let k = 0; k < 500; k++) {
+      const t = ctx.popToken();
+      if (t.text === '\\restore' || t.text === 'EOF') break;
+    }
+    return '';
+  };
+  // mhchem
+  MATH_MACROS['\\ce'] = (ctx) => chemTex(group(ctx));
+  // listings' inline code in a formula: \lstinline{x_1}, \lstinline[opts]|x|
+  MATH_MACROS['\\lstinline'] = (ctx) => {
+    optBracket(ctx);
+    let code = '';
+    if (peekText(ctx) === '{') code = group(ctx);
+    else {
+      const delim = ctx.popToken().text;
+      for (let k = 0; k < 500; k++) {
+        const t = ctx.popToken();
+        if (t.text === delim || t.text === 'EOF') break;
+        code += /^\\[A-Za-z@]+$/.test(t.text) ? t.text + ' ' : t.text;
+      }
+    }
+    const esc = { '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', _: '\\_', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
+    return `\\texttt{${code.trim().replace(/[\\{}_#$%&~^]/g, (c) => esc[c])}}`;
+  };
+  // amssymb's older name
+  MATH_MACROS['\\dasharrow'] = '\\dashrightarrow';
+  // a footnote mark in a formula: the footnote's text follows the formula
+  MATH_MACROS['\\footnotemark'] = (ctx) => { optBracket(ctx); return ''; };
+  // \romannumeral 3 (iii), also after macro expansion
+  MATH_MACROS['\\romannumeral'] = (ctx) => {
+    let digits = '';
+    ctx.consumeSpaces();
+    while (/^\d$/.test(ctx.future().text)) digits += ctx.popToken().text;
+    return digits ? `\\mathrm{${roman(+digits)}}` : '';
+  };
+  // \sbox\z@{…}: a box saved to be measured, which draws nothing
+  MATH_MACROS['\\sbox'] = (ctx) => { ctx.consumeArgs(2); return ''; };
+  MATH_MACROS['\\halign'] = halign;
+  MATH_MACROS['\\ialign'] = halign;
   // \vtop{\box1\box2} and \vbox{\hbox{…}\hbox{…}}: the boxes stacked, one per row
   const vbox = (ctx) => {
     const body = group(ctx);
+    // a box around an alignment: the alignment itself (an array, see halign)
+    if (/\\[hi]align(?![A-Za-z@])/.test(body) && !/\\hbox(?![A-Za-z@])/.test(body.split(/\\[hi]align(?![A-Za-z@])/)[0])) return `{${body}}`;
     const rows = [];
     const re = /\\(?:box|copy)\s*(?:\d+|\\[A-Za-z@]+)|\\hbox\s*(?=\{)/y;
     let k = 0;
@@ -2442,6 +2622,11 @@
     tex = tex.replace(/(?<!\\)\\[hm]box\s*\{\s*\\eufm(?![A-Za-z@])\s*([^{}]*)\}/g, '\\mathfrak{$1}');
     // TeX accepts a decimal comma in dimensions; KaTeX expects a decimal point.
     tex = tex.replace(/(\\(?:mskip|mkern|[hv]skip|hspace|kern)\s*(?:\{\s*)?[+-]?\d+),(\d+\s*(?:mu|pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex))/g, '$1.$2');
+    // "true" dimensions (\hskip .5truein) ignore \magnification, which KaTeX does not have
+    tex = tex.replace(/(\\(?:[hv]skip|hspace\*?|kern|hglue|vglue)\s*(?:\{\s*)?[+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*true\s*(?=(?:pt|pc|in|bp|cm|mm|dd|cc|sp)(?![A-Za-z]))/g, '$1');
+    // An old font switch as a script, h^\cal N: TeX takes the switch and the
+    // letter after it as the script; KaTeX wants them braced.
+    tex = tex.replace(/([_^])\s*(\\(?:cal|bf|rm|it|sf|tt|mit|frak|Bbb|bb)(?![A-Za-z@]))\s*(\\[A-Za-z]+|[A-Za-z0-9])/g, '$1{$2 $3}');
     tex = mathGlue(tex);
     // Braced inline TikZ stays inside its math atom (often an operator or subscript).
     // Leave unbraced and explicitly redefined forms to the ordinary parser.
@@ -2652,6 +2837,8 @@
       this.warnings = [];
       this.macros = Object.create(null); // name (without backslash) -> {nargs, def, body}
       this.glossary = Object.create(null); // label -> TeX name from \newglossaryentry
+      this.acronyms = null; // acronym package entries (scanAcronyms), when loaded
+      this.toggles = Object.create(null); // etoolbox \newtoggle, by name
       this.params = new Map(); // \tgparam by name (scanParams); values set by sliders in options.params
       this.liveValues = options.params || null;
       this.inPicture = 0; // inside a TikZ picture, whose maths goes with the picture
@@ -2972,6 +3159,22 @@
           m['\\gls'] = (ctx) => glossaryName(ctx, false);
           m['\\glsadd'] = (ctx) => glossaryName(ctx, true);
         }
+        if (this.acronyms) {
+          for (const name of ACRONYM_COMMANDS) {
+            m['\\' + name] = (ctx) => {
+              optStar(ctx);
+              const text = acronymText(this.acronyms, name, group(ctx).trim());
+              return ctx.mode === 'text' ? text : `\\text{${text}}`;
+            };
+          }
+        }
+        for (const cs of ['iftoggle', 'nottoggle']) {
+          m['\\' + cs] = (ctx) => {
+            const [name, yes, no] = ctx.consumeArgs(3);
+            const on = !!(this.toggles && this.toggles[tokText(name).trim()]) === (cs === 'iftoggle');
+            return { tokens: on ? yes : no, numArgs: 0 };
+          };
+        }
         // figures in a formula, also from a macro: drawn after KaTeX (see mathImage). These and
         // the references below come before the paper's macros, which may define them itself.
         m['\\includegraphics'] = (ctx) => {
@@ -3070,6 +3273,9 @@
           // package code redefines \\ for a moment (authblk's \def\\{, \ignorespaces} in a
           // group); a formula's rows always end with the real one
           if (name === '\\') continue;
+          // \begin and \end made by package code that builds environment names
+          // (\def\csname end#2\endcsname) are never the paper's own
+          if (name === 'begin' || name === 'end') continue;
           let mac = this.macros[name];
           const structural = arrowOperator(mac, this.macros) || delimitedMatrix(mac, this.macros);
           if (structural) { m['\\' + name] = structural; continue; }
@@ -3242,6 +3448,18 @@
 
     // --- top level ---------------------------------------------------------
 
+    /**
+     * Definitions that come from packages the preamble loads: acronym's \ac{key}
+     * (short form or key, in text and formulas) and complexity's classes and
+     * functions (\P, \NP, \SPACE …), which a paper can redefine.
+     */
+    packageDefs(src, pre) {
+      const loads = (name) => new RegExp(String.raw`\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*${name}\s*(?:,[^{}]*)?\}`).test(pre);
+      this.acronyms = loads('acronym') ? scanAcronyms(src) : null;
+      this.toggles = Object.create(null);
+      if (loads('complexity')) this.flow(COMPLEXITY_DEFS, false);
+    }
+
     setPreamble(pre) {
       this.preamble = pre;
       this.enumShortLabels = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\bshortlabels\b[^\]]*\]\s*\{[^{}]*\benumitem\b[^{}]*\}/.test(pre);
@@ -3280,6 +3498,7 @@
         this.counters.section.parent = 'chapter';
       }
       this.inPreamble = true;
+      this.packageDefs(src, pre);
       this.flow(pre, false); // preamble: definitions only, output discarded
       this.inPreamble = false;
       this.defineParams();
@@ -4071,6 +4290,71 @@
             break;
           }
           return res('', fields.end);
+        }
+        // mhchem's \ce{H2O} in running text: the formula as maths
+        case 'ce': {
+          if (this.macros[name]) break;
+          const a = readArg(src, i);
+          return res(this.inlineMath(chemTex(a.content)), a.end);
+        }
+        // complexity's \newclass{\NP}{NP} and \newfunc{\poly}{poly}: commands for maths names
+        case 'newclass': case 'renewclass': case 'newfunc': case 'renewfunc': case 'newlang': case 'renewlang': {
+          if (this.macros[name]) break;
+          const cs = readArg(src, i);
+          const text = readArg(src, cs.end);
+          const font = /class$/.test(name) ? 'mathsf' : /func$/.test(name) ? 'mathrm' : 'textsc';
+          this.flow(`\\${/^re/.test(name) ? 'renewcommand' : 'newcommand'}{${cs.content.trim()}}{\\ensuremath{\\${font}{${text.content}}}}`, false);
+          return res('', text.end);
+        }
+        case 'ac': case 'acs': case 'acl': case 'acf': case 'acp': case 'acsp': case 'aclp': case 'acfp':
+        case 'Ac': case 'Acl': case 'Acf': case 'Acp': case 'Aclp': case 'Acfp': {
+          if (!this.acronyms || this.macros[name]) break;
+          const key = readArg(src, readStar(src, i).end);
+          return res(this.flow(acronymText(this.acronyms, name, key.content.trim()), true), key.end);
+        }
+        case 'acrodef': case 'newacro': {
+          if (!this.acronyms || this.macros[name]) break;
+          const key = readArg(src, i);
+          const opt = readOpt(src, key.end);
+          const long = readArg(src, opt ? opt.end : key.end);
+          // what runs wins over the scan: one a macro made (\newcommand{\defac}[2]{\acrodef{#1}{#2}}),
+          // not one in a skipped \iffalse branch
+          const k = key.content.trim();
+          this.acronyms[k] = { short: opt ? opt.content.trim() : k, long: long.content.trim() };
+          this._katexMacros = null;
+          return res('', long.end);
+        }
+        case 'acused': case 'acresetall': case 'acreset': {
+          if (!this.acronyms || this.macros[name]) break;
+          return res('', name === 'acresetall' ? i : readArg(src, i).end);
+        }
+        // etoolbox's toggles
+        case 'newtoggle': case 'toggletrue': case 'togglefalse': case 'settoggle': {
+          if (this.macros[name]) break;
+          const t = readArg(src, i);
+          let end = t.end;
+          let value = name === 'toggletrue';
+          if (name === 'settoggle') {
+            const v = readArg(src, end);
+            value = v.content.trim() === 'true';
+            end = v.end;
+          }
+          this.toggles[t.content.trim()] = value;
+          this._katexMacros = null;
+          return res('', end);
+        }
+        case 'iftoggle': case 'nottoggle': {
+          if (this.macros[name]) break;
+          const t = readArg(src, i);
+          const yes = readArg(src, t.end);
+          const no = readArg(src, yes.end);
+          const on = !!this.toggles[t.content.trim()] === (name === 'iftoggle');
+          const branch = on ? yes.content : no.content;
+          // a branch with paragraphs, sections or environments keeps them
+          if (!inline && /\n[ \t]*\n|\\(?:(?:sub)*section|chapter|par)\b|\\begin\s*\{|\\\[/.test(branch)) {
+            return res(this.flow(branch, false), no.end, { block: true });
+          }
+          return res(this.flow(branch, true), no.end);
         }
         case 'gls': case 'glsadd': {
           if (this.macros[name]) break;
@@ -5581,7 +5865,7 @@
           inner = inner.slice(readArg(inner, 0).end);
           const t = /\\tag(\*?)\{([\s\S]*)\}$/.exec(r.tag);
           const label = t ? unwrapMathShift(t[2]) : '';
-          const tag = `<span class="diagram-tag">${t ? this.renderMath(t[1] ? label : `(${label})`, false) : ''}</span>`;
+          const tag = `<span class="diagram-tag">${t ? this.renderMath(diagramTagTex(label, t[1]), false) : ''}</span>`;
           return `<div class="math math-display diagram-display" id="${id}"${src}><span class="diagram-row"><span class="minipage">${this.flow(inner, false)}</span></span>${tag}</div>`;
         }
       }
@@ -5589,7 +5873,7 @@
         const t = /\\tag(\*?)\{([\s\S]*)\}$/.exec(tag);
         // with no number, an empty tag still balances the spacer on the left, so the diagram is centred
         const label = t ? unwrapMathShift(t[2]) : '';
-        const tagHtml = `<span class="diagram-tag">${t ? this.renderMath(t[1] ? label : `(${label})`, false) : ''}</span>`;
+        const tagHtml = `<span class="diagram-tag">${t ? this.renderMath(diagramTagTex(label, t[1]), false) : ''}</span>`;
         return `<div class="math math-display diagram-display" id="${id}"${src}><span class="diagram-row">${this.mathWithDiagrams(tex)}</span>${tagHtml}</div>`;
       };
       const multiRow = /^(align|gather|flalign|alignat|eqnarray)$/.test(base);
@@ -5883,8 +6167,12 @@
       let rest = unwrapDiagrams(tex.replace(/\\index\s*\{[^}]*\}|\\SelectTips\s*\{[^}]*\}\s*\{[^}]*\}/g, ''));
       rest = rest.replace(/\\begin\s*\{xy\}(\s*\\xymatrix[\s\S]*?)\\end\s*\{xy\}/g, '$1');
       // \xymatrixcolsep{…} and \xymatrixrowsep{…} apply to the next \xymatrix
-      rest = rest.replace(/\\xymatrix(col|row)sep\s*\{([^}]*)\}\s*([\s\S]*?)\\xymatrix(?![A-Za-z])/g, (m, w, v, between) =>
-        `${between}\\xymatrix@${w === 'col' ? 'C' : 'R'}=${v}`);
+      // (again for each one, as in \xymatrixcolsep{…}\xymatrixrowsep{…}\xymatrix)
+      for (let k = 0, before = ''; k < 10 && before !== rest; k++) {
+        before = rest;
+        rest = rest.replace(/\\xymatrix(col|row)sep\s*\{([^}]*)\}\s*([\s\S]*?)\\xymatrix(?![A-Za-z])/g, (m, w, v, between) =>
+          `${between}\\xymatrix@${w === 'col' ? 'C' : 'R'}=${v}`);
+      }
       const piece = (t) => {
         // boxes and settings left open in front of a diagram (\vcenter{\hbox{\setlength{\unitlength}{1pt}…)
         t = balanceMath(t).replace(/(?:\\(?:vcenter|[hv]box|mbox|fbox|raisebox\s*\{[^{}]*\}|setlength\s*\{[^{}]*\}\s*\{[^{}]*\})\s*)+$/, '').replace(/\\(?=[\n\r\t])/g, '\\ ').replace(/^\s+/, '').replace(/(?<!\\)\s+$/, '');
@@ -6726,6 +7014,7 @@
       // Math definitions for the notation index (src/insight.js) and renderSnippets.
       defs: {
         macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary, envs: second.envs,
+        acronyms: second.acronyms, toggles: second.toggles,
         taylorDiagrams: second.taylorDiagrams, diagramArrows: second.diagramArrows,
       },
       warnings,
@@ -6746,6 +7035,8 @@
       Object.assign(r.macros, defs.macros || {});
       Object.assign(r.paired, defs.paired || {});
       Object.assign(r.glossary, defs.glossary || {});
+      r.acronyms = defs.acronyms || null;
+      Object.assign(r.toggles, defs.toggles || {});
       Object.assign(r.envs, defs.envs || {});
       if (defs.triple) r.triple = defs.triple.slice();
       r.taylorDiagrams = defs.taylorDiagrams === true;
@@ -6770,6 +7061,7 @@
     r.setPreamble(begin ? src.slice(0, begin.at) : '');
     r.startParams(src);
     r.inPreamble = true;
+    r.packageDefs(src, r.preamble);
     r.flow(r.preamble, false);
     if (piece.defs) r.flow(String(piece.defs), false);
     r.inPreamble = false;

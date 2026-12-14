@@ -2053,7 +2053,9 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   text, colour mixes such as `\color{black!30}` work in formulas, and plain
   TeX's `\cases{…}`, `\matrix{…}` and `\pmatrix{…}` are drawn as their
   environments. The TeX FAQ's average integral (`\Xint-` built from
-  `\setbox0`) is drawn as an integral with a bar.
+  `\setbox0`) is drawn as an integral with a bar. Chemical formulas with
+  mhchem's `\ce{H2O}` (subscripts, charges, reaction arrows) work in formulas
+  and in running text.
 - **Macros**: `\newcommand`, `\renewcommand`, `\def` (delimited parameters
   too), `\let`, `\DeclareMathOperator`, xparse's `\NewDocumentCommand` and
   its siblings (stars and optional arguments, with `\IfBooleanTF` and
@@ -2067,7 +2069,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   too. A paper that redefines a standard symbol with low-level TeX keeps the
   usual symbol. Plain TeX fonts made with `\font` work for sans serif
   (`cmss`) and the Washington Cyrillic fonts (`wncyr`, as in
-  `\font\cyr=wncyr10` and `\text{\cyr SH}` for Ш).
+  `\font\cyr=wncyr10` and `\text{\cyr SH}` for Ш). The `acronym`
+  package's `\ac`, `\acl`, `\acf` and plurals, `complexity`'s classes
+  (`\NP`, `\PSPACE`, `\newclass`, `\newfunc`) and `etoolbox` toggles
+  (`\iftoggle`) work in text and formulas. A paper's own package is found
+  even when `\usepackage` spells its file name in a different case.
 - **Text in formulas**: `\mbox`, `\text`, `\parbox` (lines broken with `\\`
   stay lines), `\textsc` and `\footnote` inside maths, with `$…$` of their
   own. A `minipage` in a formula (as a sentence in an `align` row) is set as
@@ -2081,7 +2087,8 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   In running text, `\raisebox{2pt}{…}` moves its box up or down, and
   `\raisebox{-.5\height}{…}` centres it on the line.
 - **Plain TeX**: `\eqno` and `\leqno`, `\buildrel … \over`, `\eqalign`,
-  `\displaylines`, `\centerline`, `\romannumeral`, names made with
+  `\displaylines`, `\centerline`, `\romannumeral`, alignments made
+  with `\halign` or `\ialign` (symbols stacked by a macro), names made with
   `\csname … \endcsname`, rules drawn with `\vrule height … depth … width …`
   (as in hand-made restriction signs), boxes kept with `\setbox` and
   stacked with `\vtop`, and blackboard letters drawn by hand from a letter
@@ -2102,7 +2109,7 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   interpreter. PDF figures and single-raster EPS from Ghostscript or Cairo
   are drawn with pdf.js, which loads only when needed.
 - **Diagrams**: `tikzcd` and `\xymatrix` (bends, shifts, 2-cells, arrow
-  styles), labelled-arrow grids from Paul Taylor's `diagrams.sty` and
+  styles, spacing such as `@R+=15pt` or `\xymatrixrowsep`), labelled-arrow grids from Paul Taylor's `diagrams.sty` and
   `tikzpicture`s, including `\clip`, hatching patterns, braces,
   pictures inside nodes, macros that hold paths, and `\resizebox` to the
   column width (pictures wider than the column shrink to fit). Tree symbols
@@ -2114,7 +2121,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   values with `\pgfmathsetmacro` work; a `\shade` is filled with its colour.
   A TikZ `\matrix of math nodes` (commutative diagrams drawn before
   `tikz-cd`) places its cells as nodes `(m-1-2)` that the arrows connect, and
-  perpendicular coordinates such as `(a |- b)` work.
+  perpendicular coordinates such as `(a |- b)` work. Trees built with
+  `child { node … }` (with `level distance`, `sibling distance`, `grow` and
+  `edge from parent` labels), 3D coordinates `(x,y,z)`, colours defined
+  inside a picture, `rand`, and macros that hold arithmetic
+  (`\newcommand{\shift}{2*\gap}`) in coordinates are drawn too.
   Heavier TikZ shows its source.
 
 Anything unknown is skipped gracefully. There is no TeX install and no compile
