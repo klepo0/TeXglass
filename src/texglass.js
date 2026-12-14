@@ -280,7 +280,7 @@
    * numbers after an element or bracket as subscripts (H2O), ^ charges,
    * reaction arrows, and $…$ left as maths.
    */
-  function chemTex(src) {
+  function chemTex(src, inScript) {
     let out = '';
     let k = 0;
     const s = String(src).trim();
@@ -290,7 +290,7 @@
       if (s[k] === '{') {
         const g = readGroup(s, k);
         k = g.end;
-        return `${mark}${chemTex(g.content)}`;
+        return `${mark}${chemTex(g.content, true)}`;
       }
       const m = /^(?:\d*[+-]|\d+|[A-Za-z])/.exec(s.slice(k)) || [s[k] || ''];
       k += m[0].length;
@@ -325,7 +325,7 @@
       }
       if (/\s/.test(s[k])) { out += '\\ '; k++; continue; }
       // Na+, Cl-, NH4+: a sign right after a species, before a space or the end, is its charge
-      if ((s[k] === '+' || s[k] === '-') && /[A-Za-z0-9)\]]$/.test(s.slice(0, k)) && /^[+-]?(?:\s|$)/.test(s.slice(k + 1))) {
+      if (!inScript && (s[k] === '+' || s[k] === '-') && /[A-Za-z0-9)\]]$/.test(s.slice(0, k)) && /^[+-]?(?:\s|$)/.test(s.slice(k + 1))) {
         const sign = s[k + 1] === s[k] ? s[k] + s[k] : s[k];
         out += `^{${sign.replace(/-/g, '\\text{-}')}}`;
         k += sign.length;
@@ -4316,7 +4316,14 @@
           if (!this.acronyms || this.macros[name]) break;
           const key = readArg(src, i);
           const opt = readOpt(src, key.end);
-          return res('', readArg(src, opt ? opt.end : key.end).end);
+          const long = readArg(src, opt ? opt.end : key.end);
+          // also one a macro made (\newcommand{\defac}[2]{\acrodef{#1}{#2}})
+          const k = key.content.trim();
+          if (!(k in this.acronyms) || /#/.test(this.acronyms[k].long)) {
+            this.acronyms[k] = { short: opt ? opt.content.trim() : k, long: long.content.trim() };
+            this._katexMacros = null;
+          }
+          return res('', long.end);
         }
         case 'acused': case 'acresetall': case 'acreset': {
           if (!this.acronyms || this.macros[name]) break;

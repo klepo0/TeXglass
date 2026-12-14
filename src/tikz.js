@@ -1201,8 +1201,13 @@
     // tree settings: the picture's, the scope's, the statement's, the root node's, then each level's style
     const settings = { level: 1.5, sibling: 1.5, grow: [0, -1], flip: false };
     const len = (v) => { try { return evaluate(v).v; } catch (e) { return null; } };
+    // named styles (\tikzset{mytree/.style={grow=right}}) opened up, for the settings they hold
+    const opened = (opts, depth = 0) => splitTop(opts || '', ',').flatMap((o) => {
+      const key = o.trim();
+      return this.styles[key] !== undefined && depth < 8 ? opened(this.styles[key], depth + 1) : [o];
+    });
     const apply = (opts, into) => {
-      for (const o of splitTop(opts || '', ',')) {
+      for (const o of opened(opts)) {
         const [key, v] = keyVal(o);
         if (key === 'level distance' && len(v) !== null) into.level = len(v);
         else if (key === 'sibling distance' && len(v) !== null) into.sibling = len(v);
@@ -1214,7 +1219,7 @@
     };
     const levelStyles = {};
     const findLevels = (opts) => {
-      for (const o of splitTop(opts || '', ',')) {
+      for (const o of opened(opts)) {
         const [key, v] = keyVal(o);
         const m = /^level\s+(\d+)\s*\/\.style$/.exec(key);
         if (m) levelStyles[m[1]] = v;

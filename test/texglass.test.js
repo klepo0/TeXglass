@@ -2578,6 +2578,12 @@ M: $L_{\ac{XYZ}}$, $\SPACE(n) \subseteq \PSPACE \subseteq \NEWC$, $\cost(m)$, $x
   assert.match(html, /\\mathsf\{NEWC\}|NEWC/);
 });
 
+test('acronyms defined through a macro', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{acronym}\newcommand{\defac}[2]{\acrodef{#1}{#2}}`,
+    String.raw`\defac{CPU}{central processing unit}\acl{CPU} and $\ac{CPU}$`));
+  assert.match(visible(html).replace(/<[^>]+>/g, ''), /central processing unit and/);
+});
+
 test('acronyms and toggles in notation snippets and live redraws', () => {
   const doc = docOf(String.raw`\usepackage{acronym}\usepackage{etoolbox}
 \newtoggle{long}\toggletrue{long}`, String.raw`\acrodef{XYZ}{Example Yearly Zone}
@@ -2604,6 +2610,8 @@ test('mhchem \\ce formulas in text and in formulas', () => {
   const { html: ions } = plain(String.raw`\ce{Na+ + Cl- -> NaCl} \ce{NH4+}`);
   assert.match(ions, /\\mathrm\{Na\}\^\{\+\}\\ \+\\ \\mathrm\{Cl\}\^\{\\text\{-\}\}\\ \\rightarrow/);
   assert.match(ions, /_\{4\}\^\{\+\}/);
+  const { html: braced } = plain(String.raw`\ce{Fe^{3+}}`);
+  assert.match(braced, /\^\{3\+\}/);
 });
 
 test('etoolbox: \\nottoggle in formulas, toggle branches with paragraphs', () => {
