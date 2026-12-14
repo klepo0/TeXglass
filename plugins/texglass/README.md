@@ -43,13 +43,15 @@ change** or **Not now**.
 
 ## Tools
 
-Reading (no changes): `paper_overview`, `read_section`, `find_results`,
-`read_result`, `search_text`, `current_view`, `list_notes`, `list_pins`,
+Reading (no changes): `paper_overview`, `read_paper`, `read_section`,
+`read_source`, `find_results`, `read_result`, `list_results`,
+`list_references`, `list_notation`, `dependency_map`, `search_text`,
+`current_view`, `list_notes`, `list_pins` (with the contents of pin sets),
 `list_slide_decks`, `list_settings`, `texglass_status`.
 
 Acting in the reader: `go_to`, `add_note`, `edit_note`, `pin`,
 `create_slide_deck`, `add_slides`, `open_slide_deck`, `change_setting`,
-`open_arxiv_paper`, `undo_last_change`.
+`open_arxiv_paper`, `open_tex`, `undo_last_change`.
 
 Deleting (TeXglass always asks first): `delete_note`, `delete_slide_deck`.
 
@@ -69,6 +71,10 @@ Deleting (TeXglass always asks first): `delete_note`, `delete_slide_deck`.
   private GitHub repositories are never sent.
 - `open_arxiv_paper` makes your TeXglass tab download that paper from arXiv,
   as opening it yourself would.
+- `open_tex` opens LaTeX that Claude gives it, or a `.tex` file on your
+  computer that you name. For a file, the server reads only LaTeX,
+  bibliography and figure files in that file's folder and the folders below
+  it, and passes them to your TeXglass tab, never anywhere else.
 
 Full details: the TeXglass
 [guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp).
