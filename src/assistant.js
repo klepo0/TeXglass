@@ -420,11 +420,10 @@
           const ref = cited.get(id);
           if (!ref) return '';
           const title = ref.title.replace(/[\[\]]/g, '');
-          const target = inPaper(ref.linkEl) && (ref.linkEl.id ? ref.linkEl : ref.linkEl.querySelector('[id][data-label]'));
-          if (!target?.id) return title;
-          const encoded = encodeURIComponent(target.id).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16));
+          const target = inPaper(ref.linkEl) && o.noteSource?.(ref.linkEl);
+          if (!target) return title;
           const label = ref.linkEl === ref.el ? title : title.replace(/^Proof of /, '');
-          return `[${label}](#${encoded})`;
+          return `[${label}](#${target})`;
         }).trim();
         if (!draft) return say('There is no explanation to save.');
         if (isOverlay()) close();

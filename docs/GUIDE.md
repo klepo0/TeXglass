@@ -1194,8 +1194,9 @@ including inside a folded proof. On a phone, the chat steps aside; the reader's
 reported passage; it does not verify the assistant's reasoning. **Save as
 note** opens an editable draft on the selected or current passage (or the first
 cited source if there is no passage). The note is not saved until you press
-**Save**. Links to named results, equations and sections stay with the note
-when the paper still has those targets.
+**Save**. Sources with a LaTeX \label stay clickable in the note, even if the
+result is renumbered. Other sources, and labels removed from a later revision,
+show as plain text rather than pointing to the wrong result.
 
 **A bigger chat.** The **enlarge** button (two arrows) in the assistant's
 header turns the small window into a side panel the full height of the

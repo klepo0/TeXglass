@@ -243,16 +243,32 @@
       paperMathScope = scope;
     }
   }
-  // Assistant notes store only same-paper fragment links; no arbitrary URL is rendered.
+  // Render-order IDs (thm-5, eq-6, …) can identify a different result after
+  // an edit. Persist an actual LaTeX label, and resolve it in the current paper.
+  const NOTE_SOURCE_PREFIX = 'tg-label:';
+  function noteSourceLabel(el) {
+    const labels = paperMathScope?.labels;
+    if (!labels || !el?.id || !preview.contains(el)) return '';
+    const own = el.dataset.label;
+    if (own && Object.prototype.hasOwnProperty.call(labels, own) && labels[own]?.id === el.id) return own;
+    return Object.keys(labels).find((key) => labels[key]?.id === el.id) || '';
+  }
+  function resolveNoteSource(fragment) {
+    if (!fragment.startsWith(NOTE_SOURCE_PREFIX)) return null;
+    let label;
+    try { label = decodeURIComponent(fragment.slice(NOTE_SOURCE_PREFIX.length)); } catch (e) { return null; }
+    const labels = paperMathScope?.labels;
+    if (!labels || !Object.prototype.hasOwnProperty.call(labels, label)) return null;
+    const el = document.getElementById(labels[label]?.id || '');
+    return preview.contains(el) ? el : null;
+  }
   function renderNoteProse(text) {
     const plain = (s) => TeXglass.escapeHtml(s).replace(/\n/g, '<br>');
     return String(text).split(/(\[[^\[\]\n]+\]\(#[A-Za-z0-9_.:%~-]+\))/g).map((s, i) => {
       if (!(i % 2)) return plain(s);
       const m = /^\[([^\]]+)\]\(#([A-Za-z0-9_.:%~-]+)\)$/.exec(s);
       if (!m) return plain(s);
-      let id;
-      try { id = decodeURIComponent(m[2]); } catch (e) { return plain(m[1]); }
-      return preview.contains(document.getElementById(id))
+      return resolveNoteSource(m[2])
         ? '<a data-tg-note-source href="#' + TeXglass.escapeHtml(m[2]) + '">' + plain(m[1]) + '</a>'
         : plain(m[1]);
     }).join('');
@@ -261,9 +277,8 @@
     const link = e.target.closest?.('a[data-tg-note-source]');
     if (!link) return;
     e.preventDefault();
-    let el;
-    try { el = document.getElementById(decodeURIComponent(link.getAttribute('href').slice(1))); } catch (err) { return; }
-    if (preview.contains(el)) jumpTo(el);
+    const el = resolveNoteSource(link.getAttribute('href').slice(1));
+    if (el) jumpTo(el);
   });
   function renderPaperMath(tex, displayMode) {
     const [html] = TeXglass.renderSnippets(paperMathScope?.defs, [tex], {
@@ -5420,6 +5435,10 @@
       sourceRoot: preview,
       currentBlock: readingBlock,
       noteAvailable: () => !!margin && featureOn('notes'),
+      noteSource: (el) => {
+        const label = noteSourceLabel(el);
+        return label ? NOTE_SOURCE_PREFIX + encodeURIComponent(label).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16)) : '';
+      },
       showSource: (el, back) => jumpTo(el, { onBack: back }),
       editAnswerNote: (el, text, back) => addStudyNote(el, back, text),
       tools,

@@ -568,10 +568,13 @@ test('askAI → Ask assistant: the passage prompt goes to the assistant chat, on
     });
     const calls = [];
     await fakeClaude(page, [
-      () => [{ type: 'tool_use', id: 'proof', name: 'read_result', input: { result: 'Lemma 2.1' } }],
+      () => [
+        { type: 'tool_use', id: 'proof', name: 'read_result', input: { result: 'Lemma 2.1' } },
+        { type: 'tool_use', id: 'section', name: 'read_section', input: { section: 'Bounds' } },
+      ],
       (body) => {
-        const data = JSON.parse(body.messages.at(-1).content[0].content);
-        return [{ type: 'text', text: 'It is positive because $g>0$. [[source:' + data.proofSource + ']] [[source:S999]]' }];
+        const [data, section] = body.messages.at(-1).content.map((block) => JSON.parse(block.content));
+        return [{ type: 'text', text: 'It is positive because $g>0$. [[source:' + data.proofSource + ']] See [[source:' + section.source + ']]. [[source:S999]]' }];
       },
     ], calls);
     await page.goto('http://texglass.test/index.html');
@@ -635,27 +638,29 @@ test('askAI → Ask assistant: the passage prompt goes to the assistant chat, on
 
     // An invented ID is not a link. A genuine link opens a folded proof and
     // the paper's Back control returns to the same answer at a phone viewport.
-    assert.equal(await page.locator('.tg-ai-source').count(), 1);
-    assert.match(await page.textContent('.tg-ai-source'), /Proof of Lemma 2\.1/);
+    assert.equal(await page.locator('.tg-ai-source').count(), 2);
+    const proofSource = page.getByRole('button', { name: /Proof of Lemma 2\.1/ });
     await page.click('.tg-ai-close');
     const proof = page.locator('#preview .proof');
     await proof.locator('.fold-toggle').click();
     assert.match(await proof.getAttribute('class'), /\bfolded\b/);
     await page.setViewportSize({ width: 390, height: 760 });
     await page.click('.tg-ai-fab');
-    await page.click('.tg-ai-source');
+    await proofSource.click();
     await page.waitForSelector('.tg-ai', { state: 'hidden' });
     assert.doesNotMatch(await proof.getAttribute('class'), /\bfolded\b/);
     await page.click('.tg-history-back');
     await page.waitForSelector('.tg-ai:not([hidden])');
-    assert.equal(await page.locator('.tg-ai-source').evaluate((el) => el === document.activeElement), true);
+    assert.equal(await proofSource.evaluate((el) => el === document.activeElement), true);
 
     await page.click('.tg-ai-save-answer');
     const editor = page.locator('.tg-mnote-editor textarea');
     await editor.waitFor();
     const draft = await editor.inputValue();
     assert.match(draft, /positive because \$g>0\$/);
-    assert.match(draft, /\[Lemma 2\.1.*\]\(#/);
+    assert.match(draft, /\[Lemma 2\.1.*\]\(#tg-label:lem%3Amass\)/);
+    assert.match(draft, /Bounds/);
+    assert.equal((draft.match(/\]\(#/g) || []).length, 1, 'the unlabelled section remains plain text');
     assert.doesNotMatch(draft, /S999/);
     assert.equal(await page.evaluate(() => window.TeXglassViewer.notes().length), 0);
     await page.click('.tg-mnote-cancel');
@@ -671,10 +676,31 @@ test('askAI → Ask assistant: the passage prompt goes to the assistant chat, on
     const noteSource = page.locator('.tg-note-list [data-tg-note-source]');
     await noteSource.first().waitFor();
     assert.match(await noteSource.first().textContent(), /Lemma 2\.1/);
-    // the link sits above the row's Go to passage area: a click opens the cited result
-    const targetId = decodeURIComponent((await noteSource.first().getAttribute('href')).slice(1));
+    // The link sits above the row's Go to passage area and opens the cited result.
+    const currentId = () => page.evaluate(() => window.TeXglassViewer.labels()['lem:mass']?.id);
+    const targetId = await currentId();
     await noteSource.first().click();
     await page.waitForFunction((id) => document.getElementById(id)?.classList.contains('flash'), targetId, { timeout: 3000 });
+
+    // After a same-paper revision, the original ID now belongs to a different
+    // result. The saved link must follow the original LaTeX label instead.
+    const revised = DOC.replace('\\begin{lemma}[Positive mass]',
+      '\\begin{lemma}[Different result] A new statement.\\end{lemma}\n\\begin{lemma}[Positive mass]');
+    await page.evaluate((text) => window.TeXglassViewer.reshow(text), revised);
+    await page.waitForFunction(() => /Different result/.test(document.getElementById('preview').textContent));
+    const movedId = await currentId();
+    assert.notEqual(movedId, targetId);
+    assert.match(await page.locator('#' + targetId).textContent(), /Different result/);
+    await noteSource.first().click();
+    await page.waitForFunction((id) => document.getElementById(id)?.classList.contains('flash'), movedId, { timeout: 3000 });
+    assert.match(await page.locator('#' + movedId).textContent(), /Positive mass/);
+
+    // Removing that label must not retarget the note, even though the theorem
+    // still renders with the same temporary ID.
+    await page.evaluate((text) => window.TeXglassViewer.reshow(text), revised.replace('\\label{lem:mass}', ''));
+    await page.waitForFunction(() => !window.TeXglassViewer.labels()['lem:mass'] &&
+      !document.querySelector('.tg-note-list [data-tg-note-source]'));
+    assert.match(await page.locator('.tg-note-list-content').textContent(), /Positive mass/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
