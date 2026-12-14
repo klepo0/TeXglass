@@ -475,6 +475,12 @@ test('TikZ trees: children placed by level and sibling distance, edges and edge 
   // options between a node and its children hold for its subtree
   const [wide] = models(draw(String.raw`\node (r) {a} [sibling distance=40mm] child {node (p) {b}} child {node (q) {c}};`), 'data-tikz');
   assert.deepEqual(wide.nodes.filter((n) => n.at && n.at[1] === -1.5).map((n) => n.at[0]).sort((a, b) => a - b), [-2, 2]);
+  // tree options on the root node
+  const [right] = models(draw(String.raw`\node[grow=right,level distance=2cm] (r) {A} child {node (c) {B}};`), 'data-tikz');
+  assert.deepEqual(right.nodes.find((n) => n.name === 'c').at, [2, 0]);
+  // a shifted tree keeps its shape
+  const [moved] = models(draw(String.raw`\begin{scope}[xshift=3cm]\node (r) {A} child {node (c) {B} child {node (d) {C}}};\end{scope}`), 'data-tikz');
+  assert.deepEqual(['r', 'c', 'd'].map((k) => moved.nodes.find((n) => n.name === k).at[0]), [3, 3, 3]);
 });
 
 test('TikZ: 3D coordinates, colours defined in the picture, rand and arithmetic macros', () => {

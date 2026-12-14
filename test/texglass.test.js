@@ -2578,6 +2578,22 @@ M: $L_{\ac{XYZ}}$, $\SPACE(n) \subseteq \PSPACE \subseteq \NEWC$, $\cost(m)$, $x
   assert.match(html, /\\mathsf\{NEWC\}|NEWC/);
 });
 
+test('acronyms and toggles in notation snippets and live redraws', () => {
+  const doc = docOf(String.raw`\usepackage{acronym}\usepackage{etoolbox}
+\newtoggle{long}\toggletrue{long}`, String.raw`\acrodef{XYZ}{Example Yearly Zone}
+$L_{\ac{XYZ}}$`);
+  const { defs } = strictKatex(doc);
+  const texs = [String.raw`L_{\ac{XYZ}}`, String.raw`\iftoggle{long}{a}{b}`];
+  const [ac, tg] = TeXglass.renderSnippets(JSON.parse(JSON.stringify(defs)), texs, { renderMath: renderKaTeX });
+  assert.deepEqual(katexErrors(ac), []);
+  assert.match(ac, /XYZ/);
+  assert.match(tg, />a</);
+  // a live redraw replays the preamble, toggles included
+  const live = TeXglass.renderLive(doc, { tex: texs[1] }, {}, { renderMath: renderKaTeX });
+  assert.match(live, />a</);
+  assert.match(TeXglass.renderLive(doc, { tex: texs[0] }, {}, { renderMath: renderKaTeX }), /XYZ/);
+});
+
 test('mhchem \\ce formulas in text and in formulas', () => {
   const { html } = strictKatex(docOf('\\usepackage{mhchem}', String.raw`Water \ce{H2O}, \ce{SO4^2-}, \ce{Se$_{0.3}$}, \ce{2H2 + O2 -> 2H2O}; $V_{\ce{O}}$.`));
   assert.deepEqual(katexErrors(html), []);

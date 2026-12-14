@@ -2830,6 +2830,8 @@
       this.warnings = [];
       this.macros = Object.create(null); // name (without backslash) -> {nargs, def, body}
       this.glossary = Object.create(null); // label -> TeX name from \newglossaryentry
+      this.acronyms = null; // acronym package entries (scanAcronyms), when loaded
+      this.toggles = Object.create(null); // etoolbox \newtoggle, by name
       this.params = new Map(); // \tgparam by name (scanParams); values set by sliders in options.params
       this.liveValues = options.params || null;
       this.inPicture = 0; // inside a TikZ picture, whose maths goes with the picture
@@ -3436,6 +3438,18 @@
 
     // --- top level ---------------------------------------------------------
 
+    /**
+     * Definitions that come from packages the preamble loads: acronym's \ac{key}
+     * (short form or key, in text and formulas) and complexity's classes and
+     * functions (\P, \NP, \SPACE …), which a paper can redefine.
+     */
+    packageDefs(src, pre) {
+      const loads = (name) => new RegExp(String.raw`\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*${name}\s*(?:,[^{}]*)?\}`).test(pre);
+      this.acronyms = loads('acronym') ? scanAcronyms(src) : null;
+      this.toggles = Object.create(null);
+      if (loads('complexity')) this.flow(COMPLEXITY_DEFS, false);
+    }
+
     setPreamble(pre) {
       this.preamble = pre;
       this.enumShortLabels = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\bshortlabels\b[^\]]*\]\s*\{[^{}]*\benumitem\b[^{}]*\}/.test(pre);
@@ -3473,13 +3487,8 @@
         this.topLevel = 'chapter';
         this.counters.section.parent = 'chapter';
       }
-      const loads = (name) => new RegExp(String.raw`\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*${name}\s*(?:,[^{}]*)?\}`).test(pre);
-      // acronym's \ac{key}: the short form (or the key) in text and formulas
-      this.acronyms = loads('acronym') ? scanAcronyms(src) : null;
-      this.toggles = Object.create(null); // etoolbox \newtoggle, by name
       this.inPreamble = true;
-      // complexity's classes and functions (\P, \NP, \SPACE …), which a paper can redefine
-      if (loads('complexity')) this.flow(COMPLEXITY_DEFS, false);
+      this.packageDefs(src, pre);
       this.flow(pre, false); // preamble: definitions only, output discarded
       this.inPreamble = false;
       this.defineParams();
@@ -6984,6 +6993,7 @@
       // Math definitions for the notation index (src/insight.js) and renderSnippets.
       defs: {
         macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary, envs: second.envs,
+        acronyms: second.acronyms, toggles: second.toggles,
         taylorDiagrams: second.taylorDiagrams, diagramArrows: second.diagramArrows,
       },
       warnings,
@@ -7004,6 +7014,8 @@
       Object.assign(r.macros, defs.macros || {});
       Object.assign(r.paired, defs.paired || {});
       Object.assign(r.glossary, defs.glossary || {});
+      r.acronyms = defs.acronyms || null;
+      Object.assign(r.toggles, defs.toggles || {});
       Object.assign(r.envs, defs.envs || {});
       if (defs.triple) r.triple = defs.triple.slice();
       r.taylorDiagrams = defs.taylorDiagrams === true;
@@ -7028,6 +7040,7 @@
     r.setPreamble(begin ? src.slice(0, begin.at) : '');
     r.startParams(src);
     r.inPreamble = true;
+    r.packageDefs(src, r.preamble);
     r.flow(r.preamble, false);
     if (piece.defs) r.flow(String(piece.defs), false);
     r.inPreamble = false;

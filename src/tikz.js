@@ -1286,7 +1286,8 @@
         // along the growth direction by level distance; siblings across it, left to right
         const dx = gx * here.level + (gy ? off : 0);
         const dy = gy * here.level + (gx ? -off : 0);
-        const pos = `($(${parent})+(${+dx.toFixed(4)},${+dy.toFixed(4)})$)`;
+        // minus (0,0): the offset is a vector, so a shifted scope moves it only once
+        const pos = `($(${parent})+(${+dx.toFixed(4)},${+dy.toFixed(4)})-(0,0)$)`;
         const saved2 = [text, k];
         text = kid.body; k = 0;
         let node = readNode();
@@ -1335,6 +1336,9 @@
     };
     const root = readNode();
     if (!root) return null;
+    // tree options on the root node ([grow=right, level distance=2cm]) hold for the whole tree
+    for (const o of root.opts) { findLevels(o); apply(o, settings); }
+    root.opts = root.opts.map((o) => splitTop(o, ',').filter((x) => !/^\s*(level distance|sibling distance|grow'?)\b/.test(x) && !/\/\.style/.test(x)).join(','));
     emit(root, root.at ? `(${root.at.slice(1, -1)})` : '(0,0)', []);
     try {
       if (children(root.name, 0, text.slice(k), [], settings) === false) return null;
