@@ -88,6 +88,8 @@
   let slides = null; // the slide builder beside the paper (src/slidebuilder.js)
   let scratch = null; // the scratch pad beside the paper (src/scratchpad.js)
   let assistant = null; // the AI assistant, the droid in the corner (src/assistant.js)
+  let mcpLink = null; // AI apps on this computer through `texglass mcp` (src/mcp-link.js)
+  let featuresApplied = false; // applyFeatures has run once (the page has loaded its settings)
   let docGen = 0; // counts documents opened, so an answer stays with the document it was asked about
   let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
   let picker = null; // "Show pinned results" (src/pick.js)
@@ -296,6 +298,7 @@
   let shown = []; // [{ html, nodes }] for each top-level block in the preview, except any in the inline editor
   let busy = false;
   let waiters = [];
+  let idleWaiters = []; // renderIdle(): resolved once nothing is left to render
 
   /** Render the current source. Resolves once the preview shows it. */
   function render() {
@@ -330,7 +333,12 @@
         busy = false;
         done.forEach((f) => f());
         if (waiters.length) runRender();
+        else { const idle = idleWaiters; idleWaiters = []; idle.forEach((f) => f()); }
       });
+  }
+  /** Resolves once the preview shows the current source (at once when no render is under way); starts none. */
+  function renderIdle() {
+    return busy ? new Promise((resolve) => idleWaiters.push(resolve)) : Promise.resolve();
   }
 
   function showResult(result, source) {
@@ -2331,6 +2339,7 @@
     // a new document, even one with the same notes key (same file name and title): an answer about the last one stops here
     docGen++;
     if (assistant) assistant.paperChanged();
+    if (mcpLink) mcpLink.paperChanged();
   }
 
   /** Put the open paper's notes in the margin. */
@@ -5142,6 +5151,8 @@
     updateProgress();
     if (steps) steps.setEnabled(featureOn('proofSteps') && mode !== 'edit');
     if (assistant) assistant.setEnabled(featureOn('assistant'));
+    // on at load: the link asks before it connects; switched on in Settings (a click): at once
+    if (mcpLink) { mcpLink.setEnabled(featureOn('aiApps'), featuresApplied); featuresApplied = true; }
     if (typeof setHandwritten === 'function' && (rootEl.dataset.look === 'notes') !== featureOn('handwriting')) setHandwritten(featureOn('handwriting'), false);
     if (popoverLink && !popover.hidden && Features && !featureOn(Features.previewKind(popoverLink))) hidePopover();
     if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
@@ -5407,14 +5418,15 @@
         open: (id, index) => { if (scratch) scratch.close(); slides.open(null, id, index || 0); },
       } : null,
       settings: {
-        list: () => (Features ? Features.LIST.filter((f) => f.id !== 'assistant').map((f) => ({ id: f.id, label: f.label, on: featureOn(f.id), about: f.hint })) : []),
+        list: () => (Features ? Features.LIST.filter((f) => f.id !== 'assistant' && f.id !== 'aiApps').map((f) => ({ id: f.id, label: f.label, on: featureOn(f.id), about: f.hint })) : []),
         set: (id, on) => setFeature(id, on),
       },
       theme: {
         get: () => (isDark() ? 'dark' : 'light'),
         set: (v) => { rootEl.dataset.theme = v; store.set('texglass:theme', v); updateThemeButton(); },
       },
-      openArxiv: (id) => importArxiv(id),
+      // done once the new paper is drawn, so the next tool reads it (not an empty preview)
+      openArxiv: async (id) => { const ok = await importArxiv(id); if (ok) await renderIdle(); return ok; },
     });
     let revOf = null, rev = '';
     /** A short fingerprint of the source shown (FNV-1a and the length), worked out again only when it changed. */
@@ -5452,6 +5464,18 @@
       renderMath: renderPaperMath,
       isExtension: /^(chrome|moz|safari-web)-extension:$/.test(location.protocol),
     });
+    // the same tools for AI apps on this computer (Claude Desktop, ChatGPT, Cursor…) through
+    // `texglass mcp`; they are bound to the opened document and its source, as the assistant's answers
+    if (window.TeXglassMcpLink) {
+      mcpLink = TeXglassMcpLink.attach({
+        document,
+        tools,
+        session,
+        paper: () => (paper ? { key: `${paper.key}#${docGen}#${sourceRev()}`, doc: `${paper.key}#${docGen}`, title: paperTitle() } : null),
+        allowed: () => !opened.gh?.private,
+        settled: renderIdle,
+      });
+    }
   }
   applyFeatures();
 

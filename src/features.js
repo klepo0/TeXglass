@@ -89,6 +89,8 @@
     // web: only in the web viewer and the browser extension's viewer (no VS Code setting)
     { id: 'assistant', group: 'AI assistant', label: 'AI assistant', web: true,
       hint: 'The droid button in the lower right corner: a chat with your own AI account (API key or Ollama) that reads the paper and can write notes and slides. Off hides the button.' },
+    { id: 'aiApps', group: 'AI assistant', label: 'AI apps on this computer (MCP)', web: true, off: true,
+      hint: 'Let Claude Desktop, Cursor, VS Code and other AI apps use this tab through “npx texglass mcp”, with your own subscription. TeXglass asks before the app reads the paper, changes anything or sees your notes.' },
   ];
   const BY_ID = new Map(LIST.map((f) => [f.id, f]));
 
