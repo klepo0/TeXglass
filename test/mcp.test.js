@@ -63,6 +63,49 @@ test('the tools are the assistant’s, marked read-only or destructive', () => {
   for (const t of tools) assert.ok(t.description && t.inputSchema, t.name);
 });
 
+test('open_tex reads only LaTeX files, with their folder when they pull files in', () => {
+  const { readTexPath } = require('../src/mcp-cli.js');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-read-'));
+  fs.writeFileSync(path.join(dir, 'alone.tex'), 'Just $x$.');
+  fs.writeFileSync(path.join(dir, 'main.tex'), '\\documentclass{article}\\begin{document}\\input{part}\\end{document}');
+  fs.writeFileSync(path.join(dir, 'part.tex'), 'Part.');
+  fs.writeFileSync(path.join(dir, 'private.key'), 'not LaTeX');
+  const alone = readTexPath(path.join(dir, 'alone.tex'));
+  assert.deepEqual(Object.keys(alone.files), ['alone.tex']);
+  const main = readTexPath(path.join(dir, 'main.tex'));
+  assert.equal(main.main, 'main.tex');
+  assert.deepEqual(Object.keys(main.files).sort(), ['alone.tex', 'main.tex', 'part.tex']);
+  assert.equal(Buffer.from(main.files['part.tex'], 'base64').toString(), 'Part.');
+  // a Latin-1 main file goes as its own bytes
+  fs.writeFileSync(path.join(dir, 'latin.tex'), Buffer.from('\\input{part} Caf\xe9', 'latin1'));
+  assert.deepEqual(Buffer.from(readTexPath(path.join(dir, 'latin.tex')).files['latin.tex'], 'base64'), Buffer.from('\\input{part} Caf\xe9', 'latin1'));
+  assert.throws(() => readTexPath(path.join(dir, 'private.key')), /LaTeX file/);
+  // a TeXmark file comes alone, even when it pulls files in
+  fs.writeFileSync(path.join(dir, 'notes.tmd'), '# Notes\n\\input{part}');
+  assert.deepEqual(Object.keys(readTexPath(path.join(dir, 'notes.tmd')).files), ['notes.tmd']);
+  // an \\input file with no extension comes when it is named; other such files do not
+  fs.writeFileSync(path.join(dir, 'body'), 'Body text.');
+  fs.writeFileSync(path.join(dir, 'notes'), 'not named');
+  fs.writeFileSync(path.join(dir, 'bare.tex'), '\\documentclass{article}\\begin{document}\\input{body}\\end{document}');
+  const bare = readTexPath(path.join(dir, 'bare.tex'));
+  assert.equal(Buffer.from(bare.files.body, 'base64').toString(), 'Body text.');
+  assert.ok(!('notes' in bare.files));
+  // links out of the folder are refused, for \\input files and for the file named
+  const outside = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-out-'));
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'SECRET');
+  fs.writeFileSync(path.join(dir, 'linked.tex'), '\\documentclass{article}\\begin{document}\\input{leak}\\end{document}');
+  fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(dir, 'leak'));
+  assert.ok(!('leak' in readTexPath(path.join(dir, 'linked.tex')).files));
+  fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(dir, 'fake.tex'));
+  assert.throws(() => readTexPath(path.join(dir, 'fake.tex')), /LaTeX file/);
+  fs.writeFileSync(path.join(dir, 'plot.webp'), 'x');
+  assert.ok('plot.webp' in readTexPath(path.join(dir, 'main.tex')).files);
+  assert.throws(() => readTexPath(path.join(dir, 'missing.tex')), /no file/);
+  const tools = Object.fromEntries(toolList().map((t) => [t.name, t]));
+  assert.ok(tools.open_tex.inputSchema.properties.path && tools.open_tex.inputSchema.properties.tex);
+  assert.deepEqual(tools.open_tex.inputSchema.required, []);
+});
+
 test('only TeXglass pages may connect to the bridge', () => {
   const ok = (o, extra) => TeXglassBridge.originAllowed(o, extra);
   assert.ok(ok('https://klepo0.github.io'));
@@ -375,10 +418,16 @@ test('the viewer page loads the link and lets it reach 127.0.0.1 only on its por
 
 // --- end to end: the CLI as an AI app starts it, and the real viewer in a browser ---------
 
-const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma}{Lemma}[section]\n\\begin{document}\n\\maketitle\n\\section{Setting}\n' +
-  'Let $g$ be a positive bump.\n\\begin{equation}\\label{eq:mass} M = \\int g \\end{equation}\n' +
-  '\\section{Bounds}\n\\begin{lemma}[Positive mass]\\label{lem:mass} Then $M > 0$.\\end{lemma}\n' +
-  '\\begin{proof} The integrand is positive, so by \\eqref{eq:mass} the mass is positive.\\end{proof}\n\\end{document}';
+const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma}{Lemma}[section]\n\\newcommand{\\Bump}{\\mathcal{B}}\n\\begin{document}\n\\maketitle\n\\section{Setting}\n' +
+  'Let $g$ be a positive bump in the class $\\Bump$, as in \\cite{hat}.\n\\begin{equation}\\label{eq:mass} M = \\int g \\end{equation}\n' +
+  '\\section{Bounds}\n\\subsection{Bounds in $L^p$}\n\\begin{lemma}[Positive mass]\\label{lem:mass} Then $M > 0$.\\end{lemma}\n' +
+  '\\begin{proof} The integrand is positive, so by \\eqref{eq:mass} the mass is positive.\\end{proof}\n' +
+  '\\begin{lemma} By Lemma~\\ref{lem:mass}, $2M > 0$.\\end{lemma}\n' +
+  '\\begin{align} a &= 1 \\label{eq:a} \\\\ b &= 2 \\label{eq:b} \\end{align} See \\eqref{eq:b} and \\eqref{eq:a}.\n' +
+  '\\begin{lemma} Also $b = 2$, as in \\eqref{eq:b}.\\end{lemma}\n' +
+  '\\begin{quote} Before the table. \\begin{tabular}{cc} Treatment & Control \\\\ 12 & 34 \\end{tabular} After the table. \\end{quote}\n' +
+  '\\begin{verbatim}\nfor x in bumps:\n    print(x)\n\\end{verbatim}\n' +
+  '\\begin{thebibliography}{9}\\bibitem{hat} A. Hat, Bumps and hats, 2001.\\end{thebibliography}\n\\end{document}';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 /** `texglass mcp` as an AI app runs it: a JSON-RPC client over its stdin/stdout. */
@@ -496,10 +545,78 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     await page.waitForSelector('.tg-mcp-ask:has-text("asks to read your highlights")');
     await page.click('.tg-mcp-ask button:has-text("Share")');
     assert.equal((await notes).value[0].note, 'Mass is positive.');
+    // the whole paper, its source and its parts
+    const whole = await cli.tool('read_paper');
+    assert.equal(whole.error, false, JSON.stringify(whole.value));
+    assert.match(whole.value.text, /\*\*Lemma 2\.1 \(Positive mass\)\.\*\* Then \$M > 0\$/);
+    assert.match(whole.value.text, /\*Proof\.\* The integrand is positive/);
+    assert.match(whole.value.text, /Bumps and hats/);
+    assert.match(whole.value.text, /\n### 2\.1 Bounds in \$L\^p\$\n/);
+    assert.match(whole.value.text, /Before the table\.\s*\n\n\| Treatment \| Control \|\n\| 12 \| 34 \|\n\nAfter the table\./, whole.value.text);
+    assert.match(whole.value.text, /```\nfor x in bumps:\n    print\(x\)\n```/);
+    assert.equal(whole.value.next, undefined);
+    const src = await cli.tool('read_source', { from: 0 });
+    assert.match(src.value.text, /\\newcommand\{\\Bump\}/);
+    const results = await cli.tool('list_results');
+    // an unlabelled lemma that refers to Lemma 2.1 has no label of its own
+    assert.deepEqual(results.value.items.map((x) => [x.name, x.label, x.section]), [['Lemma 2.1', 'lem:mass', '2.1 Bounds in $L^p$'], ['Lemma 2.2', undefined, '2.1 Bounds in $L^p$'], ['Lemma 2.3', undefined, '2.1 Bounds in $L^p$']]);
+    const eqs = await cli.tool('list_results', { kind: 'equations' });
+    assert.match(eqs.value.items[0].text, /M = \\int g/);
+    assert.equal(eqs.value.items[0].label, 'eq:mass');
+    assert.deepEqual(eqs.value.items.slice(1).map((x) => x.label), ['eq:a', 'eq:b']);
+    const refs = await cli.tool('list_references');
+    assert.match(refs.value.items[0].text, /Bumps and hats/);
+    const notation = await cli.tool('list_notation');
+    assert.equal(notation.error, false, JSON.stringify(notation.value));
+    assert.ok(notation.value.items.some((r) => r.macro === '\\Bump' && /mathcal/.test(r.means)), JSON.stringify(notation.value));
+    const map = await cli.tool('dependency_map');
+    const mass = map.value.items.find((n) => /Lemma 2\.1/.test(n.name));
+    assert.ok(mass && mass.uses.includes('Equation (1)'), JSON.stringify(map.value));
+    // a row of an align is named by its own number
+    const row = map.value.items.find((n) => /Lemma 2\.3/.test(n.name));
+    assert.deepEqual(row && row.uses, ['Equation (3)'], JSON.stringify(map.value));
+    // pin sets come with what is in them
+    await page.evaluate(() => {
+      const ins = window.TeXglassViewer.insight();
+      const lemma = document.querySelector('#preview .theorem');
+      ins.pin(lemma);
+      ins.setPinNote(ins.keyOfEl(lemma), 'The key step.');
+      ins.saveView('Core');
+    });
+    const pins = cli.tool('list_pins');
+    await page.waitForSelector('.tg-mcp-ask:has-text("asks to read your pins")');
+    await page.click('.tg-mcp-ask button:has-text("Share")');
+    const p = (await pins).value;
+    assert.equal(p.sets[0].name, 'Core');
+    assert.equal(p.sets[0].items[0].kind, 'result');
+    assert.match(p.sets[0].items[0].name, /Lemma 2\.1/);
+    assert.match(p.sets[0].items[0].text, /\$M > 0\$/);
+    assert.equal(p.sets[0].items[0].note, 'The key step.');
+    assert.equal(p.pins[0].note, 'The key step.');
+    const one = await cli.tool('list_pins', { set: 'core' });
+    assert.equal(one.value.sets.length, 1);
     // the AI app takes it back
     const undo = await cli.tool('undo_last_change');
     assert.equal(undo.error, false, JSON.stringify(undo.value));
     assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes().map((n) => n.note)), []);
+    // LaTeX from the AI app: as text, then as a .tex file on this computer with an \\input file
+    const sent = await cli.tool('open_tex', { tex: '\\documentclass{article}\\title{Sent hats}\\begin{document}\\maketitle\\section{Hats} A hat $h$.\\end{document}', name: 'hats' });
+    assert.equal(sent.error, false, JSON.stringify(sent.value));
+    assert.equal(sent.value.title, 'Sent hats');
+    assert.match((await cli.tool('read_paper')).value.text, /A hat \$h\$/);
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-open-'));
+    fs.mkdirSync(path.join(dir, 'parts'));
+    fs.writeFileSync(path.join(dir, 'main.tex'), '\\documentclass{article}\\title{Folder hats}\\begin{document}\\maketitle\n\\input{parts/one}\n\\end{document}');
+    fs.writeFileSync(path.join(dir, 'parts', 'one.tex'), '\\section{From a part} Brims are round.');
+    const fromDisk = await cli.tool('open_tex', { path: path.join(dir, 'main.tex') });
+    assert.equal(fromDisk.error, false, JSON.stringify(fromDisk.value));
+    assert.equal(fromDisk.value.title, 'Folder hats');
+    assert.match((await cli.tool('read_paper')).value.text, /Brims are round/);
+    assert.equal((await cli.tool('open_tex', { path: path.join(dir, 'secret.txt') })).error, true);
+    // a Latin-1 file on its own keeps its accents
+    fs.writeFileSync(path.join(dir, 'latin.tex'), Buffer.from('\\documentclass{article}\\begin{document}Caf\xe9 au lait.\\end{document}', 'latin1'));
+    assert.equal((await cli.tool('open_tex', { path: path.join(dir, 'latin.tex') })).error, false);
+    assert.match((await cli.tool('read_paper')).value.text, /Café au lait/);
     // it cannot switch off its own access
     const off = await cli.tool('change_setting', { setting: 'aiApps', on: false });
     assert.equal(off.error, true);

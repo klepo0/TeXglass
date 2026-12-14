@@ -1257,6 +1257,23 @@ results and proofs, search, see what is on your screen; go to results, write
 notes, pin, make slides, switch settings, open an arXiv paper), plus
 **undo_last_change**.
 
+It can reach the whole paper: **read_paper** gives all of it in reading order
+(title, authors, abstract, sections, proofs, captions, footnotes, references),
+page by page for long papers, and **read_source** its LaTeX. **list_results**
+lists every result, equation or figure with its section and `\label`;
+**list_references**, **list_notation** and **dependency_map** give the
+bibliography, the Notation tab and the Map. With your OK, **list_pins** shows
+your pins and every pin set with what is in it (names, text, passages and your
+pin notes, in the set's reading order).
+
+The app can also open LaTeX it has in TeXglass with **open_tex**: text you
+pasted or attached in its chat, or a `.tex` file on your computer (ask it, for
+example, to "open ~/papers/draft/main.tex in TeXglass"). For a file, `texglass
+mcp` reads only LaTeX files: the one you name and, when it pulls others in, the
+LaTeX, bibliography and figure files in its folder. It opens in place of the
+paper on screen, after you allow changes, and not while that paper has edits
+you have not saved.
+
 **Set it up once.**
 
 1. Install [Node.js](https://nodejs.org) 18 or later.
