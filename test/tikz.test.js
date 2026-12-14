@@ -486,6 +486,10 @@ test('TikZ trees: children placed by level and sibling distance, edges and edge 
   assert.deepEqual(chained.nodes.find((n) => n.name === 'd').at, [4, 0]);
   const [scaled] = models(draw(String.raw`[x=2cm,grow=right,level distance=1cm]\node (r) {A} child {node (c) {B}};`), 'data-tikz');
   assert.deepEqual(scaled.nodes.find((n) => n.name === 'c').at, [1, 0]);
+  const [onNode] = models(draw(String.raw`\node (r) {R} child {node[grow=right,level distance=2cm] (c) {C} child {node (d) {D}}};`), 'data-tikz');
+  assert.deepEqual(onNode.nodes.find((n) => n.name === 'd').at, [2, -1.5]);
+  const [global] = models(draw(String.raw`\tikzset{level 1/.style={level distance=2cm,sibling distance=4cm}}\node (r) {R} child {node (a) {A}} child {node (b) {B}};`), 'data-tikz');
+  assert.deepEqual(['a', 'b'].map((k) => global.nodes.find((n) => n.name === k).at), [[-2, -2], [2, -2]]);
   // a shifted tree keeps its shape
   const [moved] = models(draw(String.raw`\begin{scope}[xshift=3cm]\node (r) {A} child {node (c) {B} child {node (d) {C}}};\end{scope}`), 'data-tikz');
   assert.deepEqual(['r', 'c', 'd'].map((k) => moved.nodes.find((n) => n.name === k).at[0]), [3, 3, 3]);

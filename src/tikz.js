@@ -1218,6 +1218,11 @@
       }
     };
     const levelStyles = {};
+    // \tikzset{level 1/.style={…}} before the picture
+    for (const key in this.styles) {
+      const m = /^level\s+(\d+)$/.exec(key);
+      if (m) levelStyles[m[1]] = this.styles[key];
+    }
     const findLevels = (opts) => {
       for (const o of opened(opts)) {
         const [key, v] = keyVal(o);
@@ -1338,6 +1343,7 @@
         // a child's own options ([grow=right]) hold for its subtree too
         const kidSub = Object.assign({}, sub);
         apply(kid.opts, kidSub);
+        for (const o of node.opts) apply(o, kidSub);
         if (children(node.name, d + 1, body, inherited, kidSub) === false) throw new Error('tree');
       });
       return true;
