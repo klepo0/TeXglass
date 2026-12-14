@@ -88,6 +88,8 @@
   let slides = null; // the slide builder beside the paper (src/slidebuilder.js)
   let scratch = null; // the scratch pad beside the paper (src/scratchpad.js)
   let assistant = null; // the AI assistant, the droid in the corner (src/assistant.js)
+  let mcpLink = null; // AI apps on this computer through `texglass mcp` (src/mcp-link.js)
+  let featuresApplied = false; // applyFeatures has run once (the page has loaded its settings)
   let docGen = 0; // counts documents opened, so an answer stays with the document it was asked about
   let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
   let picker = null; // "Show pinned results" (src/pick.js)
@@ -2331,6 +2333,7 @@
     // a new document, even one with the same notes key (same file name and title): an answer about the last one stops here
     docGen++;
     if (assistant) assistant.paperChanged();
+    if (mcpLink) mcpLink.paperChanged();
   }
 
   /** Put the open paper's notes in the margin. */
@@ -5142,6 +5145,8 @@
     updateProgress();
     if (steps) steps.setEnabled(featureOn('proofSteps') && mode !== 'edit');
     if (assistant) assistant.setEnabled(featureOn('assistant'));
+    // on at load: the link asks before it connects; switched on in Settings (a click): at once
+    if (mcpLink) { mcpLink.setEnabled(featureOn('aiApps'), featuresApplied); featuresApplied = true; }
     if (typeof setHandwritten === 'function' && (rootEl.dataset.look === 'notes') !== featureOn('handwriting')) setHandwritten(featureOn('handwriting'), false);
     if (popoverLink && !popover.hidden && Features && !featureOn(Features.previewKind(popoverLink))) hidePopover();
     if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
@@ -5407,7 +5412,7 @@
         open: (id, index) => { if (scratch) scratch.close(); slides.open(null, id, index || 0); },
       } : null,
       settings: {
-        list: () => (Features ? Features.LIST.filter((f) => f.id !== 'assistant').map((f) => ({ id: f.id, label: f.label, on: featureOn(f.id), about: f.hint })) : []),
+        list: () => (Features ? Features.LIST.filter((f) => f.id !== 'assistant' && f.id !== 'aiApps').map((f) => ({ id: f.id, label: f.label, on: featureOn(f.id), about: f.hint })) : []),
         set: (id, on) => setFeature(id, on),
       },
       theme: {
@@ -5452,6 +5457,17 @@
       renderMath: renderPaperMath,
       isExtension: /^(chrome|moz|safari-web)-extension:$/.test(location.protocol),
     });
+    // the same tools for AI apps on this computer (Claude Desktop, ChatGPT, Cursor…) through
+    // `texglass mcp`; they are bound to the opened document and its source, as the assistant's answers
+    if (window.TeXglassMcpLink) {
+      mcpLink = TeXglassMcpLink.attach({
+        document,
+        tools,
+        session,
+        paper: () => (paper ? { key: `${paper.key}#${docGen}#${sourceRev()}`, title: paperTitle() } : null),
+        allowed: () => !opened.gh?.private,
+      });
+    }
   }
   applyFeatures();
 

@@ -2,8 +2,15 @@
 /* Convert a .tex file to a standalone HTML page or an EPUB e-book:
  * texglass paper.tex [-o paper.html] [--reader] [--link-katex] [--epub]
  * texglass --sty  (copies texglass.sty, the optional LaTeX package, here)
- * texglass --ai-prompt  (prints the prompt that asks an AI chatbot for texglass.sty hints) */
+ * texglass --ai-prompt  (prints the prompt that asks an AI chatbot for texglass.sty hints)
+ * texglass mcp  (an MCP server for AI apps on this computer, src/mcp-cli.js) */
 'use strict';
+// before the converter loads: the MCP server needs none of it and should start fast
+if (process.argv[2] === 'mcp') {
+  // started by an AI app; it stays running, talking over stdin/stdout
+  require('../src/mcp-cli.js').run(process.argv.slice(3));
+  return; // (CommonJS: ends this script; the server keeps the process alive)
+}
 const fs = require('fs');
 const path = require('path');
 const katex = require('katex');
@@ -15,13 +22,16 @@ const args = process.argv.slice(2);
 if (!args.length || args.includes('-h') || args.includes('--help')) {
   console.log('Usage: texglass <file.tex> [-o out.html] [--reader] [--link-katex] [--epub]\n' +
     '       texglass --sty\n' +
-    '       texglass --ai-prompt\n\n' +
+    '       texglass --ai-prompt\n' +
+    '       texglass mcp\n\n' +
     '  --reader      add the reading tools: reference previews, notation on hover, the side panel\n' +
     '                (contents, map, notation index), Navigate (Ctrl+F, Ctrl+G) and Back\n' +
     '  --link-katex  load KaTeX\'s stylesheet and fonts from a CDN instead of putting them in the page\n' +
     '  --epub        write an EPUB e-book (out.epub) instead, with the maths as MathML, for e-readers\n' +
     '  --sty         copy texglass.sty into this folder: optional hints for TeXglass that LaTeX ignores\n' +
-    '  --ai-prompt   print a prompt to give an AI chatbot with your .tex file; it suggests texglass.sty hints');
+    '  --ai-prompt   print a prompt to give an AI chatbot with your .tex file; it suggests texglass.sty hints\n' +
+    '  mcp           run as an MCP server, so an AI app on this computer (Claude Desktop, Cursor, VS Code…)\n' +
+    '                can read and annotate the paper open in TeXglass (texglass mcp --help)');
   process.exit(args.length ? 0 : 1);
 }
 if (args[0] === '--sty') {

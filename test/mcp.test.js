@@ -1,0 +1,423 @@
+'use strict';
+// `texglass mcp`: an MCP server for AI apps on this computer (src/mcp-server.js,
+// src/mcp-cli.js), which runs the AI assistant's tools in the viewer open in the
+// browser over a WebSocket on 127.0.0.1 (src/mcp-bridge.js ↔ src/mcp-link.js).
+// The browser part is skipped where Playwright is missing.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const net = require('net');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const TeXglassMcp = require('../src/mcp-server.js');
+const { toolList } = require('../src/mcp-cli.js');
+const TeXglassBridge = require('../src/mcp-bridge.js');
+const TeXglassMcpLink = require('../src/mcp-link.js');
+const TeXglassAgentTools = require('../src/agent-tools.js');
+
+let chromium = null;
+try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+
+test('the MCP protocol: initialize, tools/list, tools/call, errors', async () => {
+  let seen = null;
+  const server = TeXglassMcp.create({
+    name: 'texglass', version: '9.9.9',
+    tools: () => [{ name: 'echo', description: 'Echo', inputSchema: { type: 'object' } }],
+    onClient: (c) => { seen = c; },
+    call: async (name, args) => (args.fail ? { error: 'no' } : { result: { got: args } }),
+  });
+  const init = await server.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', title: 'Claude Desktop', version: '1' } } });
+  assert.equal(init.result.protocolVersion, '2025-06-18');
+  assert.equal(init.result.serverInfo.name, 'texglass');
+  assert.ok(init.result.capabilities.tools);
+  assert.equal(seen.name, 'Claude Desktop');
+  // an unknown version gets the newest we speak
+  const other = await server.handle({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '1999-01-01' } });
+  assert.equal(other.result.protocolVersion, TeXglassMcp.VERSIONS[0]);
+  assert.equal(await server.handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+  assert.deepEqual((await server.handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).result.tools.map((t) => t.name), ['echo']);
+  const ok = await server.handle({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'echo', arguments: { a: 1 } } });
+  assert.deepEqual(JSON.parse(ok.result.content[0].text), { got: { a: 1 } });
+  assert.equal(ok.result.isError, undefined);
+  const bad = await server.handle({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'echo', arguments: { fail: true } } });
+  assert.equal(bad.result.isError, true);
+  assert.equal(bad.result.content[0].text, 'no');
+  assert.equal((await server.handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'nope' } })).error.code, -32602);
+  assert.equal((await server.handle({ jsonrpc: '2.0', id: 7, method: 'what' })).error.code, -32601);
+  assert.deepEqual((await server.handle({ jsonrpc: '2.0', id: 8, method: 'ping' })).result, {});
+});
+
+test('the tools are the assistant’s, marked read-only or destructive', () => {
+  const tools = toolList();
+  const names = tools.map((t) => t.name);
+  for (const t of TeXglassAgentTools.make({ root: null })) assert.ok(names.includes(t.name), t.name);
+  assert.ok(names.includes('undo_last_change') && names.includes('texglass_status'));
+  const by = Object.fromEntries(tools.map((t) => [t.name, t]));
+  assert.equal(by.paper_overview.annotations.readOnlyHint, true);
+  assert.equal(by.add_note.annotations.readOnlyHint, false);
+  assert.equal(by.delete_note.annotations.destructiveHint, true);
+  assert.equal(by.read_result.inputSchema.type, 'object');
+  for (const t of tools) assert.ok(t.description && t.inputSchema, t.name);
+});
+
+test('only TeXglass pages may connect to the bridge', () => {
+  const ok = (o, extra) => TeXglassBridge.originAllowed(o, extra);
+  assert.ok(ok('https://klepo0.github.io'));
+  assert.ok(ok('http://localhost:8000'));
+  assert.ok(ok('http://127.0.0.1:8000'));
+  assert.ok(ok('chrome-extension://abcdefghijklmnop'));
+  assert.ok(ok('moz-extension://1234-abcd'));
+  assert.ok(!ok('https://evil.example'));
+  assert.ok(!ok('https://klepo0.github.io.evil.example'));
+  assert.ok(!ok('http://localhost.evil.example'));
+  assert.ok(!ok(undefined));
+  assert.ok(ok('https://reader.example', ['https://reader.example']));
+});
+
+/** A bare WebSocket client (Node's own cannot set Origin): resolves with { status, send, next() }. */
+function rawClient(port, origin, host = '127.0.0.1:' + port) {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(port, '127.0.0.1');
+    const key = crypto.randomBytes(16).toString('base64');
+    let buf = Buffer.alloc(0), head = null;
+    const msgs = [], waiters = [];
+    s.on('error', reject);
+    s.on('connect', () => s.write(`GET / HTTP/1.1\r\nHost: ${host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n` + (origin ? `Origin: ${origin}\r\n` : '') + '\r\n'));
+    s.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (!head) {
+        const i = buf.indexOf('\r\n\r\n');
+        if (i < 0) return;
+        head = buf.subarray(0, i).toString();
+        buf = buf.subarray(i + 4);
+        const status = Number(/^HTTP\/1\.1 (\d+)/.exec(head)[1]);
+        resolve({
+          status,
+          send(obj) {
+            const p = Buffer.from(JSON.stringify(obj));
+            const mask = crypto.randomBytes(4);
+            let h;
+            if (p.length < 126) h = Buffer.from([0x81, 0x80 | p.length]);
+            else if (p.length < 65536) h = Buffer.from([0x81, 0x80 | 126, p.length >> 8, p.length & 255]);
+            else { h = Buffer.alloc(10); h[0] = 0x81; h[1] = 0x80 | 127; h.writeBigUInt64BE(BigInt(p.length), 2); }
+            const m = Buffer.from(p.map((b, j) => b ^ mask[j & 3]));
+            s.write(Buffer.concat([h, mask, m]));
+          },
+          next: () => new Promise((r) => (msgs.length ? r(msgs.shift()) : waiters.push(r))),
+          close: () => s.destroy(),
+        });
+      }
+      while (buf.length >= 2) {
+        const opcode = buf[0] & 0x0f;
+        let len = buf[1] & 0x7f, at = 2;
+        if (len === 126) { len = buf.readUInt16BE(2); at = 4; }
+        if (buf.length < at + len) return;
+        const data = buf.subarray(at, at + len).toString();
+        buf = buf.subarray(at + len);
+        if (opcode !== 1) continue; // close, ping
+        const m = JSON.parse(data);
+        if (waiters.length) waiters.shift()(m); else msgs.push(m);
+      }
+    });
+  });
+}
+
+test('the bridge: refuses other origins and hosts, passes calls to the viewer used last', async () => {
+  const bridge = TeXglassBridge.listen({ ports: [47399] });
+  const port = await bridge.ready;
+  try {
+    assert.equal((await rawClient(port, 'https://evil.example')).status, 403);
+    assert.equal((await rawClient(port, null)).status, 403);
+    assert.equal((await rawClient(port, 'https://klepo0.github.io', 'attacker.example:' + port)).status, 403, 'DNS rebinding');
+    assert.deepEqual(await bridge.call('paper_overview', {}), { error: 'NOT_CONNECTED' });
+
+    bridge.setClient({ name: 'Cursor' });
+    const a = await rawClient(port, 'https://klepo0.github.io');
+    assert.equal(a.status, 101);
+    assert.deepEqual((await a.next()).client, { name: 'Cursor', version: '' });
+    a.send({ type: 'state', paper: { title: 'Paper A' }, visible: true });
+    const b = await rawClient(port, 'http://localhost:8000');
+    await b.next();
+    b.send({ type: 'state', paper: { title: 'Paper B' }, visible: false });
+    await new Promise((r) => setTimeout(r, 50));
+    // the visible tab answers
+    const pending = bridge.call('read_section', { section: '2' });
+    const call = await a.next();
+    assert.equal(call.type, 'call');
+    assert.equal(call.name, 'read_section');
+    assert.deepEqual(call.input, { section: '2' });
+    a.send({ type: 'result', id: call.id, result: { text: 'x'.repeat(70000) } }); // a long answer (64-bit length)
+    assert.equal((await pending).result.text.length, 70000);
+    // a tab that closes mid-call gives an error, not a hang
+    const lost = bridge.call('paper_overview', {});
+    await a.next();
+    a.close();
+    assert.match((await lost).error, /closed or disconnected/);
+    assert.equal(bridge.viewers().length, 1);
+    b.close();
+  } finally {
+    bridge.close();
+  }
+});
+
+test('the viewer link: asks first, refuses private papers, keeps the reader’s answers per tab', async () => {
+  // a tiny DOM: what mcp-link.js touches
+  const listeners = {};
+  const make = (tag) => {
+    const el = {
+      tagName: tag, children: [], className: '', textContent: '', attrs: {}, isConnected: true, listeners: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+      appendChild(c) { this.children.push(c); c.parent = this; c.isConnected = true; return c; },
+      remove() { if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this); this.isConnected = false; },
+      addEventListener(t, f) { this.listeners[t] = f; },
+      querySelector(sel) { return all(this).find((x) => match(x, sel)) || null; },
+      querySelectorAll(sel) { return all(this).filter((x) => match(x, sel)); },
+      focus() {},
+      get firstChild() { return this.children[0]; },
+    };
+    return el;
+  };
+  const all = (el) => el.children.flatMap((c) => [c, ...all(c)]);
+  const match = (x, sel) => sel.split(',').some((s) => {
+    s = s.trim();
+    if (s === '.primary') return x.className === 'primary';
+    if (s.startsWith('.')) return (' ' + x.className + ' ').includes(' ' + s.slice(1) + ' ');
+    return x.tagName === s;
+  });
+  const body = make('body');
+  const document = { body, visibilityState: 'visible', createElement: make, addEventListener: (t, f) => { listeners[t] = f; }, defaultView: null, hasFocus: () => false };
+
+  const sockets = [];
+  class FakeWS {
+    constructor(url) { this.url = url; this.sent = []; sockets.push(this); }
+    send(s) { this.sent.push(JSON.parse(s)); }
+    close() {}
+  }
+  const store = new Map();
+  const session = { get: (k) => store.get(k) || null, set: (k, v) => store.set(k, v) };
+  let priv = false;
+  const log = [];
+  const tools = [
+    { name: 'paper_overview', input_schema: {}, run: () => ({ result: { title: 'Bumps' } }) },
+    { name: 'add_note', write: true, input_schema: {}, run: (i) => { log.push('add ' + i.text); return { result: { ok: true }, done: 'Added a note', undo: () => log.push('undo') }; } },
+    { name: 'list_notes', personal: { kind: 'notes', what: 'your highlights and margin notes in this paper' }, input_schema: {}, run: () => ({ result: [] }) },
+  ];
+  const link = TeXglassMcpLink.attach({ document, tools, session, paper: () => ({ key: 'k', title: 'Bumps' }), allowed: () => !priv, WebSocket: FakeWS });
+  assert.equal(link.status(), 'off');
+  link.setEnabled(true);
+  await new Promise((r) => setTimeout(r, 0)); // (it checks the browser's permission first)
+  const ws = sockets[0];
+  assert.equal(ws.url, 'ws://127.0.0.1:47391');
+  ws.onopen();
+  assert.equal(link.status(), 'connected');
+  assert.deepEqual(ws.sent[0], { type: 'state', paper: { title: 'Bumps' }, visible: true });
+  ws.onmessage({ data: JSON.stringify({ type: 'hello', client: { name: 'Claude Desktop' } }) });
+
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const cards = () => all(body).filter((x) => /tg-mcp-ask/.test(x.className));
+  const click = async (label) => {
+    const b = all(body).find((x) => x.tagName === 'button' && x.textContent === label);
+    assert.ok(b, 'button ' + label);
+    b.listeners.click();
+    await tick();
+  };
+  const result = async (id) => {
+    for (let i = 0; i < 20; i++) {
+      const r = ws.sent.find((m) => m.type === 'result' && m.id === id);
+      if (r) return r;
+      await tick();
+    }
+    return null;
+  };
+
+  // 1. the first call asks; "Let it read" answers it
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 1, name: 'paper_overview', input: {} }) });
+  await tick();
+  assert.equal(cards().length, 1);
+  assert.match(cards()[0].children[0].textContent, /Claude Desktop on this computer wants to use this TeXglass tab \(“Bumps”\)/);
+  await click('Let it read');
+  assert.deepEqual((await result(1)).result, { title: 'Bumps' });
+  assert.equal(store.get('texglass:mcp-allow:Claude Desktop'), 'read');
+
+  // 2. a change asks again (read only so far); "Don't" refuses it
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 2, name: 'add_note', input: { text: 'hi' } }) });
+  await tick();
+  await click('Don’t');
+  assert.match((await result(2)).error, /read only/);
+  assert.deepEqual(log, []);
+  // 3. …and "Allow changes" lets it through, with Undo
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 3, name: 'add_note', input: { text: 'hi' } }) });
+  await tick();
+  await click('Allow changes');
+  assert.deepEqual((await result(3)).result, { ok: true });
+  assert.deepEqual(log, ['add hi']);
+  assert.ok(all(body).some((x) => x.textContent === 'Claude Desktop: Added a note'));
+  // 4. undo_last_change
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 4, name: 'undo_last_change', input: {} }) });
+  assert.equal((await result(4)).result.undone, 'Added a note');
+  assert.deepEqual(log, ['add hi', 'undo']);
+  // 5. personal data: asked once per connection
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 5, name: 'list_notes', input: {} }) });
+  await tick();
+  assert.match(cards()[0].children[0].textContent, /asks to read your highlights/);
+  await click('Share');
+  assert.deepEqual((await result(5)).result, []);
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 6, name: 'list_notes', input: {} }) });
+  assert.deepEqual((await result(6)).result, []);
+  assert.equal(cards().length, 0);
+  // 6. private papers are never sent
+  priv = true;
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 7, name: 'paper_overview', input: {} }) });
+  assert.match((await result(7)).error, /private repository/);
+  // switching off closes it
+  link.setEnabled(false);
+  assert.equal(link.status(), 'off');
+});
+
+test('the viewer page loads the link and lets it reach 127.0.0.1 only on its ports', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.match(html, /<script defer src="src\/mcp-link\.js"><\/script>/);
+  for (const p of TeXglassMcpLink.PORTS) assert.match(html, new RegExp(`ws://127\\.0\\.0\\.1:${p}[ ;]`));
+  assert.deepEqual(TeXglassMcpLink.PORTS, TeXglassBridge.PORTS);
+});
+
+// --- end to end: the CLI as an AI app starts it, and the real viewer in a browser ---------
+
+const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma}{Lemma}[section]\n\\begin{document}\n\\maketitle\n\\section{Setting}\n' +
+  'Let $g$ be a positive bump.\n\\begin{equation}\\label{eq:mass} M = \\int g \\end{equation}\n' +
+  '\\section{Bounds}\n\\begin{lemma}[Positive mass]\\label{lem:mass} Then $M > 0$.\\end{lemma}\n' +
+  '\\begin{proof} The integrand is positive, so by \\eqref{eq:mass} the mass is positive.\\end{proof}\n\\end{document}';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
+
+/** `texglass mcp` as an AI app runs it: a JSON-RPC client over its stdin/stdout. */
+function startCli(args) {
+  const child = spawn(process.execPath, [path.join(ROOT, 'bin/texglass.js'), 'mcp', ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
+  let buf = '', id = 0, stderr = '';
+  const waiting = new Map();
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const m = JSON.parse(buf.slice(0, nl));
+      buf = buf.slice(nl + 1);
+      const w = waiting.get(m.id);
+      if (w) { waiting.delete(m.id); w(m); }
+    }
+  });
+  child.stderr.on('data', (d) => { stderr += d; });
+  return {
+    child,
+    stderr: () => stderr,
+    request(method, params) {
+      const n = ++id;
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n');
+      return new Promise((r) => waiting.set(n, r));
+    },
+    async tool(name, args) {
+      const r = await this.request('tools/call', { name, arguments: args || {} });
+      const text = r.result.content[0].text;
+      let value = text;
+      try { value = JSON.parse(text); } catch (e) { /* plain text */ }
+      return { error: !!r.result.isError, value };
+    },
+  };
+}
+
+test('end to end: an AI app reads and annotates the paper open in the viewer', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  // Chrome's "apps on this device" permission prompt cannot be answered here (nor granted to an
+  // http:// test page); the card TeXglass shows before it is the part checked below
+  try { browser = await chromium.launch({ args: ['--disable-features=LocalNetworkAccessChecks'] }); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  const cli = startCli(['--origin', 'http://texglass.test']);
+  try {
+    const init = await cli.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', title: 'Claude Desktop', version: '1.0' } });
+    assert.equal(init.result.serverInfo.name, 'texglass');
+    assert.match(init.result.instructions, /paper_overview/);
+    const list = await cli.request('tools/list', {});
+    assert.ok(list.result.tools.some((x) => x.name === 'read_result'));
+    // nobody connected yet: the AI app is told how to connect
+    const none = await cli.tool('paper_overview');
+    assert.equal(none.error, true);
+    assert.match(none.value, /Settings → “AI apps on this computer”/);
+    assert.equal((await cli.tool('texglass_status')).value.connected, false);
+
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    const cons = []; page.on('console', (m) => cons.push(m.text()));
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('http://texglass.test/**', (route) => {
+      const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+      const file = path.join(ROOT, p);
+      if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+    });
+    // the switch is off by default: switch it on in Settings
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:feature-aiApps')), null);
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 1);
+    await page.evaluate(() => { localStorage.setItem('texglass:feature-aiApps', '1'); });
+    await page.reload();
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 1);
+    // on at load: where the browser would still ask about apps on this device, TeXglass asks
+    // first (a card with Connect); with that check off, it connects at once
+    const lna = await page.evaluate(async () => { try { return (await navigator.permissions.query({ name: 'loopback-network' })).state; } catch (e) { return null; } });
+
+    // wait for the viewer to connect
+    let status;
+    for (let i = 0; i < 60; i++) {
+      if (lna === 'prompt' && await page.locator('.tg-mcp-ask:has-text("Connect this tab?")').count()) await page.click('.tg-mcp-ask button:has-text("Connect")');
+      status = (await cli.tool('texglass_status')).value;
+      if (status.connected && status.paper) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.equal(status.connected, true, cli.stderr() + lna + cons.join('\n') + JSON.stringify(await page.locator('.tg-mcp-card').allTextContents()));
+    assert.equal(status.paper, 'Smooth bumps');
+
+    // the first call waits for the reader
+    const overview = cli.tool('paper_overview');
+    await page.waitForSelector('.tg-mcp-ask');
+    assert.match(await page.textContent('.tg-mcp-ask p'), /Claude Desktop on this computer wants to use this TeXglass tab/);
+    await page.click('.tg-mcp-ask button:has-text("Let it read")');
+    const o = await overview;
+    assert.equal(o.error, false, JSON.stringify(o.value));
+    assert.equal(o.value.title, 'Smooth bumps');
+    assert.ok(o.value.sections.some((s) => s.title === 'Bounds'));
+
+    const lemma = await cli.tool('read_result', { result: 'Lemma 2.1' });
+    assert.match(lemma.value.statement, /\$M > 0\$/);
+    assert.match(lemma.value.proof, /integrand is positive/);
+
+    // a change asks once more, then shows the reader a line with Undo
+    const note = cli.tool('add_note', { target: 'Lemma 2.1', text: 'Mass is positive.' });
+    await page.waitForSelector('.tg-mcp-ask');
+    await page.click('.tg-mcp-ask button:has-text("Allow changes")');
+    assert.equal((await note).error, false);
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes().map((n) => n.note)), ['Mass is positive.']);
+    await page.waitForSelector('.tg-mcp-done:has-text("Claude Desktop: Added a note")');
+    // its own notes: asked, then shared
+    const notes = cli.tool('list_notes');
+    await page.waitForSelector('.tg-mcp-ask:has-text("asks to read your highlights")');
+    await page.click('.tg-mcp-ask button:has-text("Share")');
+    assert.equal((await notes).value[0].note, 'Mass is positive.');
+    // the AI app takes it back
+    const undo = await cli.tool('undo_last_change');
+    assert.equal(undo.error, false, JSON.stringify(undo.value));
+    assert.deepEqual(await page.evaluate(() => window.TeXglassViewer.notes().map((n) => n.note)), []);
+    // it cannot switch off its own access
+    const off = await cli.tool('change_setting', { setting: 'aiApps', on: false });
+    assert.equal(off.error, true);
+    assert.deepEqual(errors, []);
+  } finally {
+    cli.child.stdin.end();
+    cli.child.kill();
+    await browser.close();
+  }
+});

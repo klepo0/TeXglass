@@ -96,7 +96,7 @@ npx texglass paper.tex --epub -o paper.epub
 Open the HTML in your browser. The default HTML includes the math fonts;
 keep referenced figure files at their relative paths when sharing it.
 `--reader` adds reference previews, Contents, Map and Notation.
-Run `npx texglass --help` for all options.
+Run `npx texglass --help` for all options. `npx texglass mcp` is the MCP server for [AI apps on your computer](docs/GUIDE.md#ai-apps-on-this-computer-mcp).
 
 For JavaScript projects, install with `npm install texglass katex` and render an
 HTML fragment:
@@ -158,6 +158,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Highlights and margin notes** of your own, anchored to the text so they survive a revised version.
 - **askAI** on a selection: copies a prompt with the passage, its statement, definitions and notation, and opens Claude or ChatGPT with it (no API key), or sends it to the built-in AI assistant when it has your key.
 - **AI assistant** (the droid in the corner): chat about the paper with your own API key (Anthropic, OpenAI, Gemini, OpenRouter) or a local Ollama model; it reads the paper, links its answers to the results and passages they rest on, saves an answer as an editable note, and can go to results, write margin notes, pin and make slide decks, each with Undo. Settings hides it.
+- **AI apps on this computer (MCP)**: let Claude Desktop, Cursor, VS Code or Claude Code read and annotate the open paper with your own subscription, through `npx texglass mcp`; TeXglass asks before the app reads, changes anything or sees your notes. Off unless you switch it on.
 - **Handwritten notes look**: ink on squared paper, or chalk on a board in dark mode.
 - **Write with a pen** in the margin on a tablet.
 - **Pins and pin sets**: save a result, proof step, equation, symbol or passage,

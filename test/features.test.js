@@ -10,9 +10,9 @@ function memory(init) {
   return { get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => m.set(k, v), map: m };
 }
 
-test('everything but the handwritten look is on by default', () => {
+test('everything but the handwritten look and AI apps on this computer is on by default', () => {
   const prefs = Features.read(memory());
-  for (const f of Features.LIST) assert.equal(prefs[f.id], f.id !== 'handwriting', f.id);
+  for (const f of Features.LIST) assert.equal(prefs[f.id], f.id !== 'handwriting' && f.id !== 'aiApps', f.id);
 });
 
 test('earlier choices under the old keys carry over', () => {
@@ -54,7 +54,7 @@ test('a feature is off while one it works through is off', () => {
 test('every feature but the web-only ones has a VS Code setting', () => {
   const pkg = require('../vscode/package.json');
   const props = pkg.contributes.configuration.properties || Object.assign({}, ...[].concat(pkg.contributes.configuration).map((c) => c.properties));
-  assert.deepEqual(Features.LIST.filter((f) => f.web).map((f) => f.id), ['assistant']);
+  assert.deepEqual(Features.LIST.filter((f) => f.web).map((f) => f.id), ['assistant', 'aiApps']);
   for (const f of Features.LIST) {
     if (f.web) {
       assert.equal(f.vscode, undefined, f.id);

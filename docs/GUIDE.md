@@ -33,6 +33,7 @@ read <kbd>Cmd</kbd> for <kbd>Ctrl</kbd> throughout.
 - [Your own highlights and notes](#your-own-highlights-and-notes)
 - [Scratch pad: work it out beside the paper](#scratch-pad-work-it-out-beside-the-paper)
 - [AI assistant: chat with your own AI account](#ai-assistant-chat-with-your-own-ai-account)
+- [AI apps on this computer (MCP)](#ai-apps-on-this-computer-mcp)
 - [Looks: themes, handwritten notes, zoom](#looks-themes-handwritten-notes-zoom)
 - [Settings: switching features on or off](#settings-switching-features-on-or-off)
 - [Web viewer](#web-viewer)
@@ -1242,6 +1243,61 @@ repositories. To hide the droid, switch **AI assistant** off in
 [Settings](#settings-switching-features-on-or-off). With the assistant on, the
 [note pad](#your-own-highlights-and-notes) sits just above the droid.
 
+## AI apps on this computer (MCP)
+
+*Web viewer and browser extension, in Chrome, Edge or Firefox.* If you use an
+AI app on your computer that takes MCP servers, such as **Claude Desktop**,
+**Cursor**, **VS Code** or **Claude Code**, it can read and annotate the
+paper open in TeXglass, with the subscription you already pay for: no API key
+in TeXglass. It gets the same abilities as the
+[AI assistant](#ai-assistant-chat-with-your-own-ai-account) (read sections,
+results and proofs, search, see what is on your screen; go to results, write
+notes, pin, make slides, switch settings, open an arXiv paper), plus
+**undo_last_change**.
+
+**Set it up once.**
+
+1. Install [Node.js](https://nodejs.org) 18 or later.
+2. Add TeXglass to the AI app as a local (stdio) MCP server with the command
+   `npx -y texglass mcp`. In Claude Desktop: **Settings → Developer → Edit
+   Config**, then add to `claude_desktop_config.json`:
+
+   ```json
+   { "mcpServers": { "texglass": { "command": "npx", "args": ["-y", "texglass", "mcp"] } } }
+   ```
+
+   and restart Claude Desktop. Other apps have a similar list of MCP servers.
+3. In TeXglass, switch on **AI apps on this computer (MCP)** in
+   [Settings](#settings-switching-features-on-or-off). Your browser asks once
+   whether TeXglass may reach apps on this device: allow it. (When the switch
+   is already on as the page opens, a card asks **Connect this tab?** first.)
+
+**You stay in charge.** The AI app talks to `texglass mcp`, which runs on your
+computer and passes each request to the TeXglass tab you used last; nothing
+goes through a TeXglass server. The tab asks you, on a card at the foot of the
+page:
+
+- the first time an app wants to use the tab: **Let it read**, **Read and
+  change**, or **Not now** (kept until you close the tab);
+- before it makes a change, if you let it read only: **Allow changes** or
+  **Don't**;
+- before it reads your own **notes, pins or slide decks**: **Share** or
+  **Don't share**, once each while it stays connected;
+- before it deletes anything.
+
+Each change shows a line, such as "Claude Desktop: Added a note at Lemma 2.1",
+with **Undo**. A request that waits on a card while you open another paper or
+edit the source is refused, so nothing lands on the wrong paper. Papers from
+private GitHub repositories are never sent. What you allow the app to read
+goes to that app's AI provider, under its terms.
+
+`texglass mcp` listens only on 127.0.0.1 (ports 47391–47393, the first free
+one) and lets only TeXglass pages connect: the public viewer, a viewer served
+from `localhost`, and the browser extension. `--origin URL` adds another
+address you serve the viewer from. Safari does not let a web page reach apps
+on the computer, so use another browser. Switching **AI apps on this
+computer** off disconnects the tab.
+
 ## Looks: themes, handwritten notes, zoom
 
 - **Light and dark**: the moon button. It follows your system until you choose.
@@ -1310,6 +1366,7 @@ notes* has **Clear notes in this paper…** and **Clear all TeXglass notes…** 
 | Page | Click a formula to copy its LaTeX | |
 | | Handwritten notes look | Same as the pen button. |
 | AI assistant | AI assistant | The droid button and its chat (web viewer and browser extension only). Off hides the button. |
+| | AI apps on this computer (MCP) | Off by default. Lets Claude Desktop, Cursor and other AI apps use the open tab through `npx texglass mcp` (see [AI apps on this computer](#ai-apps-on-this-computer-mcp)). |
 
 Under the switches, **Contrast** is a slider from **Softer** to **Higher** (five
 steps, **Standard** in the middle) for the text against the page, in every theme
@@ -1783,7 +1840,9 @@ stylesheet and fonts from a CDN instead of embedding them (about 350 KB).
 [`texglass.sty`](#hints-for-texglass-in-your-own-papers) into the current
 folder, and `npx texglass --ai-prompt` prints the
 [prompt for an AI chatbot](#let-an-ai-chatbot-suggest-the-hints) that suggests
-its hints.
+its hints. `npx texglass mcp` runs TeXglass as an MCP server for an AI app on
+your computer (see [AI apps on this computer](#ai-apps-on-this-computer-mcp));
+the app starts it, not you.
 
 `--reader` (or **Full paper as HTML with reading tools** under **More → Present & export → Export as…** in the web viewer)
 adds the reading tools to the page, about 650 KB more, still one file that
@@ -1969,7 +2028,9 @@ text still works as usual.
   messages and the parts of the paper it reads to the AI provider you set up,
   with your key (or to Ollama on your own computer), and your own notes, pins
   or slide decks only after you agree in the chat; switch it off in Settings
-  to hide it.
+  to hide it. [AI apps on this computer](#ai-apps-on-this-computer-mcp) is
+  off unless you switch it on; then an app such as Claude Desktop reads only
+  what you let it, and sends that to its own AI provider.
   Citation previews ask DataCite and Crossref about a citation only when you
   hover it; switch **Look up cited papers online** off in
   [Settings](#settings-switching-features-on-or-off) to stop that. Optional

@@ -44,6 +44,10 @@
     "src/pick.js",
     "src/cite.js",
     "src/reader.js",
+    "src/agent-tools.js",
+    "src/mcp-cli.js",
+    "src/mcp-server.js",
+    "src/mcp-bridge.js",
     "styles.css",
     "latex/texglass.sty",
     "latex/AI-PROMPT.md"

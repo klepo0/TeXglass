@@ -194,7 +194,7 @@ function build(target) {
   for (const f of ['app.js', 'styles.css', 'LICENSE']) {
     if (fs.existsSync(path.join(ROOT, f))) copy(path.join(ROOT, f), path.join(out, f));
   }
-  copyDir(path.join(ROOT, 'src'), path.join(out, 'src'), (name) => name.endsWith('.js') && name !== 'stats.js');
+  copyDir(path.join(ROOT, 'src'), path.join(out, 'src'), (name) => name.endsWith('.js') && name !== 'stats.js' && !/^mcp-(cli|server|bridge)\.js$/.test(name) /* Node only: `texglass mcp` */);
   // The tour (Take the tour, ?tour).
   copy(path.join(ROOT, 'examples/tour.tex'), path.join(out, 'examples/tour.tex'));
   // the prompt behind "Copy AI prompt for authors" in the … menu

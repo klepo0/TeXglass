@@ -1978,6 +1978,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   .tg-coach-veil, .tg-coach-spot, .tg-coach-card { display: none !important; } /* the first-run tour */
   .tg-sp, .tg-sp-resizer, .tg-sp-grab { display: none !important; } /* the scratch pad */
   .tg-ai-fab, .tg-ai, .tg-ai-resizer { display: none !important; } /* the AI assistant */
+  .tg-mcp { display: none !important; } /* AI apps on this computer: its cards */
   .pick-view :is(.pick-sel, .pick-guess) { outline: none !important; }
   .pick-view .pick-ref { background: none !important; }
   /* Print what the view shows: in Show only these (src/pick.js), hidden blocks
@@ -4145,6 +4146,15 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
 .tg-ai :is(button.primary) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .tg-ai-confirm button:disabled { opacity: 0.55; cursor: default; }
 .tg-ai-error { font-size: 12.5px; color: #b3261e; }
+/* AI apps on this computer (src/mcp-link.js): questions and done lines at the foot of the page */
+.tg-mcp { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 1001; display: flex; flex-direction: column; gap: 8px; width: min(440px, calc(100vw - 24px)); pointer-events: none; }
+.tg-mcp:empty { display: none; }
+.tg-mcp-card { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); font-size: 13.5px; }
+.tg-mcp-card p { margin: 0; flex: 1 1 200px; }
+.tg-mcp-ask { border-color: var(--accent); }
+.tg-mcp-ask > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.tg-mcp-card button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.tg-mcp-card button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 :root[data-theme="dark"] .tg-ai-error, body.theme-dark .tg-ai-error { color: #f2b8b5; }
 .tg-ai-dots { display: inline-flex; gap: 4px; padding: 4px 0; }
 .tg-ai-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: tg-ai-dot 1.2s infinite ease-in-out; }
