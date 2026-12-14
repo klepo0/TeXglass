@@ -14,6 +14,8 @@
  *   texglass mcp [--port 47391|47392|47393] [--origin <viewer address>]
  */
 'use strict';
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const TeXglassAgentTools = require('./agent-tools.js');
 const TeXglassMcp = require('./mcp-server.js');
@@ -24,10 +26,67 @@ const NOT_CONNECTED = 'No TeXglass viewer is connected. Ask the reader to open T
   `(${VIEWER}, or the TeXglass browser extension's viewer), open the paper, and switch on ` +
   '… → Settings → “AI apps on this computer”. Then try again.';
 const INSTRUCTIONS = 'TeXglass is a reader for LaTeX papers with rendered maths, open in the reader’s browser. These tools read the paper open there ' +
-  '(start with paper_overview; read_result, read_section, find_results, search_text; current_view is what is on the reader’s screen) and act in it ' +
-  '(go_to, add_note, edit_note, pin, create_slide_deck, add_slides, change_setting, open_arxiv_paper; undo_last_change takes the last change back). ' +
+  '(start with paper_overview; read_paper gives the whole paper page by page and read_source its LaTeX; read_result, read_section, find_results, search_text; ' +
+  'list_results, list_references, list_notation and dependency_map list its parts; current_view is what is on the reader’s screen) and act in it ' +
+  '(go_to, add_note, edit_note, pin, create_slide_deck, add_slides, change_setting, open_arxiv_paper; open_tex opens LaTeX you have, as text or a .tex file on this computer; ' +
+  'undo_last_change takes the last change back). ' +
   'Maths comes as TeX. The reader is asked in TeXglass before you may read the paper, change anything, or see their own notes, pins and decks; ' +
   'if they say no, carry on without and do not ask again unless they do. If a tool says no viewer is connected, call texglass_status and pass on what it says.';
+
+const TEX_MAIN = /\.(tex|ltx|latex|tmd)$/i;
+// what a paper's folder may hold that the viewer uses: LaTeX, styles, bibliographies, figures
+const TEX_PART = /\.(tex|ltx|latex|tmd|sty|cls|bib|bbl|bst|def|cfg|clo|png|jpe?g|gif|svg|pdf|eps)$/i;
+const MAX_FILES = 400;
+const MAX_BYTES = 30 << 20;
+
+/**
+ * A .tex file on this computer, for open_tex's path: { files: { path: base64 }, main, name }.
+ * Only LaTeX files are read (not any file the path names). When the file pulls in others
+ * (\input, \include, a local package, a bibliography, figures), the LaTeX, bibliography and
+ * figure files in its folder and the folders below it come too, so the viewer can put them together.
+ */
+function readTexPath(p) {
+  let file = String(p || '').trim();
+  if (file.startsWith('file://')) file = decodeURIComponent(new URL(file).pathname).replace(/^\/([A-Za-z]:)/, '$1');
+  if (file === '~' || file.startsWith('~/') || file.startsWith('~\\')) file = path.join(os.homedir(), file.slice(1));
+  file = path.resolve(file);
+  if (!TEX_MAIN.test(file)) throw new Error('path must be a LaTeX file (.tex, .ltx, .latex or .tmd).');
+  let st;
+  try { st = fs.statSync(file); } catch (e) { throw new Error(`There is no file at ${file}.`); }
+  if (!st.isFile()) throw new Error(`${file} is not a file.`);
+  if (st.size > MAX_BYTES) throw new Error(`${file} is too large to open.`);
+  const text = fs.readFileSync(file, 'utf8');
+  const name = path.basename(file);
+  const pulls = /\\(input|include|subfile|import|subimport|includegraphics|bibliography|addbibresource|usepackage|RequirePackage)\b/.test(text.replace(/(^|[^\\])%.*$/gm, '$1'));
+  const files = {};
+  if (!pulls) {
+    files[name] = Buffer.from(text, 'utf8').toString('base64');
+    return { files, main: name, name };
+  }
+  const dir = path.dirname(file);
+  let bytes = 0, count = 0;
+  const walk = (d, rel, depth) => {
+    let list;
+    try { list = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+    for (const e of list) {
+      if (count >= MAX_FILES || bytes > MAX_BYTES) return;
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const full = path.join(d, e.name);
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) { if (depth < 4) walk(full, r, depth + 1); continue; }
+      if (!e.isFile() || !TEX_PART.test(e.name)) continue;
+      let size;
+      try { size = fs.statSync(full).size; } catch (err) { continue; }
+      if (bytes + size > MAX_BYTES) continue;
+      try { files[r] = fs.readFileSync(full).toString('base64'); } catch (err) { continue; }
+      bytes += size;
+      count++;
+    }
+  };
+  walk(dir, '', 0);
+  files[name] = Buffer.from(text, 'utf8').toString('base64');
+  return { files, main: name, name };
+}
 
 /** The assistant's tools as MCP tools: name, schema, and whether they change or delete things. */
 function toolList() {
@@ -37,8 +96,17 @@ function toolList() {
     title: t.name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()),
     description: t.name === 'open_arxiv_paper'
       ? 'Open an arXiv paper in the reader’s TeXglass tab, in place of the open one. Later calls read the new paper.'
-      : t.description,
-    inputSchema: t.input_schema,
+      : t.name === 'open_tex'
+        ? 'Open LaTeX in the reader’s TeXglass tab, in place of the open paper, and render it. Give the LaTeX itself as tex ' +
+          '(pasted or attached in this chat), or path: a .tex file on this computer (its \\input files, packages, ' +
+          'bibliography and figures in the same folder come too). Later calls read it, e.g. read_paper or list_results.'
+        : t.description,
+    inputSchema: t.name === 'open_tex'
+      ? Object.assign({}, t.input_schema, {
+        properties: Object.assign({}, t.input_schema.properties, { path: { type: 'string', description: 'A .tex file on this computer (absolute path, or ~/…), instead of tex.' } }),
+        required: [],
+      })
+      : t.input_schema,
     annotations: { readOnlyHint: !t.write, destructiveHint: !!t.confirm, openWorldHint: t.name === 'open_arxiv_paper' },
   }));
   tools.push({
@@ -115,6 +183,12 @@ function run(args, io = { stdin: process.stdin, stdout: process.stdout, stderr: 
         return { result: { connected: true, tabs: v.length, paper: cur && cur.paper ? cur.paper.title || '(untitled)' : null } };
       }
       if (listenError) return { error: listenError };
+      if (name === 'open_tex' && input && input.path) {
+        try {
+          const read = readTexPath(input.path);
+          input = { files: read.files, main: read.main, name: input.name || read.name };
+        } catch (e) { return { error: e.message }; }
+      }
       const out = await bridge.call(name, input);
       if (out.error === 'NOT_CONNECTED') return { error: NOT_CONNECTED };
       return out;
@@ -125,4 +199,4 @@ function run(args, io = { stdin: process.stdin, stdout: process.stdout, stderr: 
   return { server, bridge };
 }
 
-module.exports = { run, toolList, INSTRUCTIONS };
+module.exports = { run, toolList, readTexPath, INSTRUCTIONS };

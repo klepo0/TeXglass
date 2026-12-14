@@ -21,6 +21,7 @@
  *   paper()                   { key, title } of the open paper, or null
  *   toc()                     [{ id, num, title, level }]
  *   textOf(el)                a block's text, its maths as $TeX$
+ *   source()                  the LaTeX source shown, or '' (optional)
  *   jumpTo(el)                scroll there and light it up
  *   view()                    { el, section, selection } what is on screen
  *   margin()                  the margin (src/margin.js) or null
@@ -29,6 +30,9 @@
  *   settings                  { list(), set(id, on) } the Settings switches
  *   theme                     { get(), set('light' | 'dark') }
  *   openArxiv(id)             open an arXiv paper: a promise of true/false
+ *   openTex({ text, name } | { files: { path: base64 }, main, name })
+ *                             open LaTeX the AI app sent (text, or a folder's files read
+ *                             by `texglass mcp`): a promise of the title shown (optional)
  *   find                      src/find.js (rankTargets, collectTargets)
  */
 (function (root, factory) {
@@ -66,6 +70,14 @@
       });
     }
     const levelOf = (el) => (/^H([1-6])$/.exec(el.tagName) || [])[1] | 0;
+    /** A heading's text, its number spaced from its title ("2 Bounds", not "2Bounds"). */
+    function headText(h) {
+      const num = h.querySelector('.secnum');
+      const all = one(h.textContent);
+      if (!num) return all;
+      const n = one(num.textContent);
+      return all.startsWith(n) ? one(n + ' ' + all.slice(n.length)) : all;
+    }
 
     /** The element a name points at: "Theorem 2.1", "(3.4)", "§2", "Introduction", a \label key, or "here". */
     function resolve(name) {
@@ -88,7 +100,7 @@
         const note = el.querySelector('.thm-note');
         return one((head ? head.textContent : '') + (note ? ' ' + note.textContent : ''));
       }
-      if (/^H[1-6]$/.test(el.tagName)) return one(el.textContent);
+      if (/^H[1-6]$/.test(el.tagName)) return headText(el);
       const tag = el.querySelector('.tag');
       if (el.matches('.math-display') && tag) return 'Equation ' + one(tag.textContent);
       const h = sectionOf(el);
@@ -110,7 +122,7 @@
       const out = [];
       for (let j = i; j < all.length; j++) {
         if (j > i && levelOf(all[j]) && levelOf(all[j]) <= level) break;
-        out.push(levelOf(all[j]) ? '\n## ' + one(all[j].textContent) + '\n' : host.textOf(all[j]).trim());
+        out.push(levelOf(all[j]) ? '\n## ' + headText(all[j]) + '\n' : host.textOf(all[j]).trim());
       }
       return out.join('\n\n');
     }
@@ -132,6 +144,75 @@
     const slidesOf = (list) => (Array.isArray(list) ? list : []).map((s) => ({
       title: one(s && s.title), text: String((s && s.text) || '').trim(), speaker: String((s && s.notes) || '').trim(), refs: [],
     })).filter((s) => s.title || s.text);
+
+    /** One page of a long text, from character `from`: ends at a paragraph break where it can. */
+    function pageOf(text, from) {
+      const start = Math.min(Math.max(0, Math.floor(from || 0)), text.length);
+      let end = Math.min(text.length, start + MAX);
+      if (end < text.length) {
+        const br = text.lastIndexOf('\n\n', end);
+        if (br > start + MAX / 2) end = br;
+      }
+      return { text: text.slice(start, end), from: start, to: end, total: text.length, next: end < text.length ? end : undefined };
+    }
+    /** A list cut to `limit` items from `from`, with where the next page starts. */
+    function listPage(list, from, limit, max) {
+      const start = Math.max(0, Math.floor(from || 0));
+      const n = Math.min(Math.max(1, Math.floor(limit || max)), max);
+      return { total: list.length, from: start, items: list.slice(start, start + n), next: start + n < list.length ? start + n : undefined };
+    }
+    /** The whole paper in reading order as text: title, authors, abstract, sections, footnotes, references. */
+    function paperText() {
+      const out = [];
+      const all = Array.from(rootEl.querySelectorAll(BLOCKS + ', .authors')).filter((el) => {
+        const up = el.parentElement && el.parentElement.closest(BLOCKS + ', .authors');
+        return !(up && rootEl.contains(up)) && !el.closest('.ref-popover, .tg-margin, .find-bar');
+      });
+      for (const b of all) {
+        const level = levelOf(b);
+        if (level) out.push('#'.repeat(level) + ' ' + headText(b));
+        else if (b.matches('.theorem')) out.push(`**${nameOf(b)}.** ` + host.textOf(b).trim());
+        else if (b.matches('.proof')) out.push('*Proof.* ' + host.textOf(b).trim());
+        else {
+          const t = host.textOf(b).trim();
+          if (t) out.push(t);
+        }
+      }
+      return out.join('\n\n');
+    }
+    /** The heading of the section an element is in ('' before the first one). */
+    function headingsOf() {
+      const heads = Array.from(rootEl.querySelectorAll('h1, h2, h3, h4, h5, h6')).filter((h) => !h.closest('.ref-popover, .tg-margin, .find-bar, .title-block'));
+      return (el) => {
+        let h = null;
+        for (const x of heads) {
+          if (x === el || x.contains(el)) return headText(x);
+          if (x.compareDocumentPosition(el) & 4) h = x; else break;
+        }
+        return h ? headText(h) : '';
+      };
+    }
+    const labelOf = (el) => ((el.closest('[data-label]') || el.querySelector('[data-label]') || {}).dataset || {}).label || undefined;
+    /** A pinned thing or an item of a pin set, as the tools give it. */
+    function pinItem(ins, x) {
+      const m = host.margin();
+      const out = { kind: x.kind, name: x.name || '' };
+      if (x.kind === 'text') {
+        const t = m && m.pinnedTexts ? m.pinnedTexts().find((p) => p.id === x.id) : null;
+        const quote = (t && t.quote) || (m && m.textOf ? (m.textOf(x.id) || {}).quote : '') || '';
+        const el = m && m.textElOf ? m.textElOf(x.id) : null;
+        out.name = el && rootEl.contains(el) ? nameOf(el) : 'a passage';
+        out.passage = cut(one(quote), 600);
+      } else if (x.kind === 'notation') {
+        out.tex = x.tex || undefined;
+      } else if (x.el && rootEl.contains(x.el)) {
+        out.label = labelOf(x.el);
+        out.text = cut(host.textOf(x.el.matches('.theorem') ? x.el.querySelector('.thm-body') || x.el : x.el).trim(), 600);
+      }
+      const note = ins.pinNote ? ins.pinNote(x.key) : '';
+      if (note) out.note = note;
+      return out;
+    }
 
     const tools = [
       // --- reading -------------------------------------------------------------------
@@ -159,7 +240,7 @@
           const n = one(input.section).replace(/^§\s*/, '');
           const t = host.toc().find((x) => one(x.num) === n || one(x.title).toLowerCase() === n.toLowerCase());
           const h = need(t ? rootEl.ownerDocument.getElementById(t.id) : resolve('§' + n) || resolve(n), input.section);
-          return { result: { section: one(h.textContent), text: cut(sectionText(h)), source: ctx?.source(h, nameOf(h)) } };
+          return { result: { section: headText(h), text: cut(sectionText(h)), source: ctx?.source(h, nameOf(h)) } };
         },
       },
       {
@@ -217,7 +298,7 @@
           const out = [];
           let section = '';
           for (const b of blocks()) {
-            if (levelOf(b)) { section = one(b.textContent); continue; }
+            if (levelOf(b)) { section = headText(b); continue; }
             const text = one(host.textOf(b));
             const i = text.toLowerCase().indexOf(q);
             if (i < 0) continue;
@@ -238,6 +319,118 @@
         },
       },
       {
+        name: 'read_paper',
+        description: 'The whole paper in reading order, maths as TeX: title, authors, abstract, every section, theorem and proof, figure captions, tables, footnotes and references. Long papers come in pages: call again with from set to the "next" of the last answer until there is no "next".',
+        input_schema: obj({ from: { type: 'integer', description: 'Character to start at (default 0; the "next" of the last page).' } }),
+        run(input) {
+          needPaper();
+          return { result: Object.assign({ title: host.paper().title }, pageOf(paperText(), input && input.from)) };
+        },
+      },
+      {
+        name: 'read_source',
+        description: 'The paper’s LaTeX source as TeXglass has it (preamble, macros and body). Long sources come in pages: call again with from set to "next".',
+        input_schema: obj({ from: { type: 'integer', description: 'Character to start at (default 0; the "next" of the last page).' } }),
+        run(input) {
+          needPaper();
+          const src = host.source ? String(host.source() || '') : '';
+          if (!src) throw new Error('The LaTeX source is not available here.');
+          return { result: pageOf(src, input && input.from) };
+        },
+      },
+      {
+        name: 'list_results',
+        description: 'Every numbered result (theorems, lemmas, definitions, remarks…), equation, or figure and table of the paper, in order, with its section, \\label key and the start of its text. Use from to page through long lists.',
+        input_schema: obj({
+          kind: { type: 'string', enum: ['results', 'equations', 'figures', 'all'], description: 'What to list (default results).' },
+          from: { type: 'integer', description: 'Item to start at (default 0; the "next" of the last answer).' },
+          limit: { type: 'integer', description: 'At most this many (default and most 100).' },
+        }),
+        run(input) {
+          needPaper();
+          if (!find) throw new Error('Listing is not available here.');
+          const kind = (input && input.kind) || 'results';
+          const types = kind === 'all' ? ['theorem', 'equation', 'figure'] : [{ results: 'theorem', equations: 'equation', figures: 'figure' }[kind] || 'theorem'];
+          const section = headingsOf();
+          const list = find.collectTargets(rootEl).filter((t) => types.includes(t.type)).map((t) => {
+            const el = t.type === 'equation' ? t.block || t.el : t.el;
+            const out = { kind: t.type === 'theorem' ? 'result' : t.type, name: one(`${t.label} ${t.num}`), title: t.title || undefined, section: section(el) || undefined, label: labelOf(t.el) };
+            const text = t.type === 'theorem' ? host.textOf(el.querySelector('.thm-body') || el) : host.textOf(el);
+            out.text = cut(one(text), t.type === 'theorem' ? 300 : 500);
+            return out;
+          });
+          return { result: listPage(list, input && input.from, input && input.limit, 100) };
+        },
+      },
+      {
+        name: 'list_references',
+        description: 'The paper’s bibliography: each entry’s label and text, and which results cite it.',
+        input_schema: obj({
+          from: { type: 'integer', description: 'Entry to start at (default 0).' },
+          limit: { type: 'integer', description: 'At most this many (default and most 150).' },
+        }),
+        run(input) {
+          needPaper();
+          const citedBy = new Map();
+          const ins = host.insight();
+          try {
+            const g = ins && ins.graph ? ins.graph() : null;
+            for (const n of (g && g.nodes) || []) {
+              for (const c of (n.cites ? n.cites.keys() : [])) {
+                if (!c.el) continue;
+                if (!citedBy.has(c.el)) citedBy.set(c.el, []);
+                citedBy.get(c.el).push(n.name);
+              }
+            }
+          } catch (e) { /* no map: the entries alone */ }
+          const list = Array.from(rootEl.querySelectorAll('.bibliography li')).map((li) => {
+            const label = li.querySelector('.bib-label');
+            const body = li.querySelector('.bib-body') || li;
+            const by = citedBy.get(li);
+            return { key: li.id || undefined, label: label ? one(label.textContent) : undefined, text: cut(one(host.textOf(body)), 800), citedBy: by && by.length ? by.slice(0, 20) : undefined };
+          });
+          return { result: listPage(list, input && input.from, input && input.limit, 150) };
+        },
+      },
+      {
+        name: 'list_notation',
+        description: 'The paper’s notation, as in TeXglass’s Notation tab: each symbol or macro (TeX), what it stands for, the sentence that introduces it, its kind and section.',
+        input_schema: obj({
+          from: { type: 'integer', description: 'Row to start at (default 0).' },
+          limit: { type: 'integer', description: 'At most this many (default and most 150).' },
+        }),
+        run(input) {
+          needPaper();
+          const ins = host.insight();
+          if (!ins || !ins.notationList) throw new Error('The notation index is not available here.');
+          const list = ins.notationList().map((r) => ({
+            tex: r.tex, macro: r.macro, means: r.body ? cut(r.body, 300) : undefined, kind: r.kind,
+            section: r.section || undefined, said: r.meaning ? cut(r.meaning, 400) : undefined,
+          }));
+          return { result: listPage(list, input && input.from, input && input.limit, 150) };
+        },
+      },
+      {
+        name: 'dependency_map',
+        description: 'How the paper’s results depend on each other (TeXglass’s Map): each result with the results and equations it uses and the works it cites.',
+        input_schema: obj({
+          from: { type: 'integer', description: 'Result to start at (default 0).' },
+          limit: { type: 'integer', description: 'At most this many (default and most 150).' },
+        }),
+        run(input) {
+          needPaper();
+          const ins = host.insight();
+          const g = ins && ins.graph ? ins.graph() : null;
+          if (!g) throw new Error('The map is not available here.');
+          const list = g.nodes.slice().sort((a, b) => a.order - b.order).map((n) => {
+            const uses = Array.from(n.uses || []).map((u) => u.name);
+            const cites = Array.from(n.cites ? n.cites.keys() : []).map((c) => one(c.label + (c.who ? ' ' + c.who : '')));
+            return { name: n.name, note: n.note || undefined, kind: n.kind, uses, cites: cites.length ? cites : undefined };
+          });
+          return { result: listPage(list, input && input.from, input && input.limit, 150) };
+        },
+      },
+      {
         name: 'list_notes',
         description: 'The reader’s highlights and margin notes in this paper, with their ids. The reader is asked before they are shared with you; only call it when the task needs their notes.',
         input_schema: obj({}),
@@ -253,15 +446,26 @@
       },
       {
         name: 'list_pins',
-        description: 'What the reader has pinned (results and equations) and their saved pin sets. The reader is asked before they are shared with you.',
-        input_schema: obj({}),
+        description: 'What the reader has pinned (results, equations, proofs, figures, notation and passages, with their text and the reader’s note on each) and every saved pin set with what is in it, in the set’s reading order. The reader is asked before they are shared with you.',
+        input_schema: obj({ set: str('Only this pin set (its name); leave out for all pins and sets.') }),
         personal: { kind: 'pins', what: 'your pins and pin sets in this paper' },
-        run() {
+        run(input) {
           needPaper();
           const ins = host.insight();
-          if (!ins || !ins.pinEntries) return { result: { pins: [], sets: [] } };
-          const pins = ins.pinEntries().map(([k]) => ins.elOfKey(k)).filter(Boolean).map(nameOf);
-          const sets = ins.pinSets ? ins.pinSets().map((s) => ({ name: s.name, size: s.size })) : [];
+          if (!ins || !ins.pinnedList) return { result: { pins: [], sets: [] } };
+          const m = host.margin();
+          const sets = (ins.pinSets ? ins.pinSets() : []).map((s) => ({
+            name: s.name, size: s.size, open: s.active || undefined,
+            items: ins.setItems ? ins.setItems(s.name).map((x) => pinItem(ins, x)) : [],
+          }));
+          const want = input && one(input.set);
+          if (want) {
+            const set = sets.find((s) => s.name === want) || sets.find((s) => s.name.toLowerCase() === want.toLowerCase());
+            if (!set) throw new Error(`There is no pin set “${want}”. Sets: ${sets.map((s) => s.name).join(', ') || 'none'}.`);
+            return { result: { sets: [set] } };
+          }
+          const texts = m && m.pinnedTexts ? m.pinnedTexts().map((t) => ({ key: 'text:' + t.id, kind: 'text', id: t.id })) : [];
+          const pins = ins.pinnedList().concat(texts).map((x) => pinItem(ins, x));
           return { result: { pins, sets } };
         },
       },
@@ -497,6 +701,27 @@
             if (now && now.on !== input.on) throw changedSince('That setting');
             host.settings.set(s.id, s.on);
           } };
+        },
+      },
+      {
+        name: 'open_tex',
+        description: 'Open LaTeX in TeXglass in place of the open paper and render it: give the whole document as tex (with \\documentclass… or just a fragment). This ends the chat: the reader goes on in a new chat about it, so do it last.',
+        input_schema: obj({ tex: str('The LaTeX to open.'), name: str('A file name to show, e.g. notes.tex (optional).') }, ['tex']),
+        write: true,
+        async run(input) {
+          if (!host.openTex) throw new Error('Opening LaTeX is not available here.');
+          const name = one(input.name).replace(/[\\/]/g, '-').slice(0, 120) || 'untitled.tex';
+          let arg;
+          if (input.files && typeof input.files === 'object') {
+            arg = { files: input.files, main: String(input.main || ''), name };
+          } else {
+            const text = typeof input.tex === 'string' ? input.tex : '';
+            if (!text.trim()) throw new Error('Give the LaTeX to open as tex.');
+            if (text.length > 5e6) throw new Error('That LaTeX is too long to open (over 5 million characters).');
+            arg = { text, name: /\.(tex|ltx|latex|tmd)$/i.test(name) ? name : name + '.tex' };
+          }
+          const title = await host.openTex(arg);
+          return { result: { ok: true, title: title || arg.name }, done: `Opened ${title || arg.name}` };
         },
       },
       {

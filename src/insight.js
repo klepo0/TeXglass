@@ -5389,6 +5389,27 @@
       saveSet,
       graph: getGraph,
       index: getIndex,
+      /**
+       * The Notation index as plain rows, in the paper's order: [{ tex, macro (\\name, for a
+       * macro), body (what the macro stands for), kind, section, meaning (the sentence that
+       * introduces it, or the author's own words), el }].
+       */
+      notationList() {
+        const idx = getIndex();
+        const said = new Map();
+        for (const s of idx.symbols) if ((s.text || s.author) && !said.has(s.key)) said.set(s.key, s);
+        const one = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+        const words = (s) => (s ? one(s.author ? s.words : s.text ? sentenceText(s) : '') : '');
+        const rows = entriesOf(idx).map((e) => {
+          const section = e.section && e.section.el ? e.section.label : '';
+          if (e.type === 'm') {
+            return { tex: sampleOf(e.it) || '\\' + e.it.name, macro: '\\' + e.it.name, body: String(e.it.mac.body), kind: e.kind, section, meaning: words(said.get(texTokens('\\' + e.it.name).join(' '))), el: e.first };
+          }
+          return { tex: e.it.tex, kind: e.kind, section, meaning: words(e.it), el: e.first };
+        });
+        const before = (a, b) => (a.el === b.el || !a.el || !b.el ? 0 : a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1);
+        return rows.sort(before);
+      },
       notesFor,
       // --- the reader's changes to the map (pins, hidden results, own links, layout, saved maps)
       /** The host's copy changed (another device, an import): read it again and redraw. */
