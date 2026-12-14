@@ -324,6 +324,13 @@
         continue;
       }
       if (/\s/.test(s[k])) { out += '\\ '; k++; continue; }
+      // Na+, Cl-, NH4+: a sign right after a species, before a space or the end, is its charge
+      if ((s[k] === '+' || s[k] === '-') && /[A-Za-z0-9)\]]$/.test(s.slice(0, k)) && /^[+-]?(?:\s|$)/.test(s.slice(k + 1))) {
+        const sign = s[k + 1] === s[k] ? s[k] + s[k] : s[k];
+        out += `^{${sign.replace(/-/g, '\\text{-}')}}`;
+        k += sign.length;
+        continue;
+      }
       out += s[k] === '-' ? '\\text{-}' : s[k];
       k++;
     }
@@ -3161,10 +3168,13 @@
             };
           }
         }
-        m['\\iftoggle'] = (ctx) => {
-          const [name, yes, no] = ctx.consumeArgs(3);
-          return { tokens: this.toggles && this.toggles[tokText(name).trim()] ? yes : no, numArgs: 0 };
-        };
+        for (const cs of ['iftoggle', 'nottoggle']) {
+          m['\\' + cs] = (ctx) => {
+            const [name, yes, no] = ctx.consumeArgs(3);
+            const on = !!(this.toggles && this.toggles[tokText(name).trim()]) === (cs === 'iftoggle');
+            return { tokens: on ? yes : no, numArgs: 0 };
+          };
+        }
         // figures in a formula, also from a macro: drawn after KaTeX (see mathImage). These and
         // the references below come before the paper's macros, which may define them itself.
         m['\\includegraphics'] = (ctx) => {
@@ -4333,7 +4343,12 @@
           const yes = readArg(src, t.end);
           const no = readArg(src, yes.end);
           const on = !!this.toggles[t.content.trim()] === (name === 'iftoggle');
-          return res(this.flow(on ? yes.content : no.content, true), no.end);
+          const branch = on ? yes.content : no.content;
+          // a branch with paragraphs, sections or environments keeps them
+          if (!inline && /\n[ \t]*\n|\\(?:(?:sub)*section|chapter|par)\b|\\begin\s*\{|\\\[/.test(branch)) {
+            return res(this.flow(branch, false), no.end, { block: true });
+          }
+          return res(this.flow(branch, true), no.end);
         }
         case 'gls': case 'glsadd': {
           if (this.macros[name]) break;

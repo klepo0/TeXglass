@@ -2600,6 +2600,24 @@ test('mhchem \\ce formulas in text and in formulas', () => {
   const { html: m } = plain(String.raw`\ce{H2O} and \ce{(SO4)3}`);
   assert.match(m, /\\mathrm\{H\}_\{2\}\\mathrm\{O\}/);
   assert.match(m, /\)_\{3\}/);
+  // charges: a sign stuck to a species; spaced + and arrows stay
+  const { html: ions } = plain(String.raw`\ce{Na+ + Cl- -> NaCl} \ce{NH4+}`);
+  assert.match(ions, /\\mathrm\{Na\}\^\{\+\}\\ \+\\ \\mathrm\{Cl\}\^\{\\text\{-\}\}\\ \\rightarrow/);
+  assert.match(ions, /_\{4\}\^\{\+\}/);
+});
+
+test('etoolbox: \\nottoggle in formulas, toggle branches with paragraphs', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{etoolbox}\newtoggle{show}\toggletrue{show}`,
+    String.raw`$x = \nottoggle{show}{a}{b}$
+
+\iftoggle{show}{First paragraph.
+
+Second paragraph.}{Hidden.}`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html);
+  assert.match(t.replace(/<[^>]+>/g, ''), /x=b/);
+  assert.match(t, /<p>First paragraph\.<\/p>\s*<p>Second paragraph\.<\/p>/);
+  assert.doesNotMatch(t, /Hidden/);
 });
 
 test('small plain TeX and package pieces in formulas', () => {

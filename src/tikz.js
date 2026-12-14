@@ -1193,12 +1193,12 @@
    * from parent to child. Returns null for what it does not read (child
    * foreach, a tree that starts at a coordinate).
    */
-  TikzParser.prototype.tree = function (text, draw) {
+  TikzParser.prototype.tree = function (text, draw, scopeOpts) {
     text = text.replace(/(^|[^\\])%.*$/gm, '$1');
     let k = 0;
     const ws = () => { k = skipWs(text, k); };
     const group = () => { const e = matchGroup(text, k); const g = text.slice(k + 1, e - 1); k = e; return g; };
-    // tree settings: the picture's, the statement's, then each level's style
+    // tree settings: the picture's, the scope's, the statement's, the root node's, then each level's style
     const settings = { level: 1.5, sibling: 1.5, grow: [0, -1], flip: false };
     const len = (v) => { try { return evaluate(v).v; } catch (e) { return null; } };
     const apply = (opts, into) => {
@@ -1220,8 +1220,7 @@
         if (m) levelStyles[m[1]] = v;
       }
     };
-    findLevels(this.pictureOpts);
-    apply(this.pictureOpts, settings);
+    for (const o of [this.pictureOpts, scopeOpts]) { findLevels(o); apply(o, settings); }
     ws();
     let pathOpts = '';
     if (text[k] === '[') { pathOpts = group(); findLevels(pathOpts); apply(pathOpts, settings); ws(); }
@@ -1694,6 +1693,8 @@
           if (inner[k2] === '[' && name === 'scope') {
             const oe = matchGroup(inner, k2);
             this.pathOptions(t, inner.slice(k2 + 1, oe - 1));
+            // tree settings (grow=, level distance=, level N/.style) for trees in the scope
+            t.treeOpts = [st.treeOpts, inner.slice(k2 + 1, oe - 1)].filter(Boolean).join(',');
             t.every.node = t.every.node.concat(t.nodeOpts);
             inner = inner.slice(oe);
           } else if (name === 'pgfonlayer') {
@@ -1782,7 +1783,7 @@
   TikzParser.prototype.statement = function (cmd, stmt, st, whole, at) {
     // a tree (\node {a} child {node {b}} …): drawn as the nodes and edges it places
     if (/^(?:node|path|draw)$/.test(cmd) && /\bchild\s*[[{]/.test(stmt)) {
-      const t = this.tree(cmd === 'node' ? 'node ' + stmt : stmt, cmd === 'draw');
+      const t = this.tree(cmd === 'node' ? 'node ' + stmt : stmt, cmd === 'draw', st.treeOpts);
       if (t !== null) return this.run(t, st);
       // a tree not read here: the path up to its first child, as before
       this.partial = true;

@@ -478,6 +478,8 @@ test('TikZ trees: children placed by level and sibling distance, edges and edge 
   // tree options on the root node
   const [right] = models(draw(String.raw`\node[grow=right,level distance=2cm] (r) {A} child {node (c) {B}};`), 'data-tikz');
   assert.deepEqual(right.nodes.find((n) => n.name === 'c').at, [2, 0]);
+  const [scoped] = models(draw(String.raw`\begin{scope}[grow=right,level distance=2cm]\node (r) {R} child {node (c) {C}};\end{scope}`), 'data-tikz');
+  assert.deepEqual(scoped.nodes.find((n) => n.name === 'c').at, [2, 0]);
   // a shifted tree keeps its shape
   const [moved] = models(draw(String.raw`\begin{scope}[xshift=3cm]\node (r) {A} child {node (c) {B} child {node (d) {C}}};\end{scope}`), 'data-tikz');
   assert.deepEqual(['r', 'c', 'd'].map((k) => moved.nodes.find((n) => n.name === k).at[0]), [3, 3, 3]);
