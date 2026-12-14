@@ -1187,13 +1187,26 @@ assistant gets the passage with its statement, definitions and notation (see
 chat** starts over; **Stop** ends an answer in progress; <kbd>Enter</kbd> sends
 and <kbd>Shift+Enter</kbd> starts a new line.
 
+**Check the paper, then keep what helps.** An answer can point to a result,
+equation, section, or proof it read. Tap a source to reveal it in the paper,
+including inside a folded proof. On a phone, the chat steps aside; the reader's
+**Back** button takes you back to the answer. A source link takes you to the
+reported passage; it does not verify the assistant's reasoning. **Save as
+note** opens an editable draft on the selected or current passage (or the first
+cited source if there is no passage). The note is not saved until you press
+**Save**. Sources with a LaTeX \label stay clickable in the note, even if the
+result is renumbered. Other sources, and labels removed from a later revision,
+show as plain text rather than pointing to the wrong result.
+
 **A bigger chat.** The **enlarge** button (two arrows) in the assistant's
 header turns the small window into a side panel the full height of the
 window, at the right of the paper, which makes room for it (to the right of
 the Contents panel and the scratch pad, if they sit there too). Drag its
 left edge to make it wider or narrower (<kbd>←</kbd>/<kbd>→</kbd> on the
-focused edge; double-click puts back the default width). The paper, note pad
-and Contents panel stay usable beside it. The same button brings back the small
+focused edge; double-click puts back the default width). The chat keeps at least 300 pixels for the paper when docked. If the side
+panels leave too little room, chat floats above the paper and docks again when
+there is room; it does not change your saved width. The note pad stays out of
+the docked chat's way. The same button brings back the small
 window; TeXglass remembers your choice and the width. On a phone the enlarge
 button makes the chat fill the screen instead.
 

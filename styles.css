@@ -2303,6 +2303,8 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 }
 .tg-note-list-jump::after { content: ""; position: absolute; inset: 0; }
 .tg-note-list-quote .katex-display { position: relative; z-index: 1; }
+/* a source link in the note opens its result, above the row's Go to passage area */
+.tg-note-list-content [data-tg-note-source] { position: relative; z-index: 1; }
 .tg-note-list-row:has(.tg-note-list-jump:hover) { background: var(--accent-soft); }
 :is(.tg-note-list-outline, .tg-note-list-delete) {
   position: relative; z-index: 1; margin: 3px 0 0 8px; padding: 3px 7px;
@@ -2731,7 +2733,7 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 /* The note pad: drag it onto a line to write a note there. Its handle on top moves it. */
 .tg-note-dock {
   position: fixed;
-  right: 14px;
+  right: var(--tg-note-pad-right, 14px);
   bottom: 40px;
   z-index: 6;
   display: flex;
@@ -4121,7 +4123,17 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
 .tg-ai-msg ul, .tg-ai-msg ol { margin: 0.2em 0 0.5em; padding-left: 1.3em; }
 .tg-ai-msg .katex-display { margin: 0.4em 0; overflow-x: auto; overflow-y: hidden; }
 .tg-ai-user { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 12px 12px 3px 12px; background: color-mix(in srgb, var(--accent) 14%, var(--paper)); white-space: pre-wrap; }
-.tg-ai-bot { align-self: stretch; }
+.tg-ai-bot { align-self: stretch; overflow-wrap: anywhere; }
+.tg-ai-source {
+  display: inline; padding: 0 0.25em; border: 1px solid var(--rule);
+  border-radius: 5px; background: var(--paper); color: var(--accent);
+  font: inherit; text-align: start; cursor: pointer;
+}
+.tg-ai-answer-actions { margin-top: 0.5em; }
+.tg-ai-save-answer {
+  padding: 3px 8px; border: 1px solid var(--rule); border-radius: 5px;
+  background: var(--paper); color: var(--ink); font: inherit; cursor: pointer;
+}
 .tg-ai-act { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
 .tg-ai-tick { color: var(--accent); }
 .tg-ai-undo { margin-left: auto; font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--paper); color: var(--ink); cursor: pointer; }
@@ -4170,7 +4182,7 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
   bottom: auto;
   z-index: 3;
   order: 8;
-  flex: 0 0 min(var(--tg-ai-width, 400px), 60vw); /* 60vw: as src/assistant.js maxWidth */
+  flex: 0 0 min(var(--tg-ai-width, 400px), var(--tg-ai-room, 60vw));
   width: auto;
   height: auto;
   min-width: 0;
@@ -4194,7 +4206,8 @@ body.tg-ai-open.tg-ai-docked .tg-note-dock { visibility: visible; }
 body.tg-ai-docked :is(.zoom-float, .pins-float) { translate: calc(-1 * var(--tg-ai-dock, 0px)) 0; }
 /* the note pad by its corner, not by a transform: its handle (src/margin.js) reads and
    writes its place as right/bottom; once moved there, it stays where the reader put it */
-body.tg-ai-docked .tg-note-dock { right: calc(var(--tg-ai-dock, 0px) + 14px); }
+body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), calc(var(--tg-ai-dock, 0px) + 14px)); }
+.tg-ai.tg-ai-overlay { top: var(--tg-ai-top, 8px); bottom: 8px; height: auto; }
 .tg-ai.tg-ai-full { left: 8px; right: 8px; top: 8px; bottom: 8px; width: auto; height: auto; }
 
 @media (max-width: 760px) {

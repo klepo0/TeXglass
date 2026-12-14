@@ -20,9 +20,10 @@
       // the pins changed: the pin list and the Pins tab follow (through insight), and Read pinned items
       onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); if (slides) slides.update(); } catch (e) { /* not set up yet */ } },
       renderNote: window.TeXglassOutline?.mathHtml
-        ? (text) => TeXglassOutline.mathHtml(text, renderPaperMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
+        ? (text) => TeXglassOutline.mathHtml(text, renderPaperMath, renderNoteProse)
         : undefined,
       noteRenderKey: () => paperMathScope,
+      noteLinks: true,
       // the margin's width, once its divider was dragged (stored below)
       onWidth: (w) => store.set('texglass:margin-width', w == null ? '' : String(w)),
       // folded away with its button, or not (stored below)
@@ -242,6 +243,43 @@
       paperMathScope = scope;
     }
   }
+  // Render-order IDs (thm-5, eq-6, …) can identify a different result after
+  // an edit. Persist an actual LaTeX label, and resolve it in the current paper.
+  const NOTE_SOURCE_PREFIX = 'tg-label:';
+  function noteSourceLabel(el) {
+    const labels = paperMathScope?.labels;
+    if (!labels || !el?.id || !preview.contains(el)) return '';
+    const own = el.dataset.label;
+    if (own && Object.prototype.hasOwnProperty.call(labels, own) && labels[own]?.id === el.id) return own;
+    return Object.keys(labels).find((key) => labels[key]?.id === el.id) || '';
+  }
+  function resolveNoteSource(fragment) {
+    if (!fragment.startsWith(NOTE_SOURCE_PREFIX)) return null;
+    let label;
+    try { label = decodeURIComponent(fragment.slice(NOTE_SOURCE_PREFIX.length)); } catch (e) { return null; }
+    const labels = paperMathScope?.labels;
+    if (!labels || !Object.prototype.hasOwnProperty.call(labels, label)) return null;
+    const el = document.getElementById(labels[label]?.id || '');
+    return preview.contains(el) ? el : null;
+  }
+  function renderNoteProse(text) {
+    const plain = (s) => TeXglass.escapeHtml(s).replace(/\n/g, '<br>');
+    return String(text).split(/(\[[^\[\]\n]+\]\(#[A-Za-z0-9_.:%~-]+\))/g).map((s, i) => {
+      if (!(i % 2)) return plain(s);
+      const m = /^\[([^\]]+)\]\(#([A-Za-z0-9_.:%~-]+)\)$/.exec(s);
+      if (!m) return plain(s);
+      return resolveNoteSource(m[2])
+        ? '<a data-tg-note-source href="#' + TeXglass.escapeHtml(m[2]) + '">' + plain(m[1]) + '</a>'
+        : plain(m[1]);
+    }).join('');
+  }
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[data-tg-note-source]');
+    if (!link) return;
+    e.preventDefault();
+    const el = resolveNoteSource(link.getAttribute('href').slice(1));
+    if (el) jumpTo(el);
+  });
   function renderPaperMath(tex, displayMode) {
     const [html] = TeXglass.renderSnippets(paperMathScope?.defs, [tex], {
       labels: paperMathScope?.labels,
@@ -4478,8 +4516,8 @@
     jumpTo(target);
   });
 
-  function addStudyNote(el, back) {
-    if (!margin?.canAddAt() || !preview.contains(el)) return;
+  function addStudyNote(el, back, text) {
+    if (!margin?.canAddAt() || !preview.contains(el)) return false;
     const place = previewPane.scrollTop;
     const restore = () => {
       if (!preview.contains(el)) return false;
@@ -4487,7 +4525,9 @@
       return back?.() === true;
     };
     jumpTo(el, { history: false, smooth: false });
-    if (!margin.addAt(el, back && restore)) restore();
+    if (margin.addAt(el, back && restore, text)) return true;
+    restore();
+    return false;
   }
   const studyActions = {
     actions(el) {
@@ -5391,6 +5431,16 @@
       document,
       // its side panel docks into the row beside the paper (and the Contents side panel)
       dock: $('panes'),
+      reader: previewPane,
+      sourceRoot: preview,
+      currentBlock: readingBlock,
+      noteAvailable: () => !!margin && featureOn('notes'),
+      noteSource: (el) => {
+        const label = noteSourceLabel(el);
+        return label ? NOTE_SOURCE_PREFIX + encodeURIComponent(label).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16)) : '';
+      },
+      showSource: (el, back) => jumpTo(el, { onBack: back }),
+      editAnswerNote: (el, text, back) => addStudyNote(el, back, text),
       tools,
       store,
       session,
