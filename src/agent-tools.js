@@ -149,12 +149,16 @@
     function tableText(t) {
       return Array.from(t.rows || t.querySelectorAll('tr'), (r) => '| ' + Array.from(r.cells || r.querySelectorAll('td, th'), (c) => one(host.textOf(c)).replace(/\|/g, '\\|')).join(' | ') + ' |').join('\n');
     }
-    /** A block's text; a table (or a float holding tables) keeps its rows and cells. */
+    /** A block's text; its tables keep their rows and cells, in place among the rest. */
     function blockText(b) {
-      const tables = b.matches('table') ? [b] : Array.from(b.querySelectorAll('table')).filter((t) => !t.parentElement.closest('table'));
+      if (b.matches('table')) return tableText(b);
+      const tables = Array.from(b.querySelectorAll('table')).filter((t) => !t.parentElement.closest('table'));
       if (!tables.length) return host.textOf(b).trim();
-      const cap = b.querySelector('.caption');
-      return tables.map(tableText).concat(cap ? [host.textOf(cap).trim()] : []).join('\n\n');
+      // read a copy with each table swapped for a marker, then put the tables' rows there
+      const copy = b.cloneNode(true);
+      const inCopy = Array.from(copy.querySelectorAll('table')).filter((t) => !t.parentElement.closest('table'));
+      inCopy.forEach((t, i) => t.replaceWith(b.ownerDocument.createTextNode(` \uE000${i}\uE000 `)));
+      return host.textOf(copy).replace(/ ?\uE000(\d+)\uE000 ?/g, (m, i) => '\n\n' + tableText(tables[+i]) + '\n\n').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     }
 
     /** One page of a long text, from character `from`: ends at a paragraph break where it can. */
