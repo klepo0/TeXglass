@@ -1,14 +1,15 @@
 /*
  * The viewer's end of `texglass mcp` (src/mcp-cli.js, src/mcp-bridge.js): while
  * the Settings switch "AI apps on this computer" is on, the viewer connects to
- * ws://127.0.0.1:47391 (or the next two ports) and runs the tools an AI app on
+ * every `texglass mcp` on ws://127.0.0.1:47391–47393 (one per AI app) and runs the tools an AI app on
  * this computer calls: Claude Desktop, Cursor, VS Code and the like, with the
  * reader's own subscription. The tools are the AI assistant's (src/agent-tools.js).
  *
  *   const link = TeXglassMcpLink.attach({
  *     document, tools,                      // tools from TeXglassAgentTools.make(host)
  *     session,                              // { get, set }: sessionStorage (what the reader allowed, this tab only)
- *     paper: () => ({ key, title } | null), // key changes when another document is opened or its source changes
+ *     paper: () => ({ key, doc, title } | null), // key changes when another document is opened or its source
+ *                                           // changes; doc only when another document is opened
  *     allowed: () => true,                  // false: this paper is never sent (from a private repository)
  *     WebSocket,                            // optional, for tests
  *   });
@@ -19,8 +20,10 @@
  *   this TeXglass tab": Let it read · Read and change · Not now;
  * - before it reads their own notes, pins or decks (personal tools), once per kind;
  * - before anything is deleted (tools with confirm()).
- * Each change shows a line with Undo; the AI app can also undo_last_change.
- * Calls run one at a time; a call whose paper changed while it waited is refused.
+ * Each change shows a line with Undo; the AI app can also undo_last_change. Undo
+ * works only in the document the change was made in. Calls run one at a time per
+ * app; a call whose paper changed while it waited, or that is still queued when the
+ * reader switches access off, is refused.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -36,10 +39,9 @@
     const doc = o.document;
     const WS = o.WebSocket || (typeof WebSocket !== 'undefined' ? WebSocket : null);
     const byName = new Map(o.tools.map((t) => [t.name, t]));
-    let enabled = false, ws = null, open = false, client = null, retry = null, portAt = 0, delay = 1500;
-    let shared = new Set(); // personal kinds the reader agreed to share on this connection
-    let queue = Promise.resolve();
-    const undos = []; // [{ label, undo }] newest last
+    let enabled = false, retry = null, delay = 1500;
+    // one connection per `texglass mcp` that answers (two AI apps run one each, on the next port)
+    const conns = new Map(); // port → { ws, open, client, shared, undos, queue, live }
 
     // --- the cards at the foot of the page ---------------------------------------------
     let box = null;
@@ -61,12 +63,13 @@
       stack().appendChild(el);
       return el;
     }
-    const appName = () => (client && client.name) || 'An AI app';
+    const nameOf = (c) => (c && c.client && c.client.name) || 'An AI app';
     /** A question with buttons [{ label, value, primary }]: a promise of the value picked (null if dropped). */
-    function ask(text, buttons, isStart) {
+    function ask(text, buttons, isStart, conn) {
       return new Promise((resolve) => {
         const el = card('tg-mcp-ask', text);
         el.__start = !!isStart;
+        el.__conn = conn || null;
         const row = doc.createElement('div');
         let done = false;
         const finish = (v) => {
@@ -89,24 +92,25 @@
         if (first && doc.hasFocus && doc.hasFocus()) first.focus({ preventScroll: true });
       });
     }
-    /** Drop the questions of calls under way (all, with the Connect card too). */
-    function dropQuestions(all) {
-      if (box) box.querySelectorAll('.tg-mcp-ask').forEach((el) => (all || !el.__start) && el.__drop && el.__drop());
+    /** Drop the questions of calls under way (all, with the Connect card too); of one connection only when given. */
+    function dropQuestions(all, c) {
+      if (box) box.querySelectorAll('.tg-mcp-ask').forEach((el) => (all || !el.__start) && (!c || el.__conn === c) && el.__drop && el.__drop());
     }
-    /** "Claude Desktop: Added a note at Theorem 2" with Undo, for a while. */
-    function done(text, undo) {
-      const el = card('tg-mcp-done', `${appName()}: ${text}`);
-      const entry = undo ? { label: text, undo, el } : null;
+    const docOf = () => { const p = o.paper(); return p ? p.doc || p.key : null; };
+    /** "Claude Desktop: Added a note at Theorem 2" with Undo, for a while. Undo is bound to this document. */
+    function done(c, text, undo) {
+      const el = card('tg-mcp-done', `${nameOf(c)}: ${text}`);
+      const entry = undo ? { label: text, undo, el, doc: docOf() } : null;
       if (entry) {
-        undos.push(entry);
-        if (undos.length > 30) undos.shift();
+        c.undos.push(entry);
+        if (c.undos.length > 30) c.undos.shift();
         const b = doc.createElement('button');
         b.type = 'button';
         b.textContent = 'Undo';
         b.addEventListener('click', () => {
-          const i = undos.indexOf(entry);
-          if (i >= 0) undos.splice(i, 1);
-          runUndo(entry, el);
+          const i = c.undos.indexOf(entry);
+          if (i >= 0) c.undos.splice(i, 1);
+          try { runUndo(entry, el); } catch (e) { /* shown on the line */ }
         });
         el.appendChild(b);
       }
@@ -114,6 +118,7 @@
     }
     function runUndo(entry, el) {
       try {
+        if (entry.doc !== docOf()) throw new Error('That change was made in another paper (or before it was reloaded), so Undo left it as it is.');
         entry.undo();
         if (el) el.remove();
         const note = card('tg-mcp-done', `Undone: ${entry.label}`);
@@ -121,42 +126,51 @@
         return { ok: true, undone: entry.label };
       } catch (e) {
         const msg = String(e.message || e);
-        if (el) { const p = el.querySelector('p'); if (p) p.textContent = msg; }
+        if (el && el.isConnected) {
+          const p = el.querySelector('p');
+          if (p) p.textContent = msg;
+          const b = el.querySelector('button');
+          if (b) b.remove();
+        }
         throw new Error(msg);
       }
     }
 
     // --- calls ---------------------------------------------------------------------------
-    const allowKey = () => K + appName();
-    async function permit(write) {
-      let level = o.session.get(allowKey());
+    const Gone = 'TeXglass is no longer connected to this app (the reader switched it off or the tab disconnected).';
+    async function permit(c, write) {
+      const key = K + nameOf(c);
+      let level = o.session.get(key);
       if (!level) {
         const p = o.paper();
-        level = await ask(`${appName()} on this computer wants to use this TeXglass tab${p && p.title ? ` (“${p.title.slice(0, 80)}”)` : ''}. It is sent what it asks to read.`, [
+        level = await ask(`${nameOf(c)} on this computer wants to use this TeXglass tab${p && p.title ? ` (“${p.title.slice(0, 80)}”)` : ''}. It is sent what it asks to read.`, [
           { label: 'Let it read', value: 'read', primary: true },
           { label: 'Read and change', value: 'write' },
           { label: 'Not now', value: 'no' },
-        ]);
+        ], false, c);
+        if (!c.live()) throw new Error(Gone);
         if (!level) return 'The reader did not answer in TeXglass.';
         if (level === 'no') return 'The reader said no in TeXglass. Do not try again unless they ask.';
-        o.session.set(allowKey(), level);
+        o.session.set(key, level);
       }
       if (write && level !== 'write') {
-        const up = await ask(`${appName()} wants to make changes in TeXglass (notes, pins, slides, settings). Allow for this tab?`, [
+        const up = await ask(`${nameOf(c)} wants to make changes in TeXglass (notes, pins, slides, settings). Allow for this tab?`, [
           { label: 'Allow changes', value: true, primary: true },
           { label: 'Don’t', value: false },
-        ]);
+        ], false, c);
+        if (!c.live()) throw new Error(Gone);
         if (!up) return 'The reader lets this app read only. Do not try to change things again unless they ask.';
-        o.session.set(allowKey(), 'write');
+        o.session.set(key, 'write');
       }
       return null;
     }
 
-    async function call(name, input) {
+    async function call(c, name, input) {
+      if (!c.live()) throw new Error(Gone);
       if (name === 'undo_last_change') {
-        const refused = await permit(true);
+        const refused = await permit(c, true);
         if (refused) throw new Error(refused);
-        const entry = undos.pop();
+        const entry = c.undos.pop();
         if (!entry) throw new Error('There is nothing to undo.');
         return runUndo(entry, entry.el && entry.el.isConnected ? entry.el : null);
       }
@@ -165,91 +179,96 @@
       if (!o.allowed()) throw new Error('This paper is from a private repository: TeXglass does not send it to AI apps.');
       const paper = o.paper();
       const key = paper && paper.key;
-      const refused = await permit(!!t.write);
+      const refused = await permit(c, !!t.write);
       if (refused) throw new Error(refused);
-      if (t.personal && !shared.has(t.personal.kind)) {
-        const yes = await ask(`${appName()} asks to read ${t.personal.what}.`, [
+      if (t.personal && !c.shared.has(t.personal.kind)) {
+        const yes = await ask(`${nameOf(c)} asks to read ${t.personal.what}.`, [
           { label: 'Share', value: true, primary: true }, { label: 'Don’t share', value: false },
-        ]);
+        ], false, c);
+        if (!c.live()) throw new Error(Gone);
         if (!yes) throw new Error(`The reader chose not to share ${t.personal.what.replace(/^your /, 'their ')}. Carry on without them and do not ask again unless they do.`);
-        shared.add(t.personal.kind);
+        c.shared.add(t.personal.kind);
       }
       if (t.confirm) {
-        const yes = await ask(`${appName()}: ${t.confirm(input)}`, [{ label: 'Delete', value: true, primary: true }, { label: 'Keep', value: false }]);
+        const yes = await ask(`${nameOf(c)}: ${t.confirm(input)}`, [{ label: 'Delete', value: true, primary: true }, { label: 'Keep', value: false }], false, c);
+        if (!c.live()) throw new Error(Gone);
         if (!yes) throw new Error('The reader said no. Do not try again unless they ask.');
       }
       const now = o.paper();
       if ((now && now.key) !== key || !o.allowed()) throw new Error('The reader opened another paper or changed it while TeXglass asked them; call the tool again.');
       const r = await t.run(input || {});
-      if (r.done) done(r.done, r.undo);
+      if (r.done) done(c, r.done, r.undo);
       return r.result === undefined ? { ok: true } : r.result;
     }
 
-    function onCall(msg) {
-      queue = queue.then(async () => {
+    function onCall(c, msg) {
+      // one at a time per app; a call still queued when the app is cut off is refused, not run
+      c.queue = c.queue.then(async () => {
         const reply = { type: 'result', id: msg.id };
         try {
-          reply.result = await call(String(msg.name), msg.input && typeof msg.input === 'object' ? msg.input : {});
+          reply.result = await call(c, String(msg.name), msg.input && typeof msg.input === 'object' ? msg.input : {});
         } catch (e) {
           reply.error = String((e && e.message) || e);
         }
-        send(reply);
-        sendState();
+        send(c, reply);
+        sendState(c);
       });
     }
 
-    // --- the connection --------------------------------------------------------------------
-    function send(m) {
-      if (ws && open) {
-        try { ws.send(JSON.stringify(m)); } catch (e) { /* closing */ }
+    // --- the connections -------------------------------------------------------------------
+    function send(c, m) {
+      if (c.open && c.live()) {
+        try { c.ws.send(JSON.stringify(m)); } catch (e) { /* closing */ }
       }
     }
     const visible = () => doc.visibilityState !== 'hidden';
-    function sendState() {
+    function sendState(c) {
       const p = o.allowed() ? o.paper() : null;
-      send({ type: 'state', paper: p ? { title: p.title || '' } : null, visible: visible() });
+      send(c, { type: 'state', paper: p ? { title: p.title || '' } : null, visible: visible() });
     }
+    const each = (f) => { for (const c of conns.values()) if (c.open) f(c); };
+    /** Try every port that has no connection yet; again later, waiting longer each round. */
     function connect() {
       retry = null;
-      if (!enabled || ws || !WS) return;
-      const port = PORTS[portAt % PORTS.length];
-      let s;
-      try { s = new WS('ws://127.0.0.1:' + port); } catch (e) { return later(); }
-      ws = s;
-      s.onopen = () => {
-        if (ws !== s) return;
-        open = true;
-        delay = 1500;
-        sendState();
-      };
-      s.onmessage = (ev) => {
-        if (ws !== s) return;
-        let m;
-        try { m = JSON.parse(ev.data); } catch (e) { return; }
-        if (!m || typeof m !== 'object') return;
-        if (m.type === 'hello') {
-          const was = appName();
-          client = m.client && typeof m.client === 'object' ? { name: String(m.client.name || '').slice(0, 60) || 'An AI app' } : null;
-          if (appName() !== was) shared = new Set();
-        } else if (m.type === 'call') onCall(m);
-      };
-      s.onclose = () => {
-        if (ws !== s) return; // an older socket, switched off since
-        const was = open;
-        ws = null;
-        open = false;
-        shared = new Set();
-        dropQuestions();
-        if (!was) portAt++; // nobody there: try the next port
-        later(was ? 1000 : undefined);
-      };
-      s.onerror = () => { /* onclose follows */ };
+      if (!enabled || !WS) return;
+      for (const port of PORTS) {
+        if (conns.has(port)) continue;
+        let s;
+        try { s = new WS('ws://127.0.0.1:' + port); } catch (e) { continue; }
+        const c = { ws: s, open: false, client: null, shared: new Set(), undos: [], queue: Promise.resolve() };
+        c.live = () => enabled && conns.get(port) === c;
+        conns.set(port, c);
+        s.onopen = () => {
+          if (!c.live()) return;
+          c.open = true;
+          delay = 1500;
+          sendState(c);
+          if (visible() && doc.hasFocus && doc.hasFocus()) send(c, { type: 'active' });
+        };
+        s.onmessage = (ev) => {
+          if (!c.live()) return;
+          let m;
+          try { m = JSON.parse(ev.data); } catch (e) { return; }
+          if (!m || typeof m !== 'object') return;
+          if (m.type === 'hello') {
+            const was = nameOf(c);
+            c.client = m.client && typeof m.client === 'object' ? { name: String(m.client.name || '').slice(0, 60) || 'An AI app' } : null;
+            if (nameOf(c) !== was) c.shared = new Set();
+          } else if (m.type === 'call') onCall(c, m);
+        };
+        s.onclose = () => {
+          if (conns.get(port) !== c) return; // switched off since
+          const was = c.open;
+          conns.delete(port);
+          dropQuestions(false, c);
+          later(was ? 1000 : undefined);
+        };
+        s.onerror = () => { /* onclose follows */ };
+      }
     }
     function later(ms) {
-      if (!enabled || retry) return;
-      // a round over every port, then wait longer each time (at most 20 s)
-      const wait = ms || (portAt % PORTS.length === 0 ? (delay = Math.min(delay * 1.6, 20000)) : 200);
-      retry = setTimeout(connect, wait);
+      if (!enabled || retry || conns.size >= PORTS.length) return;
+      retry = setTimeout(connect, ms || (delay = Math.min(delay * 1.6, 20000)));
     }
     /**
      * Chrome asks the reader before a web page may reach apps on this computer ("Local
@@ -270,7 +289,7 @@
     async function start(byClick) {
       if (byClick) { connect(); return; }
       const state = await permissionState();
-      if (!enabled || ws) return;
+      if (!enabled || conns.size) return;
       if (state === 'prompt' || state === 'denied') {
         if (startCard) return;
         const denied = state === 'denied';
@@ -286,9 +305,10 @@
       connect();
     }
     function onVisible() {
-      if (!open) return;
-      sendState();
-      if (visible()) send({ type: 'active' });
+      each((c) => {
+        sendState(c);
+        if (visible()) send(c, { type: 'active' });
+      });
     }
     doc.addEventListener('visibilitychange', onVisible);
     if (doc.defaultView) doc.defaultView.addEventListener('focus', onVisible);
@@ -303,13 +323,21 @@
         clearTimeout(retry);
         retry = null;
         dropQuestions(true);
-        if (ws) { try { ws.close(); } catch (e) { /* gone */ } }
-        ws = null;
-        open = false;
+        const all = [...conns.values()];
+        conns.clear(); // live() is false from here on: queued calls are refused
+        for (const c of all) { try { c.ws.close(); } catch (e) { /* gone */ } }
       },
-      paperChanged() { dropQuestions(); sendState(); },
-      status: () => (!enabled ? 'off' : open ? 'connected' : 'waiting'),
-      client: () => (open && client ? client.name : null),
+      /** Another document: questions about the last one go, and so does Undo of changes made there. */
+      paperChanged() {
+        dropQuestions();
+        for (const c of conns.values()) {
+          for (const u of c.undos) if (u.el && u.el.isConnected) { const b = u.el.querySelector('button'); if (b) b.remove(); }
+          c.undos.length = 0;
+        }
+        each(sendState);
+      },
+      status: () => (!enabled ? 'off' : [...conns.values()].some((c) => c.open) ? 'connected' : 'waiting'),
+      clients: () => [...conns.values()].filter((c) => c.open).map(nameOf),
     };
   }
 

@@ -151,6 +151,23 @@ test('the bridge: refuses other origins and hosts, passes calls to the viewer us
     assert.deepEqual(call.input, { section: '2' });
     a.send({ type: 'result', id: call.id, result: { text: 'x'.repeat(70000) } }); // a long answer (64-bit length)
     assert.equal((await pending).result.text.length, 70000);
+    // a background tab's state report does not take over; the reader coming to it does
+    a.send({ type: 'active' });
+    b.send({ type: 'state', paper: { title: 'Paper B' }, visible: true });
+    await new Promise((r) => setTimeout(r, 50));
+    let p2 = bridge.call('current_view', {});
+    let c2 = await a.next();
+    a.send({ type: 'result', id: c2.id, result: 'A' });
+    assert.equal((await p2).result, 'A');
+    await new Promise((r) => setTimeout(r, 5));
+    b.send({ type: 'active' });
+    await new Promise((r) => setTimeout(r, 50));
+    p2 = bridge.call('current_view', {});
+    c2 = await b.next();
+    b.send({ type: 'result', id: c2.id, result: 'B' });
+    assert.equal((await p2).result, 'B');
+    a.send({ type: 'active' });
+    await new Promise((r) => setTimeout(r, 50));
     // a tab that closes mid-call gives an error, not a hang
     const lost = bridge.call('paper_overview', {});
     await a.next();
@@ -199,18 +216,22 @@ test('the viewer link: asks first, refuses private papers, keeps the reader’s 
   const store = new Map();
   const session = { get: (k) => store.get(k) || null, set: (k, v) => store.set(k, v) };
   let priv = false;
+  let docKey = 'k';
   const log = [];
+  let release = null;
   const tools = [
     { name: 'paper_overview', input_schema: {}, run: () => ({ result: { title: 'Bumps' } }) },
     { name: 'add_note', write: true, input_schema: {}, run: (i) => { log.push('add ' + i.text); return { result: { ok: true }, done: 'Added a note', undo: () => log.push('undo') }; } },
+    { name: 'slow_read', input_schema: {}, run: () => new Promise((r) => { release = () => r({ result: { slow: true } }); }) },
     { name: 'list_notes', personal: { kind: 'notes', what: 'your highlights and margin notes in this paper' }, input_schema: {}, run: () => ({ result: [] }) },
   ];
-  const link = TeXglassMcpLink.attach({ document, tools, session, paper: () => ({ key: 'k', title: 'Bumps' }), allowed: () => !priv, WebSocket: FakeWS });
+  const link = TeXglassMcpLink.attach({ document, tools, session, paper: () => ({ key: docKey, doc: docKey, title: 'Bumps' }), allowed: () => !priv, WebSocket: FakeWS });
   assert.equal(link.status(), 'off');
   link.setEnabled(true);
   await new Promise((r) => setTimeout(r, 0)); // (it checks the browser's permission first)
+  // one socket per port: every `texglass mcp` running (one per AI app) gets the tab
+  assert.deepEqual(sockets.map((x) => x.url), TeXglassMcpLink.PORTS.map((p) => 'ws://127.0.0.1:' + p));
   const ws = sockets[0];
-  assert.equal(ws.url, 'ws://127.0.0.1:47391');
   ws.onopen();
   assert.equal(link.status(), 'connected');
   assert.deepEqual(ws.sent[0], { type: 'state', paper: { title: 'Bumps' }, visible: true });
@@ -268,10 +289,53 @@ test('the viewer link: asks first, refuses private papers, keeps the reader’s 
   ws.onmessage({ data: JSON.stringify({ type: 'call', id: 6, name: 'list_notes', input: {} }) });
   assert.deepEqual((await result(6)).result, []);
   assert.equal(cards().length, 0);
-  // 6. private papers are never sent
+  // 6. Undo belongs to the document the change was made in
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 20, name: 'add_note', input: { text: 'again' } }) });
+  await result(20);
+  link.paperChanged();
+  docKey = 'other';
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 21, name: 'undo_last_change', input: {} }) });
+  assert.match((await result(21)).error, /nothing to undo/);
+  assert.deepEqual(log, ['add hi', 'undo', 'add again']);
+  // …even without paperChanged (the line's own Undo button too)
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 22, name: 'add_note', input: { text: 'three' } }) });
+  await result(22);
+  docKey = 'third';
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 23, name: 'undo_last_change', input: {} }) });
+  assert.match((await result(23)).error, /another paper/);
+  assert.deepEqual(log, ['add hi', 'undo', 'add again', 'add three']);
+
+  // 7. a second app on the next port: its own permission, its own answers
+  const ws2 = sockets[1];
+  ws2.onopen();
+  ws2.onmessage({ data: JSON.stringify({ type: 'hello', client: { name: 'Cursor' } }) });
+  ws2.onmessage({ data: JSON.stringify({ type: 'call', id: 30, name: 'paper_overview', input: {} }) });
+  await tick();
+  assert.match(cards()[0].children[0].textContent, /^Cursor on this computer wants/);
+  await click('Let it read');
+  for (let i = 0; i < 20 && !ws2.sent.some((m) => m.id === 30); i++) await tick();
+  assert.deepEqual(ws2.sent.find((m) => m.id === 30).result, { title: 'Bumps' });
+  assert.ok(!ws.sent.some((m) => m.id === 30));
+
+  // 8. calls queued behind a slow one are refused once access is switched off
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 40, name: 'slow_read', input: {} }) });
+  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 41, name: 'add_note', input: { text: 'late' } }) });
+  await tick();
+  link.setEnabled(false);
+  release();
+  for (let i = 0; i < 10; i++) await tick();
+  assert.ok(!log.includes('add late'), 'the queued change did not run');
+  link.setEnabled(true);
+  await tick();
+
+  // 9. private papers are never sent
+  const ws3 = sockets[sockets.length - 3];
+  ws3.onopen();
+  ws3.onmessage({ data: JSON.stringify({ type: 'hello', client: { name: 'Claude Desktop' } }) });
   priv = true;
-  ws.onmessage({ data: JSON.stringify({ type: 'call', id: 7, name: 'paper_overview', input: {} }) });
-  assert.match((await result(7)).error, /private repository/);
+  ws3.onmessage({ data: JSON.stringify({ type: 'call', id: 7, name: 'paper_overview', input: {} }) });
+  for (let k = 0; k < 20 && !ws3.sent.some((m) => m.id === 7); k++) await tick();
+  assert.match(ws3.sent.find((m) => m.id === 7).error, /private repository/);
   // switching off closes it
   link.setEnabled(false);
   assert.equal(link.status(), 'off');

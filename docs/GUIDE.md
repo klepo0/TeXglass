@@ -1286,17 +1286,20 @@ page:
 - before it deletes anything.
 
 Each change shows a line, such as "Claude Desktop: Added a note at Lemma 2.1",
-with **Undo**. A request that waits on a card while you open another paper or
+with **Undo**. Undo works only while the paper it changed is still the open
+one. A request that waits on a card while you open another paper or
 edit the source is refused, so nothing lands on the wrong paper. Papers from
 private GitHub repositories are never sent. What you allow the app to read
 goes to that app's AI provider, under its terms.
 
 `texglass mcp` listens only on 127.0.0.1 (ports 47391–47393, the first free
-one) and lets only TeXglass pages connect: the public viewer, a viewer served
+one, so up to three AI apps can run it at once; the tab connects to each, and
+asks about each separately) and lets only TeXglass pages connect: the public viewer, a viewer served
 from `localhost`, and the browser extension. `--origin URL` adds another
 address you serve the viewer from. Safari does not let a web page reach apps
 on the computer, so use another browser. Switching **AI apps on this
-computer** off disconnects the tab.
+computer** off disconnects the tab, and requests still waiting are refused.
+With several TeXglass tabs open, requests go to the one you used last.
 
 ## Looks: themes, handwritten notes, zoom
 

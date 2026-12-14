@@ -133,8 +133,8 @@ function listen(o = {}) {
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
     socket.setNoDelay(true);
     const c = connection(socket, onMessage, onClose);
-    c.active = Date.now();
-    conns.add(c);
+    conns.add(c); // the reader's own visits to the tab ('active') decide which tab is used
+
     c.send({ type: 'hello', server: 'texglass-mcp', protocol: 1, client });
     log(`a TeXglass viewer connected (${req.headers.origin})`);
   });
@@ -143,8 +143,7 @@ function listen(o = {}) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'state') {
       c.paper = msg.paper && typeof msg.paper === 'object' ? { title: String(msg.paper.title || '').slice(0, 300) } : null;
-      c.visible = !!msg.visible;
-      if (c.visible) c.active = Math.max(c.active, Date.now());
+      c.visible = !!msg.visible; // (only 'active', when the reader comes to the tab, makes it the one used last)
     } else if (msg.type === 'active') {
       c.active = Date.now();
     } else if (msg.type === 'result') {

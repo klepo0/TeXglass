@@ -5464,7 +5464,7 @@
         document,
         tools,
         session,
-        paper: () => (paper ? { key: `${paper.key}#${docGen}#${sourceRev()}`, title: paperTitle() } : null),
+        paper: () => (paper ? { key: `${paper.key}#${docGen}#${sourceRev()}`, doc: `${paper.key}#${docGen}`, title: paperTitle() } : null),
         allowed: () => !opened.gh?.private,
       });
     }
