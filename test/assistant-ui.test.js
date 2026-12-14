@@ -530,3 +530,82 @@ test('the assistant: enlarged to a side panel beside the paper, resizable, remem
     await browser.close();
   }
 });
+
+test('askAI → Ask assistant: the passage prompt goes to the assistant chat, only once it is set up', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.resolve() } });
+      window.opened = [];
+      window.open = (url) => { window.opened.push(url); return null; };
+    });
+    const calls = [];
+    await fakeClaude(page, [() => [{ type: 'text', text: 'It is positive because $g>0$.' }]], calls);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+
+    const select = () => page.evaluate(() => {
+      const walker = document.createTreeWalker(document.getElementById('preview'), NodeFilter.SHOW_TEXT);
+      let n = walker.nextNode();
+      while (n && !n.nodeValue.includes('If ')) n = walker.nextNode();
+      let e = n;
+      while (e && !e.nodeValue.includes('then')) e = walker.nextNode();
+      const r = document.createRange();
+      r.setStart(n, n.nodeValue.indexOf('If '));
+      r.setEnd(e, e.nodeValue.indexOf('then') + 4);
+      n.parentElement.scrollIntoView({ block: 'center' });
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      n.parentElement.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerType: 'mouse' }));
+    });
+
+    // no key yet: askAI has only Claude, ChatGPT and Copy
+    await select();
+    await page.waitForSelector('.tg-hlbar:not([hidden])');
+    await page.click('.tg-hlbar-ask');
+    await page.waitForSelector('.tg-askai:not([hidden])');
+    assert.equal(await page.isVisible('.tg-askai-assistant'), false);
+    await page.keyboard.press('Escape');
+
+    // set up the assistant with a key
+    await page.click('.tg-ai-fab');
+    await page.waitForSelector('.tg-ai-setup:not([hidden])');
+    await page.fill('.tg-ai-key', 'sk-ant-test');
+    await page.click('.tg-ai-setup button[type="submit"]');
+    await page.waitForSelector('.tg-ai-ask:not([hidden])');
+    await page.click('.tg-ai-close');
+
+    // now askAI offers it, and it sends the whole prompt with the chosen question
+    await select();
+    await page.waitForSelector('.tg-hlbar:not([hidden])');
+    await page.click('.tg-hlbar-ask');
+    await page.waitForSelector('.tg-askai-assistant:not([hidden])');
+    await page.click('.tg-askai [data-q="why"]');
+    await page.click('.tg-askai-assistant');
+    await page.waitForSelector('.tg-askai', { state: 'hidden' });
+    await page.waitForSelector('.tg-ai:not([hidden])');
+    await page.waitForFunction(() => /positive because/.test(document.querySelector('.tg-ai-log').textContent));
+    assert.equal(calls.length, 1);
+    const sent = calls[0].body.messages[0].content;
+    const text = typeof sent === 'string' ? sent : sent.map((b) => b.text || '').join('');
+    assert.match(text, /The passage:\n"""\n.*If .*nice/s);
+    assert.match(text, /Definitions it relies on:\n- Definition 1\.1/);
+    assert.match(text, /My question: Why is this true\?/);
+    // the chat shows a short line, not the whole prompt
+    const shown = await page.textContent('.tg-ai-user');
+    assert.match(shown, /^askAI · Why is it true\?\n“If /);
+    assert.doesNotMatch(shown, /Definitions it relies on/);
+    assert.deepEqual(await page.evaluate(() => window.opened), []);
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

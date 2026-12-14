@@ -928,7 +928,17 @@ Overleaf panel).
   also for a local, unpublished file; use **Copy prompt** to read it first and
   paste it yourself. If the clipboard refuses, the whole prompt shows in the
   panel to copy by hand. <kbd>Esc</kbd> closes the panel; on a phone it is a
-  sheet along the bottom.
+  sheet along the bottom. When the
+  [AI assistant](#ai-assistant-chat-with-your-own-ai-account) is on and set up
+  with your key (web viewer and browser extension), the panel also has **Ask
+  assistant**: it opens the assistant's chat and sends the same prompt there,
+  with the question you picked, so the answer comes from the provider you set
+  the assistant up with, and you can ask follow-ups or have it write notes. The
+  chat shows the question and the start of the passage; the whole prompt goes
+  to the model. If the assistant is still answering, the prompt waits in its
+  box until you press **Send**. Without a key, in VS Code, for papers from
+  private repositories or with the assistant switched off, the button is not
+  there.
 - In a note, use `$…$` for inline maths and `$$…$$` for a display equation.
   `\(…\)` and `\[…\]` also work. The editor previews maths as you type, and
   saved maths renders in the margin and **All my notes**, using the paper's
@@ -1163,7 +1173,10 @@ the paper’s text changes, because you edit it in the reader or the file is
 reloaded from disk with changes, the answer stops the same way and
 the chat goes on about the new version. The chips under an
 empty chat start common requests: summarise the section on screen, explain
-what is on screen, notes on the main results, slides from your pins. **New
+what is on screen, notes on the main results, slides from your pins. To ask
+about a passage, select it and choose **askAI** → **Ask assistant**: the
+assistant gets the passage with its statement, definitions and notation (see
+[askAI](#your-own-highlights-and-notes)). **New
 chat** starts over; **Stop** ends an answer in progress; <kbd>Enter</kbd> sends
 and <kbd>Shift+Enter</kbd> starts a new line.
 

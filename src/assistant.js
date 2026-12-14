@@ -20,6 +20,7 @@
  *     fetch,                              // optional, for tests
  *   });
  *   ai.setEnabled(true | false); ai.open(); ai.close(); ai.isOpen();
+ *   ai.canAsk(); ai.ask(prompt, shown);  // askAI: send a prompt to the chat (shown: its short form)
  *   ai.paperChanged();                  // another paper opened: stops the answer, starts a new chat
  *
  * A question is bound to the paper open when it was sent, and to its source
@@ -448,7 +449,8 @@
       }
     }
 
-    async function send(text) {
+    /** Ask `text`; the chat shows `shown` in its place when given (askAI's long prompt as one short line). */
+    async function send(text, shown) {
       text = String(text || '').trim();
       if (!text || running) return;
       if (!ready()) { showSetup(true); return; }
@@ -460,7 +462,9 @@
       turnRev = paperRev();
       const p = PROVIDERS[id], api = API[p.kind];
       chips.hidden = true;
-      line('tg-ai-user', '').textContent = text;
+      const q = line('tg-ai-user', '');
+      q.textContent = String(shown || '').trim() || text;
+      if (shown) q.title = 'The whole prompt was sent: the passage and its context';
       history.push(api.user(text));
       input.value = '';
       running = new AbortController();
@@ -693,8 +697,27 @@
       if (!enabled) { if (running) running.abort(); panel.hidden = true; doc.body.classList.remove('tg-ai-open'); fab.setAttribute('aria-expanded', 'false'); place(); }
     }
 
+    /** Whether a question could be sent now: switched on, set up, and this paper may be sent (askAI checks). */
+    const canAsk = () => enabled && ready() && allowed();
+    /**
+     * A question from elsewhere (askAI): open the chat and send it. While an answer is
+     * still coming, the question waits in the box for the reader to send. Returns
+     * 'sent', 'waiting' or '' (not possible).
+     */
+    function askFrom(text, shown) {
+      if (!canAsk()) return '';
+      open();
+      if (running) {
+        input.value = String(text || '');
+        input.focus({ preventScroll: true });
+        return 'waiting';
+      }
+      send(text, shown);
+      return 'sent';
+    }
+
     place();
-    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, panel, button: fab, setWide, isWide: () => wide };
+    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, ask: askFrom, canAsk, panel, button: fab, setWide, isWide: () => wide };
   }
 
   return { attach, answerHtml, systemPrompt, PROVIDERS, API };

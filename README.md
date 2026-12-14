@@ -156,7 +156,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ### Study
 
 - **Highlights and margin notes** of your own, anchored to the text so they survive a revised version.
-- **askAI** on a selection: copies a prompt with the passage, its statement, definitions and notation, and opens Claude or ChatGPT with it (no API key).
+- **askAI** on a selection: copies a prompt with the passage, its statement, definitions and notation, and opens Claude or ChatGPT with it (no API key), or sends it to the built-in AI assistant when it has your key.
 - **AI assistant** (the droid in the corner): chat about the paper with your own API key (Anthropic, OpenAI, Gemini, OpenRouter) or a local Ollama model; it reads the paper and can go to results, write margin notes, pin and make slide decks, each with Undo. Settings hides it.
 - **Handwritten notes look**: ink on squared paper, or chalk on a board in dark mode.
 - **Write with a pen** in the margin on a tablet.
