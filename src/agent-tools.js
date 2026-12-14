@@ -73,7 +73,8 @@
     /** A heading's text, its number spaced from its title ("2 Bounds", not "2Bounds"). */
     function headText(h) {
       const num = h.querySelector('.secnum');
-      const all = one(h.textContent);
+      // maths as TeX ("Bounds in $L^p$"), not KaTeX's copies of it
+      const all = one(host.textOf ? host.textOf(h) : h.textContent);
       if (!num) return all;
       const n = one(num.textContent);
       return all.startsWith(n) ? one(n + ' ' + all.slice(n.length)) : all;
@@ -98,7 +99,7 @@
       if (el.matches('.theorem, [data-number]')) {
         const head = el.querySelector('.thm-name');
         const note = el.querySelector('.thm-note');
-        return one((head ? head.textContent : '') + (note ? ' ' + note.textContent : ''));
+        return one((head ? head.textContent : '') + (note ? ' ' + host.textOf(note) : ''));
       }
       if (/^H[1-6]$/.test(el.tagName)) return headText(el);
       const tag = el.querySelector('.tag');

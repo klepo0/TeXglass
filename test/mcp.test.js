@@ -405,7 +405,7 @@ test('the viewer page loads the link and lets it reach 127.0.0.1 only on its por
 
 const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma}{Lemma}[section]\n\\newcommand{\\Bump}{\\mathcal{B}}\n\\begin{document}\n\\maketitle\n\\section{Setting}\n' +
   'Let $g$ be a positive bump in the class $\\Bump$, as in \\cite{hat}.\n\\begin{equation}\\label{eq:mass} M = \\int g \\end{equation}\n' +
-  '\\section{Bounds}\n\\begin{lemma}[Positive mass]\\label{lem:mass} Then $M > 0$.\\end{lemma}\n' +
+  '\\section{Bounds}\n\\subsection{Bounds in $L^p$}\n\\begin{lemma}[Positive mass]\\label{lem:mass} Then $M > 0$.\\end{lemma}\n' +
   '\\begin{proof} The integrand is positive, so by \\eqref{eq:mass} the mass is positive.\\end{proof}\n' +
   '\\begin{lemma} By Lemma~\\ref{lem:mass}, $2M > 0$.\\end{lemma}\n' +
   '\\begin{align} a &= 1 \\label{eq:a} \\\\ b &= 2 \\label{eq:b} \\end{align} See \\eqref{eq:b} and \\eqref{eq:a}.\n' +
@@ -536,6 +536,7 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     assert.match(whole.value.text, /\*\*Lemma 2\.1 \(Positive mass\)\.\*\* Then \$M > 0\$/);
     assert.match(whole.value.text, /\*Proof\.\* The integrand is positive/);
     assert.match(whole.value.text, /Bumps and hats/);
+    assert.match(whole.value.text, /\n### 2\.1 Bounds in \$L\^p\$\n/);
     assert.match(whole.value.text, /Before the table\.\s*\n\n\| Treatment \| Control \|\n\| 12 \| 34 \|\n\nAfter the table\./, whole.value.text);
     assert.match(whole.value.text, /```\nfor x in bumps:\n    print\(x\)\n```/);
     assert.equal(whole.value.next, undefined);
@@ -543,7 +544,7 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     assert.match(src.value.text, /\\newcommand\{\\Bump\}/);
     const results = await cli.tool('list_results');
     // an unlabelled lemma that refers to Lemma 2.1 has no label of its own
-    assert.deepEqual(results.value.items.map((x) => [x.name, x.label, x.section]), [['Lemma 2.1', 'lem:mass', '2 Bounds'], ['Lemma 2.2', undefined, '2 Bounds'], ['Lemma 2.3', undefined, '2 Bounds']]);
+    assert.deepEqual(results.value.items.map((x) => [x.name, x.label, x.section]), [['Lemma 2.1', 'lem:mass', '2.1 Bounds in $L^p$'], ['Lemma 2.2', undefined, '2.1 Bounds in $L^p$'], ['Lemma 2.3', undefined, '2.1 Bounds in $L^p$']]);
     const eqs = await cli.tool('list_results', { kind: 'equations' });
     assert.match(eqs.value.items[0].text, /M = \\int g/);
     assert.equal(eqs.value.items[0].label, 'eq:mass');
