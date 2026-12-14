@@ -16,6 +16,7 @@
  *     paperFont(),                   // optional: the paper's font, for slides
  *   });
  *   builder.open(set, deckId, slideIndex); builder.close(); builder.isOpen();
+ *   builder.markdown(deckId, speaker); builder.download(deckId, speaker); builder.print(deckId);
  *
  * The pure parts are exported for tests: layout(slide, resolve), splitText(text),
  * splitAt(text, at), snap(rect, others, threshold), markdown(deck, resolve, speaker, paper).
@@ -1399,7 +1400,36 @@
       render(focus);
     }
 
-    return { open, close, update, reload, isOpen: () => !panel.hidden, present: (i) => present(i ?? index) };
+    /** A deck of the open paper as Markdown, whether or not it is open here (for the AI tools). */
+    function markdownOf(deckId, speaker) {
+      if (editing) finishEdit();
+      const p = o.paper();
+      const d = p && store.read(win, p).find((x) => x.id === deckId);
+      if (!d) return null;
+      const sources = new Map(o.sources().map((x) => [x.id, x]));
+      const find = (id) => sources.get(id);
+      d.slides.forEach((s) => layout(s, find));
+      return markdown(d, find, !!speaker, p.title);
+    }
+    function downloadDeck(deckId, speaker) {
+      const text = markdownOf(deckId, speaker);
+      if (text == null) return false;
+      const d = store.read(win, o.paper()).find((x) => x.id === deckId);
+      o.download(text, (line(d.title).replace(/[^-\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 80) || 'slides') + '.md');
+      return true;
+    }
+    /** Open a deck here and print it (Print / save as PDF). */
+    function printById(deckId) {
+      if (!open(null, deckId, index)) return false;
+      if (selected !== deckId) return false;
+      printDeck();
+      return true;
+    }
+
+    return {
+      open, close, update, reload, isOpen: () => !panel.hidden, present: (i) => present(i ?? index),
+      markdown: markdownOf, download: downloadDeck, print: printById,
+    };
   }
 
   return { attach, layout, tidy, splitText, splitAt, snap, markdown, slideTitle, freeSpot };

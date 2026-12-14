@@ -5418,6 +5418,11 @@
         }),
         remove: (id) => writeDecks({ remove: [id] }, (list) => list.filter((d) => d.id !== id)),
         open: (id, index) => { if (scratch) scratch.close(); slides.open(null, id, index || 0); },
+        sources: () => outlineSources(),
+        markdown: (id, speaker) => slides.markdown(id, speaker),
+        download: (id, speaker) => slides.download(id, speaker),
+        print: (id) => { if (scratch) scratch.close(); return slides.print(id); },
+        freeSpot: (boxes, w, h) => TeXglassSlideBuilder.freeSpot(boxes, w, h),
       } : null,
       settings: {
         list: () => (Features ? Features.LIST.filter((f) => f.id !== 'assistant' && f.id !== 'aiApps').map((f) => ({ id: f.id, label: f.label, on: featureOn(f.id), about: f.hint })) : []),
