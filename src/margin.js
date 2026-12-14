@@ -630,7 +630,7 @@
         const { where, quote, quoteHtml } = ctx;
         const html = noteBody(a);
         const addToOutline = canOutline && typeof a.note === 'string' && !!a.note.trim();
-        const sig = [found, where, quote, quoteHtml, a.note || '', html, addToOutline].join('\u0000');
+        const sig = [found, where, quote, quoteHtml, a.note || '', a.color || '', html, addToOutline].join('\u0000');
         let row = rowEls.get(a.id);
         if (!row || row.sig !== sig) rowEls.set(a.id, row = { sig, el: noteRow({ a, found, where, quoteHtml, addToOutline }, html) });
         seen.add(a.id);
