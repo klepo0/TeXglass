@@ -409,6 +409,7 @@ const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma
   '\\begin{proof} The integrand is positive, so by \\eqref{eq:mass} the mass is positive.\\end{proof}\n' +
   '\\begin{lemma} By Lemma~\\ref{lem:mass}, $2M > 0$.\\end{lemma}\n' +
   '\\begin{align} a &= 1 \\label{eq:a} \\\\ b &= 2 \\label{eq:b} \\end{align} See \\eqref{eq:b} and \\eqref{eq:a}.\n' +
+  '\\begin{lemma} Also $b = 2$, as in \\eqref{eq:b}.\\end{lemma}\n' +
   '\\begin{quote} Before the table. \\begin{tabular}{cc} Treatment & Control \\\\ 12 & 34 \\end{tabular} After the table. \\end{quote}\n' +
   '\\begin{verbatim}\nfor x in bumps:\n    print(x)\n\\end{verbatim}\n' +
   '\\begin{thebibliography}{9}\\bibitem{hat} A. Hat, Bumps and hats, 2001.\\end{thebibliography}\n\\end{document}';
@@ -542,7 +543,7 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     assert.match(src.value.text, /\\newcommand\{\\Bump\}/);
     const results = await cli.tool('list_results');
     // an unlabelled lemma that refers to Lemma 2.1 has no label of its own
-    assert.deepEqual(results.value.items.map((x) => [x.name, x.label, x.section]), [['Lemma 2.1', 'lem:mass', '2 Bounds'], ['Lemma 2.2', undefined, '2 Bounds']]);
+    assert.deepEqual(results.value.items.map((x) => [x.name, x.label, x.section]), [['Lemma 2.1', 'lem:mass', '2 Bounds'], ['Lemma 2.2', undefined, '2 Bounds'], ['Lemma 2.3', undefined, '2 Bounds']]);
     const eqs = await cli.tool('list_results', { kind: 'equations' });
     assert.match(eqs.value.items[0].text, /M = \\int g/);
     assert.equal(eqs.value.items[0].label, 'eq:mass');
@@ -555,6 +556,9 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     const map = await cli.tool('dependency_map');
     const mass = map.value.items.find((n) => /Lemma 2\.1/.test(n.name));
     assert.ok(mass && mass.uses.includes('Equation (1)'), JSON.stringify(map.value));
+    // a row of an align is named by its own number
+    const row = map.value.items.find((n) => /Lemma 2\.3/.test(n.name));
+    assert.deepEqual(row && row.uses, ['Equation (3)'], JSON.stringify(map.value));
     // pin sets come with what is in them
     await page.evaluate(() => {
       const ins = window.TeXglassViewer.insight();

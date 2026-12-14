@@ -459,9 +459,32 @@
           const ins = host.insight();
           const g = ins && ins.graph ? ins.graph() : null;
           if (!g) throw new Error('The map is not available here.');
+          /**
+           * The standalone equations a result refers to, each by the number its reference names
+           * (a row of an align, not the whole display: "Equation (2)", not "Equation (1)(2)").
+           */
+          const eqNamesOf = (n) => {
+            const out = [];
+            const named = new Set();
+            const add = (x) => { if (x && !out.includes(x)) out.push(x); };
+            const eqs = Array.from(n.eqs || []).filter((md) => rootEl.contains(md) && !md.closest('.theorem'));
+            if (!eqs.length) return out;
+            for (const part of [n.el].concat(n.proofs || [])) {
+              if (!part) continue;
+              for (const a of part.querySelectorAll('a.ref[href^="#"]')) {
+                const target = rootEl.ownerDocument.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)));
+                const md = target && target.closest('.math-display');
+                if (!md || !eqs.includes(md)) continue;
+                const num = String(a.dataset.num || '').replace(/[\s()\u200b]/g, '');
+                add(num ? `Equation (${num})` : nameOf(md));
+                named.add(md);
+              }
+            }
+            for (const md of eqs) if (!named.has(md)) add(nameOf(md)); // reached some other way
+            return out;
+          };
           const list = g.nodes.slice().sort((a, b) => a.order - b.order).map((n) => {
-            const uses = Array.from(n.uses || []).map((u) => u.name)
-              .concat(Array.from(n.eqs || []).filter((md) => rootEl.contains(md) && !md.closest('.theorem')).map(nameOf));
+            const uses = Array.from(n.uses || []).map((u) => u.name).concat(eqNamesOf(n));
             const cites = Array.from(n.cites ? n.cites.keys() : []).map((c) => one(c.label + (c.who ? ' ' + c.who : '')));
             return { name: n.name, note: n.note || undefined, kind: n.kind, uses, cites: cites.length ? cites : undefined };
           });
