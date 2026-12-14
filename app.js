@@ -20,9 +20,10 @@
       // the pins changed: the pin list and the Pins tab follow (through insight), and Read pinned items
       onPins: () => { try { if (insight && insight.refreshPins) insight.refreshPins(); else if (pinsButton) pinsButton.refresh(); if (picker) picker.pinsChanged(); if (slides) slides.update(); } catch (e) { /* not set up yet */ } },
       renderNote: window.TeXglassOutline?.mathHtml
-        ? (text) => TeXglassOutline.mathHtml(text, renderPaperMath, (part) => TeXglass.escapeHtml(part).replace(/\n/g, '<br>'))
+        ? (text) => TeXglassOutline.mathHtml(text, renderPaperMath, renderNoteProse)
         : undefined,
       noteRenderKey: () => paperMathScope,
+      noteLinks: true,
       // the margin's width, once its divider was dragged (stored below)
       onWidth: (w) => store.set('texglass:margin-width', w == null ? '' : String(w)),
       // folded away with its button, or not (stored below)
@@ -242,6 +243,28 @@
       paperMathScope = scope;
     }
   }
+  // Assistant notes store only same-paper fragment links; no arbitrary URL is rendered.
+  function renderNoteProse(text) {
+    const plain = (s) => TeXglass.escapeHtml(s).replace(/\n/g, '<br>');
+    return String(text).split(/(\[[^\[\]\n]+\]\(#[A-Za-z0-9_.:%~-]+\))/g).map((s, i) => {
+      if (!(i % 2)) return plain(s);
+      const m = /^\[([^\]]+)\]\(#([A-Za-z0-9_.:%~-]+)\)$/.exec(s);
+      if (!m) return plain(s);
+      let id;
+      try { id = decodeURIComponent(m[2]); } catch (e) { return plain(m[1]); }
+      return preview.contains(document.getElementById(id))
+        ? '<a data-tg-note-source href="#' + TeXglass.escapeHtml(m[2]) + '">' + plain(m[1]) + '</a>'
+        : plain(m[1]);
+    }).join('');
+  }
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[data-tg-note-source]');
+    if (!link) return;
+    e.preventDefault();
+    let el;
+    try { el = document.getElementById(decodeURIComponent(link.getAttribute('href').slice(1))); } catch (err) { return; }
+    if (preview.contains(el)) jumpTo(el);
+  });
   function renderPaperMath(tex, displayMode) {
     const [html] = TeXglass.renderSnippets(paperMathScope?.defs, [tex], {
       labels: paperMathScope?.labels,
@@ -4478,8 +4501,8 @@
     jumpTo(target);
   });
 
-  function addStudyNote(el, back) {
-    if (!margin?.canAddAt() || !preview.contains(el)) return;
+  function addStudyNote(el, back, text) {
+    if (!margin?.canAddAt() || !preview.contains(el)) return false;
     const place = previewPane.scrollTop;
     const restore = () => {
       if (!preview.contains(el)) return false;
@@ -4487,7 +4510,9 @@
       return back?.() === true;
     };
     jumpTo(el, { history: false, smooth: false });
-    if (!margin.addAt(el, back && restore)) restore();
+    if (margin.addAt(el, back && restore, text)) return true;
+    restore();
+    return false;
   }
   const studyActions = {
     actions(el) {
@@ -5391,6 +5416,12 @@
       document,
       // its side panel docks into the row beside the paper (and the Contents side panel)
       dock: $('panes'),
+      reader: previewPane,
+      sourceRoot: preview,
+      currentBlock: readingBlock,
+      noteAvailable: () => !!margin && featureOn('notes'),
+      showSource: (el, back) => jumpTo(el, { onBack: back }),
+      editAnswerNote: (el, text, back) => addStudyNote(el, back, text),
       tools,
       store,
       session,

@@ -154,24 +154,25 @@
         name: 'read_section',
         description: 'The text of one section (with its subsections), maths as TeX. Name it by number ("2.1", "§3") or title.',
         input_schema: obj({ section: str('Section number or title.') }, ['section']),
-        run(input) {
+        run(input, ctx) {
           needPaper();
           const n = one(input.section).replace(/^§\s*/, '');
           const t = host.toc().find((x) => one(x.num) === n || one(x.title).toLowerCase() === n.toLowerCase());
           const h = need(t ? rootEl.ownerDocument.getElementById(t.id) : resolve('§' + n) || resolve(n), input.section);
-          return { result: { section: one(h.textContent), text: cut(sectionText(h)) } };
+          return { result: { section: one(h.textContent), text: cut(sectionText(h)), source: ctx?.source(h, nameOf(h)) } };
         },
       },
       {
         name: 'find_results',
         description: 'Find theorems, lemmas, definitions, equations or sections by name or number ("Lemma 3", "main theorem", "(2.4)").',
         input_schema: obj({ query: str('What to look for.'), limit: { type: 'integer', description: 'At most this many (default 8).' } }, ['query']),
-        run(input) {
+        run(input, ctx) {
           needPaper();
           if (!find) throw new Error('Search is not available here.');
           const hits = find.rankTargets(find.collectTargets(rootEl), one(input.query), Math.min(input.limit || 8, 30));
           return { result: hits.map((t) => ({
             name: one(`${t.label} ${t.num}`), title: t.title || undefined,
+            source: ctx?.source(t.el.id ? t.el : t.el.closest('.math-display') || t.el, one(`${t.label} ${t.num}`)),
             label: (t.el.closest('[data-label]') || t.el.querySelector('[data-label]') || {}).dataset?.label,
             start: cut(host.textOf(t.el.matches('.theorem') ? t.el.querySelector('.thm-body') || t.el : t.el).trim(), 400),
           })) };
@@ -181,15 +182,19 @@
         name: 'read_result',
         description: 'A result’s full statement and proof (maths as TeX), and what it uses and what uses it.',
         input_schema: obj({ result: str('"Theorem 2.1", a \\label key, or "here" for the one on screen.') }, ['result']),
-        run(input) {
+        run(input, ctx) {
           needPaper();
           const el = need(resolve(input.result), input.result);
-          const out = { name: nameOf(el), statement: cut(host.textOf(el).trim(), 6000) };
+          const out = { name: nameOf(el), statement: cut(host.textOf(el).trim(), 6000), source: ctx?.source(el, nameOf(el)) };
           // its proof: the next proof before another result or heading (a few paragraphs may come between)
           const all = blocks();
           const i = all.findIndex((b) => b === el || b.contains(el));
           for (let j = i + 1; i >= 0 && j < all.length && j <= i + 4; j++) {
-            if (all[j].matches('.proof')) { out.proof = cut(host.textOf(all[j]).trim(), 8000); break; }
+            if (all[j].matches('.proof')) {
+              out.proof = cut(host.textOf(all[j]).trim(), 8000);
+              out.proofSource = ctx?.source(all[j], 'Proof of ' + nameOf(el), all[j].id ? all[j] : el);
+              break;
+            }
             if (all[j].matches('.theorem') || levelOf(all[j])) break;
           }
           const ins = host.insight();
@@ -205,7 +210,7 @@
         name: 'search_text',
         description: 'Find passages that contain some words (not case-sensitive). Gives each match with its section.',
         input_schema: obj({ query: str('Words to look for.'), limit: { type: 'integer', description: 'At most this many (default 10).' } }, ['query']),
-        run(input) {
+        run(input, ctx) {
           needPaper();
           const q = one(input.query).toLowerCase();
           if (!q) throw new Error('Say what to look for.');
@@ -216,7 +221,7 @@
             const text = one(host.textOf(b));
             const i = text.toLowerCase().indexOf(q);
             if (i < 0) continue;
-            out.push({ in: section, where: nameOf(b), text: (i > 160 ? '…' : '') + text.slice(Math.max(0, i - 160), i + q.length + 240) });
+            out.push({ in: section, where: nameOf(b), source: ctx?.source(b, nameOf(b)), text: (i > 160 ? '…' : '') + text.slice(Math.max(0, i - 160), i + q.length + 240) });
             if (out.length >= Math.min(input.limit || 10, 40)) break;
           }
           return { result: out };
@@ -226,10 +231,10 @@
         name: 'current_view',
         description: 'What the reader is looking at: the section, the passage at the top of the screen, and any text they selected.',
         input_schema: obj({}),
-        run() {
+        run(_input, ctx) {
           needPaper();
           const v = host.view();
-          return { result: { section: v.section || '', passage: v.el ? cut(host.textOf(v.el).trim(), 3000) : '', on: v.el ? nameOf(v.el) : '', selected: v.selection || '' } };
+          return { result: { source: ctx?.source(v.el, nameOf(v.el)), section: v.section || '', passage: v.el ? cut(host.textOf(v.el).trim(), 3000) : '', on: v.el ? nameOf(v.el) : '', selected: v.selection || '' } };
         },
       },
       {

@@ -451,7 +451,10 @@ test('the assistant: enlarged to a side panel beside the paper, resizable, remem
     await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
     await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
     const paneWidth = () => page.evaluate(() => document.getElementById('preview').closest('.pane').getBoundingClientRect().width);
+    if (await page.isVisible('#toc-pane')) await page.click('#toc-close');
     const before = await paneWidth();
+    await page.locator('.tg-note-dock-grip').focus();
+    await page.keyboard.press('ArrowLeft');
 
     await page.click('.tg-ai-fab');
     await page.waitForSelector('.tg-ai-ask:not([hidden])');
@@ -495,6 +498,25 @@ test('the assistant: enlarged to a side panel beside the paper, resizable, remem
     const dock = await page.evaluate(() => { const d = document.querySelector('.tg-note-dock'); return { t: getComputedStyle(d).translate, right: innerWidth - d.getBoundingClientRect().right }; });
     assert.equal(dock.t, 'none');
     assert.ok(Math.abs(dock.right - shift - 14) <= 1, JSON.stringify(dock));
+    // A moved note pad still stays left of the chat. At 1024px the Contents
+    // and scratch pad can leave too little room, without changing the preference.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() => {
+      const $ = (s) => document.querySelector(s);
+      return $('.tg-note-dock').getBoundingClientRect().right <= $('.tg-ai').getBoundingClientRect().left;
+    });
+    if (!(await page.isVisible('#toc-pane'))) await page.click('#toc-toggle');
+    await page.click('#scratch');
+    await page.waitForFunction(() => document.querySelector('.tg-ai').classList.contains('tg-ai-overlay'));
+    const send = await page.locator('.tg-ai-send').boundingBox();
+    assert.ok(send.x + send.width <= 1024);
+    assert.ok(await paneWidth() > 0);
+    assert.equal(await page.inputValue('.tg-ai-input'), 'half-typed');
+    assert.equal(Number(await page.evaluate(() => localStorage.getItem('texglass:ai-width'))), w);
+    await page.click('#scratch');
+    await page.click('#toc-close');
+    await page.setViewportSize({ width: 800, height: 800 });
+    await page.waitForFunction(() => document.querySelector('.tg-ai').classList.contains('tg-ai-docked'));
     // a reload in the small window keeps the saved width for later too
     await page.reload();
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
@@ -545,7 +567,13 @@ test('askAI → Ask assistant: the passage prompt goes to the assistant chat, on
       window.open = (url) => { window.opened.push(url); return null; };
     });
     const calls = [];
-    await fakeClaude(page, [() => [{ type: 'text', text: 'It is positive because $g>0$.' }]], calls);
+    await fakeClaude(page, [
+      () => [{ type: 'tool_use', id: 'proof', name: 'read_result', input: { result: 'Lemma 2.1' } }],
+      (body) => {
+        const data = JSON.parse(body.messages.at(-1).content[0].content);
+        return [{ type: 'text', text: 'It is positive because $g>0$. [[source:' + data.proofSource + ']] [[source:S999]]' }];
+      },
+    ], calls);
     await page.goto('http://texglass.test/index.html');
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
     await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
@@ -592,18 +620,57 @@ test('askAI → Ask assistant: the passage prompt goes to the assistant chat, on
     await page.waitForSelector('.tg-askai', { state: 'hidden' });
     await page.waitForSelector('.tg-ai:not([hidden])');
     await page.waitForFunction(() => /positive because/.test(document.querySelector('.tg-ai-log').textContent));
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     const sent = calls[0].body.messages[0].content;
     const text = typeof sent === 'string' ? sent : sent.map((b) => b.text || '').join('');
     assert.match(text, /The passage:\n"""\n.*If .*nice/s);
     assert.match(text, /Definitions it relies on:\n- Definition 1\.1/);
     assert.match(text, /My question: Why is this true\?/);
+    assert.match(text, /selected passage above has source ID S1/);
     // the chat shows a short line, not the whole prompt
     const shown = await page.textContent('.tg-ai-user');
     assert.match(shown, /^askAI · Why is it true\?\n“If /);
     assert.doesNotMatch(shown, /Definitions it relies on/);
     assert.deepEqual(await page.evaluate(() => window.opened), []);
 
+    // An invented ID is not a link. A genuine link opens a folded proof and
+    // the paper's Back control returns to the same answer at a phone viewport.
+    assert.equal(await page.locator('.tg-ai-source').count(), 1);
+    assert.match(await page.textContent('.tg-ai-source'), /Proof of Lemma 2\.1/);
+    await page.click('.tg-ai-close');
+    const proof = page.locator('#preview .proof');
+    await proof.locator('.fold-toggle').click();
+    assert.match(await proof.getAttribute('class'), /\bfolded\b/);
+    await page.setViewportSize({ width: 390, height: 760 });
+    await page.click('.tg-ai-fab');
+    await page.click('.tg-ai-source');
+    await page.waitForSelector('.tg-ai', { state: 'hidden' });
+    assert.doesNotMatch(await proof.getAttribute('class'), /\bfolded\b/);
+    await page.click('.tg-history-back');
+    await page.waitForSelector('.tg-ai:not([hidden])');
+    assert.equal(await page.locator('.tg-ai-source').evaluate((el) => el === document.activeElement), true);
+
+    await page.click('.tg-ai-save-answer');
+    const editor = page.locator('.tg-mnote-editor textarea');
+    await editor.waitFor();
+    const draft = await editor.inputValue();
+    assert.match(draft, /positive because \$g>0\$/);
+    assert.match(draft, /\[Lemma 2\.1.*\]\(#/);
+    assert.doesNotMatch(draft, /S999/);
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.notes().length), 0);
+    await page.click('.tg-mnote-cancel');
+    await page.waitForSelector('.tg-ai:not([hidden])');
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.notes().length), 0);
+    await page.click('.tg-ai-save-answer');
+    await editor.fill(draft.replace('$g>0$', 'the integrand is positive') + '\nMy own wording.');
+    await page.click('.tg-mnote-save');
+    await page.waitForFunction(() => window.TeXglassViewer.notes()[0]?.note.includes('My own wording.'));
+    assert.match(await page.evaluate(() => window.TeXglassViewer.notes()[0].anchor.quote), /If .*nice/);
+    await page.click('.tg-ai-close');
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.margin().openNotes()), true);
+    const noteSource = page.locator('.tg-note-list [data-tg-note-source]');
+    await noteSource.first().waitFor();
+    assert.match(await noteSource.first().textContent(), /Lemma 2\.1/);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

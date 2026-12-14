@@ -448,7 +448,7 @@
         const custom = own.value.trim();
         const label = custom || { explain: 'Explain', why: 'Why is it true?', simpler: 'In simpler terms' }[question] || 'Explain';
         const shown = `askAI · ${label}\n“${clip(p.quote.replace(/\s+/g, ' '), 200)}”`;
-        const r = a.ask(text, shown);
+        const r = a.ask(text, shown, range?.startContainer);
         if (r) close();
         else say('The assistant is not available now');
       } else if (b.classList.contains('tg-askai-copy')) {

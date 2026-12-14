@@ -74,7 +74,7 @@
       'The reader’s own notes, pins and slide decks are private: list_notes, list_pins and list_slide_decks ask the reader before anything is shared with you, so call them only when the task needs them. If the reader says no, carry on without them.',
       'You can act in TeXglass: go_to, add_note and edit_note (margin notes), pin, create_slide_deck and add_slides, change_setting, open_arxiv_paper. Do what the reader asks; each change you make shows the reader an Undo button. Only delete things when asked; the reader is asked to confirm.',
       'Margin notes and slides: short, plain sentences; maths in $…$ (inline) or $$…$$ (display), in the paper’s notation and macros.',
-      'Answers: short and plain, maths in $…$. Say so when the paper does not settle something rather than inventing it.',
+      'Answers: short and plain, maths in $…$. Cite IDs supplied by a tool or selection inline as [[source:S3]] next to the claim the passage supports. Never invent IDs. Label a step you supplied, rather than one in the paper, Inferred step. Say when the paper does not settle something.',
     ].join('\n');
   }
 
@@ -162,9 +162,9 @@
   };
 
   /** Answers as HTML: paragraphs, "- " lists, **bold**, `code`, and maths. */
-  function answerHtml(text, renderMath) {
+  function answerHtml(text, renderMath, sourceHtml = () => '') {
     const maths = [];
-    let s = String(text || '').replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g, (all, d1, d2, i1, i2) => {
+    let s = String(text || '').replace(/\u0000/g, '').replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g, (all, d1, d2, i1, i2) => {
       const display = d1 != null || d2 != null;
       const tex = d1 ?? d2 ?? i1 ?? i2;
       let html;
@@ -172,7 +172,10 @@
       maths.push(html);
       return `\u0000${maths.length - 1}\u0000`;
     });
-    s = esc(s)
+    s = esc(s).replace(/\[\[source:(S[1-9]\d{0,5})\]\]/g, (_, id) => {
+      maths.push(sourceHtml(id));
+      return `\u0000${maths.length - 1}\u0000`;
+    })
       .replace(/`([^`\n]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
     const out = [];
@@ -351,6 +354,85 @@
     const still = () => paperKey() === turnKey && paperRev() === turnRev && allowed();
 
     let chatSerial = 0;
+    let sources = new Map(), ids = new WeakMap(), pending = null;
+    const inPaper = (el) => !!el?.isConnected && !!o.sourceRoot?.contains(el);
+    function source(el, title, linkEl = el) {
+      if (!inPaper(el) || sources.size >= 1000) return undefined;
+      const previous = ids.get(el);
+      if (previous && sources.get(previous)?.rev === turnRev) return previous;
+      const id = 'S' + (sources.size + 1);
+      ids.set(el, id);
+      sources.set(id, { el, linkEl, title: String(title || 'Passage').trim().slice(0, 150), rev: turnRev });
+      return id;
+    }
+    function clearPending() {
+      if (pending && input.value === pending.text) input.value = '';
+      pending = null;
+    }
+    function answer(text, anchor) {
+      const key = turnKey, rev = turnRev;
+      const current = () => paperKey() === key && paperRev() === rev && allowed();
+      const cited = new Map();
+      const el = line('tg-ai-bot', answerHtml(text, o.renderMath, (id) => {
+        const ref = sources.get(id);
+        if (!ref || ref.rev !== rev || !inPaper(ref.el)) return '';
+        cited.set(id, ref);
+        return `<button class="tg-ai-source" type="button" data-ai-source="${id}" title="Go to source">${esc(ref.title)}</button>`;
+      }));
+      const isOverlay = () => panel.parentNode !== o.dock;
+      const restore = (button) => {
+        if (!current() || !button.isConnected) return false;
+        if (panel.hidden) open();
+        button.focus({ preventScroll: true });
+        return true;
+      };
+      const say = (message) => {
+        let status = el.querySelector('.tg-ai-answer-status');
+        if (!status) {
+          status = doc.createElement('div');
+          status.className = 'tg-ai-answer-status tg-ai-error';
+          status.setAttribute('role', 'status');
+          el.append(status);
+        }
+        status.textContent = message;
+      };
+      el.querySelectorAll('[data-ai-source]').forEach((button) => button.addEventListener('click', () => {
+        const ref = cited.get(button.dataset.aiSource);
+        if (!current() || !inPaper(ref?.el)) return say('This source is no longer available. Ask again about this version.');
+        if (isOverlay()) close();
+        o.showSource?.(ref.el, () => restore(button));
+      }));
+      if (!o.editAnswerNote || !o.noteAvailable?.() || !inPaper(anchor) && !cited.size) return;
+      const actions = doc.createElement('div'), save = doc.createElement('button');
+      actions.className = 'tg-ai-answer-actions';
+      save.type = 'button';
+      save.className = 'tg-ai-save-answer';
+      save.textContent = 'Save as note';
+      actions.append(save);
+      el.append(actions);
+      save.addEventListener('click', () => {
+        const first = cited.values().next().value;
+        const at = inPaper(anchor) ? anchor : first?.el;
+        if (!current() || !inPaper(at)) return say('This passage changed. Ask again before saving a note.');
+        if (!o.noteAvailable?.()) return say('Turn on Notes in Settings to save this explanation.');
+        const draft = text.replace(/\[\[source:(S[1-9]\d{0,5})\]\]/g, (_, id) => {
+          const ref = cited.get(id);
+          if (!ref) return '';
+          const title = ref.title.replace(/[\[\]]/g, '');
+          const target = inPaper(ref.linkEl) && (ref.linkEl.id ? ref.linkEl : ref.linkEl.querySelector('[id][data-label]'));
+          if (!target?.id) return title;
+          const encoded = encodeURIComponent(target.id).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16));
+          const label = ref.linkEl === ref.el ? title : title.replace(/^Proof of /, '');
+          return `[${label}](#${encoded})`;
+        }).trim();
+        if (!draft) return say('There is no explanation to save.');
+        if (isOverlay()) close();
+        if (!o.editAnswerNote(at, draft, () => restore(save))) {
+          restore(save);
+          say('Could not open a note here. Finish any other note you are editing first.');
+        }
+      });
+    }
     function newChat() {
       chatSerial++;
       if (running) running.abort();
@@ -358,11 +440,15 @@
       shared = new Set();
       chatProvider = provider();
       chatKey = undefined;
+      sources = new Map();
+      ids = new WeakMap();
+      clearPending();
       log.innerHTML = '';
       chips.hidden = false;
     }
     /** Another paper was opened: stop, and start a new chat about it. */
     function paperChanged() {
+      if (pending && (pending.key !== paperKey() || pending.rev !== paperRev() || !allowed())) clearPending();
       if (!allowed()) { if (running) running.abort(); close(); }
       if (chatKey === undefined || chatKey === paperKey()) return;
       const had = history.length > 0;
@@ -440,7 +526,7 @@
           return { id: c.id, content: JSON.stringify({ error: 'The reader said no. Do not try again unless they ask.' }), error: true };
         }
         if (!still()) throw new Stale();
-        const r = await t.run(c.input || {});
+        const r = await t.run(c.input || {}, { source });
         if (r.done) done(r.done, r.undo);
         return { id: c.id, content: JSON.stringify(r.result === undefined ? { ok: true } : r.result) };
       } catch (e) {
@@ -450,22 +536,34 @@
     }
 
     /** Ask `text`; the chat shows `shown` in its place when given (askAI's long prompt as one short line). */
-    async function send(text, shown) {
+    async function send(text, shown, selection) {
       text = String(text || '').trim();
       if (!text || running) return;
       if (!ready()) { showSetup(true); return; }
       if (!allowed()) { line('tg-ai-error', 'The assistant is not available for papers from private repositories.'); return; }
+      if (pending && text === pending.text) {
+        const q = pending;
+        clearPending();
+        if (q.key !== paperKey() || q.rev !== paperRev()) return;
+        shown = q.shown;
+        selection = q.selection;
+      } else pending = null;
       const id = provider();
       if (id !== chatProvider) newChat(); // the formats differ between providers
       if (chatKey !== undefined && chatKey !== paperKey()) newChat(); // a chat is about one paper
       chatKey = turnKey = paperKey();
       turnRev = paperRev();
+      const node = selection?.nodeType === 1 ? selection : selection?.parentElement;
+      const selected = node?.closest('p, li, .math-display, h1, h2, h3, h4, h5, h6, .theorem, .proof');
+      const anchor = inPaper(selected) ? selected : o.currentBlock?.();
+      const selectedId = inPaper(selected) ? source(selected, 'Selected passage') : undefined;
+      const outbound = selectedId ? text + '\n\nThe selected passage above has source ID ' + selectedId + '.' : text;
       const p = PROVIDERS[id], api = API[p.kind];
       chips.hidden = true;
       const q = line('tg-ai-user', '');
       q.textContent = String(shown || '').trim() || text;
       if (shown) q.title = 'The whole prompt was sent: the passage and its context';
-      history.push(api.user(text));
+      history.push(api.user(outbound));
       input.value = '';
       running = new AbortController();
       const signal = running.signal;
@@ -480,7 +578,10 @@
           const r = await api.call(f, p, keyOf(id), modelOf(id), systemPrompt(o.paper()), tools, history, signal);
           if (!still()) throw new Stale();
           wait.remove();
-          if (r.text && r.text.trim()) line('tg-ai-bot', answerHtml(r.text, o.renderMath));
+          if (r.text && r.text.trim()) {
+            if (!r.calls.length) answer(r.text, anchor);
+            else line('tg-ai-bot', answerHtml(r.text, o.renderMath));
+          }
           if (!r.calls.length) {
             if (r.cut) line('tg-ai-error', 'The answer was cut short (too long for one reply).');
             break;
@@ -505,7 +606,7 @@
           line('tg-ai-error', paperKey() !== turnKey ? 'Stopped: another paper was opened, so nothing more was done in this one.'
             : paperRev() !== turnRev ? 'Stopped: the paper’s text changed (edited or reloaded), so nothing more was done. Ask again about the new version.'
               : 'Stopped: this paper may not be sent to an AI provider.');
-          history = trimTo(history, text, api);
+          history = trimTo(history, outbound, api);
         } else if (!signal.aborted) {
           let msg = String(e.message || e);
           if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
@@ -513,14 +614,14 @@
           }
           line('tg-ai-error', '').textContent = msg;
           // drop the question that failed, so the conversation stays well formed
-          history = trimTo(history, text, api);
+          history = trimTo(history, outbound, api);
         }
       } finally {
         wait.remove();
         if (serial !== chatSerial) { /* the chat started over (another paper): nothing of the old one to show */ }
         else if (signal.aborted && !stale) {
           line('tg-ai-error', 'Stopped.');
-          history = trimTo(history, text, api);
+          history = trimTo(history, outbound, api);
         }
         running = null;
         $('.tg-ai-send').hidden = false;
@@ -539,6 +640,7 @@
     }
 
     ask.addEventListener('submit', (e) => { e.preventDefault(); send(input.value); });
+    input.addEventListener('input', () => { pending = null; });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); }
     });
@@ -566,7 +668,17 @@
     const narrow = () => !o.dock || (win.matchMedia ? win.matchMedia('(max-width: 760px)').matches : false);
     let wide = store.get(K + 'docked') === '1';
     const MIN = 280;
-    const maxWidth = () => Math.max(MIN, Math.round(win.innerWidth * 0.6));
+    const READER_MIN = 300;
+    const room = () => {
+      if (!o.dock) return 0;
+      const occupied = Array.from(o.dock.children).reduce((sum, el) => {
+        if (el === o.reader || el === grip || el === panel || el.hidden) return sum;
+        const style = win.getComputedStyle(el);
+        if (style.display === 'none' || style.position === 'fixed' || style.position === 'absolute') return sum;
+        return sum + el.getBoundingClientRect().width + (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
+      }, 0);
+      return Math.floor(Math.min(win.innerWidth * 0.6, o.dock.clientWidth - READER_MIN - occupied));
+    };
     let width = parseFloat(store.get(K + 'width')) || null;
     // the floating buttons at the right edge move over by this much (styles.css --tg-ai-dock)
     const dockShift = () => {
@@ -574,11 +686,16 @@
       doc.body.classList.toggle('tg-ai-docked', on);
       if (on) doc.body.style.setProperty('--tg-ai-dock', Math.round(panel.getBoundingClientRect().width + grip.getBoundingClientRect().width) + 'px');
       else doc.body.style.removeProperty('--tg-ai-dock');
+      if (on) {
+        grip.setAttribute('aria-valuemin', String(MIN));
+        grip.setAttribute('aria-valuemax', String(room()));
+        grip.setAttribute('aria-valuenow', String(Math.round(panel.getBoundingClientRect().width)));
+      }
     };
     const setWidth = (w, save) => {
       if (w == null) { width = null; panel.style.removeProperty('--tg-ai-width'); grip.removeAttribute('aria-valuenow'); }
       else {
-        width = Math.round(Math.min(maxWidth(), Math.max(MIN, w)));
+        width = Math.round(Math.min(Math.max(MIN, room()), Math.max(MIN, w)));
         // on the panel itself, not on <body>, so a drag does not restyle the whole paper
         panel.style.setProperty('--tg-ai-width', width + 'px');
         grip.setAttribute('aria-valuenow', String(width));
@@ -594,7 +711,10 @@
     }
     // put the panel where it belongs now: docked, full screen or the small window
     function place() {
-      const docked = wide && !narrow();
+      const available = narrow() ? 0 : room();
+      const docked = wide && available >= MIN;
+      panel.style.setProperty('--tg-ai-room', available + 'px');
+      if (wide && !docked && !narrow()) panel.style.setProperty('--tg-ai-top', Math.max(8, o.dock.getBoundingClientRect().top) + 'px');
       const at = doc.activeElement;
       const hadFocus = panel.contains(at);
       if (docked && panel.parentNode !== o.dock) o.dock.append(grip, panel);
@@ -602,7 +722,8 @@
       if (!docked && grip.parentNode) grip.remove();
       if (hadFocus && at && at.isConnected && doc.activeElement !== at) at.focus({ preventScroll: true });
       panel.classList.toggle('tg-ai-docked', docked);
-      panel.classList.toggle('tg-ai-full', wide && !docked);
+      panel.classList.toggle('tg-ai-full', wide && narrow());
+      panel.classList.toggle('tg-ai-overlay', wide && !docked && !narrow());
       panel.setAttribute('role', docked ? 'complementary' : 'dialog');
       grip.hidden = !docked || panel.hidden;
       wideBtn.setAttribute('aria-pressed', wide ? 'true' : 'false');
@@ -623,13 +744,27 @@
       if (mq.addEventListener) mq.addEventListener('change', re);
       else if (mq.addListener) mq.addListener(re);
     }
-    // a narrower window: a wide panel set on a big screen shrinks to 60% of it
-    // (styles.css), keeping its saved width for later; the buttons beside it follow
+    // Side panes can open or resize independently of the window. Do not observe
+    // the reader or AI pane itself: placing chat changes both of those widths.
     let fitting = 0;
-    win.addEventListener('resize', () => {
+    const refit = () => {
       if (fitting) return;
-      fitting = win.requestAnimationFrame(() => { fitting = 0; dockShift(); });
-    });
+      fitting = win.requestAnimationFrame(() => { fitting = 0; place(); });
+    };
+    win.addEventListener('resize', refit);
+    if (o.dock && win.ResizeObserver) {
+      const ro = new win.ResizeObserver(refit);
+      const observe = () => {
+        ro.disconnect();
+        ro.observe(o.dock);
+        for (const el of o.dock.children) {
+          if (el !== o.reader && el !== grip && el !== panel) ro.observe(el);
+        }
+        refit();
+      };
+      new win.MutationObserver(observe).observe(o.dock, { childList: true });
+      observe();
+    }
     grip.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -638,16 +773,16 @@
       const from = panel.getBoundingClientRect().width;
       doc.body.classList.add('side-resizing');
       // at most one width a frame, so the paper is laid out once a frame
-      let x = start, frame = 0;
+      let x = start, frame = 0, dragged = false;
       const apply = () => { frame = 0; setWidth(from + start - x, false); };
-      const move = (ev) => { x = ev.clientX; if (!frame) frame = win.requestAnimationFrame(apply); };
+      const move = (ev) => { x = ev.clientX; dragged ||= x !== start; if (!frame) frame = win.requestAnimationFrame(apply); };
       const up = () => {
         if (frame) { win.cancelAnimationFrame(frame); apply(); }
         grip.removeEventListener('pointermove', move);
         grip.removeEventListener('pointerup', up);
         grip.removeEventListener('pointercancel', up);
         doc.body.classList.remove('side-resizing');
-        setWidth(panel.getBoundingClientRect().width, true);
+        if (dragged) setWidth(panel.getBoundingClientRect().width, true);
       };
       grip.addEventListener('pointermove', move);
       grip.addEventListener('pointerup', up);
@@ -704,15 +839,16 @@
      * still coming, the question waits in the box for the reader to send. Returns
      * 'sent', 'waiting' or '' (not possible).
      */
-    function askFrom(text, shown) {
+    function askFrom(text, shown, selection) {
       if (!canAsk()) return '';
       open();
       if (running) {
-        input.value = String(text || '');
+        input.value = String(text || '').trim();
+        pending = { text: input.value, shown, selection, key: paperKey(), rev: paperRev() };
         input.focus({ preventScroll: true });
         return 'waiting';
       }
-      send(text, shown);
+      send(text, shown, selection);
       return 'sent';
     }
 

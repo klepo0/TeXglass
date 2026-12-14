@@ -993,6 +993,7 @@
       fitBoards(dlg, boardRO);
       dlg.querySelector('.tg-board-close').focus({ preventScroll: true });
     }
+    const hasNoteMarkup = (text) => /[$\\]/.test(text) || opts.noteLinks && /\]\(#/.test(text);
     function renderNoteText(text) {
       const key = opts.noteRenderKey?.();
       if (key !== noteRenderKey) {
@@ -1001,7 +1002,7 @@
       }
       if (noteHtml.has(text)) return noteHtml.get(text);
       const plain = plainHtml(text);
-      if (!opts.renderNote || !/[$\\]/.test(text)) return plain;
+      if (!opts.renderNote || !hasNoteMarkup(text)) return plain;
       const cache = noteHtml;
       try {
         const result = opts.renderNote(text);
@@ -1862,13 +1863,13 @@
         const text = ta.value;
         mathPreview.hidden = true;
         if (!mobile) layoutSoon();
-        if (!/[$\\]/.test(text)) return;
+        if (!hasNoteMarkup(text)) return;
         mathTimer = win.setTimeout(async () => {
           try {
             const html = await opts.renderNote(text);
             if (!editor.isConnected || ta.value !== text || typeof html !== 'string') return;
             mathPreview.innerHTML = html;
-            mathPreview.hidden = !mathPreview.querySelector('.katex');
+            mathPreview.hidden = !mathPreview.querySelector('.katex, [data-tg-note-source]');
             if (!mobile) layoutSoon();
           } catch (e) { /* keep the plain-text editor available */ }
         }, 120);
@@ -2018,7 +2019,7 @@
     let padAt = null; // { right, bottom } in px, or null: the corner the stylesheet gives
     function placePad() {
       if (!padAt) {
-        dock.style.right = '';
+        dock.style.removeProperty('--tg-note-pad-right');
         dock.style.bottom = '';
         return;
       }
@@ -2026,13 +2027,13 @@
       const h = dock.offsetHeight || 46;
       const right = Math.round(Math.max(2, Math.min(win.innerWidth - w - 2, padAt.right)));
       const bottom = Math.round(Math.max(2, Math.min(win.innerHeight - h - 2, padAt.bottom)));
-      dock.style.right = right + 'px';
+      dock.style.setProperty('--tg-note-pad-right', right + 'px');
       dock.style.bottom = bottom + 'px';
     }
     function setPadAt(at, save) {
       padAt = at && isFinite(at.right) && isFinite(at.bottom) ? { right: +at.right, bottom: +at.bottom } : null;
       placePad();
-      if (padAt) padAt = { right: parseFloat(dock.style.right), bottom: parseFloat(dock.style.bottom) };
+      if (padAt) padAt = { right: parseFloat(dock.style.getPropertyValue('--tg-note-pad-right')), bottom: parseFloat(dock.style.bottom) };
       if (save && opts.onPadMove) opts.onPadMove(padAt && Object.assign({}, padAt));
     }
     const padNow = () => {
@@ -2570,7 +2571,7 @@
         return true;
       },
       canAddAt: () => study && !editing,
-      addAt(el, onFinish) {
+      addAt(el, onFinish, draftText) {
         if (!study || editing || !el || !doc.contains(el)) return false;
         const ix = getIndex();
         const body = el.querySelector('.thm-body') || el;
@@ -2583,7 +2584,7 @@
           for (let j = i + 1; end < node.start + 80 && ix.nodes[j] && paragraph.contains(ix.nodes[j].node); j++) end = ix.nodes[j].end;
         }
         showNoteMode('passage');
-        edit(newNote(node.start, Math.min(end, node.start + 80)), null, onFinish);
+        edit(newNote(node.start, Math.min(end, node.start + 80)), null, onFinish, draftText);
         return true;
       },
       /**
