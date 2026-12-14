@@ -2580,7 +2580,7 @@ M: $L_{\ac{XYZ}}$, $\SPACE(n) \subseteq \PSPACE \subseteq \NEWC$, $\cost(m)$, $x
 
 test('acronyms defined through a macro', () => {
   const { html } = strictKatex(docOf(String.raw`\usepackage{acronym}\newcommand{\defac}[2]{\acrodef{#1}{#2}}`,
-    String.raw`\defac{CPU}{central processing unit}\acl{CPU} and $\ac{CPU}$`));
+    String.raw`\iffalse\acrodef{CPU}{disabled expansion}\fi\defac{CPU}{central processing unit}\acl{CPU} and $\ac{CPU}$`));
   assert.match(visible(html).replace(/<[^>]+>/g, ''), /central processing unit and/);
 });
 

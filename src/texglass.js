@@ -4317,12 +4317,11 @@
           const key = readArg(src, i);
           const opt = readOpt(src, key.end);
           const long = readArg(src, opt ? opt.end : key.end);
-          // also one a macro made (\newcommand{\defac}[2]{\acrodef{#1}{#2}})
+          // what runs wins over the scan: one a macro made (\newcommand{\defac}[2]{\acrodef{#1}{#2}}),
+          // not one in a skipped \iffalse branch
           const k = key.content.trim();
-          if (!(k in this.acronyms) || /#/.test(this.acronyms[k].long)) {
-            this.acronyms[k] = { short: opt ? opt.content.trim() : k, long: long.content.trim() };
-            this._katexMacros = null;
-          }
+          this.acronyms[k] = { short: opt ? opt.content.trim() : k, long: long.content.trim() };
+          this._katexMacros = null;
           return res('', long.end);
         }
         case 'acused': case 'acresetall': case 'acreset': {

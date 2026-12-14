@@ -1291,7 +1291,8 @@
         const dx = gx * here.level + (gy ? off : 0);
         const dy = gy * here.level + (gx ? -off : 0);
         // minus (0,0): the offset is a vector, so a shifted scope moves it only once
-        const pos = `($(${parent})+(${+dx.toFixed(4)},${+dy.toFixed(4)})-(0,0)$)`;
+        // in cm: level and sibling distances are lengths, whatever x= and y= say
+        const pos = `($(${parent})+(${+dx.toFixed(4)}cm,${+dy.toFixed(4)}cm)-(0,0)$)`;
         const saved2 = [text, k];
         text = kid.body; k = 0;
         let node = readNode();
@@ -1334,7 +1335,10 @@
         if (!/(^|,)\s*draw\s*=\s*none\b/.test(edgeOpts)) {
           out.push(`\\draw[${[...style, edgeOpts].filter((o) => o.trim()).join(',')}] (${parent}) -- ${label}(${node.name});`);
         }
-        if (children(node.name, d + 1, body, inherited, sub) === false) throw new Error('tree');
+        // a child's own options ([grow=right]) hold for its subtree too
+        const kidSub = Object.assign({}, sub);
+        apply(kid.opts, kidSub);
+        if (children(node.name, d + 1, body, inherited, kidSub) === false) throw new Error('tree');
       });
       return true;
     };
