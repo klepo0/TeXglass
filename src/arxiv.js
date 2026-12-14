@@ -103,6 +103,15 @@
       const p = normalize((d ? d + '/' : '') + clean);
       for (const ext of exts) if (files[p + ext] != null) return p + ext;
     }
+    // \usepackage{AKstyle} for AKStyle.sty: a case-insensitive file system finds it
+    const names = Object.keys(files);
+    for (const d of dirs) {
+      const p = normalize((d ? d + '/' : '') + clean).toLowerCase();
+      for (const ext of exts) {
+        const found = names.filter((n) => n.toLowerCase() === p + ext.toLowerCase());
+        if (found.length === 1 && files[found[0]] != null) return found[0];
+      }
+    }
     return null;
   }
 
@@ -386,7 +395,8 @@
    */
   function imageResolver(urls, source) {
     const dirs = [''];
-    const gp = /\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}/.exec(source || '');
+    // (not one in a comment: %\graphicspath{{old/}} before the real one)
+    const gp = /\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}/.exec(stripComments(source || ''));
     if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) dirs.push(m[1].replace(/\/?$/, '/'));
     const exts = ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.eps', '.ps', '.pdf', '.epsi', '.epsf', '.mps'];
     const folded = new Map();

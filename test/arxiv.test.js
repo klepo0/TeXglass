@@ -380,3 +380,16 @@ test('arXiv resolves author-supplied epstopdf fallbacks after ordinary figure ma
   assert.equal(r('Fig4.jpg'), null);
   assert.equal(r('Fig6.eps'), null);
 });
+
+test('flatten finds an author\'s package whose file name differs only in case', () => {
+  const files = {
+    'p.tex': '\\documentclass{article}\n\\usepackage{MyStyle}\n\\begin{document}$\\C$\\end{document}',
+    'mystyle.sty': '\\newcommand{\\C}{\\mathbb{C}}',
+  };
+  assert.match(A.flatten('p.tex', files), /\\newcommand\{\\C\}\{\\mathbb\{C\}\}/);
+});
+
+test('imageResolver ignores a \\graphicspath in a comment', () => {
+  const r = A.imageResolver({ 'fig/plot.png': 'blob:p' }, '%\\graphicspath{{./Code/}}\n\\graphicspath{{./fig/}}');
+  assert.equal(r('plot.png'), 'blob:p');
+});

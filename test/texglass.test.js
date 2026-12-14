@@ -2542,3 +2542,58 @@ test('a control-word argument stays separate from letters after it in the body',
   assert.match(t, /P: Zsuffix \(q\) and Ztail\./);
   assert.match(t, /M: Zsuffix\s*\(q\)/);
 });
+
+test('plain TeX \\halign and \\ialign in a macro stack their rows in a formula', () => {
+  const { html } = strictKatex(docOf('', String.raw`\newcommand{\ringT}{\mathrel{\vbox{\offinterlineskip\ialign{%
+    \hfil##\hfil\cr
+    $\scriptscriptstyle\circ$\cr
+    \noalign{\kern0.1ex}
+    $T$\cr}}}}
+\def\multi#1{\vbox{\baselineskip=0pt\halign{\hfil$\scriptstyle##$\hfil\cr#1\crcr}}}
+$a \ringT b$ and $\prod_{\multi{S\subset A\cr S\neq T}} x$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /∘/);
+});
+
+test('a package that builds environment names does not redefine \\end in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\makeatletter
+\long\def\@mkenv#1#2{\expandafter\long\expandafter\def\csname end#1\endcsname{#2}}
+\@mkenv{thing}{}
+\makeatother`, String.raw`$\begin{array}{c} a \end{array}$`));
+  assert.deepEqual(katexErrors(html), []);
+});
+
+test('acronym, complexity and etoolbox toggles in text and in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{acronym}\usepackage{complexity}\usepackage{etoolbox}
+\newtoggle{long}\toggletrue{long}
+\newclass{\NEWC}{NEWC}
+\newfunc{\cost}{cost}`, String.raw`\acrodef{XYZ}{Example Yearly Zone}
+T: \ac{XYZ}, \acl{XYZ}, \acf{XYZ}, \acp{XYZ}, \iftoggle{long}{yes}{no}.
+M: $L_{\ac{XYZ}}$, $\SPACE(n) \subseteq \PSPACE \subseteq \NEWC$, $\cost(m)$, $x = \iftoggle{long}{a}{b}$`));
+  assert.deepEqual(katexErrors(html), []);
+  const t = visible(html).replace(/<[^>]+>/g, '');
+  assert.match(t, /T: XYZ, Example Yearly Zone, Example Yearly Zone \(XYZ\), XYZs, yes\./);
+  assert.doesNotMatch(t, /no\.|Example Yearly ZoneExample/);
+  assert.match(t, /x=a/);
+  assert.match(html, /\\mathsf\{NEWC\}|NEWC/);
+});
+
+test('mhchem \\ce formulas in text and in formulas', () => {
+  const { html } = strictKatex(docOf('\\usepackage{mhchem}', String.raw`Water \ce{H2O}, \ce{SO4^2-}, \ce{Se$_{0.3}$}, \ce{2H2 + O2 -> 2H2O}; $V_{\ce{O}}$.`));
+  assert.deepEqual(katexErrors(html), []);
+  const { html: m } = plain(String.raw`\ce{H2O} and \ce{(SO4)3}`);
+  assert.match(m, /\\mathrm\{H\}_\{2\}\\mathrm\{O\}/);
+  assert.match(m, /\)_\{3\}/);
+});
+
+test('small plain TeX and package pieces in formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\newcommand{\RomanCaps}[1]{\MakeUppercase{\romannumeral #1}}
+\def\bigsp{\hskip .5truein}`, String.raw`$t_{\RomanCaps{2}}$, $X \dasharrow Y$, $h^\cal N$, $a\footnotemark b$, $a\bigsp b$, $\lstinline{x_1} = \lstinline|y^2|$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(visible(html), />II</);
+});
+
+test('a diagram\'s \\tag with $…$ in it', () => {
+  const { html } = plain(String.raw`\begin{equation}\begin{tikzcd} A \arrow[r] & B \end{tikzcd}\tag{$\alpha$1}\end{equation}`);
+  assert.match(html, /\[I:\\text\{\(\$\\alpha\$1\)\}\]/);
+});

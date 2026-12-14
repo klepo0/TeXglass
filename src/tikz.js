@@ -964,13 +964,14 @@
         i += uniform[0].length;
         if (!/^[RC]?[=+-]/.test(src.slice(i))) continue;
       }
-      const m = /^([RCMWHL]?)([=+-]?)\s*(\{[^}]*\}|[+-]?\d*\.?\d+\s*[a-z]{2}|\d*\.?\d+)?/.exec(src.slice(i));
+      // @R=d sets a spacing, @R+d / @R-d change it, @R+=d / @R-=d make it at least / at most d
+      const m = /^([RCMWHL]?)([+-]=|[=+-]?)\s*(\{[^}]*\}|[+-]?\d*\.?\d+\s*[a-z]{2}|\d*\.?\d+)?/.exec(src.slice(i));
       if (src[i] === '*' && src[i + 1] === '[') { i = matchGroup(src, i + 1); continue; }
       if (!m || !m[0]) { i++; continue; }
       i += m[0].length;
       const v = m[3] ? toEm(unbrace(m[3]), 'pt') : null;
       if (v === null) continue;
-      const apply = (old) => (m[2] === '+' ? old + v : m[2] === '-' ? old - v : v);
+      const apply = (old) => (m[2] === '+' ? old + v : m[2] === '-' ? old - v : m[2] === '+=' ? Math.max(old, v) : m[2] === '-=' ? Math.min(old, v) : v);
       if (m[1] === 'R') rs = apply(rs);
       else if (m[1] === 'C') cs = apply(cs);
       else if (!m[1]) { rs = apply(rs); cs = apply(cs); }
@@ -1038,7 +1039,7 @@
     above: 90, below: 270, right: 0, left: 180, 'above right': 45, 'above left': 135, 'below right': 315, 'below left': 225,
   };
   const OPPOSITE = { above: 'south', below: 'north', left: 'east', right: 'west', 'above left': 'south east', 'above right': 'south west', 'below left': 'north east', 'below right': 'north west' };
-  const UNSUPPORTED = /\\(pic|graph|datavisualization|pgfplot|addplot|tdplot\w*|spy)\b|\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|polaraxis|groupplot)\}|\bchild\s*[{[]|\bpath picture\b/;
+  const UNSUPPORTED = /\\(pic|graph|datavisualization|pgfplot|addplot|tdplot\w*|spy)\b|\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|polaraxis|groupplot)\}|\bpath picture\b/;
 
   // --- expressions (pgfmath subset) -------------------------------------------
 
@@ -1053,6 +1054,11 @@
     real: (x) => x, frac: (x) => x - Math.floor(x), neg: (x) => -x,
   };
   const CONSTS = { pi: Math.PI, e: Math.E, true: 1, false: 0 };
+  // pgfmath's rand (in [-1, 1]) and rnd (in [0, 1]): from a fixed seed, so a
+  // picture looks the same each time it is drawn
+  let seed = 1;
+  const random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const RANDOM = { rand: () => 2 * random() - 1, rnd: random };
 
   /** Evaluate an expression. Returns { v, unit } (unit: the value had a dimension; v is then in cm). */
   function evaluate(src) {
@@ -1096,6 +1102,7 @@
           return post(FUNCS[name](...args));
         }
         if (name in CONSTS) return post(CONSTS[name]);
+        if (RANDOM[name]) { if (s.startsWith('()', i)) i += 2; return post(RANDOM[name]()); }
         fail();
       }
       fail();
@@ -1176,21 +1183,180 @@
     this.partial = false;
     this.clips = []; // \clip regions: { segs, parent }
     this.budget = 20000; // statements, against runaway \foreach
-    if (cb.colors) {
-      for (const k in cb.colors) {
-        const [model, v] = cb.colors[k];
-        const n = v.split(',').map((x) => parseFloat(x));
-        let css = null;
-        if (model === 'alias') css = this.color(v);
-        else if (model === 'RGB') css = `rgb(${n.slice(0, 3).join(',')})`;
-        else if (model === 'rgb') css = `rgb(${n.slice(0, 3).map((x) => Math.round(x * 255)).join(',')})`;
-        else if (model === 'HTML') css = '#' + v.replace(/^#/, '');
-        else if (model === 'gray') css = `rgb(${[n[0], n[0], n[0]].map((x) => Math.round(x * 255)).join(',')})`;
-        else if (model === 'cmyk') css = `rgb(${[0, 1, 2].map((j) => Math.round(255 * (1 - n[j]) * (1 - n[3]))).join(',')})`;
-        if (css) this.colors[k] = css;
-      }
-    }
+    if (cb.colors) for (const k in cb.colors) this.defineColor(k, ...cb.colors[k]);
   }
+
+  /**
+   * A TikZ tree as plain statements: `node … child [opts] { node … child … edge
+   * from parent … }` becomes a \node for each entry, placed level distance
+   * below its parent (or towards grow=) and sibling distance apart, and a \draw
+   * from parent to child. Returns null for what it does not read (child
+   * foreach, a tree that starts at a coordinate).
+   */
+  TikzParser.prototype.tree = function (text, draw) {
+    text = text.replace(/(^|[^\\])%.*$/gm, '$1');
+    let k = 0;
+    const ws = () => { k = skipWs(text, k); };
+    const group = () => { const e = matchGroup(text, k); const g = text.slice(k + 1, e - 1); k = e; return g; };
+    // tree settings: the picture's, the statement's, then each level's style
+    const settings = { level: 1.5, sibling: 1.5, grow: [0, -1], flip: false };
+    const len = (v) => { try { return evaluate(v).v; } catch (e) { return null; } };
+    const apply = (opts, into) => {
+      for (const o of splitTop(opts || '', ',')) {
+        const [key, v] = keyVal(o);
+        if (key === 'level distance' && len(v) !== null) into.level = len(v);
+        else if (key === 'sibling distance' && len(v) !== null) into.sibling = len(v);
+        else if (/^grow'?$/.test(key)) {
+          const dir = { down: [0, -1], south: [0, -1], up: [0, 1], north: [0, 1], right: [1, 0], east: [1, 0], left: [-1, 0], west: [-1, 0] }[String(v).trim()];
+          if (dir) { into.grow = dir; into.flip = key === "grow'"; }
+        }
+      }
+    };
+    const levelStyles = {};
+    const findLevels = (opts) => {
+      for (const o of splitTop(opts || '', ',')) {
+        const [key, v] = keyVal(o);
+        const m = /^level\s+(\d+)\s*\/\.style$/.exec(key);
+        if (m) levelStyles[m[1]] = v;
+      }
+    };
+    findLevels(this.pictureOpts);
+    apply(this.pictureOpts, settings);
+    ws();
+    let pathOpts = '';
+    if (text[k] === '[') { pathOpts = group(); findLevels(pathOpts); apply(pathOpts, settings); ws(); }
+    const out = [];
+    let count = 0;
+    // node [opts] (name) at (x,y) {text}, in any order before the text
+    const readNode = () => {
+      ws();
+      const kind = /^(node|coordinate)\b/.exec(text.slice(k));
+      if (!kind) return null;
+      k += kind[0].length;
+      const n = { opts: [], name: null, at: null, text: null, kind: kind[1] };
+      for (let guard = 0; guard < 10; guard++) {
+        ws();
+        if (text[k] === '[') n.opts.push(group());
+        else if (text[k] === '(') n.name = group().trim();
+        else if (text.startsWith('at', k) && /^at\s*\(/.test(text.slice(k))) { k = skipWs(text, k + 2); n.at = text.slice(k, matchGroup(text, k)); k = matchGroup(text, k); }
+        else break;
+      }
+      if (n.kind === 'node') { if (text[k] !== '{') return null; n.text = group(); }
+      if (!n.name) n.name = `tgtree${count++}`;
+      return n;
+    };
+    const emit = (n, pos, extra) => {
+      const opts = [...extra, ...n.opts].filter((o) => o.trim()).join(',');
+      out.push(n.kind === 'node'
+        ? `\\node[${opts}] (${n.name}) at ${pos} {${n.text}};`
+        : `\\coordinate (${n.name}) at ${pos};`);
+    };
+    // the children after a node, at depth d (the node's own depth); options
+    // between the node and its children ([sibling distance=…]) hold for the
+    // whole subtree
+    const children = (parent, d, src, inherited, base) => {
+      const saved = [text, k];
+      text = src; k = 0;
+      const kids = [];
+      const sub = Object.assign({}, base);
+      for (;;) {
+        ws();
+        if (text[k] === '[') { apply(group(), sub); continue; }
+        if (!/^child\b/.test(text.slice(k))) break;
+        k += 5;
+        ws();
+        const opts = text[k] === '[' ? group() : '';
+        ws();
+        if (/^foreach\b/.test(text.slice(k))) { text = saved[0]; k = saved[1]; return false; }
+        // child[missing] needs no braces
+        kids.push({ opts, body: text[k] === '{' ? group() : '' });
+      }
+      const rest = text.slice(k);
+      text = saved[0]; k = saved[1];
+      // anything else after the children is not read here
+      if (rest.trim()) return false;
+      const lv = Object.assign({}, sub);
+      apply(levelStyles[d + 1], lv);
+      kids.forEach((kid, idx) => {
+        const here = Object.assign({}, lv);
+        apply(kid.opts, here);
+        if (/(^|,)\s*missing\s*(,|$)/.test(kid.opts)) return;
+        const off = (idx - (kids.length - 1) / 2) * here.sibling * (here.flip ? -1 : 1);
+        const [gx, gy] = here.grow;
+        // along the growth direction by level distance; siblings across it, left to right
+        const dx = gx * here.level + (gy ? off : 0);
+        const dy = gy * here.level + (gx ? -off : 0);
+        const pos = `($(${parent})+(${+dx.toFixed(4)},${+dy.toFixed(4)})$)`;
+        const saved2 = [text, k];
+        text = kid.body; k = 0;
+        let node = readNode();
+        if (!node) { node = { kind: 'coordinate', name: `tgtree${count++}`, opts: [] }; k = 0; }
+        const after = text.slice(k);
+        text = saved2[0]; k = saved2[1];
+        const style = [levelStyles[d + 1] ? `${levelStyles[d + 1]}` : '', kid.opts].filter(Boolean)
+          .map((o) => splitTop(o, ',').filter((x) => !/^\s*(level distance|sibling distance|grow'?|missing)\b/.test(x) && !/\/\.style/.test(x)).join(','));
+        emit(node, pos, [...inherited, ...style]);
+        // edge from parent [opts] node {label}
+        let edgeOpts = '';
+        let label = '';
+        let body = after;
+        // (this child's own: not one inside its children's braces)
+        let efp = null;
+        for (let depth = 0, j = 0; j < body.length && !efp; j++) {
+          if (body[j] === '\\') { j++; continue; }
+          if (body[j] === '{' || body[j] === '[') depth++;
+          else if (body[j] === '}' || body[j] === ']') depth--;
+          else if (!depth && body[j] === 'e') efp = /^edge\s+from\s+parent\b/.exec(body.slice(j)) && { index: j, 0: /^edge\s+from\s+parent\b/.exec(body.slice(j))[0] };
+        }
+        if (efp) {
+          // edge from parent [opts] node[…]{label}: what follows (more options,
+          // the children) stays with the child
+          const tail = body.slice(efp.index + efp[0].length);
+          body = body.slice(0, efp.index);
+          let j = skipWs(tail, 0);
+          if (tail[j] === '[') { const e = matchGroup(tail, j); edgeOpts = tail.slice(j + 1, e - 1); j = skipWs(tail, e); }
+          while (/^node\b/.test(tail.slice(j))) {
+            const from = j;
+            j = skipWs(tail, j + 4);
+            while (tail[j] === '[' || tail[j] === '(') j = skipWs(tail, matchGroup(tail, j));
+            if (tail[j] !== '{') break;
+            j = matchGroup(tail, j);
+            label += tail.slice(from, j) + ' ';
+            j = skipWs(tail, j);
+          }
+          body += ' ' + tail.slice(j);
+        }
+        if (!/(^|,)\s*draw\s*=\s*none\b/.test(edgeOpts)) {
+          out.push(`\\draw[${[...style, edgeOpts].filter((o) => o.trim()).join(',')}] (${parent}) -- ${label}(${node.name});`);
+        }
+        if (children(node.name, d + 1, body, inherited, sub) === false) throw new Error('tree');
+      });
+      return true;
+    };
+    const root = readNode();
+    if (!root) return null;
+    emit(root, root.at ? `(${root.at.slice(1, -1)})` : '(0,0)', []);
+    try {
+      if (children(root.name, 0, text.slice(k), [], settings) === false) return null;
+    } catch (e) {
+      return null;
+    }
+    const scope = [pathOpts, draw ? '' : ''].filter((o) => o.trim()).join(',');
+    return `\\begin{scope}[${scope}]${out.join('\n')}\\end{scope}`;
+  };
+
+  /** An xcolor colour by name: \definecolor{name}{model}{values}, or an alias (\colorlet). */
+  TikzParser.prototype.defineColor = function (k, model, v) {
+    const n = v.split(',').map((x) => parseFloat(x));
+    let css = null;
+    if (model === 'alias') css = this.color(v);
+    else if (model === 'RGB') css = `rgb(${n.slice(0, 3).join(',')})`;
+    else if (model === 'rgb') css = `rgb(${n.slice(0, 3).map((x) => Math.round(x * 255)).join(',')})`;
+    else if (model === 'HTML') css = '#' + v.replace(/^#/, '');
+    else if (model === 'gray') css = `rgb(${[n[0], n[0], n[0]].map((x) => Math.round(x * 255)).join(',')})`;
+    else if (model === 'cmyk') css = `rgb(${[0, 1, 2].map((j) => Math.round(255 * (1 - n[j]) * (1 - n[3]))).join(',')})`;
+    if (css) this.colors[k] = css;
+  };
 
   TikzParser.prototype.color = function (spec) {
     spec = String(spec || '').trim();
@@ -1334,6 +1500,7 @@
       }
       case 'x': st.ux = vecOpt(this, v, [1, 0], st); return true;
       case 'y': st.uy = vecOpt(this, v, [0, 1], st); return true;
+      case 'z': st.uz = vecOpt(this, v, [-0.385, -0.385], st); return true;
       case 'transform shape': return true;
       default: return false;
     }
@@ -1384,12 +1551,16 @@
     }
     const parts = splitTop(s, ',');
     const val = (x) => evaluate(unbrace(x));
-    if (parts.length === 2) {
+    if (parts.length === 2 || parts.length === 3) {
       const a = val(parts[0]);
       const b = val(parts[1]);
       const x = a.unit ? [a.v, 0] : [a.v * st.ux[0], a.v * st.ux[1]];
       const y = b.unit ? [0, b.v] : [b.v * st.uy[0], b.v * st.uy[1]];
-      return withShift(apply(st.tf, [x[0] + y[0], x[1] + y[1]]));
+      // (x,y,z): z along the z vector, by default (-3.85mm,-3.85mm) as in TikZ
+      const c = parts.length === 3 ? val(parts[2]) : { v: 0 };
+      const uz = st.uz || [-0.385, -0.385];
+      const z = [c.v * uz[0], c.v * uz[1]];
+      return withShift(apply(st.tf, [x[0] + y[0] + z[0], x[1] + y[1] + z[1]]));
     }
     const polar = splitTop(s, ':');
     if (polar.length === 2) {
@@ -1559,7 +1730,7 @@
 
   const NO_SEMI = new Set(['foreach', 'def', 'tikzstyle', 'pgfmathsetmacro', 'pgfmathtruncatemacro', 'tikzset', 'newcommand', 'renewcommand',
     'usetikzlibrary', 'pgfsetlinewidth', 'pgfdeclarelayer', 'pgfsetlayers', 'small', 'footnotesize', 'scriptsize', 'tiny', 'large',
-    'normalsize', 'centering', 'noindent']);
+    'normalsize', 'centering', 'noindent', 'definecolor', 'colorlet']);
 
   const STATEMENTS = new Set(['draw', 'fill', 'filldraw', 'shade', 'shadedraw', 'path', 'useasboundingbox', 'clip', 'node', 'coordinate', 'tikzstyle', 'begin', 'end']);
 
@@ -1605,6 +1776,13 @@
   }
 
   TikzParser.prototype.statement = function (cmd, stmt, st, whole, at) {
+    // a tree (\node {a} child {node {b}} …): drawn as the nodes and edges it places
+    if (/^(?:node|path|draw)$/.test(cmd) && /\bchild\s*[[{]/.test(stmt)) {
+      const t = this.tree(cmd === 'node' ? 'node ' + stmt : stmt, cmd === 'draw');
+      if (t !== null) return this.run(t, st);
+      // a tree not read here: the path up to its first child, as before
+      this.partial = true;
+    }
     switch (cmd) {
       case 'draw': return this.path(stmt, st, { draw: true });
       case 'fill': return this.path(stmt, st, { fill: true });
@@ -1654,6 +1832,21 @@
       case 'usetikzlibrary': case 'pgfsetlinewidth': case 'pgfdeclarelayer': case 'pgfsetlayers': {
         const k = skipWs(whole, at);
         this.skipTo = whole[k] === '{' ? matchGroup(whole, k) : k;
+        return undefined;
+      }
+      // colours defined inside the picture (as GeoGebra's export does)
+      case 'definecolor': case 'colorlet': {
+        let k = skipWs(whole, at);
+        if (whole[k] === '[') k = skipWs(whole, matchGroup(whole, k));
+        const args = [];
+        while (args.length < (cmd === 'colorlet' ? 2 : 3) && whole[k] === '{') {
+          const e = matchGroup(whole, k);
+          args.push(whole.slice(k + 1, e - 1).trim());
+          k = skipWs(whole, e);
+        }
+        if (cmd === 'colorlet' && args.length === 2) this.defineColor(args[0], 'alias', args[1]);
+        else if (args.length === 3) this.defineColor(args[0], args[1], args[2]);
+        this.skipTo = k;
         return undefined;
       }
       case 'small': case 'footnotesize': case 'scriptsize': case 'tiny':
@@ -1717,8 +1910,27 @@
     if (!d || d.delims || typeof d.body !== 'string') return undefined;
     const b = d.body.trim();
     // a number, perhaps with a unit (\def\r{1.5}, or a \tgparam's value), also counts
-    if (!/^(\(|\\(draw|fill|filldraw|path|node|coordinate|foreach|clip)\b)/.test(b) && !/^[-+]?(\d+\.?\d*|\.\d+)\s*(cm|mm|pt|in|em|ex|bp)?$/.test(b)) return undefined;
+    if (!/^(\(|\\(draw|fill|filldraw|path|node|coordinate|foreach|clip)\b)/.test(b) && !/^[-+]?(\d+\.?\d*|\.\d+)\s*(cm|mm|pt|in|em|ex|bp)?$/.test(b)
+      && !this.numericMacro(b, 0)) return undefined;
     return [name, d.body, d.nargs || 0];
+  };
+
+  /**
+   * Whether a document macro's body is arithmetic on numbers and other such
+   * macros (\newcommand{\shift}{-2.5} \newcommand{\doubleshift}{2*\shift}),
+   * which TikZ reads in a coordinate as the expression it is.
+   */
+  TikzParser.prototype.numericMacro = function (b, depth) {
+    if (depth > 5 || !/^[-+*/^().\d\s\\A-Za-z]+$/.test(b) || !/[\d\\]/.test(b)) return false;
+    let ok = true;
+    const words = b.replace(/\\([A-Za-z]+)/g, (m, n) => {
+      const d = this.cb.macros && Object.prototype.hasOwnProperty.call(this.cb.macros, n) ? this.cb.macros[n] : null;
+      if (!d || d.delims || d.nargs || typeof d.body !== 'string') ok = false;
+      else if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(d.body.trim()) && !this.numericMacro(d.body.trim(), depth + 1)) ok = false;
+      return ' ';
+    });
+    // what is left: numbers, operators and pgfmath functions
+    return ok && words.replace(/[A-Za-z]+/g, (w) => (FUNCS[w] || w in CONSTS || RANDOM[w] ? ' ' : '#')).indexOf('#') < 0;
   };
 
   /** The body of macro mac called at text[i] (just after its name), with its arguments put in: { text, end }. */
@@ -2833,6 +3045,7 @@
   }
 
   function tikzpicture(body, cb) {
+    seed = 1;
     const src = String(body);
     const fallback = (why) =>
       `<div class="tg-diagram tikz-fallback"><div class="graphic-placeholder">TikZ picture: ${esc(why)}</div>` +
@@ -2848,6 +3061,7 @@
       const e = matchGroup(s, i);
       const opts = s.slice(i + 1, e - 1);
       p.pathOptions(st, opts);
+      p.pictureOpts = opts; // tree options (level distance, level 1/.style …)
       // baseline=<dimension>: the height (in picture coordinates) that sits on
       // the text baseline when the picture is set inline, as in \tikz[baseline=-3]{…}.
       const bl = /(?:^|,)\s*baseline\s*=\s*([^,]+)/.exec(opts);
