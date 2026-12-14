@@ -431,6 +431,7 @@
     let editing = null; // id of the note being edited
     let draft = null; // a new note, not included in saved annotations until Save
     let dismissEditor = null;
+    let editingInList = false; // the editor is open in a row of All my notes
     let readEditorDraft = null;
     let incoming = null; // notes that came in (sync) while one was being written: taken in when it closes
     let provisionalCard = null;
@@ -651,7 +652,8 @@
       const words = searchText(noteSearch.value).trim().split(/\s+/).filter(Boolean);
       let shown = 0;
       for (const r of notebookRows) {
-        const on = words.every((word) => r.searchable.includes(word));
+        // the note being edited in its row stays, whatever the search
+        const on = (editingInList && r.a.id === editing) || words.every((word) => r.searchable.includes(word));
         if (r.el.hidden === on) r.el.hidden = !on;
         if (on) shown++;
       }
@@ -688,6 +690,15 @@
         go.textContent = 'Go to passage';
         go.setAttribute('aria-label', 'Go to passage: ' + r.where + ' — ' + summary);
         row.append(go);
+      }
+      if (typeof r.a.note === 'string') {
+        const ed = page.createElement('button');
+        ed.type = 'button';
+        ed.className = 'tg-note-list-outline tg-note-list-edit';
+        ed.dataset.noteEdit = r.a.id;
+        ed.textContent = 'Edit';
+        ed.setAttribute('aria-label', 'Edit note: ' + summary);
+        row.append(ed);
       }
       if (r.a.board && boardOf(r.a)) {
         const open = page.createElement('button');
@@ -810,6 +821,13 @@
         const control = row && row.querySelector('[data-note-board]');
         const id = control && control.dataset.noteBoard;
         if (id) openBoard(byId(id), control, () => focusNotebookControl('[data-note-board]', id));
+        return;
+      }
+      const ed = e.target.closest('[data-note-edit]');
+      if (ed) {
+        const id = ed.dataset.noteEdit;
+        const row = ed.closest('.tg-note-list-row');
+        edit(byId(id), ed, () => focusNotebookControl('[data-note-edit]', id), undefined, row);
         return;
       }
       const add = e.target.closest('[data-note-outline]');
@@ -1061,6 +1079,7 @@
       const modeFocus = noteModes.contains(active) ? active : null;
       const jumpFocus = noteList.contains(active) ? active.dataset.noteJump : null;
       const outlineFocus = noteList.contains(active) ? active.dataset.noteOutline : null;
+      const editListFocus = noteList.contains(active) ? active.dataset.noteEdit : null;
       const deleteFocus = noteList.contains(active) ? active.dataset.noteDelete : null;
       const listScroll = noteList.scrollTop;
       // Swap the cards only: the rail (with the list of notes, which can be long)
@@ -1090,6 +1109,7 @@
       if (modeFocus && !noteModes.hidden) modeFocus.focus({ preventScroll: true });
       if (jumpFocus) focusNotebookControl('[data-note-jump]', jumpFocus);
       if (outlineFocus) focusNotebookControl('[data-note-outline]', outlineFocus);
+      if (editListFocus) focusNotebookControl('[data-note-edit]', editListFocus);
       if (deleteFocus && rowEls.has(deleteFocus)) focusNotebookControl('[data-note-delete]', deleteFocus);
       if (editFocus) cards.find((c) => c.id === editFocus)?.el.querySelector('.tg-mcard-edit')?.focus({ preventScroll: true });
     }
@@ -1117,7 +1137,7 @@
       layer.style.height = '';
       layer.hidden = !on;
       noteModes.hidden = !on || !study || collapsed || !!editing;
-      const showNotebook = !noteModes.hidden && noteMode === 'mine';
+      const showNotebook = on && study && !collapsed && noteMode === 'mine' && (!editing || editingInList);
       notebook.hidden = !showNotebook;
       layer.classList.toggle('tg-margin-notebook', showNotebook);
       if (!on) return;
@@ -1796,21 +1816,28 @@
       return { where: where || (proof ? 'Proof' : 'This passage'), ...passageExcerpt(a, at) };
     }
 
-    function edit(a, opener, onFinish, draftText) {
+    /**
+     * Open the note editor. listRow: a row of All my notes; on a wide screen the editor
+     * opens in that row (the margin cards are hidden behind the list), and saving keeps
+     * the list open on a phone too.
+     */
+    function edit(a, opener, onFinish, draftText, listRow) {
       if (!a || editing) return;
       const wasCollapsed = collapsed;
       const scrollTop = pane.scrollTop;
       const mobile = overlay;
       const fresh = typeof a.note !== 'string' || draft === a;
       place();
-      if (!mobile) {
+      const inRow = !mobile && listRow && listRow.isConnected ? listRow : null;
+      if (!mobile && !inRow) {
         provisionalCard = a.id;
         build();
         if (collapsed) setCollapsed(false, false);
       }
-      const card = cards.find((c) => c.id === a.id)?.el;
-      if (!mobile && !card) { draft = null; provisionalCard = null; return; }
+      const card = inRow ? null : cards.find((c) => c.id === a.id)?.el;
+      if (!mobile && !inRow && !card) { draft = null; provisionalCard = null; return; }
       editing = a.id;
+      editingInList = !!inRow;
       const editor = page.createElement(mobile ? 'dialog' : 'div');
       editor.className = 'tg-mnote-editor' + (mobile ? ' tg-mnote-sheet' : '');
       editor.setAttribute('aria-label', fresh ? 'Add note' : 'Edit note');
@@ -1861,7 +1888,12 @@
           editor.close();
         }
         editor.remove();
+        if (inRow) {
+          inRow.classList.remove('tg-note-list-editing');
+          rowEls.delete(a.id); // drawn again from the note as it is now
+        }
         editing = null;
+        editingInList = false;
         dismissEditor = null;
         readEditorDraft = null;
         provisionalCard = null;
@@ -1895,7 +1927,7 @@
           }
         }
         closeEditor();
-        if (mobile && keep) setCollapsed(true);
+        if (mobile && keep && !listRow) setCollapsed(true);
         else if (!keep && wasCollapsed) setCollapsed(true);
         if (changedText && (!wasDraft || value)) changed();
         else if (tookIncoming) { refresh(); if (opts.onPins) opts.onPins(); }
@@ -1923,8 +1955,13 @@
         page.body.appendChild(editor);
         editor.showModal();
       } else {
-        card.querySelector('.tg-mcard-body').replaceChildren(editor);
-        card.classList.add('tg-mcard-editing');
+        if (inRow) {
+          inRow.replaceChildren(editor);
+          inRow.classList.add('tg-note-list-editing');
+        } else {
+          card.querySelector('.tg-mcard-body').replaceChildren(editor);
+          card.classList.add('tg-mcard-editing');
+        }
         const grow = () => {
           ta.style.height = 'auto';
           ta.style.height = ta.scrollHeight + 'px';

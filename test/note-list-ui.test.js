@@ -575,3 +575,47 @@ test('desktop: your note stands out from the words quoted from the paper', { ski
     assert.equal(look.label, '"From the paper"');
   });
 });
+
+test('desktop: edit a note from All my notes, in its row, and keep the list open', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  await withReader(t, { viewport: { width: 1300, height: 800 } }, async (page, notebook) => {
+    const rows = notebook.getByRole('listitem');
+    assert.equal(await notebook.getByRole('button', { name: /^Edit note:/ }).count(), 3, 'typed notes get Edit; a handwritten-only note does not');
+    await rows.filter({ hasText: 'final estimate' }).getByRole('button', { name: /^Edit note:/ }).click();
+    const box = notebook.getByRole('textbox', { name: 'Note text' });
+    assert.equal(await box.inputValue(), 'Check the error in the final estimate.');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Note text');
+    await box.fill('The constant does not depend on $t$.');
+    await notebook.getByRole('button', { name: 'Save' }).click();
+    await notebook.waitFor();
+    const row = rows.filter({ hasText: 'does not depend on' });
+    assert.equal(await row.count(), 1);
+    assert.equal(await row.locator('.tg-note-list-content .katex').count(), 1, 'maths in the edited note is drawn');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Edit', 'focus goes back to the Edit button');
+    const saved = await page.evaluate(() => window.TeXglassViewer.margin().notes().find((a) => a.id === 'two').note);
+    assert.equal(saved, 'The constant does not depend on $t$.');
+    // searching while editing keeps the editor's row
+    await row.getByRole('button', { name: /^Edit note:/ }).click();
+    await notebook.getByRole('searchbox', { name: 'Search my notes' }).fill('opening argument');
+    assert.ok(await box.isVisible(), 'the editor stays in view while searching');
+    await box.press('Escape');
+    await notebook.getByRole('searchbox', { name: 'Search my notes' }).fill('');
+    // Escape leaves the note as it was
+    await row.getByRole('button', { name: /^Edit note:/ }).click();
+    await box.fill('Thrown away');
+    await page.keyboard.press('Escape');
+    assert.equal(await rows.filter({ hasText: 'Thrown away' }).count(), 0);
+    assert.equal(await rows.filter({ hasText: 'does not depend on' }).count(), 1);
+  });
+});
+
+test('phone: edit a note from All my notes in the sheet and come back to the list', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  await withReader(t, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, async (page, notebook) => {
+    await notebook.getByRole('listitem').filter({ hasText: 'opening argument' }).getByRole('button', { name: /^Edit note:/ }).tap();
+    const sheet = page.getByRole('dialog', { name: 'Edit note' });
+    await sheet.getByRole('textbox', { name: 'Note text' }).fill('Opening argument, revised.');
+    await sheet.getByRole('button', { name: 'Save' }).tap();
+    await sheet.waitFor({ state: 'detached' });
+    await notebook.waitFor();
+    assert.equal(await notebook.getByRole('listitem').filter({ hasText: 'Opening argument, revised.' }).count(), 1);
+  });
+});

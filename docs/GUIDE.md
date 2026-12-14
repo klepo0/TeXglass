@@ -962,6 +962,10 @@ Overleaf panel).
   don't jump to an approximate line. Boards saved from the [scratch
   pad](#scratch-pad-work-it-out-beside-the-paper) show here and in the margin
   too (tap one, or its **Open board** button, to see it large). Choose
+  **Edit** on a typed note to change it without leaving the list: on a wide
+  screen the editor opens in the row, on a phone as a sheet, and **Save** (or
+  Ctrl+Enter) brings you back to the list; Esc or **Cancel** leaves the note
+  as it was. Choose
   **Delete** on a row, then **Delete note?** within a few seconds, to remove
   that reading note without leaving the list. An attached highlight or pin stays, and deleting a board note
   doesn't clear the original scratch pad. **This passage** returns to the regular
