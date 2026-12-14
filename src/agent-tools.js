@@ -122,7 +122,7 @@
       const out = [];
       for (let j = i; j < all.length; j++) {
         if (j > i && levelOf(all[j]) && levelOf(all[j]) <= level) break;
-        out.push(levelOf(all[j]) ? '\n## ' + headText(all[j]) + '\n' : host.textOf(all[j]).trim());
+        out.push(levelOf(all[j]) ? '\n## ' + headText(all[j]) + '\n' : blockText(all[j]));
       }
       return out.join('\n\n');
     }
@@ -144,6 +144,18 @@
     const slidesOf = (list) => (Array.isArray(list) ? list : []).map((s) => ({
       title: one(s && s.title), text: String((s && s.text) || '').trim(), speaker: String((s && s.notes) || '').trim(), refs: [],
     })).filter((s) => s.title || s.text);
+
+    /** A table as rows of cells ("| a | b |"), so cell and row boundaries survive. */
+    function tableText(t) {
+      return Array.from(t.rows || t.querySelectorAll('tr'), (r) => '| ' + Array.from(r.cells || r.querySelectorAll('td, th'), (c) => one(host.textOf(c)).replace(/\|/g, '\\|')).join(' | ') + ' |').join('\n');
+    }
+    /** A block's text; a table (or a float holding tables) keeps its rows and cells. */
+    function blockText(b) {
+      const tables = b.matches('table') ? [b] : Array.from(b.querySelectorAll('table')).filter((t) => !t.parentElement.closest('table'));
+      if (!tables.length) return host.textOf(b).trim();
+      const cap = b.querySelector('.caption');
+      return tables.map(tableText).concat(cap ? [host.textOf(cap).trim()] : []).join('\n\n');
+    }
 
     /** One page of a long text, from character `from`: ends at a paragraph break where it can. */
     function pageOf(text, from) {
@@ -177,7 +189,7 @@
         // code listings (verbatim, lstlisting, minted) keep their lines
         else if (b.matches('pre')) out.push('```\n' + b.textContent.replace(/\s+$/, '') + '\n```');
         else {
-          const t = host.textOf(b).trim();
+          const t = blockText(b);
           if (t) out.push(t);
         }
       }

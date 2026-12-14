@@ -409,6 +409,7 @@ const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma
   '\\begin{proof} The integrand is positive, so by \\eqref{eq:mass} the mass is positive.\\end{proof}\n' +
   '\\begin{lemma} By Lemma~\\ref{lem:mass}, $2M > 0$.\\end{lemma}\n' +
   '\\begin{align} a &= 1 \\label{eq:a} \\\\ b &= 2 \\label{eq:b} \\end{align} See \\eqref{eq:b} and \\eqref{eq:a}.\n' +
+  '\\begin{tabular}{cc} Treatment & Control \\\\ 12 & 34 \\end{tabular}\n' +
   '\\begin{verbatim}\nfor x in bumps:\n    print(x)\n\\end{verbatim}\n' +
   '\\begin{thebibliography}{9}\\bibitem{hat} A. Hat, Bumps and hats, 2001.\\end{thebibliography}\n\\end{document}';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
@@ -534,6 +535,7 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     assert.match(whole.value.text, /\*\*Lemma 2\.1 \(Positive mass\)\.\*\* Then \$M > 0\$/);
     assert.match(whole.value.text, /\*Proof\.\* The integrand is positive/);
     assert.match(whole.value.text, /Bumps and hats/);
+    assert.match(whole.value.text, /\| Treatment \| Control \|\n\| 12 \| 34 \|/, whole.value.text);
     assert.match(whole.value.text, /```\nfor x in bumps:\n    print\(x\)\n```/);
     assert.equal(whole.value.next, undefined);
     const src = await cli.tool('read_source', { from: 0 });
