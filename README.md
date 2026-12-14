@@ -127,8 +127,8 @@ Open the HTML in your browser. The default HTML includes the math fonts;
 keep referenced figure files at their relative paths when sharing it.
 `--reader` adds reference previews, Contents, Map and Notation.
 Run `npx texglass --help` for all options. For [AI apps on your computer](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp),
-use `npx -y texglass mcp` with a release that includes the command. To try it
-before that release, run `node bin/texglass.js mcp` from a current checkout.
+use `npx -y texglass mcp`, or in Claude Code install the TeXglass plugin with
+`/plugin install texglass --marketplace klepo0/TeXglass`.
 
 For JavaScript projects, install with `npm install texglass katex` and render an
 HTML fragment:
