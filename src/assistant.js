@@ -88,6 +88,8 @@
     return new Error(`The provider answered ${res.status}` + (msg ? ': ' + msg : '.'));
   }
 
+  const CUT_OFF = 'The connection closed before the answer was finished. Ask again to get the rest.';
+
   /** Is this answer a stream of server-sent events (else one JSON body)? */
   const isStream = (res) => /text\/event-stream/i.test((res.headers && res.headers.get && res.headers.get('content-type')) || '');
 
@@ -148,7 +150,7 @@
    */
   async function anthropicStream(res, onText) {
     const blocks = [];
-    let stop = null;
+    let stop = null, ended = false;
     const textNow = () => blocks.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n\n');
     await readEvents(res, (d) => {
       let ev;
@@ -174,8 +176,10 @@
         }
       } else if (ev.type === 'message_delta') {
         if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
-      }
+      } else if (ev.type === 'message_stop') ended = true;
     });
+    // a stream that closes before message_stop is cut off: nothing of it runs or goes in the history
+    if (!ended) throw new Error(CUT_OFF);
     let content = blocks.filter(Boolean);
     // a model that declined part-way hands over to a fallback model at a 'fallback' block: of
     // what came before it only the text goes back (the API's rule), and its tool calls never run
@@ -195,10 +199,10 @@
 
   /** An OpenAI-style answer (chat/completions) from its stream, as the one message it adds up to. */
   async function openaiStream(res, onText) {
-    let text = '', finish = null;
+    let text = '', finish = null, done = false;
     const calls = [];
     await readEvents(res, (d) => {
-      if (d.trim() === '[DONE]') return;
+      if (d.trim() === '[DONE]') { done = true; return; }
       let j;
       try { j = JSON.parse(d); } catch (e) { return; }
       if (j.error) throw new Error(j.error.message || String(j.error));
@@ -221,6 +225,7 @@
       }
       if (choice.finish_reason) finish = choice.finish_reason;
     });
+    if (!finish && !done) throw new Error(CUT_OFF);
     const tool_calls = calls.filter(Boolean).map((c, i) => Object.assign(c, { id: c.id || 'call_' + i }));
     return { choices: [{ finish_reason: finish, message: Object.assign({ role: 'assistant', content: text }, tool_calls.length ? { tool_calls } : {}) }] };
   }

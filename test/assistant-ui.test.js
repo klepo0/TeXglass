@@ -106,10 +106,21 @@ test('Anthropic streaming: a fallback part-way keeps only the text before it; a 
     { type: 'content_block_start', index: 4, content_block: { type: 'text', text: 'ly done.' } },
     { type: 'content_block_stop', index: 4 },
     { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
+    { type: 'message_stop' },
   ]);
   const r = await API.anthropic.call(f, PROVIDERS.anthropic, 'k', 'claude-opus-5-5', 'sys', [], history, undefined, () => {});
   assert.deepEqual(history[0].content.map((b) => b.type), ['text', 'fallback', 'text']);
   assert.deepEqual(r.calls, [], 'a declined model’s tool call does not run');
+  // closed before message_stop: a half-sent tool call never runs and nothing goes in the history
+  const cutHistory = [];
+  const cutOff = async () => sse([
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'y', name: 'delete_note', input: {} } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"id":' } },
+  ]);
+  await assert.rejects(API.anthropic.call(cutOff, PROVIDERS.anthropic, 'k', 'claude-haiku-5-5', 'sys', [], cutHistory, undefined, () => {}), /closed before the answer was finished/);
+  assert.deepEqual(cutHistory, []);
+  const cutText = async () => sse([{ choices: [{ index: 0, delta: { content: 'Half' }, finish_reason: null }] }]);
+  await assert.rejects(API.openai.call(cutText, PROVIDERS.openai, 'k', 'm', 'sys', [], [], undefined, () => {}), /closed before the answer was finished/);
   const bad = async () => sse([{ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]);
   await assert.rejects(API.anthropic.call(bad, PROVIDERS.anthropic, 'k', 'claude-haiku-5-5', 'sys', [], [], undefined, () => {}), /Overloaded/);
 });
