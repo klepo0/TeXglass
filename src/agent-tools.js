@@ -28,7 +28,7 @@
  *   insight()                 notation, map and pins (src/insight.js) or null
  *   slides                    { decks(), save(deck), remove(id), open(id, index),
  *                               sources(), markdown(id, speaker), print(id), download(id, speaker),
- *                               freeSpot(boxes, w, h) } or null (the last five optional)
+ *                               freeSpot(boxes, w, h), layout(deck) } or null (the last six optional)
  *   settings                  { list(), set(id, on) } the Settings switches
  *   theme                     { get(), set('light' | 'dark') }
  *   openArxiv(id)             open an arXiv paper: a promise of true/false
@@ -148,22 +148,26 @@
       title: one(s && s.title), text: String((s && s.text) || '').trim(), speaker: String((s && s.notes) || '').trim(), refs: [],
     })).filter((s) => s.title || s.text);
 
+    const clone = (x) => JSON.parse(JSON.stringify(x));
     const needDeck = (name) => {
       needPaper();
       if (!host.slides) throw new Error('Slides are not available here.');
-      const deck = deckOf(name);
-      if (!deck) throw new Error(`There is no deck “${name}”. list_slide_decks gives the decks.`);
+      const found = deckOf(name);
+      if (!found) throw new Error(`There is no deck “${name}”. list_slide_decks gives the decks.`);
+      // a copy (stored decks can be live objects), with its boxes as the slide builder draws them,
+      // so box numbers match what the reader sees and nothing changes until it is saved
+      const deck = clone(found);
+      if (host.slides.layout) host.slides.layout(deck);
       return deck;
     };
-    const clone = (x) => JSON.parse(JSON.stringify(x));
     /** A slide number (1 is the first) as an index, or an error naming the slides there are. */
     const slideAt = (deck, n) => {
       if (!Number.isInteger(n) || n < 1 || n > deck.slides.length) throw new Error(`“${deck.title}” has slides 1–${deck.slides.length}; there is no slide ${n}.`);
       return n - 1;
     };
     /**
-     * A slide's boxes, in the order they are numbered. A slide made by a tool and
-     * not yet laid out by the slide builder has no boxes: its title and text count as two.
+     * A slide's boxes, in the order they are numbered. Where the slide builder could not
+     * lay a slide out (no layout in this host), its title and text count as two.
      */
     const boxesOf = (s) => (Array.isArray(s.boxes) ? s.boxes
       : [s.title ? { kind: 'title', text: s.title, virtual: true } : null, String(s.text || '').trim() ? { kind: 'text', text: s.text, virtual: true } : null].filter(Boolean));
@@ -180,6 +184,14 @@
         box: i + 1, kind: b.memo ? 'pin note' : x && x.kind === 'note' ? 'reading note' : 'pin', linked: true,
         source: x ? one(x.title) : 'no longer available', text: x ? String((b.memo ? x.memo : x.text) || '') : '',
       };
+    }
+    /** Pins and notes kept in a slide's speaker notes, as the slide builder lists them under the notes. */
+    function speakerLinks(s) {
+      const list = (s.refs || []).filter((r) => r.place === 'speaker').map((r) => {
+        const x = sourceOf(r.id);
+        return { kind: r.memo ? 'pin note' : x && x.kind === 'note' ? 'reading note' : 'pin', source: x ? one(x.title) : 'no longer available', text: x ? String((r.memo ? x.memo : x.text) || '') : '' };
+      });
+      return list.length ? list : undefined;
     }
     /** Save a changed deck, show it at slide `at`, and give the answer with an Undo that puts `before` back. */
     function saveDeck(deck, before, at, done, result) {
@@ -604,7 +616,7 @@
           const deck = needDeck(input.deck);
           const out = {
             id: deck.id, title: deck.title,
-            slides: deck.slides.map((s, i) => ({ slide: i + 1, boxes: boxesOf(s).map(boxView), notes: String(s.speaker || '') || undefined })),
+            slides: deck.slides.map((s, i) => ({ slide: i + 1, boxes: boxesOf(s).map(boxView), notes: String(s.speaker || '') || undefined, linked_notes: speakerLinks(s) })),
           };
           if (input.markdown) {
             if (!host.slides.markdown) throw new Error('Markdown export is not available here.');
@@ -795,6 +807,12 @@
           const before = clone(deck);
           const s = deck.slides[i];
           const what = [];
+          // the numbered box, found before a new title box moves the numbers
+          let target = null;
+          if (input.box != null) {
+            target = boxesOf(s)[boxAt(s, input.box)];
+            if (target.kind === 'ref') throw new Error(`Box ${input.box} is a linked ${target.memo ? 'pin note' : 'pin or note'}: it shows the paper as it is. Remove it with remove_slide_box and add text instead.`);
+          }
           if (input.title != null) {
             const t = one(input.title);
             s.title = t;
@@ -807,10 +825,8 @@
           }
           if (input.text != null) {
             const text = String(input.text).trim();
-            const list = boxesOf(s);
-            if (input.box != null) {
-              const b = list[boxAt(s, input.box)];
-              if (b.kind === 'ref') throw new Error(`Box ${input.box} is a linked ${b.memo ? 'pin note' : 'pin or note'}: it shows the paper as it is. Remove it with remove_slide_box and add text instead.`);
+            if (target) {
+              const b = target;
               if (b.virtual) { if (b.kind === 'title') s.title = one(text); else s.text = text; }
               else { b.text = b.kind === 'title' ? one(text) : text; if (b.kind === 'title') s.title = b.text; }
             } else if (!Array.isArray(s.boxes)) {

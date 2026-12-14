@@ -5423,6 +5423,12 @@
         download: (id, speaker) => slides.download(id, speaker),
         print: (id) => { if (scratch) scratch.close(); return slides.print(id); },
         freeSpot: (boxes, w, h) => TeXglassSlideBuilder.freeSpot(boxes, w, h),
+        // a deck's boxes as the slide builder draws them (slides made elsewhere get theirs now)
+        layout: (deck) => {
+          const found = new Map(outlineSources().map((x) => [x.id, x]));
+          for (const s of deck.slides) TeXglassSlideBuilder.layout(s, (id) => found.get(id));
+          return deck;
+        },
       } : null,
       settings: {
         list: () => (Features ? Features.LIST.filter((f) => f.id !== 'assistant' && f.id !== 'aiApps').map((f) => ({ id: f.id, label: f.label, on: featureOn(f.id), about: f.hint })) : []),

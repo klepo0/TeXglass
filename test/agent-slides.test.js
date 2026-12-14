@@ -140,3 +140,40 @@ test('export_slide_deck prints or downloads in the viewer', () => {
   assert.deepEqual(log.filter((x) => x[0] !== 'open'), [['print', 'd1'], ['download', 'd1', true]]);
   assert.throws(() => tools.export_slide_deck.run({ deck: 'd1', format: 'pptx' }), /pdf/);
 });
+
+test('review fixes: builder layout numbering, linked speaker notes, title with box, no change on refusal', () => {
+  const Builder = require('../src/slidebuilder.js');
+  const sources = [{ id: 'pin:lem', kind: 'pin', title: 'Lemma 2.1', text: '$M>0$.', memo: 'key step' }];
+  const find = (id) => sources.find((x) => x.id === id);
+  // live objects, as for private papers: a refused edit must leave them alone
+  const live = [{ id: 'd', set: 'S', title: 'Pins', slides: [
+    { title: '', text: '', speaker: '', refs: [{ id: 'pin:lem', place: 'slide' }, { id: 'pin:lem', place: 'speaker', memo: true }] },
+    { title: '', text: '', speaker: '', refs: [], boxes: [{ id: 'x', kind: 'text', text: 'body', x: 5, y: 20, w: 90, h: 20 }, { id: 'y', kind: 'ref', ref: 'pin:lem', x: 5, y: 50, w: 90, h: 20 }] },
+  ] }];
+  let saved = null;
+  const tools = Object.fromEntries(TeXglassAgentTools.make({
+    root: null, paper: () => ({ key: 'p' }),
+    slides: {
+      decks: () => live, save: (d) => { saved = d; }, open() {}, sources: () => sources,
+      layout: (deck) => { deck.slides.forEach((s) => Builder.layout(s, find)); return deck; },
+    },
+  }).map((t) => [t.name, t]));
+
+  const r = tools.read_slide_deck.run({ deck: 'Pins' }).result;
+  // a slide made from a pin set: the pin's title and the pin, as the builder draws it
+  assert.deepEqual(r.slides[0].boxes.map((b) => [b.box, b.kind, b.text]), [[1, 'title', 'Lemma 2.1'], [2, 'pin', '$M>0$.']]);
+  assert.deepEqual(r.slides[0].linked_notes, [{ kind: 'pin note', source: 'Lemma 2.1', text: 'key step' }]);
+  assert.equal(live[0].slides[0].boxes, undefined, 'reading lays out a copy only');
+
+  // refused: box 2 is linked, so the title must not change either
+  assert.throws(() => tools.edit_slide.run({ deck: 'Pins', slide: 2, title: 'New', box: 2, text: 'x' }), /linked/);
+  assert.equal(live[0].slides[1].title, '');
+  assert.equal(live[0].slides[1].boxes.length, 2);
+  assert.equal(saved, null);
+
+  // a title added to a slide without one does not shift the box being edited
+  tools.edit_slide.run({ deck: 'Pins', slide: 2, title: 'Heading', box: 1, text: 'Revised body' });
+  const s = saved.slides[1];
+  assert.equal(s.boxes.find((b) => b.kind === 'title').text, 'Heading');
+  assert.equal(s.boxes.find((b) => b.id === 'x').text, 'Revised body');
+});
