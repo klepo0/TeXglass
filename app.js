@@ -5437,7 +5437,7 @@
           const raw = {};
           for (const [p, b64] of Object.entries(o.files)) raw[p] = Uint8Array.from(atob(String(b64)), (c) => c.charCodeAt(0));
           const paths = Object.keys(raw);
-          if (paths.length === 1 || !Local) {
+          if (paths.length === 1 || !Local || /\.tmd$/i.test(o.main || '')) {
             const main = raw[o.main] ? o.main : paths[0];
             if (!main) throw new Error('No LaTeX came with the request.');
             load(new TextDecoder().decode(raw[main]), o.name || main.split('/').pop());

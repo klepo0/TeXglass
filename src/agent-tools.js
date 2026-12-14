@@ -192,7 +192,20 @@
         return h ? headText(h) : '';
       };
     }
-    const labelOf = (el) => ((el.closest('[data-label]') || el.querySelector('[data-label]') || {}).dataset || {}).label || undefined;
+    /**
+     * An item's own \\label key: a result carries it; an equation or a figure is named by the
+     * references that point at it (never a reference inside it to something else).
+     */
+    function labelOf(el) {
+      if (el.dataset && el.dataset.label && !el.matches('a')) return el.dataset.label;
+      if (el.matches('.theorem, [data-number]')) return undefined;
+      const ids = new Set([el.id].concat(Array.from(el.querySelectorAll('[id]'), (x) => x.id)).filter(Boolean));
+      if (!ids.size) return undefined;
+      for (const a of rootEl.querySelectorAll('a.ref[data-label][href^="#"]')) {
+        if (ids.has(decodeURIComponent(a.getAttribute('href').slice(1)))) return a.dataset.label;
+      }
+      return undefined;
+    }
     /** A pinned thing or an item of a pin set, as the tools give it. */
     function pinItem(ins, x) {
       const m = host.margin();
@@ -254,7 +267,7 @@
           return { result: hits.map((t) => ({
             name: one(`${t.label} ${t.num}`), title: t.title || undefined,
             source: ctx?.source(t.el.id ? t.el : t.el.closest('.math-display') || t.el, one(`${t.label} ${t.num}`)),
-            label: (t.el.closest('[data-label]') || t.el.querySelector('[data-label]') || {}).dataset?.label,
+            label: labelOf(t.type === 'equation' ? t.block || t.el : t.el),
             start: cut(host.textOf(t.el.matches('.theorem') ? t.el.querySelector('.thm-body') || t.el : t.el).trim(), 400),
           })) };
         },
@@ -354,7 +367,7 @@
           const section = headingsOf();
           const list = find.collectTargets(rootEl).filter((t) => types.includes(t.type)).map((t) => {
             const el = t.type === 'equation' ? t.block || t.el : t.el;
-            const out = { kind: t.type === 'theorem' ? 'result' : t.type, name: one(`${t.label} ${t.num}`), title: t.title || undefined, section: section(el) || undefined, label: labelOf(t.el) };
+            const out = { kind: t.type === 'theorem' ? 'result' : t.type, name: one(`${t.label} ${t.num}`), title: t.title || undefined, section: section(el) || undefined, label: labelOf(el) };
             const text = t.type === 'theorem' ? host.textOf(el.querySelector('.thm-body') || el) : host.textOf(el);
             out.text = cut(one(text), t.type === 'theorem' ? 300 : 500);
             return out;
@@ -412,7 +425,7 @@
       },
       {
         name: 'dependency_map',
-        description: 'How the paper’s results depend on each other (TeXglass’s Map): each result with the results and equations it uses and the works it cites.',
+        description: 'How the paper’s results depend on each other (TeXglass’s Map): each result with the results and the equations it uses and the works it cites.',
         input_schema: obj({
           from: { type: 'integer', description: 'Result to start at (default 0).' },
           limit: { type: 'integer', description: 'At most this many (default and most 150).' },
@@ -423,7 +436,8 @@
           const g = ins && ins.graph ? ins.graph() : null;
           if (!g) throw new Error('The map is not available here.');
           const list = g.nodes.slice().sort((a, b) => a.order - b.order).map((n) => {
-            const uses = Array.from(n.uses || []).map((u) => u.name);
+            const uses = Array.from(n.uses || []).map((u) => u.name)
+              .concat(Array.from(n.eqs || []).filter((md) => rootEl.contains(md) && !md.closest('.theorem')).map(nameOf));
             const cites = Array.from(n.cites ? n.cites.keys() : []).map((c) => one(c.label + (c.who ? ' ' + c.who : '')));
             return { name: n.name, note: n.note || undefined, kind: n.kind, uses, cites: cites.length ? cites : undefined };
           });

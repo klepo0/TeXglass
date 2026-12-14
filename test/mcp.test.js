@@ -77,6 +77,11 @@ test('open_tex reads only LaTeX files, with their folder when they pull files in
   assert.deepEqual(Object.keys(main.files).sort(), ['alone.tex', 'main.tex', 'part.tex']);
   assert.equal(Buffer.from(main.files['part.tex'], 'base64').toString(), 'Part.');
   assert.throws(() => readTexPath(path.join(dir, 'private.key')), /LaTeX file/);
+  // a TeXmark file comes alone, even when it pulls files in
+  fs.writeFileSync(path.join(dir, 'notes.tmd'), '# Notes\n\\input{part}');
+  assert.deepEqual(Object.keys(readTexPath(path.join(dir, 'notes.tmd')).files), ['notes.tmd']);
+  fs.writeFileSync(path.join(dir, 'plot.webp'), 'x');
+  assert.ok('plot.webp' in readTexPath(path.join(dir, 'main.tex')).files);
   assert.throws(() => readTexPath(path.join(dir, 'missing.tex')), /no file/);
   const tools = Object.fromEntries(toolList().map((t) => [t.name, t]));
   assert.ok(tools.open_tex.inputSchema.properties.path && tools.open_tex.inputSchema.properties.tex);
@@ -399,6 +404,7 @@ const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma
   'Let $g$ be a positive bump in the class $\\Bump$, as in \\cite{hat}.\n\\begin{equation}\\label{eq:mass} M = \\int g \\end{equation}\n' +
   '\\section{Bounds}\n\\begin{lemma}[Positive mass]\\label{lem:mass} Then $M > 0$.\\end{lemma}\n' +
   '\\begin{proof} The integrand is positive, so by \\eqref{eq:mass} the mass is positive.\\end{proof}\n' +
+  '\\begin{lemma} By Lemma~\\ref{lem:mass}, $2M > 0$.\\end{lemma}\n' +
   '\\begin{thebibliography}{9}\\bibitem{hat} A. Hat, Bumps and hats, 2001.\\end{thebibliography}\n\\end{document}';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 
@@ -527,16 +533,19 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     const src = await cli.tool('read_source', { from: 0 });
     assert.match(src.value.text, /\\newcommand\{\\Bump\}/);
     const results = await cli.tool('list_results');
-    assert.deepEqual(results.value.items.map((x) => [x.name, x.label, x.section]), [['Lemma 2.1', 'lem:mass', '2 Bounds']]);
+    // an unlabelled lemma that refers to Lemma 2.1 has no label of its own
+    assert.deepEqual(results.value.items.map((x) => [x.name, x.label, x.section]), [['Lemma 2.1', 'lem:mass', '2 Bounds'], ['Lemma 2.2', undefined, '2 Bounds']]);
     const eqs = await cli.tool('list_results', { kind: 'equations' });
     assert.match(eqs.value.items[0].text, /M = \\int g/);
+    assert.equal(eqs.value.items[0].label, 'eq:mass');
     const refs = await cli.tool('list_references');
     assert.match(refs.value.items[0].text, /Bumps and hats/);
     const notation = await cli.tool('list_notation');
     assert.equal(notation.error, false, JSON.stringify(notation.value));
     assert.ok(notation.value.items.some((r) => r.macro === '\\Bump' && /mathcal/.test(r.means)), JSON.stringify(notation.value));
     const map = await cli.tool('dependency_map');
-    assert.ok(map.value.items.some((n) => /Lemma 2\.1/.test(n.name)), JSON.stringify(map.value));
+    const mass = map.value.items.find((n) => /Lemma 2\.1/.test(n.name));
+    assert.ok(mass && mass.uses.includes('Equation (1)'), JSON.stringify(map.value));
     // pin sets come with what is in them
     await page.evaluate(() => {
       const ins = window.TeXglassViewer.insight();

@@ -35,7 +35,7 @@ const INSTRUCTIONS = 'TeXglass is a reader for LaTeX papers with rendered maths,
 
 const TEX_MAIN = /\.(tex|ltx|latex|tmd)$/i;
 // what a paper's folder may hold that the viewer uses: LaTeX, styles, bibliographies, figures
-const TEX_PART = /\.(tex|ltx|latex|tmd|sty|cls|bib|bbl|bst|def|cfg|clo|png|jpe?g|gif|svg|pdf|eps)$/i;
+const TEX_PART = /\.(tex|ltx|latex|sty|cls|bib|bbl|bst|def|cfg|clo|png|jpe?g|gif|svg|webp|pdf|eps|epsi|ps)$/i;
 const MAX_FILES = 400;
 const MAX_BYTES = 30 << 20;
 
@@ -59,7 +59,8 @@ function readTexPath(p) {
   const name = path.basename(file);
   const pulls = /\\(input|include|subfile|import|subimport|includegraphics|bibliography|addbibresource|usepackage|RequirePackage)\b/.test(text.replace(/(^|[^\\])%.*$/gm, '$1'));
   const files = {};
-  if (!pulls) {
+  // a TeXmark file opens on its own (the folder loader reads LaTeX mains only)
+  if (!pulls || /\.tmd$/i.test(file)) {
     files[name] = Buffer.from(text, 'utf8').toString('base64');
     return { files, main: name, name };
   }
