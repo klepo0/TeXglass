@@ -88,6 +88,24 @@ function readTexPath(p) {
   };
   walk(dir, '', 0);
   files[name] = bytes0.toString('base64');
+  // files with no extension come only when an \\input or \\include names them exactly (as TeX allows)
+  const named = (src) => Array.from(src.replace(/(^|[^\\])%.*$/gm, '$1').matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}|\\input\s+([^\s{}\\]+)/g), (m) => (m[1] || m[2]).trim());
+  const queue = [text].concat(Object.keys(files).filter((k) => /\.(tex|ltx|latex)$/i.test(k) && k !== name).map((k) => Buffer.from(files[k], 'base64').toString('utf8')));
+  while (queue.length && count < MAX_FILES) {
+    for (const ref of named(queue.shift())) {
+      if (path.extname(ref) || files[ref]) continue;
+      const full = path.resolve(dir, ref);
+      if (!full.startsWith(dir + path.sep)) continue; // inside the paper's folder only
+      let st2;
+      try { st2 = fs.statSync(full); } catch (e) { continue; }
+      if (!st2.isFile() || bytes + st2.size > MAX_BYTES) continue;
+      const buf = fs.readFileSync(full);
+      files[ref.split(path.sep).join('/')] = buf.toString('base64');
+      bytes += st2.size;
+      count++;
+      queue.push(buf.toString('utf8'));
+    }
+  }
   return { files, main: name, name };
 }
 

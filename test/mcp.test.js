@@ -83,6 +83,13 @@ test('open_tex reads only LaTeX files, with their folder when they pull files in
   // a TeXmark file comes alone, even when it pulls files in
   fs.writeFileSync(path.join(dir, 'notes.tmd'), '# Notes\n\\input{part}');
   assert.deepEqual(Object.keys(readTexPath(path.join(dir, 'notes.tmd')).files), ['notes.tmd']);
+  // an \\input file with no extension comes when it is named; other such files do not
+  fs.writeFileSync(path.join(dir, 'body'), 'Body text.');
+  fs.writeFileSync(path.join(dir, 'notes'), 'not named');
+  fs.writeFileSync(path.join(dir, 'bare.tex'), '\\documentclass{article}\\begin{document}\\input{body}\\end{document}');
+  const bare = readTexPath(path.join(dir, 'bare.tex'));
+  assert.equal(Buffer.from(bare.files.body, 'base64').toString(), 'Body text.');
+  assert.ok(!('notes' in bare.files));
   fs.writeFileSync(path.join(dir, 'plot.webp'), 'x');
   assert.ok('plot.webp' in readTexPath(path.join(dir, 'main.tex')).files);
   assert.throws(() => readTexPath(path.join(dir, 'missing.tex')), /no file/);
