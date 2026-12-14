@@ -652,7 +652,8 @@
       const words = searchText(noteSearch.value).trim().split(/\s+/).filter(Boolean);
       let shown = 0;
       for (const r of notebookRows) {
-        const on = words.every((word) => r.searchable.includes(word));
+        // the note being edited in its row stays, whatever the search
+        const on = (editingInList && r.a.id === editing) || words.every((word) => r.searchable.includes(word));
         if (r.el.hidden === on) r.el.hidden = !on;
         if (on) shown++;
       }

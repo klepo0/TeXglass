@@ -593,6 +593,12 @@ test('desktop: edit a note from All my notes, in its row, and keep the list open
     assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Edit', 'focus goes back to the Edit button');
     const saved = await page.evaluate(() => window.TeXglassViewer.margin().notes().find((a) => a.id === 'two').note);
     assert.equal(saved, 'The constant does not depend on $t$.');
+    // searching while editing keeps the editor's row
+    await row.getByRole('button', { name: /^Edit note:/ }).click();
+    await notebook.getByRole('searchbox', { name: 'Search my notes' }).fill('opening argument');
+    assert.ok(await box.isVisible(), 'the editor stays in view while searching');
+    await box.press('Escape');
+    await notebook.getByRole('searchbox', { name: 'Search my notes' }).fill('');
     // Escape leaves the note as it was
     await row.getByRole('button', { name: /^Edit note:/ }).click();
     await box.fill('Thrown away');
