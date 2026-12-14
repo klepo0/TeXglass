@@ -1188,6 +1188,8 @@ assistant gets the passage with its statement, definitions and notation (see
 chat** starts over; **Stop** ends an answer in progress; <kbd>Enter</kbd> sends
 and <kbd>Shift+Enter</kbd> starts a new line.
 
+For a first question, try the [worked prompt on the stochastic sewing lemma](../README.md#try-the-ai-assistant).
+
 **Check the paper, then keep what helps.** An answer can point to a result,
 equation, section, or proof it read. Tap a source to reveal it in the paper,
 including inside a folded proof. On a phone, the chat steps aside; the reader's
@@ -1267,10 +1269,18 @@ notes, pin, make slides, switch settings, open an arXiv paper), plus
    ```
 
    and restart Claude Desktop. Other apps have a similar list of MCP servers.
+   This command needs an npm release that includes `mcp`. If the installed
+   package does not recognise it, use `node /absolute/path/to/TeXglass/bin/texglass.js mcp`
+   from a current checkout (set `command` to `node` and pass the script path
+   and `mcp` as separate arguments).
 3. In TeXglass, switch on **AI apps on this computer (MCP)** in
    [Settings](#settings-switching-features-on-or-off). Your browser asks once
    whether TeXglass may reach apps on this device: allow it. (When the switch
    is already on as the page opens, a card asks **Connect this tab?** first.)
+
+Type your prompts and read the answers in the AI app, not in TeXglass’s
+built-in droid. Keep the paper open in TeXglass so you can approve access and
+see the app’s actions in the reader.
 
 **You stay in charge.** The AI app talks to `texglass mcp`, which runs on your
 computer and passes each request to the TeXglass tab you used last; nothing

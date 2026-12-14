@@ -42,6 +42,20 @@ before relying on encryption. Slide sync is a separate option; scratch
 pads, and boards saved from them as notes, never sync. See the [sync guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes)
 and [browser extension privacy policy](https://klepo0.github.io/TeXglass/privacy.html).
 
+## Ask about a proof
+
+In the bundled reader, open the **droid** to ask about the paper, or select a
+passage and choose **askAI → Ask assistant** to include its context. Follow a
+source in the answer to the result or proof it came from, then choose **Save
+as note** to edit the answer before saving it. The built-in chat requires a
+provider API key or a local Ollama model that supports tools.
+
+Try the [sample prompt on the stochastic sewing lemma](https://github.com/klepo0/TeXglass#try-the-ai-assistant).
+Recent builds also support an optional [local MCP connection](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp)
+for compatible desktop AI apps. These features belong to the bundled reader,
+not the **Overleaf** preview. If your store version does not have them yet,
+try the [web viewer](https://klepo0.github.io/TeXglass/).
+
 ## What the extension adds
 
 - **Toolbar button**: on an arXiv page (`arxiv.org/abs/…`, `/pdf/…` or

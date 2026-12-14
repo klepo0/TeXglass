@@ -150,6 +150,10 @@ for arXiv papers and as a [browser extension](https://github.com/klepo0/TeXglass
 for Chrome, Edge and Firefox. Open the web reader for
 [slides](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#collections-pins-from-several-papers)
 or the [scratch pad](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#scratch-pad-work-it-out-beside-the-paper).
+The [AI assistant and sample paper prompt](https://github.com/klepo0/TeXglass#try-the-ai-assistant)
+are for the web viewer and browser extension, not the VS Code preview.
+A compatible AI client in VS Code can connect to a paper in a separate
+browser tab via [local MCP](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp).
 TeXglass is also a command-line tool (`npx texglass paper.tex -o paper.html`). See the
 [project page](https://github.com/klepo0/TeXglass).
 
