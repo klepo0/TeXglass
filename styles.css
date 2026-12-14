@@ -2281,10 +2281,22 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 .tg-note-search-status { margin: 0; color: var(--muted); }
 .tg-note-list { list-style: none; margin: 0; padding: 0 2px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .tg-note-list-row { position: relative; padding: 8px 6px; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
-.tg-note-list-context { color: var(--muted); font-weight: 600; }
-.tg-note-list-content { overflow-wrap: anywhere; }
+/* All my notes: the reader's note is the main text (a card like the one in the margin,
+   in its highlight colour); where it sits and the words quoted from the paper stay quiet. */
+.tg-note-list-context { color: var(--muted); font-size: 0.9em; font-weight: 600; }
+.tg-note-list-content {
+  margin: 4px 0; padding: 4px 8px; overflow-wrap: anywhere;
+  color: var(--ink); font-size: 1.05em; font-weight: 500;
+  background: color-mix(in srgb, var(--note-c, var(--tg-hl-yellow)) 45%, var(--paper));
+  border: 1px solid var(--rule); border-left: 3px solid color-mix(in srgb, var(--note-c, var(--tg-hl-yellow)) 100%, var(--ink) 25%);
+  border-radius: 4px;
+}
 .tg-note-list-content p { margin: 2px 0; }
-.tg-note-list-quote { margin: 3px 0; color: var(--muted); }
+.tg-note-list-quote {
+  margin: 4px 0 2px; padding: 0 0 0 8px; border-inline-start: 2px solid var(--rule);
+  color: var(--muted); font-size: 0.9em; font-style: italic;
+}
+.tg-note-list-quote::before { content: "From the paper"; display: block; font-style: normal; font-size: 0.85em; letter-spacing: 0.03em; text-transform: uppercase; }
 .tg-note-list-jump {
   position: static; padding: 2px 0; color: var(--accent); border: 0; background: none;
   font: inherit; text-decoration: underline; cursor: pointer;

@@ -663,6 +663,8 @@
     function noteRow(r, html) {
       const row = page.createElement('li');
       row.className = 'tg-note-list-row';
+      // the note wears its highlight colour, like its card in the margin
+      row.style.setProperty('--note-c', `var(--tg-hl-${COLORS.includes(r.a.color) ? r.a.color : 'yellow'})`);
       const content = page.createElement('div');
       content.className = 'tg-note-list-content';
       content.innerHTML = html;
@@ -671,7 +673,8 @@
       context.textContent = r.found ? r.where : 'Passage not found';
       row.append(context, content);
       if (r.quoteHtml) {
-        const quote = page.createElement('p');
+        // the paper's words, set apart from the reader's own: a muted quote under the note
+        const quote = page.createElement('blockquote');
         quote.className = 'tg-note-list-quote';
         quote.innerHTML = r.quoteHtml;
         row.append(quote);

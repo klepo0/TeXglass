@@ -950,7 +950,10 @@ Overleaf panel).
   **Cancel** leaves existing notes and highlights alone. Open a note's margin
   marker and choose **Edit** to make changes, by touch or keyboard.
 - Choose **More → Study → All my notes** in the web viewer (or choose **All my notes** in the margin) to see your typed and handwritten
-  reading notes in paper order, with equations in the quoted passages. Search by
+  reading notes in paper order, with equations in the quoted passages. Your own
+  note stands out in a card tinted with its highlight colour; the words quoted
+  from the paper sit under it as a smaller, muted quote marked **From the
+  paper**, and the result or section it belongs to is a small heading. Search by
   note text, result, section, or the whole quoted passage (not just the excerpt). Tap a note
   to return to its passage, opening a folded proof or section around it if
   needed. On a wide screen the list stays open beside the text with your search,
