@@ -593,6 +593,10 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     assert.equal(fromDisk.value.title, 'Folder hats');
     assert.match((await cli.tool('read_paper')).value.text, /Brims are round/);
     assert.equal((await cli.tool('open_tex', { path: path.join(dir, 'secret.txt') })).error, true);
+    // a Latin-1 file on its own keeps its accents
+    fs.writeFileSync(path.join(dir, 'latin.tex'), Buffer.from('\\documentclass{article}\\begin{document}Caf\xe9 au lait.\\end{document}', 'latin1'));
+    assert.equal((await cli.tool('open_tex', { path: path.join(dir, 'latin.tex') })).error, false);
+    assert.match((await cli.tool('read_paper')).value.text, /Café au lait/);
     // it cannot switch off its own access
     const off = await cli.tool('change_setting', { setting: 'aiApps', on: false });
     assert.equal(off.error, true);

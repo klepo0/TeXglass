@@ -5440,7 +5440,9 @@
           if (paths.length === 1 || !Local || /\.tmd$/i.test(o.main || '')) {
             const main = raw[o.main] ? o.main : paths[0];
             if (!main) throw new Error('No LaTeX came with the request.');
-            load(new TextDecoder().decode(raw[main]), o.name || main.split('/').pop());
+            // UTF-8, else Latin-1 (as for files from arXiv), so an older file's accents survive
+            const utf8 = new TextDecoder().decode(raw[main]);
+            load(utf8.includes('\uFFFD') ? new TextDecoder('latin1').decode(raw[main]) : utf8, o.name || main.split('/').pop());
           } else {
             const opened = Local.fromFolder(raw, { main: o.main });
             load(opened.source, opened.name, opened.images);
