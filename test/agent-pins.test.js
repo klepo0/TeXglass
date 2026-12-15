@@ -197,6 +197,14 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.equal(await undo(), true);
     assert.deepEqual(await keys(), openKeys);
     assert.ok(await page.evaluate(() => window.TeXglassViewer.insight().setIsOn('Talk')));
+    // after opening another set that holds the item too, Undo leaves that set's pins alone
+    assert.equal((await call('save_pin_set', { name: 'Talk', items: ['Figure 1'] })).error, undefined);
+    await page.evaluate(() => { const ins = window.TeXglassViewer.insight(); ins.newSet('Other'); ins.addToSet('Other', ['fig:Figure 1']); ins.loadView('Other'); });
+    assert.ok((await keys()).includes('fig:Figure 1'));
+    assert.equal(await undo(), true);
+    assert.ok((await keys()).includes('fig:Figure 1'));
+    assert.ok(!(await setKeys('Talk')).includes('fig:Figure 1'));
+    await page.evaluate(() => window.TeXglassViewer.insight().loadView('Talk'));
     // a repeated item does not show twice
     const before = (await setKeys('Reading')).length;
     assert.equal((await call('order_pin_set', { set: 'Reading', items: ['(1)', 'eq:(1)', '(1)'] })).error, undefined);

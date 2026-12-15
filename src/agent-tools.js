@@ -380,7 +380,7 @@
       return ins.pinnedList().map((x) => x.key).concat(m && m.pinnedTexts ? m.pinnedTexts().map((x) => 'text:' + x.id) : []);
     }
     /** The pins and their reading order now, to take back what adding to the open set pinned. */
-    const workingState = (ins) => ({ keys: new Set(workingKeys(ins)), order: ins.hasPinOrder && ins.hasPinOrder() ? ins.inReadingOrder(workingKeys(ins)) : null });
+    const workingState = (ins) => ({ active: ins.activeSet ? ins.activeSet() : null, keys: new Set(workingKeys(ins)), order: ins.hasPinOrder && ins.hasPinOrder() ? ins.inReadingOrder(workingKeys(ins)) : null });
     /**
      * An undo that puts a set back as it was, unless it changed again since. Adding to the
      * set open now also pins what was added (src/insight.js addToSet): `working` (workingState
@@ -392,7 +392,8 @@
       return () => {
         if (!sameSet(ins.setData(name), after)) throw changedSince(`The pin set “${name}”`);
         ins.restoreSet(name, before);
-        if (!added.length) return;
+        // only while that set is still the one open: another set's pins are left alone
+        if (!added.length || working.active !== name || ins.activeSet() !== name) return;
         const m = host.margin();
         const now = new Set(workingKeys(ins));
         const map = added.filter((k) => now.has(k) && !k.startsWith('text:'));
