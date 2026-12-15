@@ -3255,6 +3255,7 @@
     // the reading order (o). Maps saved before (no x) held only the map's pins.
     let textPins = opts.textPins || null;
     let activeView = null;
+    let viewSwitches = 0; // each time the reader opens a set or My pins (restoreSet must not undo a switch)
     let setScope = opts.pinSetScope && opts.pinSetScope();
     const drafts = new Map();
     const visits = new Map();
@@ -3367,6 +3368,7 @@
     function loadView(name, revert = false) {
       const saved = name === null ? drafts.get(null) : savedSet(name);
       if (!saved || !saved.p) return false;
+      viewSwitches++;
       const p = picker();
       if (p && p.view && p.view()) p.stop();
       if (activeView === name && !revert) { restoreVisit(); return true; }
@@ -5501,6 +5503,51 @@
       newSet,
       /** The names of the saved sets holding a key. */
       setsWith,
+      /** Add keys (of pinnedList, a result/equation/figure/proof key, or "text:<id>") to a saved set, pinned or not: how many came in, or null (no such set). */
+      addToSet: (name, keys) => {
+        const pins = allPins();
+        return addToSet(name, Array.from(new Set(keys || []), (k) => [k, pins.get(k) || 'self']));
+      },
+      /** Drop the reading order the pins were put in, so they follow the paper again. */
+      clearPinOrder() {
+        let n = 0;
+        for (const k of Object.keys(edits.note)) {
+          if (orderOf(k) == null) continue;
+          setEdit('note', k, { n: pinNote(k), o: null }, true);
+          n++;
+        }
+        if (n) editsChanged('note', { label: 'Reordered the pins' });
+        return n;
+      },
+      /** Save everything pinned now as this set, without opening it (the set open stays open): false if nothing is pinned. */
+      replaceSet(name) {
+        name = String(name || '').trim().slice(0, 80);
+        const v = workingSet();
+        if (!name || !setSize(v)) return false;
+        if (activeView !== name) drafts.delete(name);
+        useSet(name);
+        setEdit('view', name, v);
+        return true;
+      },
+      /** A saved set as stored and its unsaved draft (copies), or null: to put them back later with restoreSet. */
+      setData: (name) => {
+        const v = savedSet(name);
+        if (!v || !v.p) return null;
+        const d = drafts.get(name);
+        return JSON.parse(JSON.stringify({ saved: v, draft: d || null, open: activeView === name, switches: viewSwitches }));
+      },
+      /** Put a saved set and its draft back as setData gave them, or take the set away (data null). */
+      restoreSet(name, data) {
+        if (data && data.saved && data.saved.p) {
+          if (data.draft) drafts.set(name, JSON.parse(JSON.stringify(data.draft)));
+          else drafts.delete(name);
+          useSet(name);
+          setEdit('view', name, JSON.parse(JSON.stringify(data.saved)), true);
+          // the set was the open one (deleted, then put back): it is again, unless the reader opened another since
+          if (data.open && activeView === null && viewSwitches === data.switches) activeView = name;
+          editsChanged('view', { label: `Put back the pin set “${name}”` });
+        } else if (savedSet(name)) deleteView(name);
+      },
       /** Hear of one thing pinned by the reader (its key): to offer a note and a set at once. */
       onPinned: (fn) => { pinnedListeners.add(fn); return () => pinnedListeners.delete(fn); },
       savedViews: () => savedViews().map(([name]) => name),
