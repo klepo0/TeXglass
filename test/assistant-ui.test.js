@@ -46,6 +46,114 @@ test('OpenAI-style providers: tool calls and results in their format', async () 
   assert.equal(API.openai.headers('').authorization, undefined);
 });
 
+/** A fetch answer that streams `events` (objects, or raw strings) as server-sent events, in small pieces. */
+function sse(events, cut = 7) {
+  const text = events.map((e) => (typeof e === 'string' ? e : 'event: x\ndata: ' + JSON.stringify(e) + '\n\n')).join('');
+  const bytes = new TextEncoder().encode(text);
+  let i = 0;
+  const body = new ReadableStream({ pull(c) { if (i >= bytes.length) return c.close(); c.enqueue(bytes.slice(i, i + cut)); i += cut; } });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
+}
+
+test('Anthropic streaming: text as it comes, tool input pieced together, blocks kept for the history', async () => {
+  const history = [{ role: 'user', content: 'hi' }];
+  let sent;
+  const f = async (url, init) => {
+    sent = JSON.parse(init.body);
+    return sse([
+      { type: 'message_start', message: { id: 'm1', content: [] } },
+      ': keep-alive\n\n',
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Let me ' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'look — $x^2$.' } },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 't1', name: 'go_to', input: {} } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"target":' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '"Lemma 2.1"}' } },
+      { type: 'content_block_stop', index: 2 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' } },
+      { type: 'message_stop' },
+    ]);
+  };
+  const seen = [];
+  const r = await API.anthropic.call(f, PROVIDERS.anthropic, 'k', 'claude-haiku-5-5', 'sys', [], history, undefined, (t) => seen.push(t));
+  assert.equal(sent.stream, true);
+  assert.deepEqual(sent.cache_control, { type: 'ephemeral' });
+  assert.deepEqual(seen, ['Let me ', 'Let me look — $x^2$.']);
+  assert.equal(r.text, 'Let me look — $x^2$.');
+  assert.deepEqual(r.calls, [{ id: 't1', name: 'go_to', input: { target: 'Lemma 2.1' } }]);
+  assert.deepEqual(history[1], { role: 'assistant', content: [
+    { type: 'thinking', thinking: '', signature: 'sig' },
+    { type: 'text', text: 'Let me look — $x^2$.' },
+    { type: 'tool_use', id: 't1', name: 'go_to', input: { target: 'Lemma 2.1' } },
+  ] });
+});
+
+test('Anthropic streaming: a fallback part-way keeps only the text before it; a stream error is reported', async () => {
+  const history = [];
+  const f = async () => sse([
+    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'content_block_start', index: 1, content_block: { type: 'text', text: 'Part' } },
+    { type: 'content_block_stop', index: 1 },
+    { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'x', name: 'go_to', input: {} } },
+    { type: 'content_block_stop', index: 2 },
+    { type: 'content_block_start', index: 3, content_block: { type: 'fallback', from: { model: 'a' }, to: { model: 'b' } } },
+    { type: 'content_block_stop', index: 3 },
+    { type: 'content_block_start', index: 4, content_block: { type: 'text', text: 'ly done.' } },
+    { type: 'content_block_stop', index: 4 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
+    { type: 'message_stop' },
+  ]);
+  const r = await API.anthropic.call(f, PROVIDERS.anthropic, 'k', 'claude-opus-5-5', 'sys', [], history, undefined, () => {});
+  assert.deepEqual(history[0].content.map((b) => b.type), ['text', 'fallback', 'text']);
+  assert.deepEqual(r.calls, [], 'a declined model’s tool call does not run');
+  // closed before message_stop: a half-sent tool call never runs and nothing goes in the history
+  const cutHistory = [];
+  const cutOff = async () => sse([
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'y', name: 'delete_note', input: {} } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"id":' } },
+  ]);
+  await assert.rejects(API.anthropic.call(cutOff, PROVIDERS.anthropic, 'k', 'claude-haiku-5-5', 'sys', [], cutHistory, undefined, () => {}), /closed before the answer was finished/);
+  assert.deepEqual(cutHistory, []);
+  const cutText = async () => sse([{ choices: [{ index: 0, delta: { content: 'Half' }, finish_reason: null }] }]);
+  await assert.rejects(API.openai.call(cutText, PROVIDERS.openai, 'k', 'm', 'sys', [], [], undefined, () => {}), /closed before the answer was finished/);
+  const bad = async () => sse([{ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]);
+  await assert.rejects(API.anthropic.call(bad, PROVIDERS.anthropic, 'k', 'claude-haiku-5-5', 'sys', [], [], undefined, () => {}), /Overloaded/);
+});
+
+test('OpenAI-style streaming: text and tool calls in pieces, with or without an index', async () => {
+  const history = [{ role: 'user', content: 'hi' }];
+  let sent;
+  const chunk = (delta, finish) => ({ choices: [{ index: 0, delta, finish_reason: finish || null }] });
+  const f = async (url, init) => {
+    sent = JSON.parse(init.body);
+    return sse([
+      chunk({ role: 'assistant', content: 'On ' }),
+      ': OPENROUTER PROCESSING\n\n',
+      chunk({ content: 'it.' }),
+      chunk({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'go_to', arguments: '' } }] }),
+      chunk({ tool_calls: [{ index: 0, function: { arguments: '{"target":' } }] }),
+      chunk({ tool_calls: [{ index: 0, function: { arguments: '"§2"}' } }] }),
+      // Gemini: a whole call without index, with its thought signature
+      chunk({ tool_calls: [{ id: 'c2', type: 'function', function: { name: 'pin', arguments: '{"target":"(1.1)"}' }, extra_content: { google: { thought_signature: 'ts' } } }] }),
+      chunk({}, 'tool_calls'),
+      'data: [DONE]\n\n',
+    ]);
+  };
+  const seen = [];
+  const r = await API.openai.call(f, PROVIDERS.gemini, 'k', 'm', 'sys', [], history, undefined, (t) => seen.push(t));
+  assert.equal(sent.stream, true);
+  assert.deepEqual(seen, ['On ', 'On it.']);
+  assert.equal(r.text, 'On it.');
+  assert.deepEqual(r.calls, [{ id: 'c1', name: 'go_to', input: { target: '§2' } }, { id: 'c2', name: 'pin', input: { target: '(1.1)' } }]);
+  assert.deepEqual(history[1].tool_calls[1].extra_content, { google: { thought_signature: 'ts' } });
+  assert.equal(history[1].content, 'On it.');
+});
+
 const DOC = '\\documentclass{article}\n\\title{Smooth bumps}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{definition}[lemma]{Definition}\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n\\maketitle\n\\section{Setting}\n' +
   'Throughout, let $\\Lambda$ denote the height of the bump.\n' +
   '\\begin{definition}\\label{def:nice} A function $g\\colon \\R \\to \\R$ is nice if $g > 0$ everywhere.\\end{definition}\n' +
@@ -701,6 +809,85 @@ test('askAI → Ask assistant: the passage prompt goes to the assistant chat, on
     await page.waitForFunction(() => !window.TeXglassViewer.labels()['lem:mass'] &&
       !document.querySelector('.tg-note-list [data-tg-note-source]'));
     assert.match(await page.locator('.tg-note-list-content').textContent(), /Positive mass/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the assistant: answers appear as they are written, and Stop keeps what came', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    // the provider, faked in the page: each answer is a stream the test writes to piece by piece
+    await page.addInitScript(() => {
+      sessionStorage.setItem('texglass:ai-key:anthropic', 'sk-ant-test');
+      const real = window.fetch;
+      window.__calls = 0;
+      window.fetch = (url, init) => {
+        if (!String(url).startsWith('https://api.anthropic.com/')) return real(url, init);
+        window.__calls++;
+        const enc = new TextEncoder();
+        let ctl;
+        const body = new ReadableStream({ start(c) { ctl = c; } });
+        window.__push = (ev) => ctl.enqueue(enc.encode('event: x\ndata: ' + JSON.stringify(ev) + '\n\n'));
+        window.__end = () => ctl.close();
+        init.signal?.addEventListener('abort', () => { try { ctl.error(new DOMException('The user aborted a request.', 'AbortError')); } catch (e) { /* closed */ } });
+        return Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+      };
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+    await page.click('.tg-ai-fab');
+    await page.waitForSelector('.tg-ai-ask:not([hidden])');
+
+    await page.fill('.tg-ai-input', 'Why is the mass positive?');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForFunction(() => window.__calls === 1);
+    await page.waitForSelector('.tg-ai-wait');
+    const text = (s) => ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: s } });
+    await page.evaluate(() => window.__push({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }));
+    await page.evaluate((ev) => window.__push(ev), text('Because the integrand is positive, so $M'));
+    await page.waitForSelector('.tg-ai-live');
+    // a formula still being written is held back, not shown as raw TeX
+    assert.equal((await page.textContent('.tg-ai-live')).trim(), 'Because the integrand is positive, so');
+    assert.equal(await page.getAttribute('.tg-ai-log', 'aria-busy'), 'true');
+    assert.equal(await page.locator('.tg-ai-wait').count(), 0, 'the dots give way to the answer');
+    await page.evaluate((ev) => window.__push(ev), text(' > 0$ by **Lemma 2.1**.'));
+    await page.waitForFunction(() => document.querySelector('.tg-ai-live .katex'));
+    await page.evaluate(() => {
+      window.__push({ type: 'content_block_stop', index: 0 });
+      window.__push({ type: 'message_delta', delta: { stop_reason: 'end_turn' } });
+      window.__push({ type: 'message_stop' });
+      window.__end();
+    });
+    await page.waitForSelector('.tg-ai-bot strong');
+    assert.equal(await page.locator('.tg-ai-live').count(), 0);
+    assert.equal(await page.locator('.tg-ai-bot').count(), 1, 'the finished answer replaces the one being written');
+    assert.equal(await page.getAttribute('.tg-ai-log', 'aria-busy'), null);
+    assert.match(await page.textContent('.tg-ai-bot'), /by Lemma 2\.1\./);
+
+    // Stop part-way: what came stays, the chat says Stopped, and the next question goes out without it
+    await page.fill('.tg-ai-input', 'And the bound?');
+    await page.press('.tg-ai-input', 'Enter');
+    await page.waitForFunction(() => window.__calls === 2);
+    await page.evaluate((ev) => {
+      window.__push({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+      window.__push(ev);
+    }, text('It is bounded below by'));
+    await page.waitForSelector('.tg-ai-live');
+    await page.click('.tg-ai-stop');
+    await page.waitForSelector('.tg-ai-partial');
+    assert.match(await page.textContent('.tg-ai-partial'), /bounded below by/);
+    assert.equal(await page.locator('.tg-ai-live').count(), 0);
+    assert.match(await page.locator('.tg-ai-error').last().textContent(), /^Stopped\.$/);
+    assert.ok(await page.isVisible('.tg-ai-send'));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
