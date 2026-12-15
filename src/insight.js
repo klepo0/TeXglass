@@ -5506,6 +5506,27 @@
         const pins = allPins();
         return addToSet(name, Array.from(new Set(keys || []), (k) => [k, pins.get(k) || 'self']));
       },
+      /** Drop the reading order the pins were put in, so they follow the paper again. */
+      clearPinOrder() {
+        let n = 0;
+        for (const k of Object.keys(edits.note)) {
+          if (orderOf(k) == null) continue;
+          setEdit('note', k, { n: pinNote(k), o: null }, true);
+          n++;
+        }
+        if (n) editsChanged('note', { label: 'Reordered the pins' });
+        return n;
+      },
+      /** Save everything pinned now as this set, without opening it (the set open stays open): false if nothing is pinned. */
+      replaceSet(name) {
+        name = String(name || '').trim().slice(0, 80);
+        const v = workingSet();
+        if (!name || !setSize(v)) return false;
+        if (activeView !== name) drafts.delete(name);
+        useSet(name);
+        setEdit('view', name, v);
+        return true;
+      },
       /** A saved set as stored and its unsaved draft (copies), or null: to put them back later with restoreSet. */
       setData: (name) => {
         const v = savedSet(name);

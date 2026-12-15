@@ -19,6 +19,7 @@ const DOC = '\\documentclass{article}\n\\title{Hats}\n\\newtheorem{lemma}{Lemma}
   'Alpha words begin here and run on for a while.\n\nBravo words follow in a second paragraph, longer than the first.\n\nLet $x^2$ be positive here.\n\n' +
   '\\begin{equation}\\label{eq:a} a = b \\end{equation}\n\\[ x^2 + y^2 = r^2 \\]\n' +
   '\\begin{figure}\\centering\\fbox{A hat}\\caption{A round hat.}\\label{fig:hat}\\end{figure}\n' +
+  '\\begin{figure}\\begin{equation}\\label{eq:in} c = d \\end{equation}\\caption{An equation in a figure.}\\end{figure}\n' +
   '\\begin{lemma}[Bound]\\label{first} First.\\end{lemma}\\begin{proof} Clear.\\end{proof}\n' +
   '\\begin{theorem}\\label{main} Last.\\end{theorem}\\begin{proof} By Lemma~\\ref{first}.\\end{proof}\n\\end{document}';
 
@@ -214,6 +215,25 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.ok(mine.length >= 3);
     assert.equal(await undo(), true);
     assert.deepEqual(await order(), mine);
+    // an equation inside a figure is pinned as the equation
+    r = await call('pin', { target: '(2)', on: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.result.key, 'eq:(2)');
+    assert.equal(await undo(), true);
+    // saving everything under a new name leaves the set open now as it is
+    const active = () => page.evaluate(() => window.TeXglassViewer.insight().activeSet());
+    const was = await active();
+    assert.equal((await call('save_pin_set', { name: 'Copy' })).error, undefined);
+    assert.equal(await active(), was);
+    assert.equal(await undo(), true);
+    assert.equal(await active(), was);
+    // with no order of the reader's own, Undo of an addition leaves the pins in the paper's order
+    await page.evaluate(() => window.TeXglassViewer.insight().clearPinOrder());
+    const paperOrder = await order();
+    assert.equal((await call('save_pin_set', { name: 'Talk', items: ['Figure 1'] })).error, undefined);
+    assert.equal(await undo(), true);
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.insight().hasPinOrder()), false);
+    assert.deepEqual(await order(), paperOrder);
     // a repeated item does not show twice
     const before = (await setKeys('Reading')).length;
     assert.equal((await call('order_pin_set', { set: 'Reading', items: ['(1)', 'eq:(1)', '(1)'] })).error, undefined);

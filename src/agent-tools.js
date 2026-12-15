@@ -337,7 +337,8 @@
     /** What a pin of `el` pins: a figure or table by its float, a display by its block. */
     function pinnable(el) {
       if (!el) return el;
-      return el.closest('figure.float') || el.closest('.math-display') || el;
+      // an equation stays itself, even inside a figure or table
+      return el.closest('.math-display') || el.closest('figure.float') || el;
     }
     /** The pin key an item names: a key from list_pins, "proof of Lemma 2.1", "Figure 2", "(3.4)", a \label key… */
     function keyFor(ins, item) {
@@ -390,7 +391,7 @@
     function setUndo(ins, name, before, working) {
       const after = ins.setData(name);
       const added = working ? workingKeys(ins).filter((k) => !working.keys.has(k)) : [];
-      const orderAfter = working && working.order ? ins.inReadingOrder(workingKeys(ins)) : null;
+      const orderAfter = working && added.length ? ins.inReadingOrder(workingKeys(ins)) : null;
       return () => {
         if (!sameSet(ins.setData(name), after)) throw changedSince(`The pin set “${name}”`);
         ins.restoreSet(name, before);
@@ -402,8 +403,9 @@
         if (map.length) ins.unpinKeys(map);
         for (const k of added) if (k.startsWith('text:') && now.has(k) && m) m.unpinText(k.slice(5));
         // the order goes back only if the reader has not rearranged the pins since
-        if (working.order && JSON.stringify(ins.inReadingOrder(workingKeys(ins))) === JSON.stringify(orderAfter.filter((k) => !added.includes(k)))) {
-          ins.setPinOrder(working.order.filter((k) => !added.includes(k)));
+        if (orderAfter && JSON.stringify(ins.inReadingOrder(workingKeys(ins))) === JSON.stringify(orderAfter.filter((k) => !added.includes(k)))) {
+          if (working.order) ins.setPinOrder(working.order.filter((k) => !added.includes(k)));
+          else ins.clearPinOrder(); // there was no order of the reader's own: the paper's again
         }
       };
     }
@@ -982,7 +984,8 @@
             const size = (ins.pinSets().find((x) => x.name === name) || {}).size;
             return { result: { ok: true, set: name, added, size }, done: before ? `Added ${added} to the pin set “${name}”` : `Made the pin set “${name}” (${keys.length})`, undo };
           }
-          if (!ins.saveView(name || asked)) throw new Error('Nothing is pinned to save. Pin things first, or give items.');
+          // saved without opening it, so the set (or My pins) open now stays as it is
+          if (!ins.replaceSet(name || asked)) throw new Error('Nothing is pinned to save. Pin things first, or give items.');
           name = name || asked;
           const size = (ins.pinSets().find((x) => x.name === name) || {}).size;
           return { result: { ok: true, set: name, size }, done: before ? `Updated the pin set “${name}”` : `Saved the pins as “${name}”`, undo: setUndo(ins, name, before) };
