@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 const DOC = '\\documentclass{article}\n\\title{Hats}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{theorem}[lemma]{Theorem}\n\\begin{document}\n\\maketitle\n\\section{Brims}\n' +
-  'Alpha words begin here and run on for a while.\n\nBravo words follow in a second paragraph, longer than the first.\n\n' +
+  'Alpha words begin here and run on for a while.\n\nBravo words follow in a second paragraph, longer than the first.\n\nLet $x^2$ be positive here.\n\n' +
   '\\begin{equation}\\label{eq:a} a = b \\end{equation}\n\\[ x^2 + y^2 = r^2 \\]\n' +
   '\\begin{figure}\\centering\\fbox{A hat}\\caption{A round hat.}\\label{fig:hat}\\end{figure}\n' +
   '\\begin{lemma}[Bound]\\label{first} First.\\end{lemma}\\begin{proof} Clear.\\end{proof}\n' +
@@ -163,6 +163,36 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.ok(!(await texts()).includes('Alpha words begin here'));
     assert.equal(await undo(), true);
     assert.ok((await texts()).includes('Alpha words begin here'));
+    // words with maths, as read_paper gives them ($TeX$)
+    r = await call('pin_text', { quote: 'Let $x^2$ be positive' });
+    assert.equal(r.error, undefined, r.error);
+    const mathKey = r.result.key;
+    assert.match(r.result.passage, /^Let .*be positive$/);
+    // the reader writes on the new highlight: Undo then only unpins it, the note stays
+    await page.evaluate((id) => window.TeXglassViewer.margin().setNoteText(id, 'Mine.'), mathKey.slice(5));
+    assert.equal(await undo(), true);
+    const kept = await page.evaluate((id) => window.TeXglassViewer.margin().notes().find((a) => a.id === id), mathKey.slice(5));
+    assert.equal(kept.note, 'Mine.');
+    assert.ok(!kept.pin);
+    // a passage by its key, into a set with a note
+    r = await call('pin', { target: mathKey, on: true, set: 'Talk', note: 'Positivity.' });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.result.set, 'Talk');
+    assert.ok((await setKeys('Talk')).includes(mathKey));
+    assert.equal(await page.evaluate((k) => window.TeXglassViewer.insight().pinNote(k), mathKey), 'Positivity.');
+    assert.equal(await undo(), true);
+    assert.ok(!(await setKeys('Talk')).includes(mathKey));
+    assert.ok(!(await texts()).some((q) => /positive/.test(q)));
+    // adding to the set open now pins the item too; Undo unpins it again
+    await page.evaluate(() => window.TeXglassViewer.insight().loadView('Talk'));
+    const openKeys = await keys();
+    assert.ok(!openKeys.includes('fig:Figure 1'));
+    r = await call('save_pin_set', { name: 'Talk', items: ['Figure 1'] });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok((await keys()).includes('fig:Figure 1'));
+    assert.equal(await undo(), true);
+    assert.deepEqual(await keys(), openKeys);
+    assert.ok(await page.evaluate(() => window.TeXglassViewer.insight().setIsOn('Talk')));
     // a paragraph is not pinned with pin
     assert.match((await call('pin', { target: 'Brims', on: true })).error, /cannot be pinned|pin_text/);
     assert.deepEqual(errors, []);

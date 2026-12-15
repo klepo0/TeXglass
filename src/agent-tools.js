@@ -374,12 +374,31 @@
       return hit;
     }
     const sameSet = (a, b) => JSON.stringify(a, (k, v) => (k === 't' ? undefined : v)) === JSON.stringify(b, (k, v) => (k === 't' ? undefined : v));
-    /** An undo that puts a set back as it was, unless it changed again since. */
-    function setUndo(ins, name, before) {
+    /** Every pinned key now: map pins, Notation rows and passages ("text:<id>"). */
+    function workingKeys(ins) {
+      const m = host.margin();
+      return ins.pinnedList().map((x) => x.key).concat(m && m.pinnedTexts ? m.pinnedTexts().map((x) => 'text:' + x.id) : []);
+    }
+    /** The pins and their reading order now, to take back what adding to the open set pinned. */
+    const workingState = (ins) => ({ keys: new Set(workingKeys(ins)), order: ins.hasPinOrder && ins.hasPinOrder() ? ins.inReadingOrder(workingKeys(ins)) : null });
+    /**
+     * An undo that puts a set back as it was, unless it changed again since. Adding to the
+     * set open now also pins what was added (src/insight.js addToSet): `working` (workingState
+     * from before the change) unpins those again and puts the reading order back.
+     */
+    function setUndo(ins, name, before, working) {
       const after = ins.setData(name);
+      const added = working ? workingKeys(ins).filter((k) => !working.keys.has(k)) : [];
       return () => {
         if (!sameSet(ins.setData(name), after)) throw changedSince(`The pin set “${name}”`);
         ins.restoreSet(name, before);
+        if (!added.length) return;
+        const m = host.margin();
+        const now = new Set(workingKeys(ins));
+        const map = added.filter((k) => now.has(k) && !k.startsWith('text:'));
+        if (map.length) ins.unpinKeys(map);
+        for (const k of added) if (k.startsWith('text:') && now.has(k) && m) m.unpinText(k.slice(5));
+        if (working.order) ins.setPinOrder(working.order.filter((k) => !added.includes(k)));
       };
     }
     /** After a pin: its note and the set it joins (optional), with the undo of each. */
@@ -395,12 +414,13 @@
       if (input.set && one(input.set)) {
         let name = setNamed(ins, input.set);
         const before = name ? ins.setData(name) : null;
+        const working = workingState(ins);
         if (!name) {
           name = one(input.set).slice(0, 80);
           if (!ins.newSet(name)) throw new Error(`Could not make the pin set “${name}”.`);
         }
         ins.addToSet(name, [key]);
-        undos.push(setUndo(ins, name, before));
+        undos.push(setUndo(ins, name, before, working));
         extra.set = name;
       }
       return extra;
@@ -836,9 +856,12 @@
             const was = m.pinnedTexts().some((x) => x.id === id);
             if (on) { if (!m.repinText(id)) throw new Error('That passage is gone.'); } else m.unpinText(id);
             const what = `“${cut(one(p.quote), 60)}”`;
-            return { result: { ok: true, key: t, pinned: on }, done: `${on ? 'Pinned' : 'Unpinned'} the passage ${what}`, undo: was === on ? null : () => {
+            const undos = was === on ? [] : [() => {
               if (on) m.unpinText(id); else if (!m.repinText(id)) throw new Error('The passage is gone.');
-            } };
+            }];
+            const extra = on ? pinExtras(ins, t, input, undos) : {};
+            const more = extra.set ? ` (in “${extra.set}”)` : '';
+            return { result: Object.assign({ ok: true, key: t, pinned: on }, extra), done: `${on ? 'Pinned' : 'Unpinned'} the passage ${what}${more}`, undo: undoAll(undos) };
           }
           let el, key;
           if (!t && input.formula) {
@@ -910,10 +933,13 @@
           const key = 'text:' + got.id;
           const undos = [];
           if (!got.already) {
+            const mine = (m.notes().find((a) => a.id === got.id) || {});
             undos.push(() => {
-              const now = m.textOf(got.id);
+              const now = m.notes().find((a) => a.id === got.id);
               if (!now) return;
-              if (got.created) m.removeNote(got.id); else m.unpinText(got.id);
+              // a highlight made here goes again, unless the reader has since written on it or recoloured it
+              if (got.created && (now.note || '') === (mine.note || '') && now.color === mine.color) m.removeNote(got.id);
+              else m.unpinText(got.id);
             });
           }
           const extra = pinExtras(ins, key, input, undos);
@@ -946,9 +972,10 @@
           const before = name ? ins.setData(name) : null;
           if (input.items && input.items.length) {
             const keys = Array.from(new Set(input.items.map((x) => keyFor(ins, x))));
+            const working = workingState(ins);
             if (!name) { name = asked; if (!ins.newSet(name)) throw new Error(`Could not make the pin set “${name}”.`); }
             const added = ins.addToSet(name, keys) || 0;
-            const undo = setUndo(ins, name, before);
+            const undo = setUndo(ins, name, before, working);
             const size = (ins.pinSets().find((x) => x.name === name) || {}).size;
             return { result: { ok: true, set: name, added, size }, done: before ? `Added ${added} to the pin set “${name}”` : `Made the pin set “${name}” (${keys.length})`, undo };
           }

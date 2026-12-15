@@ -2556,6 +2556,61 @@
       return n;
     }
     /**
+     * Where exact words are in the text: { start, end } or null. The first match
+     * from block `el` on (else anywhere). Words copied from the AI tools' text
+     * (src/agent-tools.js, maths as $TeX$ or $$TeX$$) are found too: each
+     * formula counts as its TeX, and a match takes whole formulas.
+     */
+    function findQuote(ix, quote, el) {
+      quote = String(quote || '').replace(/\s+/g, ' ').trim();
+      if (!quote) return null;
+      let from = 0;
+      if (el) {
+        const first = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
+        if (first) from = first.start;
+      }
+      const flat = ix.text.replace(/\s/g, ' ');
+      let i = flat.indexOf(quote, from);
+      if (i < 0) i = flat.indexOf(quote);
+      if (i >= 0) return { start: i, end: i + quote.length };
+      if (!quote.includes('$')) return null;
+      // the text as the tools give it, spaces left out, each character with the span it stands for
+      let t = '';
+      const pos = [];
+      let math = null, mathAt = -1, prev = 0;
+      const text = (a, b) => {
+        for (let k = a; k < b; k++) if (!isSpace(ix.text[k])) { t += ix.text[k]; pos.push([k, k + 1]); }
+      };
+      for (const n of ix.nodes) {
+        const m = n.node.parentElement && n.node.parentElement.closest('.math[data-tex]');
+        if (m && m === math) {
+          for (let k = mathAt; k < pos.length; k++) pos[k][1] = n.end;
+          prev = n.end;
+          continue;
+        }
+        text(prev, n.start);
+        if (m) {
+          const tex = (m.querySelector('annotation[encoding="application/x-tex"]') || {}).textContent || m.dataset.tex || '';
+          const d = m.matches('.math-display') ? '$$' : '$';
+          math = m;
+          mathAt = pos.length;
+          for (const c of (d + tex + d).replace(/\s/g, '')) { t += c; pos.push([n.start, n.end]); }
+        } else {
+          math = null;
+          text(n.start, n.end);
+        }
+        prev = n.end;
+      }
+      const q = quote.replace(/\s/g, '');
+      let j = -1;
+      for (let k = t.indexOf(q); k >= 0; k = t.indexOf(q, k + 1)) {
+        if (j < 0) j = k;
+        if (pos[k][0] >= from) { j = k; break; }
+      }
+      return j < 0 ? null : { start: pos[j][0], end: pos[j + q.length - 1][1] };
+    }
+
+    /**
      * Pin a passage without the selection bar (the AI tools, src/agent-tools.js):
      * o.selection, the reader's selection in the paper; o.quote, exact words
      * (first match inside block o.el, or anywhere); o.whole, the whole paragraph
@@ -2573,18 +2628,8 @@
       if (o.selection) {
         at = selectionInDoc();
       } else {
-        const quote = String(o.quote || '').replace(/\s+/g, ' ').trim();
-        if (quote) {
-          const flat = ix.text.replace(/\s/g, ' ');
-          let from = 0;
-          if (el) {
-            const first = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
-            if (first) from = first.start;
-          }
-          let i = flat.indexOf(quote, from);
-          if (i < 0) i = flat.indexOf(quote);
-          if (i >= 0) at = { start: i, end: i + quote.length };
-        }
+        const quote = String(o.quote || '').trim();
+        if (quote) at = findQuote(ix, quote, el);
         const block = at && o.whole ? blockAt(at) : !at && !quote && el ? el : null;
         if (block) {
           const inside = ix.nodes.filter((x) => block.contains(x.node) && x.end > x.start);
@@ -2677,18 +2722,8 @@
         const ix = getIndex();
         const el = o.el && doc.contains(o.el) ? o.el : null;
         let start = -1, end = -1;
-        const quote = String(o.quote || '').replace(/\s+/g, ' ').trim();
-        if (quote) {
-          const flat = ix.text.replace(/\s/g, ' ');
-          let from = 0;
-          if (el) {
-            const first = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
-            if (first) from = first.start;
-          }
-          let i = flat.indexOf(quote, from);
-          if (i < 0) i = flat.indexOf(quote);
-          if (i >= 0) { start = i; end = i + quote.length; }
-        }
+        const found = findQuote(ix, o.quote, el);
+        if (found) ({ start, end } = found);
         if (start < 0 && el) {
           const node = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
           if (node) { start = node.start; end = Math.min(node.end, node.start + 80); }
