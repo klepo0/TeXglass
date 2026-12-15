@@ -1336,6 +1336,11 @@ you have not saved.
    [Settings](#settings-switching-features-on-or-off). Your browser asks once
    whether TeXglass may reach apps on this device: allow it. (When the switch
    is already on as the page opens, a card asks **Connect this tab?** first.)
+   This works in the browser inside the Claude desktop app too: it asks
+   whether the site may reach your local network the first time, and keeps
+   your answer under **Local network access** in its menu. If no app answers
+   a few seconds after you connect, a card says so: check that the app runs
+   `texglass mcp`, then allow local network access for the site and reload.
 
 Type your prompts and read the answers in the AI app, not in TeXglass’s
 built-in droid. Keep the paper open in TeXglass so you can approve access and
@@ -1368,7 +1373,8 @@ from `localhost`, and the browser extension. `--origin URL` adds another
 address you serve the viewer from. Safari does not let a web page reach apps
 on the computer, so use another browser. Switching **AI apps on this
 computer** off disconnects the tab, and requests still waiting are refused.
-With several TeXglass tabs open, requests go to the one you used last.
+With several TeXglass tabs open, requests go to the one you used last (the
+one you last switched to, clicked or typed in).
 
 ## Looks: themes, handwritten notes, zoom
 
