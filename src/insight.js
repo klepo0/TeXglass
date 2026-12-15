@@ -5532,7 +5532,7 @@
         const v = savedSet(name);
         if (!v || !v.p) return null;
         const d = drafts.get(name);
-        return JSON.parse(JSON.stringify({ saved: v, draft: d || null }));
+        return JSON.parse(JSON.stringify({ saved: v, draft: d || null, open: activeView === name }));
       },
       /** Put a saved set and its draft back as setData gave them, or take the set away (data null). */
       restoreSet(name, data) {
@@ -5541,6 +5541,8 @@
           else drafts.delete(name);
           useSet(name);
           setEdit('view', name, JSON.parse(JSON.stringify(data.saved)), true);
+          // the set was the open one (deleted, then put back): it is again, unless the reader opened another since
+          if (data.open && activeView === null) activeView = name;
           editsChanged('view', { label: `Put back the pin set “${name}”` });
         } else if (savedSet(name)) deleteView(name);
       },

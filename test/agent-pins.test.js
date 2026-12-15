@@ -234,6 +234,13 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.equal(await undo(), true);
     assert.equal(await page.evaluate(() => window.TeXglassViewer.insight().hasPinOrder()), false);
     assert.deepEqual(await order(), paperOrder);
+    // deleting the open set and Undo: it is the open set again
+    await page.evaluate(() => window.TeXglassViewer.insight().loadView('Talk'));
+    assert.equal(await active(), 'Talk');
+    assert.equal((await call('delete_pin_set', { set: 'Talk' })).error, undefined);
+    assert.equal(await active(), null);
+    assert.equal(await undo(), true);
+    assert.equal(await active(), 'Talk');
     // a repeated item does not show twice
     const before = (await setKeys('Reading')).length;
     assert.equal((await call('order_pin_set', { set: 'Reading', items: ['(1)', 'eq:(1)', '(1)'] })).error, undefined);
