@@ -3255,6 +3255,7 @@
     // the reading order (o). Maps saved before (no x) held only the map's pins.
     let textPins = opts.textPins || null;
     let activeView = null;
+    let viewSwitches = 0; // each time the reader opens a set or My pins (restoreSet must not undo a switch)
     let setScope = opts.pinSetScope && opts.pinSetScope();
     const drafts = new Map();
     const visits = new Map();
@@ -3367,6 +3368,7 @@
     function loadView(name, revert = false) {
       const saved = name === null ? drafts.get(null) : savedSet(name);
       if (!saved || !saved.p) return false;
+      viewSwitches++;
       const p = picker();
       if (p && p.view && p.view()) p.stop();
       if (activeView === name && !revert) { restoreVisit(); return true; }
@@ -5532,7 +5534,7 @@
         const v = savedSet(name);
         if (!v || !v.p) return null;
         const d = drafts.get(name);
-        return JSON.parse(JSON.stringify({ saved: v, draft: d || null, open: activeView === name }));
+        return JSON.parse(JSON.stringify({ saved: v, draft: d || null, open: activeView === name, switches: viewSwitches }));
       },
       /** Put a saved set and its draft back as setData gave them, or take the set away (data null). */
       restoreSet(name, data) {
@@ -5542,7 +5544,7 @@
           useSet(name);
           setEdit('view', name, JSON.parse(JSON.stringify(data.saved)), true);
           // the set was the open one (deleted, then put back): it is again, unless the reader opened another since
-          if (data.open && activeView === null) activeView = name;
+          if (data.open && activeView === null && viewSwitches === data.switches) activeView = name;
           editsChanged('view', { label: `Put back the pin set “${name}”` });
         } else if (savedSet(name)) deleteView(name);
       },

@@ -375,7 +375,9 @@
       if (!hit) throw new Error(`There is no pin set “${one(name)}”. list_pins gives the names.`);
       return hit;
     }
-    const sameSet = (a, b) => JSON.stringify(a, (k, v) => (k === 't' || k === 'open' ? undefined : v)) === JSON.stringify(b, (k, v) => (k === 't' || k === 'open' ? undefined : v));
+    /** Whether a set and its draft are as they were (setData's other fields say where the reader is, not what the set holds). */
+    const setText = (d) => JSON.stringify(d ? [d.saved, d.draft] : null, (k, v) => (k === 't' ? undefined : v));
+    const sameSet = (a, b) => setText(a) === setText(b);
     /** Every pinned key now: map pins, Notation rows and passages ("text:<id>"). */
     function workingKeys(ins) {
       const m = host.margin();

@@ -246,6 +246,14 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.equal(await active(), null);
     assert.equal(await undo(), true);
     assert.equal(await active(), 'Talk');
+    // deleted, then the reader opened My pins: Undo brings the set back without opening it
+    await page.evaluate(() => { const ins = window.TeXglassViewer.insight(); ins.loadView('Talk'); });
+    assert.equal((await call('delete_pin_set', { set: 'Talk' })).error, undefined);
+    const switched = await page.evaluate(() => window.TeXglassViewer.insight().loadView(null));
+    assert.equal(await undo(), true);
+    assert.equal(switched, true);
+    assert.equal(await active(), null);
+    await page.evaluate(() => window.TeXglassViewer.insight().loadView('Talk'));
     // a repeated item does not show twice
     const before = (await setKeys('Reading')).length;
     assert.equal((await call('order_pin_set', { set: 'Reading', items: ['(1)', 'eq:(1)', '(1)'] })).error, undefined);
