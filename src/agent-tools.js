@@ -370,7 +370,8 @@
     }
     function needSet(ins, name) {
       const hit = setNamed(ins, name);
-      if (!hit) throw new Error(`There is no pin set “${one(name)}”. Sets: ${(ins.pinSets ? ins.pinSets() : []).map((x) => x.name).join(', ') || 'none'}.`);
+      // the reader's set names are theirs: list_pins gives them once they agree to share
+      if (!hit) throw new Error(`There is no pin set “${one(name)}”. list_pins gives the names.`);
       return hit;
     }
     const sameSet = (a, b) => JSON.stringify(a, (k, v) => (k === 't' ? undefined : v)) === JSON.stringify(b, (k, v) => (k === 't' ? undefined : v));
@@ -389,6 +390,7 @@
     function setUndo(ins, name, before, working) {
       const after = ins.setData(name);
       const added = working ? workingKeys(ins).filter((k) => !working.keys.has(k)) : [];
+      const orderAfter = working && working.order ? ins.inReadingOrder(workingKeys(ins)) : null;
       return () => {
         if (!sameSet(ins.setData(name), after)) throw changedSince(`The pin set “${name}”`);
         ins.restoreSet(name, before);
@@ -399,7 +401,10 @@
         const map = added.filter((k) => now.has(k) && !k.startsWith('text:'));
         if (map.length) ins.unpinKeys(map);
         for (const k of added) if (k.startsWith('text:') && now.has(k) && m) m.unpinText(k.slice(5));
-        if (working.order) ins.setPinOrder(working.order.filter((k) => !added.includes(k)));
+        // the order goes back only if the reader has not rearranged the pins since
+        if (working.order && JSON.stringify(ins.inReadingOrder(workingKeys(ins))) === JSON.stringify(orderAfter.filter((k) => !added.includes(k)))) {
+          ins.setPinOrder(working.order.filter((k) => !added.includes(k)));
+        }
       };
     }
     /** After a pin: its note and the set it joins (optional), with the undo of each. */
@@ -1010,7 +1015,7 @@
           const name = needSet(ins, input.set);
           const before = ins.setData(name);
           ins.orderSet(name, Array.from(new Set((input.items || []).map((x) => keyFor(ins, x)))));
-          return { result: { ok: true, order: ins.setItems(name).map((x) => x.key) }, done: `Reordered “${name}”`, undo: setUndo(ins, name, before) };
+          return { result: { ok: true }, done: `Reordered “${name}”`, undo: setUndo(ins, name, before) };
         },
       },
       {

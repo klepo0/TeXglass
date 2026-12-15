@@ -205,6 +205,15 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.ok((await keys()).includes('fig:Figure 1'));
     assert.ok(!(await setKeys('Talk')).includes('fig:Figure 1'));
     await page.evaluate(() => window.TeXglassViewer.insight().loadView('Talk'));
+    // the reader rearranges the pins after the addition: Undo keeps their order
+    const order = () => page.evaluate(() => { const ins = window.TeXglassViewer.insight(); return ins.inReadingOrder(ins.pinnedList().map((x) => x.key).concat(window.TeXglassViewer.margin().pinnedTexts().map((x) => 'text:' + x.id))); });
+    await page.evaluate(() => { const ins = window.TeXglassViewer.insight(); for (const el of document.querySelectorAll('#preview .theorem')) ins.pin(el, 'self'); ins.setPinOrder(ins.inReadingOrder(ins.pinnedList().map((x) => x.key)).reverse()); });
+    assert.equal((await call('save_pin_set', { name: 'Talk', items: ['Figure 1'] })).error, undefined);
+    await page.evaluate(() => { const ins = window.TeXglassViewer.insight(); const keys = ins.pinnedList().map((x) => x.key).filter((k) => k !== 'fig:Figure 1').sort(); ins.setPinOrder(keys); });
+    const mine = (await order()).filter((k) => k !== 'fig:Figure 1');
+    assert.ok(mine.length >= 3);
+    assert.equal(await undo(), true);
+    assert.deepEqual(await order(), mine);
     // a repeated item does not show twice
     const before = (await setKeys('Reading')).length;
     assert.equal((await call('order_pin_set', { set: 'Reading', items: ['(1)', 'eq:(1)', '(1)'] })).error, undefined);
