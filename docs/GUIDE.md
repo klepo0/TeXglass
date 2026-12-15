@@ -913,7 +913,8 @@ Overleaf panel).
 - **Add note**: select a passage and choose **Add note** on that bar; or
   drag the **note pad** (bottom right) onto any line. Drag the pad's dotted
   handle to move the pad itself (arrow keys on the handle work too). Drag a
-  note in the margin to move it to another line.
+  note in the margin to move it to another line. A formula too wide for its
+  note scrolls sideways instead, so drag such a note by its text.
 - **askAI**: the **askAI** button at the end of that bar (also on a
   highlight you click) asks a chatbot about the passage, with no API key and
   no TeXglass server. It copies a prompt holding the selected text (its
