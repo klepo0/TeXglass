@@ -363,7 +363,7 @@
     }
     /** A saved pin set by name (any case), or null. */
     function setNamed(ins, name) {
-      const n = one(name);
+      const n = one(name).slice(0, 80); // as insight.js keeps a set's name
       const sets = ins.pinSets ? ins.pinSets() : [];
       const hit = sets.find((x) => x.name === n) || sets.find((x) => x.name.toLowerCase() === n.toLowerCase());
       return hit ? hit.name : null;

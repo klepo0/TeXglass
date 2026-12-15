@@ -146,6 +146,10 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.equal(r.error, undefined, r.error);
     assert.equal(r.result.size, 6);
     assert.match(await page.evaluate(() => window.__confirm('save_pin_set', { name: 'everything' })), /Replace the pin set “Everything”/);
+    // a name longer than a set's name can be is cut before it is looked up, so replacing still asks
+    const long = 'L'.repeat(80);
+    assert.equal((await call('save_pin_set', { name: long })).error, undefined);
+    assert.match(await page.evaluate((n) => window.__confirm('save_pin_set', { name: n + ' more' }), long), /Replace the pin set/);
     // delete asks, Undo brings it back
     assert.match(await page.evaluate(() => window.__confirm('delete_pin_set', { set: 'Everything' })), /Delete the pin set/);
     r = await call('delete_pin_set', { set: 'Everything' });
