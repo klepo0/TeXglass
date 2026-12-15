@@ -1163,14 +1163,22 @@ Pencil and works with any pen, a finger or a mouse.
 *Web viewer and browser extension.* The **droid** button in the lower right
 corner opens a chat about the open paper. The assistant reads the paper itself
 (sections, results with their proofs, what each result uses, the passage on
-your screen and any text you selected) and can act in TeXglass for you:
+your screen and any text you selected; for questions about the whole paper,
+the whole text page by page, every result, the notation, the references, the
+dependency map and the LaTeX source with its macros) and can act in TeXglass
+for you:
 
 - **go to** a result, equation or section;
 - **write, change or delete margin notes** (deleting asks you first);
 - **pin or unpin** results and equations;
 - **make a slide deck** or add slides to one, which opens in the slide builder;
 - **switch settings** and the light or dark theme;
-- **open another arXiv paper**.
+- **open another arXiv paper**, or open LaTeX it wrote (a worked example, a
+  cleaned-up proof) in place of the paper.
+
+Answers appear as they are written, word by word, so you can start reading
+(or press **Stop**) before a long answer is finished. When it needs to read
+more of the paper first, the dots show until it starts writing again.
 
 Each change shows a line in the chat with an **Undo** button. Undo puts back
 only what that change did, and refuses (saying why) if you or something else
