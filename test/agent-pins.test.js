@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 const DOC = '\\documentclass{article}\n\\title{Hats}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{theorem}[lemma]{Theorem}\n\\begin{document}\n\\maketitle\n\\section{Brims}\n' +
-  'Alpha words begin here and run on for a while.\n\nBravo words follow in a second paragraph, longer than the first.\n\nLet $x^2$ be positive here.\n\n' +
+  'Alpha words begin here and run on for a while.\n\nBravo words follow in a second paragraph, longer than the first.\n\nLet $x^2$ be positive here. Over $𝔽_q$ too.\n\n' +
   '\\begin{equation}\\label{eq:a} a = b \\end{equation}\n\\[ x^2 + y^2 = r^2 \\]\n' +
   '\\begin{figure}\\centering\\fbox{A hat}\\caption{A round hat.}\\label{fig:hat}\\end{figure}\n' +
   '\\begin{figure}\\begin{equation}\\label{eq:in} c = d \\end{equation}\\caption{An equation in a figure.}\\end{figure}\n' +
@@ -173,6 +173,11 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.equal(r.error, undefined, r.error);
     const mathKey = r.result.key;
     assert.match(r.result.passage, /^Let .*be positive$/);
+    // a formula with a character outside the BMP
+    r = await call('pin_text', { quote: 'Over $𝔽_q$ too' });
+    assert.equal(r.error, undefined, r.error);
+    assert.match(r.result.passage, /^Over .*too$/);
+    assert.equal(await undo(), true);
     // the reader writes on the new highlight: Undo then only unpins it, the note stays
     await page.evaluate((id) => window.TeXglassViewer.margin().setNoteText(id, 'Mine.'), mathKey.slice(5));
     assert.equal(await undo(), true);

@@ -2594,7 +2594,9 @@
           const d = m.matches('.math-display') ? '$$' : '$';
           math = m;
           mathAt = pos.length;
-          for (const c of (d + tex + d).replace(/\s/g, '')) { t += c; pos.push([n.start, n.end]); }
+          // by UTF-16 code unit, as indexOf counts (a 𝔽 is two)
+          const f = (d + tex + d).replace(/\s/g, '');
+          for (let k = 0; k < f.length; k++) { t += f[k]; pos.push([n.start, n.end]); }
         } else {
           math = null;
           text(n.start, n.end);
