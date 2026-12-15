@@ -1,0 +1,172 @@
+'use strict';
+// The AI tools that pin (src/agent-tools.js): results, numbered and unnumbered
+// equations, figures, proofs, passages, paragraphs and the reader's selection,
+// with a note and a pin set; and the tools that save, edit and delete pin
+// sets. Each change has an Undo. Run in the real viewer (Playwright); skipped
+// where Playwright and a browser are not installed.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+let chromium = null;
+try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
+
+const DOC = '\\documentclass{article}\n\\title{Hats}\n\\newtheorem{lemma}{Lemma}[section]\n\\newtheorem{theorem}[lemma]{Theorem}\n\\begin{document}\n\\maketitle\n\\section{Brims}\n' +
+  'Alpha words begin here and run on for a while.\n\nBravo words follow in a second paragraph, longer than the first.\n\n' +
+  '\\begin{equation}\\label{eq:a} a = b \\end{equation}\n\\[ x^2 + y^2 = r^2 \\]\n' +
+  '\\begin{figure}\\centering\\fbox{A hat}\\caption{A round hat.}\\label{fig:hat}\\end{figure}\n' +
+  '\\begin{lemma}[Bound]\\label{first} First.\\end{lemma}\\begin{proof} Clear.\\end{proof}\n' +
+  '\\begin{theorem}\\label{main} Last.\\end{theorem}\\begin{proof} By Lemma~\\ref{first}.\\end{proof}\n\\end{document}';
+
+async function serve(page) {
+  await page.route('http://texglass.test/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+    const file = path.join(ROOT, p);
+    if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+  });
+}
+
+test('AI tools pin equations, figures, proofs, passages and the selection, and keep pin sets', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'hats.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2 && document.querySelector('#preview figure.float'));
+    await page.evaluate(() => {
+      const V = window.TeXglassViewer;
+      const preview = document.getElementById('preview');
+      const list = window.TeXglassAgentTools.make({
+        root: preview, find: window.TeXglassFind, paper: () => ({ key: 'k', title: 'Hats' }), toc: () => [],
+        textOf: (el) => el.textContent, jumpTo: () => {}, view: () => ({ el: null }),
+        margin: () => V.margin(), insight: () => V.insight(),
+        settings: { list: () => [], set() {} }, theme: { get: () => 'light', set() {} },
+      });
+      const tools = Object.fromEntries(list.map((x) => [x.name, x]));
+      const undos = [];
+      window.__call = (name, input) => {
+        try {
+          const out = tools[name].run(input || {});
+          if (out.undo) undos.push(out.undo);
+          return { result: out.result, done: out.done, undo: !!out.undo };
+        } catch (e) { return { error: e.message }; }
+      };
+      window.__confirm = (name, input) => (tools[name].confirm ? tools[name].confirm(input || {}) : null);
+      window.__undo = () => { try { undos.pop()(); return true; } catch (e) { return e.message; } };
+    });
+    const call = (name, input) => page.evaluate(([n, i]) => window.__call(n, i), [name, input]);
+    const undo = () => page.evaluate(() => window.__undo());
+    const keys = () => page.evaluate(() => window.TeXglassViewer.insight().pinnedList().map((x) => x.key));
+    const texts = () => page.evaluate(() => window.TeXglassViewer.margin().pinnedTexts().map((x) => x.quote));
+
+    // a numbered equation with a note, into a new set
+    let r = await call('pin', { target: '(1)', on: true, note: 'The key identity.', set: 'Talk' });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.result.key, 'eq:(1)');
+    assert.equal(r.result.set, 'Talk');
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.insight().pinNote('eq:(1)')), 'The key identity.');
+    // an unnumbered display, by its formula
+    r = await call('pin', { formula: 'x^2 + y^2', on: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.match(r.result.key, /^eq:~/);
+    // a figure by its name, a proof by its result
+    r = await call('pin', { target: 'Figure 1', on: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.result.key, 'fig:Figure 1');
+    r = await call('pin', { target: 'Lemma 1.1', proof: true, on: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.match(r.result.key, /^proof:/);
+    const proofKey = r.result.key;
+    assert.equal((await keys()).length, 4);
+
+    // a passage by its words, a whole paragraph by some of its words, the selection
+    r = await call('pin_text', { quote: 'Alpha words begin here' });
+    assert.equal(r.error, undefined, r.error);
+    assert.match(r.result.key, /^text:/);
+    const alpha = r.result.key;
+    r = await call('pin_text', { quote: 'second paragraph', paragraph: true, note: 'Context.' });
+    assert.equal(r.error, undefined, r.error);
+    assert.match(r.result.passage, /^Bravo words follow.*than the first\.$/);
+    assert.equal((await call('pin_text', { quote: 'words nowhere in the paper' })).error !== undefined, true);
+    assert.match((await call('pin_text', { selection: true })).error, /Nothing is selected/);
+    await page.evaluate(() => {
+      const p = Array.from(document.querySelectorAll('#preview p')).find((x) => /Alpha words/.test(x.textContent));
+      const node = p.firstChild;
+      const range = document.createRange();
+      range.setStart(node, node.textContent.indexOf('run on'));
+      range.setEnd(node, node.textContent.indexOf('run on') + 'run on'.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    });
+    r = await call('pin_text', { selection: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.result.passage, 'run on');
+    assert.deepEqual(await texts(), ['Alpha words begin here', 'run on', 'Bravo words follow in a second paragraph, longer than the first.']);
+    // Undo of the selection pin takes its new highlight away
+    assert.equal(await undo(), true);
+    assert.deepEqual((await texts()).length, 2);
+
+    // a set from items in an order, keys and names mixed
+    r = await call('save_pin_set', { name: 'Reading', items: ['Theorem 1.2', alpha, 'proof of Lemma 1.1', '(1)'] });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.result.size, 4);
+    const setKeys = (name) => page.evaluate((n) => window.TeXglassViewer.insight().setItems(n).map((x) => x.key), name);
+    const reading = await setKeys('Reading');
+    assert.equal(reading[1], alpha);
+    assert.equal(reading[2], proofKey);
+    assert.equal(reading[3], 'eq:(1)');
+    // list_pins gives keys to use
+    const listed = await call('list_pins', { set: 'reading' });
+    assert.deepEqual(listed.result.sets[0].items.map((x) => x.key), reading);
+    // reorder, take one out, undo each
+    r = await call('order_pin_set', { set: 'Reading', items: ['(1)'] });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal((await setKeys('Reading'))[0], 'eq:(1)');
+    r = await call('remove_from_pin_set', { set: 'reading', items: [alpha] });
+    assert.equal(r.result.removed, 1);
+    assert.equal((await setKeys('Reading')).length, 3);
+    assert.equal(await undo(), true);
+    assert.equal((await setKeys('Reading')).length, 4);
+    assert.equal(await undo(), true);
+    assert.deepEqual(await setKeys('Reading'), reading);
+
+    // everything pinned now as a set; replacing a set asks first
+    assert.equal(await page.evaluate(() => window.__confirm('save_pin_set', { name: 'Everything' })), null);
+    r = await call('save_pin_set', { name: 'Everything' });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.result.size, 6);
+    assert.match(await page.evaluate(() => window.__confirm('save_pin_set', { name: 'everything' })), /Replace the pin set “Everything”/);
+    // delete asks, Undo brings it back
+    assert.match(await page.evaluate(() => window.__confirm('delete_pin_set', { set: 'Everything' })), /Delete the pin set/);
+    r = await call('delete_pin_set', { set: 'Everything' });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(!(await page.evaluate(() => window.TeXglassViewer.insight().pinSets().map((s) => s.name))).includes('Everything'));
+    assert.equal(await undo(), true);
+    assert.equal((await setKeys('Everything')).length, 6);
+
+    // unpin: an equation, a passage by its key
+    r = await call('pin', { target: 'eq:(1)', on: false });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(!(await keys()).includes('eq:(1)'));
+    r = await call('pin', { target: alpha, on: false });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(!(await texts()).includes('Alpha words begin here'));
+    assert.equal(await undo(), true);
+    assert.ok((await texts()).includes('Alpha words begin here'));
+    // a paragraph is not pinned with pin
+    assert.match((await call('pin', { target: 'Brims', on: true })).error, /cannot be pinned|pin_text/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

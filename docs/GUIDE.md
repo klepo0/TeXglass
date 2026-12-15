@@ -1170,7 +1170,11 @@ for you:
 
 - **go to** a result, equation or section;
 - **write, change or delete margin notes** (deleting asks you first);
-- **pin or unpin** results and equations;
+- **pin or unpin** results, equations (numbered or not), figures, tables and
+  proofs, and pin words, a whole paragraph or the text you have selected, each
+  with a note if you ask for one;
+- **save pin sets**: everything pinned now, or the items it names in a reading
+  order; reorder a set, take items out, or delete it (after you agree);
 - **make a slide deck** or add slides to one, which opens in the slide builder;
 - **edit a deck**: read its slides, rewrite a slide's title, text or speaker
   notes, reorder slides, take a box off a slide, or remove slides (removing
@@ -1278,6 +1282,17 @@ lists every result, equation or figure with its section and `\label`;
 bibliography, the Notation tab and the Map. With your OK, **list_pins** shows
 your pins and every pin set with what is in it (names, text, passages and your
 pin notes, in the set's reading order).
+
+It can collect for you too. **pin** pins a result, a numbered equation, an
+unnumbered display (found by a piece of its formula), a figure or table, or
+the proof of a result; **pin_text** pins exact words from the paper, the whole
+paragraph they sit in, or the text you have selected in TeXglass. Either can
+add a note to the pin and put it in a pin set. **save_pin_set** saves a pin
+set: what is pinned now under a name (replacing a set of that name asks you
+first), or the items the app names, in that reading order, pinned or not.
+**order_pin_set** puts a set in a new reading order, **remove_from_pin_set**
+takes items out (the pins stay) and **delete_pin_set** deletes a set after
+you agree. Each has **Undo**.
 
 It can make a talk and then refine it. **create_slide_deck** and
 **add_slides** make slides; **read_slide_deck** shows a deck's slides with

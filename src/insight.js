@@ -5501,6 +5501,19 @@
       newSet,
       /** The names of the saved sets holding a key. */
       setsWith,
+      /** Add keys (of pinnedList, a result/equation/figure/proof key, or "text:<id>") to a saved set, pinned or not: how many came in, or null (no such set). */
+      addToSet: (name, keys) => {
+        const pins = allPins();
+        return addToSet(name, Array.from(new Set(keys || []), (k) => [k, pins.get(k) || 'self']));
+      },
+      /** A saved set as stored (a copy), or null: to put it back later with restoreSet. */
+      setData: (name) => { const v = savedSet(name); return v && v.p ? JSON.parse(JSON.stringify(v)) : null; },
+      /** Put a saved set back as setData gave it, or take it away (v null). */
+      restoreSet(name, v) {
+        drafts.delete(name);
+        if (v && v.p) { useSet(name); setEdit('view', name, JSON.parse(JSON.stringify(v)), true); editsChanged('view', { label: `Put back the pin set “${name}”` }); }
+        else if (savedSet(name)) deleteView(name);
+      },
       /** Hear of one thing pinned by the reader (its key): to offer a note and a set at once. */
       onPinned: (fn) => { pinnedListeners.add(fn); return () => pinnedListeners.delete(fn); },
       savedViews: () => savedViews().map(([name]) => name),

@@ -10,7 +10,7 @@
  *
  * result goes back to the model (JSON); done is the line the reader sees
  * ("Added a note at Theorem 2.1"), and undo() takes the change back. A tool
- * with confirm() asks the reader before it runs (it deletes something). A
+ * with confirm() asks the reader before it runs when it returns a question (it deletes or replaces something). A
  * tool with personal: { kind, what } reads the reader's own study data
  * (notes, pins, decks): the assistant asks the reader before the first such
  * answer is sent to the AI provider. undo() throws (with the reason) rather
@@ -301,7 +301,7 @@
     /** A pinned thing or an item of a pin set, as the tools give it. */
     function pinItem(ins, x) {
       const m = host.margin();
-      const out = { kind: x.kind, name: x.name || '' };
+      const out = { key: x.key, kind: x.kind, name: x.name || '' };
       if (x.kind === 'text') {
         const t = m && m.pinnedTexts ? m.pinnedTexts().find((p) => p.id === x.id) : null;
         const quote = (t && t.quote) || (m && m.textOf ? (m.textOf(x.id) || {}).quote : '') || '';
@@ -318,6 +318,94 @@
       if (note) out.note = note;
       return out;
     }
+
+
+    // --- pins ------------------------------------------------------------------------
+    const insightOn = () => {
+      const ins = host.insight();
+      if (!ins || !ins.keyOfEl) throw new Error('Pins are not available here.');
+      return ins;
+    };
+    const texOf = (el) => Array.from(el.querySelectorAll('annotation[encoding="application/x-tex"]')).map((a) => a.textContent).join(' ');
+    const squash = (t) => String(t || '').replace(/\s+/g, '');
+    /** A display (numbered or not) whose TeX holds this formula. */
+    function displayWith(formula) {
+      const want = squash(formula).replace(/^\$+|\$+$/g, '');
+      if (!want) return null;
+      return Array.from(rootEl.querySelectorAll('.math-display')).find((el) => !el.closest('.ref-popover, .tg-margin, .find-bar') && squash(texOf(el)).includes(want)) || null;
+    }
+    /** What a pin of `el` pins: a figure or table by its float, a display by its block. */
+    function pinnable(el) {
+      if (!el) return el;
+      return el.closest('figure.float') || el.closest('.math-display') || el;
+    }
+    /** The pin key an item names: a key from list_pins, "proof of Lemma 2.1", "Figure 2", "(3.4)", a \label key… */
+    function keyFor(ins, item) {
+      const s = one(item);
+      if (!s) throw new Error('An item is empty.');
+      const known = new Set(ins.pinnedList().map((x) => x.key));
+      const m = host.margin();
+      if (m && m.pinnedTexts) for (const t of m.pinnedTexts()) known.add('text:' + t.id);
+      if (ins.pinSets && ins.setItems) for (const set of ins.pinSets()) for (const x of ins.setItems(set.name)) known.add(x.key);
+      if (known.has(s)) return s;
+      if (/^text:/.test(s) && m && m.textOf && m.textOf(s.slice(5))) return s;
+      const proof = /^(?:the\s+)?proof\s+of\s+(.+)$/i.exec(s);
+      if (proof) {
+        const k = ins.keyOfEl(pinnable(need(resolve(proof[1]), proof[1])));
+        if (!k || !ins.elOfKey('proof:' + k)) throw new Error(`${proof[1]} has no proof to pin.`);
+        return 'proof:' + k;
+      }
+      if (ins.elOfKey && ins.elOfKey(s) && !rootEl.querySelector(`[data-label="${s.replace(/["\\]/g, '\\$&')}"]`)) return s;
+      const el = pinnable(need(resolve(s), s));
+      const k = ins.keyOfEl(el);
+      if (!k) throw new Error(`${nameOf(el)} cannot be pinned this way: for a passage, use pin_text first and give its key ("text:…").`);
+      return k;
+    }
+    /** A saved pin set by name (any case), or null. */
+    function setNamed(ins, name) {
+      const n = one(name);
+      const sets = ins.pinSets ? ins.pinSets() : [];
+      const hit = sets.find((x) => x.name === n) || sets.find((x) => x.name.toLowerCase() === n.toLowerCase());
+      return hit ? hit.name : null;
+    }
+    function needSet(ins, name) {
+      const hit = setNamed(ins, name);
+      if (!hit) throw new Error(`There is no pin set “${one(name)}”. Sets: ${(ins.pinSets ? ins.pinSets() : []).map((x) => x.name).join(', ') || 'none'}.`);
+      return hit;
+    }
+    const sameSet = (a, b) => JSON.stringify(a, (k, v) => (k === 't' ? undefined : v)) === JSON.stringify(b, (k, v) => (k === 't' ? undefined : v));
+    /** An undo that puts a set back as it was, unless it changed again since. */
+    function setUndo(ins, name, before) {
+      const after = ins.setData(name);
+      return () => {
+        if (!sameSet(ins.setData(name), after)) throw changedSince(`The pin set “${name}”`);
+        ins.restoreSet(name, before);
+      };
+    }
+    /** After a pin: its note and the set it joins (optional), with the undo of each. */
+    function pinExtras(ins, key, input, undos) {
+      const extra = {};
+      if (typeof input.note === 'string' && input.note.trim()) {
+        const was = ins.pinNote(key);
+        ins.setPinNote(key, input.note);
+        const now = ins.pinNote(key);
+        undos.push(() => { if (ins.pinNote(key) === now) ins.setPinNote(key, was); });
+        extra.note = now;
+      }
+      if (input.set && one(input.set)) {
+        let name = setNamed(ins, input.set);
+        const before = name ? ins.setData(name) : null;
+        if (!name) {
+          name = one(input.set).slice(0, 80);
+          if (!ins.newSet(name)) throw new Error(`Could not make the pin set “${name}”.`);
+        }
+        ins.addToSet(name, [key]);
+        undos.push(setUndo(ins, name, before));
+        extra.set = name;
+      }
+      return extra;
+    }
+    const undoAll = (undos) => (undos.length ? () => { for (const u of undos.slice().reverse()) u(); } : null);
 
     const tools = [
       // --- reading -------------------------------------------------------------------
@@ -724,20 +812,201 @@
       },
       {
         name: 'pin',
-        description: 'Pin or unpin a result or numbered equation (pins collect what the reader wants to keep at hand, and make slides).',
-        input_schema: obj({ target: str('"Theorem 2.1", "(3.2)" or a \\label key.'), on: { type: 'boolean', description: 'true pins, false unpins.' } }, ['target', 'on']),
+        description: 'Pin or unpin a result, an equation (numbered, or an unnumbered display found by its formula), a figure or table, or a proof (pins collect what the reader wants to keep at hand; pin sets and slides are made from them). For a paragraph or some words, use pin_text. Optionally give the pin a note and add it to a pin set.',
+        input_schema: obj({
+          target: str('"Theorem 2.1", "(3.2)", "Figure 2", "Table 1", "here", a \\label key, or a key from list_pins (e.g. "text:…" to unpin a passage).'),
+          formula: str('Instead of target, for an unnumbered display: some of its TeX, e.g. "\\int_0^1 f".'),
+          proof: { type: 'boolean', description: 'Pin the proof of the result named by target, not the result.' },
+          on: { type: 'boolean', description: 'true pins, false unpins.' },
+          note: str('Optional: a one-line note on the pin (up to 200 characters), shown in the Pins tab.'),
+          set: str('Optional: also add it to this pin set (made if there is none by that name).'),
+        }, ['on']),
         write: true,
         run(input) {
           needPaper();
-          const ins = host.insight();
-          const el = need(resolve(input.target), input.target);
-          if (!ins || !ins.keyOfEl || !ins.keyOfEl(el)) throw new Error(`${nameOf(el)} cannot be pinned (only results and numbered equations can).`);
+          const ins = insightOn();
+          const on = !!input.on;
+          const t = one(input.target);
+          // a passage pinned before, by its key
+          if (/^text:/.test(t)) {
+            const m = notesOn();
+            const id = t.slice(5);
+            const p = m.textOf && m.textOf(id);
+            if (!p) throw new Error('There is no pinned passage with that key.');
+            const was = m.pinnedTexts().some((x) => x.id === id);
+            if (on) { if (!m.repinText(id)) throw new Error('That passage is gone.'); } else m.unpinText(id);
+            const what = `“${cut(one(p.quote), 60)}”`;
+            return { result: { ok: true, key: t, pinned: on }, done: `${on ? 'Pinned' : 'Unpinned'} the passage ${what}`, undo: was === on ? null : () => {
+              if (on) m.unpinText(id); else if (!m.repinText(id)) throw new Error('The passage is gone.');
+            } };
+          }
+          let el, key;
+          if (!t && input.formula) {
+            el = displayWith(input.formula);
+            if (!el) throw new Error('No displayed formula has that TeX. Try a shorter piece of it, or list_results with kind "equations".');
+            key = ins.keyOfEl(el);
+          } else {
+            if (!t) throw new Error('Give a target, or a formula for an unnumbered display.');
+            key = keyFor(ins, t);
+            el = ins.elOfKey(key);
+          }
+          if (key && input.proof && !key.startsWith('proof:')) {
+            if (!ins.elOfKey('proof:' + key)) throw new Error(`${el ? nameOf(el) : t} has no proof to pin.`);
+            key = 'proof:' + key;
+            el = ins.elOfKey(key);
+          }
+          if (!key) throw new Error(`${nameOf(el)} cannot be pinned with pin (results, equations, figures, tables and proofs can); use pin_text for a paragraph or some words.`);
+          if (!el) {
+            // a Notation row, by its key from list_pins: it can be unpinned here
+            if (on) throw new Error('Notation rows are pinned from the Notation tab.');
+            const had = ins.pinnedList().some((x) => x.key === key);
+            if (had) ins.unpinKey(key);
+            return { result: { ok: true, key, pinned: false }, done: had ? 'Unpinned a Notation row' : undefined, undo: null };
+          }
+          const name = key.startsWith('proof:') ? `the proof of ${nameOf(ins.elOfKey(key.slice(6)))}` : el.matches('figure') ? one((el.querySelector('.caption-head') || {}).textContent || 'the figure').replace(/[.:]\s*$/, '') : nameOf(el);
           const was = ins.isPinned(el);
-          if (was !== !!input.on) ins.togglePin(el);
-          return { result: { ok: true, pinned: !!input.on }, done: `${input.on ? 'Pinned' : 'Unpinned'} ${nameOf(el)}`, undo: was === !!input.on ? null : () => {
-            if (!rootEl.contains(el)) throw new Error('The paper has been redrawn since; pin or unpin it by hand.');
-            if (ins.isPinned(el) !== !!input.on) return; // already as it was
-            ins.togglePin(el);
+          const undos = [];
+          if (was !== on) {
+            if (on) ins.pin(el, 'self'); else ins.unpinKey(key);
+            undos.push(() => {
+              if (!rootEl.contains(el)) throw new Error('The paper has been redrawn since; pin or unpin it by hand.');
+              if (ins.isPinned(el) !== on) return; // already as it was
+              if (on) ins.unpinKey(key); else ins.pin(el, 'self');
+            });
+          }
+          const extra = on ? pinExtras(ins, key, input, undos) : {};
+          if (on && was !== on) host.jumpTo(el);
+          const more = extra.set ? ` (in “${extra.set}”)` : '';
+          return { result: Object.assign({ ok: true, key, name, pinned: on }, extra), done: `${on ? 'Pinned' : 'Unpinned'} ${name}${more}`, undo: undoAll(undos) };
+        },
+      },
+      {
+        name: 'pin_text',
+        description: 'Pin a passage: exact words from the paper (quote, copied word for word from read_paper or read_section), the whole paragraph they are in (paragraph: true), or the text the reader has selected (selection: true). It is highlighted and joins the reader’s pins, with the key "text:<id>" for pin sets. Optionally give it a note and add it to a pin set.',
+        input_schema: obj({
+          quote: str('Exact words from the paper; maths as it reads in read_paper.'),
+          paragraph: { type: 'boolean', description: 'Pin the whole paragraph (list item, display…) holding the quote; without a quote, the paragraph named by target ("here" is the one on screen).' },
+          target: str('Optional: a result or section to look for the quote in first, or (with paragraph and no quote) "here".'),
+          selection: { type: 'boolean', description: 'Pin what the reader has selected in the paper.' },
+          note: str('Optional: a one-line note on the pin (up to 200 characters).'),
+          set: str('Optional: also add it to this pin set (made if there is none by that name).'),
+        }),
+        write: true,
+        run(input) {
+          needPaper();
+          const m = notesOn();
+          if (!m.pinPassage) throw new Error('Pinning passages is not available here.');
+          const ins = insightOn();
+          let o;
+          if (input.selection) o = { selection: true };
+          else if (input.quote && one(input.quote)) o = { quote: input.quote, whole: !!input.paragraph, el: input.target ? need(resolve(input.target), input.target) : null };
+          else if (input.paragraph && input.target) o = { el: need(resolve(input.target), input.target) };
+          else throw new Error('Give a quote, paragraph: true with a target, or selection: true.');
+          const got = m.pinPassage(o);
+          if (!got) {
+            throw new Error(input.selection ? 'Nothing is selected in the paper (or a note is open for editing).'
+              : 'Could not find those words in the paper (copy them exactly from read_paper), or a note is open for editing.');
+          }
+          const key = 'text:' + got.id;
+          const undos = [];
+          if (!got.already) {
+            undos.push(() => {
+              const now = m.textOf(got.id);
+              if (!now) return;
+              if (got.created) m.removeNote(got.id); else m.unpinText(got.id);
+            });
+          }
+          const extra = pinExtras(ins, key, input, undos);
+          if (m.goTo) m.goTo(got.id);
+          const what = `“${cut(one(got.quote), 60)}”`;
+          const more = extra.set ? ` (in “${extra.set}”)` : '';
+          return { result: Object.assign({ ok: true, key, passage: cut(one(got.quote), 600), pinned: true }, extra), done: `${got.already ? 'Already pinned' : 'Pinned'} the passage ${what}${more}`, undo: undoAll(undos) };
+        },
+      },
+      {
+        name: 'save_pin_set',
+        description: 'Save a pin set (a named, ordered selection of pins the reader can open, read and turn into slides). With items, make the set (or add to it) from those, in that order: keys from list_pins, or names like "Theorem 2.1", "(3.4)", "Figure 2", "proof of Lemma 3.1"; passages must be pinned with pin_text first (use its "text:…" key). Items need not be pinned. Without items, save everything pinned now under the name; replacing a set that exists asks the reader first.',
+        input_schema: obj({
+          name: str('The set’s name.'),
+          items: { type: 'array', items: { type: 'string' }, description: 'Optional: what goes in, in reading order.' },
+        }, ['name']),
+        write: true,
+        confirm(input) {
+          if (input.items && input.items.length) return null;
+          const ins = host.insight();
+          const name = ins && ins.pinSets ? setNamed(ins, input.name) : null;
+          return name ? `Replace the pin set “${name}” with what is pinned now?` : null;
+        },
+        run(input) {
+          needPaper();
+          const ins = insightOn();
+          const asked = one(input.name).slice(0, 80);
+          if (!asked) throw new Error('Give the set a name.');
+          let name = setNamed(ins, asked);
+          const before = name ? ins.setData(name) : null;
+          if (input.items && input.items.length) {
+            const keys = Array.from(new Set(input.items.map((x) => keyFor(ins, x))));
+            if (!name) { name = asked; if (!ins.newSet(name)) throw new Error(`Could not make the pin set “${name}”.`); }
+            const added = ins.addToSet(name, keys) || 0;
+            const undo = setUndo(ins, name, before);
+            const size = (ins.pinSets().find((x) => x.name === name) || {}).size;
+            return { result: { ok: true, set: name, added, size }, done: before ? `Added ${added} to the pin set “${name}”` : `Made the pin set “${name}” (${keys.length})`, undo };
+          }
+          if (!ins.saveView(name || asked)) throw new Error('Nothing is pinned to save. Pin things first, or give items.');
+          name = name || asked;
+          const size = (ins.pinSets().find((x) => x.name === name) || {}).size;
+          return { result: { ok: true, set: name, size }, done: before ? `Updated the pin set “${name}”` : `Saved the pins as “${name}”`, undo: setUndo(ins, name, before) };
+        },
+      },
+      {
+        name: 'remove_from_pin_set',
+        description: 'Take items out of a pin set (keys or names as in list_pins). The pins themselves stay.',
+        input_schema: obj({ set: str('The set’s name.'), items: { type: 'array', items: { type: 'string' }, description: 'What to take out.' } }, ['set', 'items']),
+        write: true,
+        run(input) {
+          needPaper();
+          const ins = insightOn();
+          const name = needSet(ins, input.set);
+          const before = ins.setData(name);
+          const keys = (input.items || []).map((x) => keyFor(ins, x));
+          const n = ins.removeFromSet(name, keys);
+          if (!n) throw new Error(`None of those are in “${name}”.`);
+          return { result: { ok: true, removed: n }, done: `Took ${n} out of “${name}”`, undo: setUndo(ins, name, before) };
+        },
+      },
+      {
+        name: 'order_pin_set',
+        description: 'Put a pin set’s items in a reading order (keys or names as in list_pins; those left out follow in their old order).',
+        input_schema: obj({ set: str('The set’s name.'), items: { type: 'array', items: { type: 'string' }, description: 'The items, in the new order.' } }, ['set', 'items']),
+        write: true,
+        run(input) {
+          needPaper();
+          const ins = insightOn();
+          const name = needSet(ins, input.set);
+          const before = ins.setData(name);
+          ins.orderSet(name, (input.items || []).map((x) => keyFor(ins, x)));
+          return { result: { ok: true, order: ins.setItems(name).map((x) => x.key) }, done: `Reordered “${name}”`, undo: setUndo(ins, name, before) };
+        },
+      },
+      {
+        name: 'delete_pin_set',
+        description: 'Delete a pin set (the pins themselves stay). The reader is asked first.',
+        input_schema: obj({ set: str('The set’s name.') }, ['set']),
+        write: true,
+        confirm(input) {
+          const ins = host.insight();
+          const name = ins && ins.pinSets ? setNamed(ins, input.set) : null;
+          return `Delete the pin set “${name || one(input.set)}”?`;
+        },
+        run(input) {
+          needPaper();
+          const ins = insightOn();
+          const name = needSet(ins, input.set);
+          const before = ins.setData(name);
+          ins.deleteView(name);
+          return { result: { ok: true }, done: `Deleted the pin set “${name}”`, undo: () => {
+            if (ins.setData(name)) throw changedSince(`The pin set “${name}”`);
+            ins.restoreSet(name, before);
           } };
         },
       },

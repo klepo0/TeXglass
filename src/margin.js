@@ -2555,6 +2555,54 @@
       if (n) changed();
       return n;
     }
+    /**
+     * Pin a passage without the selection bar (the AI tools, src/agent-tools.js):
+     * o.selection, the reader's selection in the paper; o.quote, exact words
+     * (first match inside block o.el, or anywhere); o.whole, the whole paragraph
+     * (list item, display…) that holds the quote, or o.el itself when there is
+     * no quote. A highlight already on exactly that text is pinned rather than
+     * doubled. { id, created, quote }, or null (study tools off, a note being
+     * written, the words not found).
+     */
+    function pinPassage(o) {
+      o = o || {};
+      if (!study || editing) return null;
+      const ix = getIndex();
+      const el = o.el && doc.contains(o.el) ? o.el : null;
+      let at = null;
+      if (o.selection) {
+        at = selectionInDoc();
+      } else {
+        const quote = String(o.quote || '').replace(/\s+/g, ' ').trim();
+        if (quote) {
+          const flat = ix.text.replace(/\s/g, ' ');
+          let from = 0;
+          if (el) {
+            const first = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
+            if (first) from = first.start;
+          }
+          let i = flat.indexOf(quote, from);
+          if (i < 0) i = flat.indexOf(quote);
+          if (i >= 0) at = { start: i, end: i + quote.length };
+        }
+        const block = at && o.whole ? blockAt(at) : !at && !quote && el ? el : null;
+        if (block) {
+          const inside = ix.nodes.filter((x) => block.contains(x.node) && x.end > x.start);
+          at = inside.length ? { start: inside[0].start, end: inside[inside.length - 1].end } : null;
+        }
+      }
+      if (!at) return null;
+      let { start, end } = at;
+      while (start < end && isSpace(ix.text[start])) start++;
+      while (end > start && isSpace(ix.text[end - 1])) end--;
+      if (end <= start) return null;
+      let a = list.find((x) => { const p = placed.get(x.id); return p && p.start === start && p.end === end; });
+      const created = !a;
+      if (a) { if (a.pin) return { id: a.id, created: false, already: true, quote: a.anchor.quote }; a.pin = true; }
+      else a = add(start, end, { color: 'yellow', pin: true });
+      changed();
+      return { id: a.id, created, quote: a.anchor.quote };
+    }
     /** Unpin a passage (its highlight stays). */
     function unpinText(id) {
       const a = byId(id);
@@ -2696,7 +2744,9 @@
         finishPen();
         commitInk();
       },
-      pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts,
+      pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts, pinPassage,
+      /** Pin a passage again (Undo of unpinning it): false if it is gone. */
+      repinText(id) { const a = byId(id); if (!a) return false; if (!a.pin) { a.pin = true; changed(); } return true; },
       /** Take a highlight away altogether (Undo of a pin that made it). */
       removeText: (id) => { if (byId(id)) remove(id); },
       /** The ids of the pinned passages. */
