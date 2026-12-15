@@ -5398,6 +5398,8 @@
       paper: () => (paper ? { key: paper.key, title: paperTitle() } : null),
       toc: () => lastToc.map((t) => ({ id: t.id, num: String(t.num || '').replace(/<[^>]*>/g, ''), title: String(t.title || t.text || '').replace(/<[^>]*>/g, ''), level: t.level })),
       textOf: (el) => outlineExcerptText(el),
+      // the LaTeX source shown, for read_source
+      source: () => doc,
       jumpTo: (el) => jumpTo(el),
       view: () => {
         // the selection, only when it is in the paper (not in a note being written)
@@ -5415,7 +5417,27 @@
           return list;
         }),
         remove: (id) => writeDecks({ remove: [id] }, (list) => list.filter((d) => d.id !== id)),
-        open: (id, index) => { if (scratch) scratch.close(); slides.open(null, id, index || 0); },
+        // grow: boxes an AI tool rewrote; the promise is kept once they are refitted (or soon, in a hidden tab)
+        open: (id, index, grow) => {
+          if (scratch) scratch.close();
+          slides.open(null, id, index || 0, null, grow);
+          if (!grow || !grow.length) return undefined;
+          return new Promise((done) => {
+            setTimeout(done, 500);
+            requestAnimationFrame(() => requestAnimationFrame(done));
+          });
+        },
+        sources: () => outlineSources(),
+        markdown: (id, speaker) => slides.markdown(id, speaker),
+        download: (id, speaker) => slides.download(id, speaker),
+        print: (id) => { if (scratch) scratch.close(); return slides.print(id); },
+        freeSpot: (boxes, w, h) => TeXglassSlideBuilder.freeSpot(boxes, w, h),
+        // a deck's boxes as the slide builder draws them (slides made elsewhere get theirs now)
+        layout: (deck) => {
+          const found = new Map(outlineSources().map((x) => [x.id, x]));
+          for (const s of deck.slides) TeXglassSlideBuilder.layout(s, (id) => found.get(id));
+          return deck;
+        },
       } : null,
       settings: {
         list: () => (Features ? Features.LIST.filter((f) => f.id !== 'assistant' && f.id !== 'aiApps').map((f) => ({ id: f.id, label: f.label, on: featureOn(f.id), about: f.hint })) : []),
@@ -5427,6 +5449,30 @@
       },
       // done once the new paper is drawn, so the next tool reads it (not an empty preview)
       openArxiv: async (id) => { const ok = await importArxiv(id); if (ok) await renderIdle(); return ok; },
+      // LaTeX an AI app sent (open_tex): its text, or a folder's files read by `texglass mcp`
+      openTex: async (o) => {
+        if (dirty) throw new Error('The open document has edits that are not saved; ask the reader to save them (or open the LaTeX themselves) first.');
+        fileHandle = null;
+        if (o.files) {
+          const raw = {};
+          for (const [p, b64] of Object.entries(o.files)) raw[p] = Uint8Array.from(atob(String(b64)), (c) => c.charCodeAt(0));
+          const paths = Object.keys(raw);
+          if (paths.length === 1 || !Local || /\.tmd$/i.test(o.main || '')) {
+            const main = raw[o.main] ? o.main : paths[0];
+            if (!main) throw new Error('No LaTeX came with the request.');
+            // UTF-8, else Latin-1 (as for files from arXiv), so an older file's accents survive
+            const utf8 = new TextDecoder().decode(raw[main]);
+            load(utf8.includes('\uFFFD') ? new TextDecoder('latin1').decode(raw[main]) : utf8, o.name || main.split('/').pop());
+          } else {
+            const opened = Local.fromFolder(raw, { main: o.main });
+            load(opened.source, opened.name, opened.images);
+          }
+        } else {
+          load(String(o.text || ''), o.name || 'untitled.tex');
+        }
+        await renderIdle();
+        return paperTitle();
+      },
     });
     let revOf = null, rev = '';
     /** A short fingerprint of the source shown (FNV-1a and the length), worked out again only when it changed. */

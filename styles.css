@@ -4125,6 +4125,10 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
 .tg-ai-msg .katex-display { margin: 0.4em 0; overflow-x: auto; overflow-y: hidden; }
 .tg-ai-user { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 12px 12px 3px 12px; background: color-mix(in srgb, var(--accent) 14%, var(--paper)); white-space: pre-wrap; }
 .tg-ai-bot { align-self: stretch; overflow-wrap: anywhere; }
+/* an answer still being written: a caret after its last word */
+.tg-ai-live > :last-child::after { content: ''; display: inline-block; width: 0.45em; height: 1em; margin-left: 2px; vertical-align: -0.12em; background: var(--muted); animation: tg-ai-caret 1s steps(2, start) infinite; }
+@keyframes tg-ai-caret { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .tg-ai-live > :last-child::after { animation: none; opacity: 0.6; } }
 .tg-ai-source {
   display: inline; padding: 0 0.25em; border: 1px solid var(--rule);
   border-radius: 5px; background: var(--paper); color: var(--accent);

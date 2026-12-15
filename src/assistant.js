@@ -53,7 +53,7 @@
   };
   // Anthropic models that take the server-side fallback on a refusal
   const FALLBACKS = /^claude-(fable-5-[12]|opus-5(-5)?|sonnet-5-5)$/;
-  const MAX_ROUNDS = 16; // model calls for one question
+  const MAX_ROUNDS = 30; // model calls for one question (read_paper pages a long paper)
   const K = 'texglass:ai-';
 
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -70,9 +70,9 @@
     return [
       'You are the assistant built into TeXglass, a reader for LaTeX mathematics papers. You help the reader understand the paper and work with it.',
       paper ? `The open paper is “${paper.title || 'untitled'}”.` : 'No paper is open yet.',
-      'Read the paper with the tools (paper_overview first, then read_section, read_result, search_text, current_view) instead of guessing what it says. Quote the paper’s numbering (Theorem 2.1, (3.4), §2).',
-      'The reader’s own notes, pins and slide decks are private: list_notes, list_pins and list_slide_decks ask the reader before anything is shared with you, so call them only when the task needs them. If the reader says no, carry on without them.',
-      'You can act in TeXglass: go_to, add_note and edit_note (margin notes), pin, create_slide_deck and add_slides, change_setting, open_arxiv_paper. Do what the reader asks; each change you make shows the reader an Undo button. Only delete things when asked; the reader is asked to confirm.',
+      'Read the paper with the tools (paper_overview first, then read_section, read_result, search_text, current_view; read_paper, list_results, list_notation, list_references and dependency_map for the whole paper; read_source for the LaTeX itself: macros, labels, how something is typeset) instead of guessing what it says. read_paper and read_source come in pages: go on with from = next only while you still need more. Quote the paper’s numbering (Theorem 2.1, (3.4), §2).',
+      'The reader’s own notes, pins and slide decks are private: list_notes, list_pins (their pins and each pin set with its items and notes) and list_slide_decks ask the reader before anything is shared with you, so call them only when the task needs them. If the reader says no, carry on without them.',
+      'You can act in TeXglass: go_to, add_note and edit_note (margin notes), pin, create_slide_deck and add_slides (read_slide_deck, edit_slide, reorder_slides, remove_slide_box and remove_slides edit a deck; export_slide_deck prints it or downloads Markdown), change_setting, open_arxiv_paper, open_tex (opens LaTeX you wrote in place of the paper). Do what the reader asks; each change you make shows the reader an Undo button. Only delete things when asked; the reader is asked to confirm.',
       'Margin notes and slides: short, plain sentences; maths in $…$ (inline) or $$…$$ (display), in the paper’s notation and macros.',
       'Answers: short and plain, maths in $…$. Cite IDs supplied by a tool or selection inline as [[source:S3]] next to the claim the passage supports. Never invent IDs. Label a step you supplied, rather than one in the paper, Inferred step. Say when the paper does not settle something.',
     ].join('\n');
@@ -88,12 +88,161 @@
     return new Error(`The provider answered ${res.status}` + (msg ? ': ' + msg : '.'));
   }
 
-  /** One model call. history is in the provider's own format; returns { text, calls: [{ id, name, input }], push(results) }. */
+  const CUT_OFF = 'The connection closed before the answer was finished. Ask again to get the rest.';
+
+  /** Is this answer a stream of server-sent events (else one JSON body)? */
+  const isStream = (res) => /text\/event-stream/i.test((res.headers && res.headers.get && res.headers.get('content-type')) || '');
+
+  /**
+   * Read server-sent events from a fetch response, calling on(data) with each event's
+   * data (a string). Comments (": keep-alive") and other fields are skipped.
+   */
+  async function readEvents(res, on) {
+    let buf = '', data = [];
+    const line = (l) => {
+      if (l.endsWith('\r')) l = l.slice(0, -1);
+      if (l === '') {
+        if (data.length) { const d = data.join('\n'); data = []; on(d); }
+        return;
+      }
+      if (l[0] === ':') return;
+      const i = l.indexOf(':');
+      if ((i < 0 ? l : l.slice(0, i)) !== 'data') return;
+      data.push(l.slice(i + 1).replace(/^ /, ''));
+    };
+    const feed = (chunk) => {
+      buf += chunk;
+      let n;
+      while ((n = buf.indexOf('\n')) >= 0) { line(buf.slice(0, n)); buf = buf.slice(n + 1); }
+    };
+    if (res.body && res.body.getReader) {
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        feed(dec.decode(value, { stream: true }));
+      }
+      feed(dec.decode());
+    } else {
+      feed(await res.text());
+    }
+    feed('\n\n');
+  }
+
+  /** The text of an answer still being written, without a formula or source mark cut in half. */
+  function settled(text) {
+    let t = String(text || '').replace(/\[\[source:S\d+\]\]/g, '').replace(/\[(\[[^\]\n]*)?$/, '');
+    if (t.split('$$').length % 2 === 0) t = t.slice(0, t.lastIndexOf('$$'));
+    if (t.lastIndexOf('\\[') > t.lastIndexOf('\\]')) t = t.slice(0, t.lastIndexOf('\\['));
+    if (t.lastIndexOf('\\(') > t.lastIndexOf('\\)')) t = t.slice(0, t.lastIndexOf('\\('));
+    // inline $…$ stays on one line: an odd number of single $ on the last line opens one
+    const nl = t.lastIndexOf('\n') + 1;
+    const last = t.slice(nl).replace(/\$\$[\s\S]*?\$\$/g, (m) => ' '.repeat(m.length));
+    const singles = (last.match(/\$/g) || []).length;
+    if (singles % 2) t = t.slice(0, nl + last.lastIndexOf('$'));
+    return t;
+  }
+
+  /**
+   * An Anthropic answer as a list of content blocks, from its stream. Text, tool input and
+   * thinking arrive in pieces (deltas); every block is kept whole, as the API sent it, to go
+   * back in the history. onText(text) is called with the answer's text so far.
+   */
+  async function anthropicStream(res, onText) {
+    const blocks = [];
+    let stop = null, ended = false;
+    const textNow = () => blocks.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n\n');
+    await readEvents(res, (d) => {
+      let ev;
+      try { ev = JSON.parse(d); } catch (e) { return; }
+      if (ev.type === 'error') throw new Error((ev.error && ev.error.message) || 'The provider stopped the answer.');
+      if (ev.type === 'content_block_start') {
+        const b = Object.assign({}, ev.content_block);
+        if (b.type === 'tool_use') { b.input = {}; b.json = ''; }
+        blocks[ev.index] = b;
+      } else if (ev.type === 'content_block_delta') {
+        const b = blocks[ev.index], x = ev.delta || {};
+        if (!b) return;
+        if (x.type === 'text_delta') { b.text = (b.text || '') + x.text; if (onText) onText(textNow()); }
+        else if (x.type === 'input_json_delta') b.json += x.partial_json || '';
+        else if (x.type === 'thinking_delta') b.thinking = (b.thinking || '') + x.thinking;
+        else if (x.type === 'signature_delta') b.signature = x.signature;
+        else if (x.type === 'citations_delta') (b.citations = b.citations || []).push(x.citation);
+      } else if (ev.type === 'content_block_stop') {
+        const b = blocks[ev.index];
+        if (b && b.type === 'tool_use') {
+          try { b.input = b.json ? JSON.parse(b.json) : {}; } catch (e) { b.input = {}; b.bad = true; }
+          delete b.json;
+        }
+      } else if (ev.type === 'message_delta') {
+        if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
+      } else if (ev.type === 'message_stop') ended = true;
+    });
+    // a stream that closes before message_stop is cut off: nothing of it runs or goes in the history
+    if (!ended) throw new Error(CUT_OFF);
+    let content = blocks.filter(Boolean);
+    // a model that declined part-way hands over to a fallback model at a 'fallback' block: of
+    // what came before it only the text goes back (the API's rule), and its tool calls never run
+    let cut = -1;
+    content.forEach((b, i) => { if (b.type === 'fallback') cut = i; });
+    if (cut >= 0) content = content.filter((b, i) => i >= cut || b.type === 'text');
+    const bad = new Set();
+    content = content.map((b) => {
+      if (b.type !== 'tool_use' || !b.bad) return b;
+      const c = Object.assign({}, b);
+      delete c.bad;
+      bad.add(c.id);
+      return c;
+    });
+    return { content, stop_reason: stop, bad };
+  }
+
+  /** An OpenAI-style answer (chat/completions) from its stream, as the one message it adds up to. */
+  async function openaiStream(res, onText) {
+    let text = '', finish = null, done = false;
+    const calls = [];
+    await readEvents(res, (d) => {
+      if (d.trim() === '[DONE]') { done = true; return; }
+      let j;
+      try { j = JSON.parse(d); } catch (e) { return; }
+      if (j.error) throw new Error(j.error.message || String(j.error));
+      const choice = (j.choices || [])[0];
+      if (!choice) return;
+      const x = choice.delta || choice.message || {};
+      if (typeof x.content === 'string' && x.content) { text += x.content; if (onText) onText(text); }
+      for (const tc of x.tool_calls || []) {
+        // index says which call a piece belongs to; some providers send each call whole without it
+        let i = typeof tc.index === 'number' ? tc.index : -1;
+        if (i < 0 && tc.id) i = calls.findIndex((c) => c && c.id === tc.id);
+        if (i < 0) i = calls.length;
+        const c = calls[i] || (calls[i] = { id: '', type: 'function', function: { name: '', arguments: '' } });
+        if (tc.id) c.id = tc.id;
+        // anything else on the call (Gemini's thought signature in extra_content) goes back as sent
+        for (const k of Object.keys(tc)) if (!/^(index|id|type|function)$/.test(k)) c[k] = tc[k];
+        const fn = tc.function || {};
+        if (fn.name) c.function.name = fn.name;
+        if (fn.arguments != null) c.function.arguments += typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments);
+      }
+      if (choice.finish_reason) finish = choice.finish_reason;
+    });
+    if (!finish && !done) throw new Error(CUT_OFF);
+    const tool_calls = calls.filter(Boolean).map((c, i) => Object.assign(c, { id: c.id || 'call_' + i }));
+    return { choices: [{ finish_reason: finish, message: Object.assign({ role: 'assistant', content: text }, tool_calls.length ? { tool_calls } : {}) }] };
+  }
+
+  /**
+   * One model call. history is in the provider's own format; returns
+   * { text, calls: [{ id, name, input }], cut, push(results) }. The answer is streamed:
+   * onText(text so far) is called as it is written (a provider that answers in one piece
+   * is read as before).
+   */
   const API = {
     anthropic: {
       headers: (key) => ({ 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }),
-      async call(f, p, key, model, system, tools, history, signal) {
-        const body = { model, max_tokens: 16000, system, messages: history,
+      async call(f, p, key, model, system, tools, history, signal, onText) {
+        // cache_control: the conversation so far (the paper read by tools) is cached, so each
+        // step of an answer costs the new part only
+        const body = { model, max_tokens: 64000, stream: true, cache_control: { type: 'ephemeral' }, system, messages: history,
           tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema })) };
         const headers = API.anthropic.headers(key);
         let res;
@@ -105,10 +254,11 @@
         }
         if (!res) res = await f(p.base + '/messages', { method: 'POST', signal, headers, body: JSON.stringify(body) });
         if (!res.ok) throw await errorOf(res);
-        const data = await res.json();
+        const data = isStream(res) ? await anthropicStream(res, onText) : await res.json();
+        const bad = data.bad || new Set();
         history.push({ role: 'assistant', content: data.content });
         const text = data.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
-        const calls = data.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input || {} }));
+        const calls = data.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: bad.has(b.id) ? { __bad: true } : b.input || {} }));
         return {
           text: data.stop_reason === 'refusal' && !text ? 'The model declined to answer this.' : text,
           calls,
@@ -127,12 +277,12 @@
     },
     openai: {
       headers: (key) => Object.assign({ 'content-type': 'application/json' }, key ? { authorization: 'Bearer ' + key } : {}),
-      async call(f, p, key, model, system, tools, history, signal) {
-        const body = { model, messages: [{ role: 'system', content: system }].concat(history),
+      async call(f, p, key, model, system, tools, history, signal, onText) {
+        const body = { model, stream: true, messages: [{ role: 'system', content: system }].concat(history),
           tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) };
         const res = await f(p.base + '/chat/completions', { method: 'POST', signal, headers: API.openai.headers(key), body: JSON.stringify(body) });
         if (!res.ok) throw await errorOf(res);
-        const data = await res.json();
+        const data = isStream(res) ? await openaiStream(res, onText) : await res.json();
         const choice = (data.choices || [])[0] || {};
         const m = choice.message || { role: 'assistant', content: '' };
         const keep = { role: 'assistant', content: m.content || '' };
@@ -572,10 +722,48 @@
       let stale = false;
       const serial = chatSerial;
       const wait = line('tg-ai-wait', '<span class="tg-ai-dots" aria-label="Thinking"><i></i><i></i><i></i></span>');
+      // the answer as it is written: shown in place of the dots, and swapped for the finished
+      // answer (with its source buttons) when it is complete
+      let live = null, liveText = '', timer = 0;
+      const drawLive = () => {
+        timer = 0;
+        if (!live || serial !== chatSerial) return;
+        const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+        live.innerHTML = answerHtml(settled(liveText), o.renderMath);
+        if (near) log.scrollTop = log.scrollHeight;
+      };
+      const onText = (t) => {
+        if (signal.aborted || serial !== chatSerial) return;
+        liveText = t;
+        if (!live) {
+          live = doc.createElement('div');
+          live.className = 'tg-ai-msg tg-ai-bot tg-ai-live';
+          wait.before(live);
+          wait.remove();
+          // screen readers hear the answer once, when it is complete
+          log.setAttribute('aria-busy', 'true');
+        }
+        if (!timer) timer = win.setTimeout(drawLive, 60);
+      };
+      const endLive = () => {
+        if (timer) { win.clearTimeout(timer); timer = 0; }
+        if (live && live.isConnected) {
+          if (liveText.trim()) { drawLive(); live.classList.remove('tg-ai-live'); live.classList.add('tg-ai-partial'); }
+          else live.remove();
+        }
+        live = null;
+        liveText = '';
+        log.removeAttribute('aria-busy');
+      };
       try {
         for (let round = 0; round < MAX_ROUNDS; round++) {
           if (!still()) throw new Stale();
-          const r = await api.call(f, p, keyOf(id), modelOf(id), systemPrompt(o.paper()), tools, history, signal);
+          const r = await api.call(f, p, keyOf(id), modelOf(id), systemPrompt(o.paper()), tools, history, signal, onText);
+          if (timer) { win.clearTimeout(timer); timer = 0; }
+          if (live) live.remove();
+          live = null;
+          liveText = '';
+          log.removeAttribute('aria-busy');
           if (!still()) throw new Stale();
           wait.remove();
           // text written beside tool calls keeps its source buttons too; only the last reply can be saved
@@ -615,6 +803,8 @@
           history = trimTo(history, outbound, api);
         }
       } finally {
+        // an answer stopped part-way stays as far as it got
+        endLive();
         wait.remove();
         if (serial !== chatSerial) { /* the chat started over (another paper): nothing of the old one to show */ }
         else if (signal.aborted && !stale) {
