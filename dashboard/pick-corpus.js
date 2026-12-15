@@ -7,6 +7,7 @@
  *   node dashboard/pick-corpus.js > dashboard/papers.json          # set 1
  *   node dashboard/pick-corpus.js --set 2 > dashboard/papers-2.json # set 2
  *   node dashboard/pick-corpus.js --set 3 > dashboard/papers-3.json # set 3
+ *   node dashboard/pick-corpus.js --set 4 > dashboard/papers-4.json # set 4
  *
  * Set 1: for each arXiv category and year, the first paper submitted in March
  * that has a LaTeX source, plus papers that rendered badly when someone opened
@@ -19,6 +20,10 @@
  * code listings and macros of its own (no beamer slides), so the set leans
  * towards tabular, algorithmic and macro-heavy writing in fields the first two
  * sets barely touch (astrophysics, materials, experiments, databases, …).
+ * Set 4: recent mathematics (2025 and 2026), every maths category plus the
+ * neighbours mathematicians read, and of the first few with a LaTeX source the
+ * one that brings the most style files of its own (.sty, .cls) and defines the
+ * most macros, so the set leans towards papers as authors write them today.
  * Papers already in an earlier set are skipped.
  *
  * Asks arXiv's API and source server politely: one request every 3 seconds.
@@ -84,6 +89,22 @@ const SETS = {
     },
     known: [],
   },
+  4: {
+    // Year and month pairs instead of one month across years: recent papers only.
+    periods: [[2025, '01'], [2025, '07'], [2026, '01'], [2026, '05'], [2026, '09']],
+    candidates: 6,
+    tries: 3,
+    take: 'hardest',
+    score: 'style',
+    categories: {
+      maths: ['math.AC', 'math.AG', 'math.AP', 'math.AT', 'math.CA', 'math.CO', 'math.CT', 'math.CV', 'math.DG',
+        'math.DS', 'math.FA', 'math.GM', 'math.GN', 'math.GR', 'math.GT', 'math.HO', 'math.KT', 'math.LO', 'math.MG',
+        'math.NA', 'math.NT', 'math.OA', 'math.OC', 'math.PR', 'math.QA', 'math.RA', 'math.RT', 'math.SG', 'math.SP',
+        'math.ST', 'math-ph'],
+      near: ['nlin.SI', 'hep-th', 'gr-qc', 'cs.IT', 'cs.CC', 'cs.DM', 'cs.LO', 'q-fin.MF'],
+    },
+    known: [],
+  },
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -109,10 +130,12 @@ async function candidates(cat, year, month, max) {
 /**
  * How hard a paper looks to draw. The default score counts TikZ pictures, other
  * diagrams and the macros it defines; score 'tables' counts tables, algorithms,
- * code listings and macros instead, and gives beamer slides nothing.
+ * code listings and macros instead, and gives beamer slides nothing; score
+ * 'style' counts the paper's own .sty and .cls files and its macros (those
+ * files' macros included, since the import inlines them), beamer gets nothing.
  */
 async function difficulty(id, src, kind) {
-  const none = { tikz: 0, diagrams: 0, macros: 0, tables: 0, algorithms: 0, score: 0 };
+  const none = { tikz: 0, diagrams: 0, macros: 0, tables: 0, algorithms: 0, styles: 0, score: 0 };
   try {
     const bytes = fs.readFileSync(src.file);
     const paper = await Arxiv.importPaper(id, { fetch: async () => new Response(bytes, { headers: { 'content-type': src.type || 'application/gzip' } }) });
@@ -123,8 +146,14 @@ async function difficulty(id, src, kind) {
     const macros = count(/\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator|def|let|newenvironment|DeclareRobustCommand|NewDocumentCommand)\b/g);
     const tables = count(/\\begin\s*\{(?:tabular[x*]?|tabulary|longtable|supertabular|tabu|NiceTabular|deluxetable\*?)\}/g);
     const algorithms = count(/\\begin\s*\{(?:algorithm\*?|algorithmic|algorithm2e|procedure|function|lstlisting|verbatim|minted|codebox|pseudocode)\}|\\lstinputlisting\b/g);
+    const beamer = /\\documentclass\s*(\[[^\]]*\])?\s*\{beamer\}/.test(tex);
+    if (kind === 'style') {
+      if (beamer) return none;
+      const styles = (paper.files || []).filter((f) => /\.(sty|cls)$/i.test(f)).length;
+      return { tikz, diagrams, macros, styles, score: 25 * Math.min(styles, 4) + Math.min(macros, 300) / 2 };
+    }
     if (kind === 'tables') {
-      if (/\\documentclass\s*(\[[^\]]*\])?\s*\{beamer\}/.test(tex)) return none;
+      if (beamer) return none;
       return { tikz, diagrams, macros, tables, algorithms, score: 3 * Math.min(tables, 30) + 4 * Math.min(algorithms, 20) + Math.min(macros, 150) / 3 };
     }
     return { tikz, diagrams, macros, score: 3 * Math.min(tikz, 30) + 3 * Math.min(diagrams, 30) + Math.min(macros, 150) / 3 };
@@ -154,10 +183,10 @@ async function main() {
   for (const p of papers) have.add(p.id);
   for (const [field, cats] of Object.entries(set.categories)) {
     for (const cat of cats) {
-      for (const year of set.years) {
+      for (const [year, month] of set.periods || set.years.map((y) => [y, set.month])) {
         let best = null;
         let looked = 0;
-        for (const c of await candidates(cat, year, set.month, set.candidates)) {
+        for (const c of await candidates(cat, year, month, set.candidates)) {
           if (have.has(c.id)) continue;
           const src = await fetchSource(c.id, { log });
           if (!src || src.kind !== 'tex') continue;
@@ -165,16 +194,17 @@ async function main() {
           if (set.take === 'first') { best = entry; break; }
           const d = await difficulty(c.id, src, set.score);
           if (set.score === 'tables') Object.assign(entry, { tables: d.tables, algorithms: d.algorithms, macros: d.macros });
+          else if (set.score === 'style') Object.assign(entry, { month, styles: d.styles, macros: d.macros });
           else Object.assign(entry, { tikz: d.tikz, diagrams: d.diagrams, macros: d.macros });
           if (!best || d.score > best.score) best = Object.assign(entry, { score: d.score });
           if (++looked >= set.tries) break;
         }
-        if (!best) { log(`${cat} ${year}: nothing with a LaTeX source`); continue; }
+        if (!best) { log(`${cat} ${year}-${month}: nothing with a LaTeX source`); continue; }
         delete best.score;
         papers.push(best);
         have.add(best.id);
-        const counts = Object.entries(best).filter(([k]) => ['tikz', 'diagrams', 'tables', 'algorithms', 'macros'].includes(k));
-        log(`${cat} ${year}: ${best.id} ${best.title}${counts.length ? ` (${counts.map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}`);
+        const counts = Object.entries(best).filter(([k]) => ['tikz', 'diagrams', 'tables', 'algorithms', 'styles', 'macros'].includes(k));
+        log(`${cat} ${year}-${month}: ${best.id} ${best.title}${counts.length ? ` (${counts.map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}`);
       }
     }
   }

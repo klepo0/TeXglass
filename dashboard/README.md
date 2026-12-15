@@ -1,8 +1,9 @@
 # Render dashboard
 
-Every night `.github/workflows/render-dashboard.yml` opens each paper in three
+Every night `.github/workflows/render-dashboard.yml` opens each paper in four
 fixed sets, [papers.json](papers.json) (set 1), [papers-2.json](papers-2.json)
-(set 2) and [papers-3.json](papers-3.json) (set 3), in the web viewer (`index.html?arxiv=<id>`, the same
+(set 2), [papers-3.json](papers-3.json) (set 3) and [papers-4.json](papers-4.json)
+(set 4), in the web viewer (`index.html?arxiv=<id>`, the same
 import path people use) in headless Chromium and records:
 
 - maths KaTeX could not render (undefined macros, parse errors),
@@ -12,9 +13,9 @@ import path people use) in headless Chromium and records:
 - papers that never finished rendering (2 minutes) or took longer than 20 seconds.
 
 The results go to the `render-dashboard` branch as `results.json` (set 1) and
-`results-2.json` (set 2) and `results-3.json` (set 3), and
+`results-<n>.json` (sets 2, 3 and 4), and
 [the dashboard page](https://klepo0.github.io/TeXglass/dashboard/) reads them
-from there (`?set=2` or `?set=3`, or the buttons at the top, for the other sets). Use the tested commit in each set to match a report to the code it ran.
+from there (`?set=2`, `?set=3` or `?set=4`, or the buttons at the top, for the other sets). Use the tested commit in each set to match a report to the code it ran.
 Each set keeps its own history: the clean-render rate and median load time over time, newly broken
 and newly fixed papers since the last run, how many papers have each kind of
 failure, the macros, commands, figure types and packages affecting the most
@@ -80,6 +81,18 @@ source and takes the one with the most tables, algorithms and code listings and
 macros of its own; beamer slides are never taken. Each entry records those counts
 (`tables`, `algorithms`, `macros`).
 `node dashboard/pick-corpus.js --set 3 > dashboard/papers-3.json` rebuilds it.
+
+Set 4, `papers-4.json` (195 papers, picked 2026-12-15), is recent mathematics as
+authors write it today and repeats none of sets 1 to 3. It covers every maths
+category (31 with mathematical physics) and 8 neighbours mathematicians read
+(exactly solvable systems, high-energy theory, gravity, information theory,
+complexity, discrete maths, logic in computer science, mathematical finance),
+each in January and July 2025 and January, May and September 2026. For each it
+looks at the first three papers that have a LaTeX source and takes the one that
+brings the most .sty and .cls files of its own and defines the most macros
+(those files' macros included); beamer slides are never taken. Each entry
+records its month and those counts (`styles`, `macros`).
+`node dashboard/pick-corpus.js --set 4 > dashboard/papers-4.json` rebuilds it.
 
 A new set goes in `papers-<n>.json`, with its own entry in `pick-corpus.js`, a
 `--set <n>` step in the workflow and a button on the page.
