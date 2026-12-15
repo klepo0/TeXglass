@@ -627,3 +627,50 @@ test('end to end: an AI app reads and annotates the paper open in the viewer', {
     await browser.close();
   }
 });
+
+test('a browser that answers “denied” to the permission check still gets a Connect card (Claude’s and Cursor’s built-in browsers)', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch({ args: ['--disable-features=LocalNetworkAccessChecks'] }); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  const cli = startCli(['--origin', 'http://texglass.test']);
+  try {
+    await cli.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', title: 'Claude Desktop', version: '1.0' } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    // an Electron browser pane: its permission check handler answers "denied" for every name
+    await page.addInitScript(() => {
+      const q = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = (d) => (/network/.test(d && d.name) ? Promise.resolve({ state: 'denied' }) : q(d));
+      localStorage.setItem('texglass:feature-aiApps', '1');
+    });
+    await page.route('http://texglass.test/**', (route) => {
+      const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+      const file = path.join(ROOT, p);
+      if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 1);
+    // not a dead end: the card offers to connect anyway
+    await page.waitForSelector('.tg-mcp-ask:has-text("Connect this tab?")');
+    await page.click('.tg-mcp-ask button:has-text("Connect")');
+    let status;
+    for (let i = 0; i < 40; i++) {
+      status = (await cli.tool('texglass_status')).value;
+      if (status.connected && status.paper) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.equal(status.connected, true, cli.stderr());
+    assert.equal(status.paper, 'Smooth bumps');
+    // it reached the app, so no "allow it in site settings" hint follows
+    await new Promise((r) => setTimeout(r, 4500));
+    assert.equal(await page.locator('.tg-mcp-ask:has-text("no AI app answered")').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    cli.child.stdin.end();
+    cli.child.kill();
+    await browser.close();
+  }
+});

@@ -282,30 +282,53 @@
      * question off by itself as it loads: when it is still to be asked, a card asks first,
      * and its Connect button (a click) starts the connection. Switching the setting on is
      * such a click too. Browsers without the permission just connect.
+     *
+     * Browsers built on Electron, such as the browser inside the Claude desktop app or
+     * Cursor's, can answer "denied" to the question while a real connection would still
+     * be let through or asked about (the answer comes from a different handler, which may
+     * not know the newer permission names). So "denied" is not taken at its word: the card
+     * offers to try anyway, and says where to allow it only if that try reaches nothing.
      */
     async function permissionState() {
       const perms = doc.defaultView && doc.defaultView.navigator && doc.defaultView.navigator.permissions;
       if (!perms || !perms.query) return null;
-      for (const name of ['loopback-network', 'local-network', 'local-network-access']) {
-        try { return (await perms.query({ name })).state; } catch (e) { /* not this name */ }
+      const seen = [];
+      for (const name of ['loopback-network', 'local-network-access', 'local-network']) {
+        try { seen.push((await perms.query({ name })).state); } catch (e) { /* not this name */ }
       }
-      return null;
+      if (seen.includes('granted')) return 'granted';
+      if (seen.includes('prompt')) return 'prompt';
+      return seen.length ? 'denied' : null;
     }
     let startCard = null;
+    let hinted = false;
+    /** After a try the browser said it would refuse: if nothing answered, say where to allow it. */
+    function hintIfBlocked() {
+      setTimeout(() => {
+        if (!enabled || hinted || startCard || [...conns.values()].some((c) => c.open)) return;
+        hinted = true;
+        ask('AI apps on this computer: no AI app answered. Check that the app runs texglass mcp. If it does, your browser may be blocking this page from reaching apps on this device: allow “Local network access” (“Apps on this device”) for this site in the browser’s site settings or menu, then reload.',
+          [{ label: 'OK', value: false, primary: true }], true);
+      }, 4000);
+    }
     async function start(byClick) {
-      if (byClick) { connect(); return; }
+      if (byClick) {
+        connect();
+        if (await permissionState() === 'denied') hintIfBlocked();
+        return;
+      }
       const state = await permissionState();
       if (!enabled || conns.size) return;
       if (state === 'prompt' || state === 'denied') {
         if (startCard) return;
         const denied = state === 'denied';
         startCard = ask(denied
-          ? 'AI apps on this computer: your browser blocks this page from reaching them. Allow “Apps on this device” (Local network access) in the site settings, by the address bar, then reload.'
+          ? 'AI apps on this computer (MCP) is on. Connect this tab? Your browser may block TeXglass from reaching apps on this device; if it asks, allow it.'
           : 'AI apps on this computer (MCP) is on. Connect this tab? Your browser asks once whether TeXglass may reach apps on this device.',
-        denied ? [{ label: 'OK', value: false, primary: true }] : [{ label: 'Connect', value: true, primary: true }, { label: 'Not now', value: false }], true);
+        [{ label: 'Connect', value: true, primary: true }, { label: 'Not now', value: false }], true);
         const go = await startCard;
         startCard = null;
-        if (go && enabled) connect();
+        if (go && enabled) { connect(); if (denied) hintIfBlocked(); }
         return;
       }
       connect();
@@ -317,6 +340,17 @@
       });
     }
     doc.addEventListener('visibilitychange', onVisible);
+    // a click or key in the page marks this tab as the one used last too: an embedded browser
+    // pane (Claude's, Cursor's) may never get window focus events while the reader works in it
+    let lastPoke = 0;
+    const poke = () => {
+      const now = Date.now();
+      if (now - lastPoke < 2000) return;
+      lastPoke = now;
+      each((c) => send(c, { type: 'active' }));
+    };
+    doc.addEventListener('pointerdown', poke, true);
+    doc.addEventListener('keydown', poke, true);
     if (doc.defaultView) doc.defaultView.addEventListener('focus', onVisible);
 
     return {
