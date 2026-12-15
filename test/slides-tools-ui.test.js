@@ -35,6 +35,7 @@ async function fakeClaude(page, replies, calls) {
     route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', content, stop_reason: content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn' }) });
   });
 }
+const LONG = ['- $M > 0$', '- one', '- two', '- three', '- four', '- five', '- six', '- seven', '- eight'].join('\n');
 const lastResults = (body) => body.messages[body.messages.length - 1].content;
 
 test('AI tools edit, reorder, read and export a slide deck in the viewer', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
@@ -48,7 +49,7 @@ test('AI tools edit, reorder, read and export a slide deck in the viewer', { ski
     const calls = [];
     const replies = [
       () => [{ type: 'tool_use', id: 't1', name: 'create_slide_deck', input: { title: 'Talk', slides: [{ title: 'One', text: 'first' }, { title: 'Two', text: 'second' }, { title: 'Three', text: 'third' }] } }],
-      () => [{ type: 'tool_use', id: 't2', name: 'edit_slide', input: { deck: 'Talk', slide: 2, title: 'Second', text: '- $M > 0$', notes: 'pause here' } },
+      () => [{ type: 'tool_use', id: 't2', name: 'edit_slide', input: { deck: 'Talk', slide: 2, title: 'Second', text: LONG, notes: 'pause here' } },
         { type: 'tool_use', id: 't3', name: 'reorder_slides', input: { deck: 'Talk', order: [3, 1, 2] } }],
       () => [{ type: 'tool_use', id: 't4', name: 'read_slide_deck', input: { deck: 'Talk', markdown: true, speaker_notes: true } }],
       () => [{ type: 'tool_use', id: 't5', name: 'export_slide_deck', input: { deck: 'Talk', format: 'markdown' } },
@@ -78,10 +79,17 @@ test('AI tools edit, reorder, read and export a slide deck in the viewer', { ski
     for (const c of calls.slice(1)) assert.ok(lastResults(c).every((r) => !r.is_error), JSON.stringify(lastResults(c)));
     const read = JSON.parse(lastResults(calls[3])[0].content);
     assert.deepEqual(read.slides.map((s) => s.boxes.find((b) => b.kind === 'title').text), ['Three', 'One', 'Second']);
-    assert.equal(read.slides[2].boxes.find((b) => b.kind === 'text').text, '- $M > 0$');
+    assert.equal(read.slides[2].boxes.find((b) => b.kind === 'text').text, LONG);
     assert.equal(read.slides[2].notes, 'pause here');
     assert.match(read.markdown, /^# Talk/);
-    assert.match(read.markdown, /## Second\n\n- \$M > 0\$/);
+    assert.match(read.markdown, /## Second\n\n- \$M > 0\$\n- one/);
+    // the rewritten box grew to hold the longer text (it was sized for one line)
+    const grown = await page.evaluate(() => {
+      const k = Object.keys(localStorage).find((x) => x.startsWith('texglass:slide-outlines:'));
+      const d = JSON.parse(localStorage.getItem(k)).find((x) => x.title === 'Talk');
+      return d.slides.map((s) => s.boxes.find((b) => b.kind === 'text').h);
+    });
+    assert.ok(grown[2] > grown[0] + 10, JSON.stringify(grown));
     assert.match(read.markdown, /### Speaker notes\n\npause here/);
 
     const file = await download;

@@ -15,7 +15,7 @@
  *     excerpt(range),                // a selection in the paper as text with $…$ maths
  *     paperFont(),                   // optional: the paper's font, for slides
  *   });
- *   builder.open(set, deckId, slideIndex); builder.close(); builder.isOpen();
+ *   builder.open(set, deckId, slideIndex, from, grow); builder.close(); builder.isOpen();
  *   builder.markdown(deckId, speaker); builder.download(deckId, speaker); builder.print(deckId);
  *
  * The pure parts are exported for tests: layout(slide, resolve), splitText(text),
@@ -1322,7 +1322,8 @@
       save();
     }
     let opener = null;
-    function open(set, deckId, at, from) {
+    /** grow: ids of boxes whose text changed elsewhere (the AI tools), made taller once drawn if it no longer fits. */
+    function open(set, deckId, at, from, grow) {
       paper = o.paper();
       if (!paper) return false;
       drafts = store.read(win, paper);
@@ -1334,6 +1335,7 @@
       index = clamp(at || 0, 0, deck().slides.length - 1);
       picked = editing = null;
       history = []; future = []; speakerOptIn = '';
+      for (const id of grow || []) growing.add(id);
       panel.hidden = false;
       grip.hidden = false;
       o.root.classList.add('tg-sb-source');

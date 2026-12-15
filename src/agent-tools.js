@@ -26,7 +26,8 @@
  *   view()                    { el, section, selection } what is on screen
  *   margin()                  the margin (src/margin.js) or null
  *   insight()                 notation, map and pins (src/insight.js) or null
- *   slides                    { decks(), save(deck), remove(id), open(id, index),
+ *   slides                    { decks(), save(deck), remove(id), open(id, index, grow) (grow: ids of
+ *                               boxes whose text changed, refitted once drawn; may return a promise),
  *                               sources(), markdown(id, speaker), print(id), download(id, speaker),
  *                               freeSpot(boxes, w, h), layout(deck) } or null (the last six optional)
  *   settings                  { list(), set(id, on) } the Settings switches
@@ -194,9 +195,14 @@
       return list.length ? list : undefined;
     }
     /** Save a changed deck, show it at slide `at`, and give the answer with an Undo that puts `before` back. */
-    function saveDeck(deck, before, at, done, result) {
+    function saveDeck(deck, before, at, done, result, grow) {
       host.slides.save(deck);
-      host.slides.open(deck.id, at);
+      const opened = host.slides.open(deck.id, at, grow);
+      // the snapshot for Undo is taken once the builder has refitted the rewritten boxes
+      if (opened && typeof opened.then === 'function') return opened.then(() => answer(deck, before, at, done, result));
+      return answer(deck, before, at, done, result);
+    }
+    function answer(deck, before, at, done, result) {
       const after = snap(deckOf(deck.id));
       return { result, done, undo: () => {
         const now = deckOf(deck.id);
@@ -807,6 +813,7 @@
           const before = clone(deck);
           const s = deck.slides[i];
           const what = [];
+          const grow = []; // boxes whose text changed: the builder makes them taller if it no longer fits
           // the numbered box, found before a new title box moves the numbers
           let target = null;
           if (input.box != null) {
@@ -818,8 +825,8 @@
             s.title = t;
             if (Array.isArray(s.boxes)) {
               const tb = s.boxes.find((b) => b.kind === 'title');
-              if (tb) tb.text = t;
-              else if (t) s.boxes.unshift({ id: newId(), kind: 'title', text: t, x: 5, y: 4, w: 90, h: 12, size: 1 });
+              if (tb) { tb.text = t; grow.push(tb.id); }
+              else if (t) { const nb = { id: newId(), kind: 'title', text: t, x: 5, y: 4, w: 90, h: 12, size: 1 }; s.boxes.unshift(nb); grow.push(nb.id); }
             }
             what.push('title');
           }
@@ -828,23 +835,25 @@
             if (target) {
               const b = target;
               if (b.virtual) { if (b.kind === 'title') s.title = one(text); else s.text = text; }
-              else { b.text = b.kind === 'title' ? one(text) : text; if (b.kind === 'title') s.title = b.text; }
+              else { b.text = b.kind === 'title' ? one(text) : text; if (b.kind === 'title') s.title = b.text; grow.push(b.id); }
             } else if (!Array.isArray(s.boxes)) {
               s.text = text;
             } else {
               const own = s.boxes.filter((b) => b.kind === 'text');
               if (own.length > 1) throw new Error(`Slide ${input.slide} has ${own.length} text boxes: say which with box (numbers from read_slide_deck).`);
-              if (own.length) own[0].text = text;
+              if (own.length) { own[0].text = text; grow.push(own[0].id); }
               else if (text) {
                 const h = Math.min(70, 10 + text.split('\n').length * 7);
                 const spot = host.slides.freeSpot ? host.slides.freeSpot(s.boxes, 90, h) : { x: 5, y: 20, w: 90, h };
-                s.boxes.push(Object.assign({ id: newId(), kind: 'text', text, size: 1 }, { w: 90, h }, spot));
+                const nb = Object.assign({ id: newId(), kind: 'text', text, size: 1 }, { w: 90, h }, spot);
+                s.boxes.push(nb);
+                grow.push(nb.id);
               }
             }
             what.push('text');
           }
           if (input.notes != null) { s.speaker = String(input.notes).trim(); what.push('speaker notes'); }
-          return saveDeck(deck, before, i, `Changed the ${what.join(', ')} of slide ${i + 1} in “${deck.title}”`, { ok: true });
+          return saveDeck(deck, before, i, `Changed the ${what.join(', ')} of slide ${i + 1} in “${deck.title}”`, { ok: true }, grow);
         },
       },
       {

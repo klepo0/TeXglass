@@ -5417,7 +5417,16 @@
           return list;
         }),
         remove: (id) => writeDecks({ remove: [id] }, (list) => list.filter((d) => d.id !== id)),
-        open: (id, index) => { if (scratch) scratch.close(); slides.open(null, id, index || 0); },
+        // grow: boxes an AI tool rewrote; the promise is kept once they are refitted (or soon, in a hidden tab)
+        open: (id, index, grow) => {
+          if (scratch) scratch.close();
+          slides.open(null, id, index || 0, null, grow);
+          if (!grow || !grow.length) return undefined;
+          return new Promise((done) => {
+            setTimeout(done, 500);
+            requestAnimationFrame(() => requestAnimationFrame(done));
+          });
+        },
         sources: () => outlineSources(),
         markdown: (id, speaker) => slides.markdown(id, speaker),
         download: (id, speaker) => slides.download(id, speaker),
