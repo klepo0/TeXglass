@@ -2155,9 +2155,19 @@
     // Pointer activation is handled by startDrag; keyboard activation has no drag.
     pad.addEventListener('click', (e) => { if (e.detail === 0) noteFromPad(null, false); });
 
+    /** Is `el` inside a box (up to `stop`) that overflows and scrolls sideways? */
+    function inSideScroller(el, stop) {
+      for (let n = el; n && n !== stop; n = n.parentElement) {
+        if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(win.getComputedStyle(n).overflowX)) return true;
+      }
+      return false;
+    }
     layer.addEventListener('pointerdown', (e) => {
       const head = e.target.closest('.tg-mcard-user:not(.tg-mcard-editing)');
       if (!head || e.button !== 0 || e.target.closest('button')) return;
+      // A wide formula in the note scrolls sideways: pressing on it (its scrollbar, or a
+      // finger panning it) scrolls the formula and must not also pick the note up.
+      if (inSideScroller(e.target, head)) return;
       const card = head;
       const a = byId(card.dataset.id);
       if (!a) return;
