@@ -1,0 +1,1952 @@
+[
+ {
+  "id": "2501.00809",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2025,
+  "title": "Initial ideals of weighted forms and the genus of locally Cohen-Macaulay curves",
+  "month": "01",
+  "styles": 0,
+  "macros": 172
+ },
+ {
+  "id": "2507.01784",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2025,
+  "title": "Tor algebra of local rings with decomposable maximal ideal",
+  "month": "07",
+  "styles": 0,
+  "macros": 133
+ },
+ {
+  "id": "2601.01120",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2026,
+  "title": "Castelnuovo-Mumford regularity of generalized binomial edge ideals of graphs",
+  "month": "01",
+  "styles": 0,
+  "macros": 101
+ },
+ {
+  "id": "2605.00418",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2026,
+  "title": "Trace ideals of exterior powers of the module of differentials",
+  "month": "05",
+  "styles": 1,
+  "macros": 259
+ },
+ {
+  "id": "2609.00754",
+  "field": "maths",
+  "cat": "math.AC",
+  "year": 2026,
+  "title": "A counterexample to the localization problem for AB rings",
+  "month": "09",
+  "styles": 0,
+  "macros": 461
+ },
+ {
+  "id": "2501.00931",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2025,
+  "title": "On Kato's ramification filtration",
+  "month": "01",
+  "styles": 0,
+  "macros": 328
+ },
+ {
+  "id": "2507.00771",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2025,
+  "title": "Generic vanishing theory in positive characteristic",
+  "month": "07",
+  "styles": 1,
+  "macros": 729
+ },
+ {
+  "id": "2601.00445",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2026,
+  "title": "Prym varieties that are not isomorphic to Jacobian",
+  "month": "01",
+  "styles": 0,
+  "macros": 84
+ },
+ {
+  "id": "2605.00355",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2026,
+  "title": "Torsion Trajectories from Local Discriminants to Global Obstructions",
+  "month": "05",
+  "styles": 0,
+  "macros": 74
+ },
+ {
+  "id": "2609.00567",
+  "field": "maths",
+  "cat": "math.AG",
+  "year": 2026,
+  "title": "Hodge--Tate splitting and Akizuki--Nakano vanishing in positive characteristic",
+  "month": "09",
+  "styles": 2,
+  "macros": 771
+ },
+ {
+  "id": "2501.00702",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2025,
+  "title": "Trading linearity for ellipticity: a nonsmooth approach to Einstein's theory of gravity and the Lorentzian splitting theorems",
+  "month": "01",
+  "styles": 0,
+  "macros": 52
+ },
+ {
+  "id": "2507.00374",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2025,
+  "title": "Existence and spectral stability analysis of viscous-dispersive shock profiles for isentropic compressible fluids of Korteweg type",
+  "month": "07",
+  "styles": 0,
+  "macros": 36
+ },
+ {
+  "id": "2601.00331",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2026,
+  "title": "Sharp nonuniqueness for the forced 2D Navier-Stokes and dissipative SQG equations",
+  "month": "01",
+  "styles": 0,
+  "macros": 11
+ },
+ {
+  "id": "2605.00439",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2026,
+  "title": "Existence and uniqueness of weak solutions to quasilinear PDEs with critical data",
+  "month": "05",
+  "styles": 0,
+  "macros": 94
+ },
+ {
+  "id": "2609.00627",
+  "field": "maths",
+  "cat": "math.AP",
+  "year": 2026,
+  "title": "Global well-posedness of radially symmetric strong solutions to two-dimensional compressible liquid crystal flows with large data and vacuum",
+  "month": "09",
+  "styles": 0,
+  "macros": 12
+ },
+ {
+  "id": "2501.02129",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2025,
+  "title": "Equivariant operads, symmetric sequences, and Boardman-Vogt tensor products",
+  "month": "01",
+  "styles": 4,
+  "macros": 392
+ },
+ {
+  "id": "2507.01412",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2025,
+  "title": "Coarse cone quotients",
+  "month": "07",
+  "styles": 1,
+  "macros": 528
+ },
+ {
+  "id": "2601.00463",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2026,
+  "title": "Detecting Zariski Pairs by Algorithms and Computational Classification in Conic Line Arrangements",
+  "month": "01",
+  "styles": 3,
+  "macros": 10
+ },
+ {
+  "id": "2605.00316",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2026,
+  "title": "Unraveling the Bott spiral",
+  "month": "05",
+  "styles": 2,
+  "macros": 173
+ },
+ {
+  "id": "2609.01462",
+  "field": "maths",
+  "cat": "math.AT",
+  "year": 2026,
+  "title": "Parametrized LS category and group actions",
+  "month": "09",
+  "styles": 0,
+  "macros": 55
+ },
+ {
+  "id": "2501.00858",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2025,
+  "title": "Maximal estimates for averages over degenerate hypersurfaces",
+  "month": "01",
+  "styles": 0,
+  "macros": 55
+ },
+ {
+  "id": "2507.00581",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2025,
+  "title": "Non-spectrality of some piecewise smooth curves and unions of line segments",
+  "month": "07",
+  "styles": 0,
+  "macros": 61
+ },
+ {
+  "id": "2601.00233",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2026,
+  "title": "Mean Assouad dimension and spectrum, with applications to infinite dimensional fractals",
+  "month": "01",
+  "styles": 0,
+  "macros": 139
+ },
+ {
+  "id": "2605.01287",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2026,
+  "title": "Time-periodic carrying simplex for a competitive system of Carathéodory ODEs",
+  "month": "05",
+  "styles": 0,
+  "macros": 47
+ },
+ {
+  "id": "2609.01751",
+  "field": "maths",
+  "cat": "math.CA",
+  "year": 2026,
+  "title": "Orthogonal polynomials which are eigenfunctions of a partial differential operator",
+  "month": "09",
+  "styles": 0,
+  "macros": 144
+ },
+ {
+  "id": "2501.00716",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2025,
+  "title": "In Search of a Hidden Curve",
+  "month": "01",
+  "styles": 0,
+  "macros": 152
+ },
+ {
+  "id": "2507.00404",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2025,
+  "title": "Applications of Faà di Bruno's formula to partition traces",
+  "month": "07",
+  "styles": 0,
+  "macros": 40
+ },
+ {
+  "id": "2601.00917",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2026,
+  "title": "4K_1 free graphs on 13 vertices have cop number at most 2",
+  "month": "01",
+  "styles": 0,
+  "macros": 50
+ },
+ {
+  "id": "2605.00301",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2026,
+  "title": "Primitive sets and von Mangoldt chains: Erdős Problem #1196 and beyond",
+  "month": "05",
+  "styles": 0,
+  "macros": 19
+ },
+ {
+  "id": "2609.00569",
+  "field": "maths",
+  "cat": "math.CO",
+  "year": 2026,
+  "title": "Graph Coloring with Color Preferences",
+  "month": "09",
+  "styles": 0,
+  "macros": 11
+ },
+ {
+  "id": "2501.01515",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2025,
+  "title": "DiagrammaticLearning: A Graphical Language for Compositional Training Regimes",
+  "month": "01",
+  "styles": 4,
+  "macros": 517
+ },
+ {
+  "id": "2507.01869",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2025,
+  "title": "De Morgan's law in toposes I",
+  "month": "07",
+  "styles": 0,
+  "macros": 121
+ },
+ {
+  "id": "2601.01472",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2026,
+  "title": "Tapes as Stochastic Matrices of String Diagrams",
+  "month": "01",
+  "styles": 3,
+  "macros": 550
+ },
+ {
+  "id": "2605.00783",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2026,
+  "title": "Unbounded Weight Structures: (Re)construction and Completion",
+  "month": "05",
+  "styles": 1,
+  "macros": 477
+ },
+ {
+  "id": "2609.01401",
+  "field": "maths",
+  "cat": "math.CT",
+  "year": 2026,
+  "title": "On Braided Differential Calculi and Quantum G-structures",
+  "month": "09",
+  "styles": 0,
+  "macros": 29
+ },
+ {
+  "id": "2501.00827",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2025,
+  "title": "A non-integrated defect relation for holomorphic maps into algebraic varieties",
+  "month": "01",
+  "styles": 0,
+  "macros": 81
+ },
+ {
+  "id": "2507.00897",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2025,
+  "title": "Topologizability and Power Boundedness of Convolutions and Toeplitz Operators on Power Series Spaces",
+  "month": "07",
+  "styles": 1,
+  "macros": 2
+ },
+ {
+  "id": "2601.00319",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2026,
+  "title": "Foguel-type operators similar to contractions",
+  "month": "01",
+  "styles": 0,
+  "macros": 56
+ },
+ {
+  "id": "2605.01526",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2026,
+  "title": "Conformally Invariant Besov Spaces on Chord-Arc Domains",
+  "month": "05",
+  "styles": 0,
+  "macros": 94
+ },
+ {
+  "id": "2609.00758",
+  "field": "maths",
+  "cat": "math.CV",
+  "year": 2026,
+  "title": "Deformations of Compact Calabi--Yau and Fano Varieties with Isolated Singularities",
+  "month": "09",
+  "styles": 0,
+  "macros": 221
+ },
+ {
+  "id": "2501.00688",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2025,
+  "title": "Gravitational Instantons, old and new",
+  "month": "01",
+  "styles": 0,
+  "macros": 37
+ },
+ {
+  "id": "2507.00342",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2025,
+  "title": "Complete two-sided $δ$-stable minimal hypersurfaces in $\\mathbf R^{n+1}$",
+  "month": "07",
+  "styles": 0,
+  "macros": 36
+ },
+ {
+  "id": "2601.01276",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2026,
+  "title": "Completeness of closed Kleinian flat Pseudo-Riemannian Manifolds of Signature (2,2)",
+  "month": "01",
+  "styles": 0,
+  "macros": 205
+ },
+ {
+  "id": "2605.00516",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2026,
+  "title": "Valuative independence and metric SYZ conjecture",
+  "month": "05",
+  "styles": 0,
+  "macros": 27
+ },
+ {
+  "id": "2609.00556",
+  "field": "maths",
+  "cat": "math.DG",
+  "year": 2026,
+  "title": "Higgs-Demailly System and Positivity of Higgs Bundles",
+  "month": "09",
+  "styles": 0,
+  "macros": 16
+ },
+ {
+  "id": "2501.00701",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2025,
+  "title": "ResKoopNet: Learning Koopman Representations for Complex Dynamics with Spectral Residuals",
+  "month": "01",
+  "styles": 1,
+  "macros": 61
+ },
+ {
+  "id": "2507.00515",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2025,
+  "title": "Sums and products in sets of positive density",
+  "month": "07",
+  "styles": 0,
+  "macros": 87
+ },
+ {
+  "id": "2601.00182",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2026,
+  "title": "Intermediate topological pressures and variational principles for nonautonomous dynamical systems",
+  "month": "01",
+  "styles": 1,
+  "macros": 0
+ },
+ {
+  "id": "2605.00507",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2026,
+  "title": "Effective multi-equidistribution for translates of unipotent flows and Central limit theorems in inhomogeneous Diophantine approximation",
+  "month": "05",
+  "styles": 0,
+  "macros": 246
+ },
+ {
+  "id": "2609.00514",
+  "field": "maths",
+  "cat": "math.DS",
+  "year": 2026,
+  "title": "n-Scrambled Cantor sets",
+  "month": "09",
+  "styles": 0,
+  "macros": 69
+ },
+ {
+  "id": "2501.00703",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2025,
+  "title": "Information geometry for types in the large-$n$ limit of random matrices",
+  "month": "01",
+  "styles": 0,
+  "macros": 123
+ },
+ {
+  "id": "2507.00618",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2025,
+  "title": "Discretization of Continuous Frames by Quasi-Monte Carlo Methods",
+  "month": "07",
+  "styles": 0,
+  "macros": 37
+ },
+ {
+  "id": "2601.00349",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2026,
+  "title": "Random Frame Decompositions from Weighted Residual Flows",
+  "month": "01",
+  "styles": 0,
+  "macros": 10
+ },
+ {
+  "id": "2605.00728",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2026,
+  "title": "Sion's minimax theorem and the proximal point algorithm in Hadamard spaces",
+  "month": "05",
+  "styles": 0,
+  "macros": 26
+ },
+ {
+  "id": "2609.00554",
+  "field": "maths",
+  "cat": "math.FA",
+  "year": 2026,
+  "title": "Operator-valued maximal $f$-divergences for completely positive maps",
+  "month": "09",
+  "styles": 0,
+  "macros": 76
+ },
+ {
+  "id": "2501.10399",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2025,
+  "title": "Simultaneous Primitive Roots over Finite Rings",
+  "month": "01",
+  "styles": 0,
+  "macros": 24
+ },
+ {
+  "id": "2508.18272",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2025,
+  "title": "An Improvement-Path Framework and an Exact Algorithm for Single-Machine Scheduling with Release Times",
+  "month": "07",
+  "styles": 1,
+  "macros": 0
+ },
+ {
+  "id": "2601.06130",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2026,
+  "title": "Derivative for Functions $f : G \\to H$, Where $G$ Is a Metric Divisible Group",
+  "month": "01",
+  "styles": 1,
+  "macros": 56
+ },
+ {
+  "id": "2605.13868",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2026,
+  "title": "On the Constructive Dimension Spectrum of Polynomials",
+  "month": "05",
+  "styles": 1,
+  "macros": 294
+ },
+ {
+  "id": "2609.05536",
+  "field": "maths",
+  "cat": "math.GM",
+  "year": 2026,
+  "title": "Trihexagonal Magic Figures: A High-Constraint-Density Triangular Combinatorial Design and the Possibility of a Phase Transition",
+  "month": "09",
+  "styles": 0,
+  "macros": 6
+ },
+ {
+  "id": "2501.00845",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2025,
+  "title": "Spectral spaces of normal subgroups",
+  "month": "01",
+  "styles": 0,
+  "macros": 7
+ },
+ {
+  "id": "2507.01456",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2025,
+  "title": "QC-OT: Optimal Transport with Quasiconformal Mapping",
+  "month": "07",
+  "styles": 2,
+  "macros": 25
+ },
+ {
+  "id": "2601.00733",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2026,
+  "title": "Completeness and reflexivity type properties of $B_1(X)$",
+  "month": "01",
+  "styles": 0,
+  "macros": 137
+ },
+ {
+  "id": "2605.03658",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2026,
+  "title": "Lectures on Condensed Mathematics",
+  "month": "05",
+  "styles": 0,
+  "macros": 124
+ },
+ {
+  "id": "2609.02598",
+  "field": "maths",
+  "cat": "math.GN",
+  "year": 2026,
+  "title": "Metrization of Quasi-Uniformities, Powerset Monads, and Qualitative Robustness Analysis",
+  "month": "09",
+  "styles": 0,
+  "macros": 130
+ },
+ {
+  "id": "2501.00770",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2025,
+  "title": "Complexity of Finite Semigroups: History and Decidability",
+  "month": "01",
+  "styles": 0,
+  "macros": 164
+ },
+ {
+  "id": "2507.01268",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2025,
+  "title": "Conjugator length of locally compact groups of Euclidean isometries",
+  "month": "07",
+  "styles": 0,
+  "macros": 80
+ },
+ {
+  "id": "2601.00763",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2026,
+  "title": "Normal Structure of Isotropic Odd Orthogonal Groups",
+  "month": "01",
+  "styles": 0,
+  "macros": 265
+ },
+ {
+  "id": "2605.00541",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2026,
+  "title": "Scissors automorphism groups II: Solomon-Tits theorems",
+  "month": "05",
+  "styles": 0,
+  "macros": 96
+ },
+ {
+  "id": "2609.00733",
+  "field": "maths",
+  "cat": "math.GR",
+  "year": 2026,
+  "title": "Finite permutation groups that act with fixity 4",
+  "month": "09",
+  "styles": 0,
+  "macros": 106
+ },
+ {
+  "id": "2501.00914",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2025,
+  "title": "L-spaces and knot traces",
+  "month": "01",
+  "styles": 0,
+  "macros": 149
+ },
+ {
+  "id": "2507.00988",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2025,
+  "title": "Danceability of twisted virtual knots",
+  "month": "07",
+  "styles": 1,
+  "macros": 10
+ },
+ {
+  "id": "2601.00253",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2026,
+  "title": "The link surgery modules of 2-component L-space links",
+  "month": "01",
+  "styles": 0,
+  "macros": 400
+ },
+ {
+  "id": "2605.01027",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2026,
+  "title": "The geometry of branched coverings of hyperbolic manifolds",
+  "month": "05",
+  "styles": 1,
+  "macros": 15
+ },
+ {
+  "id": "2609.00557",
+  "field": "maths",
+  "cat": "math.GT",
+  "year": 2026,
+  "title": "Accessible CAT$(-1)$ groups of critical exponent less than one",
+  "month": "09",
+  "styles": 0,
+  "macros": 28
+ },
+ {
+  "id": "2501.02367",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2025,
+  "title": "Notes for a Mathematical Phenomenology and Mathematical Philosophy",
+  "month": "01",
+  "styles": 0,
+  "macros": 93
+ },
+ {
+  "id": "2507.16823",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2025,
+  "title": "Collapsi is strongly solved",
+  "month": "07",
+  "styles": 0,
+  "macros": 8
+ },
+ {
+  "id": "2601.00474",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2026,
+  "title": "Mathematics in the liturgical books of the Catholic Church: phases of the ecclesiastical moon",
+  "month": "01",
+  "styles": 1,
+  "macros": 71
+ },
+ {
+  "id": "2605.02117",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2026,
+  "title": "Robert V. Kohn (1953-2026)",
+  "month": "05",
+  "styles": 0,
+  "macros": 80
+ },
+ {
+  "id": "2609.03896",
+  "field": "maths",
+  "cat": "math.HO",
+  "year": 2026,
+  "title": "The Prime Clockwork: A Dynamic Representation of Modular and Multiplicative Arithmetic",
+  "month": "09",
+  "styles": 0,
+  "macros": 36
+ },
+ {
+  "id": "2501.01609",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2025,
+  "title": "A stable rank filtration on direct sum $K$-theory",
+  "month": "01",
+  "styles": 3,
+  "macros": 296
+ },
+ {
+  "id": "2507.02090",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2025,
+  "title": "Classification of spin$^c$ manifolds with generalized positive scalar curvature",
+  "month": "07",
+  "styles": 0,
+  "macros": 162
+ },
+ {
+  "id": "2601.03176",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2026,
+  "title": "Valuations on polyhedra and topological arrangements",
+  "month": "01",
+  "styles": 0,
+  "macros": 183
+ },
+ {
+  "id": "2605.03584",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2026,
+  "title": "Gysin maps and wrong way functoriality via geometric deformation groupoids",
+  "month": "05",
+  "styles": 0,
+  "macros": 202
+ },
+ {
+  "id": "2609.01843",
+  "field": "maths",
+  "cat": "math.KT",
+  "year": 2026,
+  "title": "Algebraic K-theory of quotient ring spectra",
+  "month": "09",
+  "styles": 1,
+  "macros": 41
+ },
+ {
+  "id": "2501.01176",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2025,
+  "title": "Green points in the reals",
+  "month": "01",
+  "styles": 0,
+  "macros": 55
+ },
+ {
+  "id": "2507.01133",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2025,
+  "title": "A Strong Kurepa Tree",
+  "month": "07",
+  "styles": 0,
+  "macros": 54
+ },
+ {
+  "id": "2601.00179",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2026,
+  "title": "Orbit equivalence of Cantor minimal systems",
+  "month": "01",
+  "styles": 0,
+  "macros": 11
+ },
+ {
+  "id": "2605.00512",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2026,
+  "title": "Notes on Algebraic Properties and Non-Standard Analysis of the Ring of Integers Modulo Infinitely Large Primes",
+  "month": "05",
+  "styles": 0,
+  "macros": 221
+ },
+ {
+  "id": "2609.00633",
+  "field": "maths",
+  "cat": "math.LO",
+  "year": 2026,
+  "title": "Infinite Communication Complexity and KW Games",
+  "month": "09",
+  "styles": 0,
+  "macros": 28
+ },
+ {
+  "id": "2501.01348",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2025,
+  "title": "Sharp conditions for preserving uniformity, doubling measure and Poincaré inequality under sphericalization",
+  "month": "01",
+  "styles": 0,
+  "macros": 232
+ },
+ {
+  "id": "2507.02785",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2025,
+  "title": "Metric dimension reduction modulus for superlogarithmic distortion",
+  "month": "07",
+  "styles": 2,
+  "macros": 88
+ },
+ {
+  "id": "2601.01623",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2026,
+  "title": "Uniqueness of the asymptotic limits for Ricci-flat manifolds with linear volume growth II",
+  "month": "01",
+  "styles": 0,
+  "macros": 471
+ },
+ {
+  "id": "2605.01354",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2026,
+  "title": "The proximal point method and its two variants for monotone vector fields in Hadamard spaces",
+  "month": "05",
+  "styles": 0,
+  "macros": 23
+ },
+ {
+  "id": "2609.01079",
+  "field": "maths",
+  "cat": "math.MG",
+  "year": 2026,
+  "title": "A threshold phenomenon for embeddings of Euclidean snowflakes and impossibility of dimension reduction",
+  "month": "09",
+  "styles": 0,
+  "macros": 131
+ },
+ {
+  "id": "2501.00780",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2025,
+  "title": "Solving McKean-Vlasov Equation by deep learning particle method",
+  "month": "01",
+  "styles": 1,
+  "macros": 2
+ },
+ {
+  "id": "2507.00361",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2025,
+  "title": "Affine-Invariant Global Non-Asymptotic Convergence Analysis of BFGS under Self-Concordance",
+  "month": "07",
+  "styles": 0,
+  "macros": 419
+ },
+ {
+  "id": "2601.00199",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2026,
+  "title": "A POD-DeepONet Framework for Forward and Inverse Design of 2D Photonic Crystals",
+  "month": "01",
+  "styles": 1,
+  "macros": 110
+ },
+ {
+  "id": "2605.00308",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2026,
+  "title": "Adaptive anisotropic composite quadratures for residual minimisation in neural PDE approximations",
+  "month": "05",
+  "styles": 0,
+  "macros": 186
+ },
+ {
+  "id": "2609.00553",
+  "field": "maths",
+  "cat": "math.NA",
+  "year": 2026,
+  "title": "Spectral Bounds for Kernel Quadrature",
+  "month": "09",
+  "styles": 0,
+  "macros": 110
+ },
+ {
+  "id": "2501.00850",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2025,
+  "title": "The joint distribution of binary and ternary digits sums",
+  "month": "01",
+  "styles": 0,
+  "macros": 59
+ },
+ {
+  "id": "2507.00448",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2025,
+  "title": "Counting abelian number fields with restricted ramification type",
+  "month": "07",
+  "styles": 0,
+  "macros": 56
+ },
+ {
+  "id": "2601.00910",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2026,
+  "title": "On the largest prime factor of integers in short intervals III",
+  "month": "01",
+  "styles": 0,
+  "macros": 33
+ },
+ {
+  "id": "2605.00949",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2026,
+  "title": "Monogenic Fields from Polynomial Compositions with Applications",
+  "month": "05",
+  "styles": 0,
+  "macros": 158
+ },
+ {
+  "id": "2609.00516",
+  "field": "maths",
+  "cat": "math.NT",
+  "year": 2026,
+  "title": "Exceptional points on Atkin--Lehner quotients",
+  "month": "09",
+  "styles": 0,
+  "macros": 206
+ },
+ {
+  "id": "2501.01272",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2025,
+  "title": "Continuous Selection of Unitaries in II$_1$ Factors",
+  "month": "01",
+  "styles": 0,
+  "macros": 172
+ },
+ {
+  "id": "2507.01518",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2025,
+  "title": "Probably isomorphic structures",
+  "month": "07",
+  "styles": 0,
+  "macros": 61
+ },
+ {
+  "id": "2601.01208",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2026,
+  "title": "The combinatorics of permuting and preserving curve-bound spectra",
+  "month": "01",
+  "styles": 0,
+  "macros": 190
+ },
+ {
+  "id": "2605.01175",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2026,
+  "title": "A homological characterization of AF groupoids",
+  "month": "05",
+  "styles": 0,
+  "macros": 71
+ },
+ {
+  "id": "2609.01253",
+  "field": "maths",
+  "cat": "math.OA",
+  "year": 2026,
+  "title": "Properly proximal countable measured groupoids",
+  "month": "09",
+  "styles": 0,
+  "macros": 128
+ },
+ {
+  "id": "2501.00728",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2025,
+  "title": "High-Probability Polynomial-Time Complexity of Restarted PDHG for Linear Programming",
+  "month": "01",
+  "styles": 2,
+  "macros": 173
+ },
+ {
+  "id": "2507.00561",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2025,
+  "title": "Stochastic Graphon Games with Interventions",
+  "month": "07",
+  "styles": 0,
+  "macros": 33
+ },
+ {
+  "id": "2601.00151",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2026,
+  "title": "Reinforcement Learning with Function Approximation for Non-Markov Processes",
+  "month": "01",
+  "styles": 0,
+  "macros": 71
+ },
+ {
+  "id": "2605.00387",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2026,
+  "title": "Introduction to Exact Penalization for Mathematical Programming with Equilibrium Constraints",
+  "month": "05",
+  "styles": 1,
+  "macros": 20
+ },
+ {
+  "id": "2609.00504",
+  "field": "maths",
+  "cat": "math.OC",
+  "year": 2026,
+  "title": "Independent Reinforcement Learning in Discounted Markov Games",
+  "month": "09",
+  "styles": 0,
+  "macros": 34
+ },
+ {
+  "id": "2501.00762",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2025,
+  "title": "Residual connections provably mitigate oversmoothing in graph neural networks",
+  "month": "01",
+  "styles": 1,
+  "macros": 23
+ },
+ {
+  "id": "2507.00362",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2025,
+  "title": "Paper-Scissors-Stone Model for Interacting Population and its Limit Theorem",
+  "month": "07",
+  "styles": 0,
+  "macros": 35
+ },
+ {
+  "id": "2601.00176",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2026,
+  "title": "Exponential ergodicity of first order endotactic stochastic reaction systems",
+  "month": "01",
+  "styles": 0,
+  "macros": 44
+ },
+ {
+  "id": "2605.00456",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2026,
+  "title": "Deep-Picard Iteration for Space-time Fractional Diffusion PDEs",
+  "month": "05",
+  "styles": 0,
+  "macros": 111
+ },
+ {
+  "id": "2609.00690",
+  "field": "maths",
+  "cat": "math.PR",
+  "year": 2026,
+  "title": "Boundary behavior and optimal pointwise Hölder exponent of the total local time of $(1+β)$-stable super-Brownian motion",
+  "month": "09",
+  "styles": 0,
+  "macros": 52
+ },
+ {
+  "id": "2501.00724",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2025,
+  "title": "Category O for quantum loop algebras",
+  "month": "01",
+  "styles": 0,
+  "macros": 243
+ },
+ {
+  "id": "2507.00349",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2025,
+  "title": "$(d,σ)$-twisted Affine-Virasoro superalgebras",
+  "month": "07",
+  "styles": 0,
+  "macros": 67
+ },
+ {
+  "id": "2601.00371",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2026,
+  "title": "Associating modules for the $h$-Yangian and quantum elliptic algebra in type $A$ with $h$-adic quantum vertex algebras",
+  "month": "01",
+  "styles": 0,
+  "macros": 117
+ },
+ {
+  "id": "2605.02941",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2026,
+  "title": "Bosonic Ghost Correlators: A Case Study",
+  "month": "05",
+  "styles": 0,
+  "macros": 131
+ },
+ {
+  "id": "2609.00726",
+  "field": "maths",
+  "cat": "math.QA",
+  "year": 2026,
+  "title": "Scary Wheels (and Super Shrubs)",
+  "month": "09",
+  "styles": 0,
+  "macros": 445
+ },
+ {
+  "id": "2501.04720",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2025,
+  "title": "Rings with 2-$Δ$U property",
+  "month": "01",
+  "styles": 0,
+  "macros": 94
+ },
+ {
+  "id": "2507.00559",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2025,
+  "title": "Soliton hierarchies associated with Lie algebra sp(6)",
+  "month": "07",
+  "styles": 0,
+  "macros": 89
+ },
+ {
+  "id": "2601.01236",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2026,
+  "title": "The asymptotic size of finite irreducible semigroups of rational matrices",
+  "month": "01",
+  "styles": 1,
+  "macros": 72
+ },
+ {
+  "id": "2605.00469",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2026,
+  "title": "On $π$-systems of symmetrizable Kac-Moody algebras",
+  "month": "05",
+  "styles": 0,
+  "macros": 160
+ },
+ {
+  "id": "2609.00947",
+  "field": "maths",
+  "cat": "math.RA",
+  "year": 2026,
+  "title": "The injective envelope of simple modules over Leavitt path algebras I: simple left ideals",
+  "month": "09",
+  "styles": 0,
+  "macros": 33
+ },
+ {
+  "id": "2501.01136",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2025,
+  "title": "Symmetries-enhanced Multi-Agent Reinforcement Learning",
+  "month": "01",
+  "styles": 3,
+  "macros": 8
+ },
+ {
+  "id": "2507.00730",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2025,
+  "title": "Dualities of Gaudin models with irregular singularities for general linear Lie (super)algebras",
+  "month": "07",
+  "styles": 0,
+  "macros": 15
+ },
+ {
+  "id": "2601.00524",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2026,
+  "title": "iQuantum groups and iHopf algebras II: dual canonical bases",
+  "month": "01",
+  "styles": 0,
+  "macros": 268
+ },
+ {
+  "id": "2605.00514",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2026,
+  "title": "On the action of Bender-Knuth generators of cactus group on the set of short semi-standard Young tableaux",
+  "month": "05",
+  "styles": 0,
+  "macros": 9
+ },
+ {
+  "id": "2609.00978",
+  "field": "maths",
+  "cat": "math.RT",
+  "year": 2026,
+  "title": "Towards Categorical Kähler Geometry",
+  "month": "09",
+  "styles": 0,
+  "macros": 24
+ },
+ {
+  "id": "2501.04722",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2025,
+  "title": "Generic jet evaluation transversality of contact instantons against contact distribution",
+  "month": "01",
+  "styles": 0,
+  "macros": 265
+ },
+ {
+  "id": "2507.02369",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2025,
+  "title": "One application of Duistermaat-Heckman measure in quantum information theory",
+  "month": "07",
+  "styles": 0,
+  "macros": 433
+ },
+ {
+  "id": "2601.02176",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2026,
+  "title": "Hilbert Polynomials of Calabi Yau Hypersurfaces in Toric Varieties and Lattice Points in Polytope Boundaries",
+  "month": "01",
+  "styles": 0,
+  "macros": 111
+ },
+ {
+  "id": "2605.00715",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2026,
+  "title": "Curves on surfaces and moduli of associative algebras",
+  "month": "05",
+  "styles": 0,
+  "macros": 63
+ },
+ {
+  "id": "2609.01454",
+  "field": "maths",
+  "cat": "math.SG",
+  "year": 2026,
+  "title": "Lagrangian varieties from $q$-matrix models",
+  "month": "09",
+  "styles": 0,
+  "macros": 120
+ },
+ {
+  "id": "2501.00947",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2025,
+  "title": "Asymptotics for the magnetic Dirichlet-to-Neumann eigenvalues in general domains",
+  "month": "01",
+  "styles": 0,
+  "macros": 78
+ },
+ {
+  "id": "2507.01482",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2025,
+  "title": "Approximation of Dirac operators with $\\boldsymbolδ$-shell potentials in the norm resolvent sense, II. Quantitative results",
+  "month": "07",
+  "styles": 0,
+  "macros": 26
+ },
+ {
+  "id": "2601.00520",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2026,
+  "title": "Hadamard-type formulas for real eigenvalues of canonically symplectic operators",
+  "month": "01",
+  "styles": 0,
+  "macros": 114
+ },
+ {
+  "id": "2605.01136",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2026,
+  "title": "Spectral Graph Sparsification Preserves Representation Geometry in Graph Neural Networks",
+  "month": "05",
+  "styles": 1,
+  "macros": 83
+ },
+ {
+  "id": "2609.01269",
+  "field": "maths",
+  "cat": "math.SP",
+  "year": 2026,
+  "title": "The Faber-Krahn inequality for $p$-Hermite operators",
+  "month": "09",
+  "styles": 0,
+  "macros": 91
+ },
+ {
+  "id": "2501.00695",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2025,
+  "title": "Theory and Applications of Kernel Stein's Method on Riemannian Manifolds",
+  "month": "01",
+  "styles": 3,
+  "macros": 21
+ },
+ {
+  "id": "2507.00629",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2025,
+  "title": "Generalization performance of narrow one-hidden layer networks in the teacher-student setting",
+  "month": "07",
+  "styles": 2,
+  "macros": 233
+ },
+ {
+  "id": "2601.00284",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2026,
+  "title": "Deep learning estimation of the spectral density of functional time series on large domains",
+  "month": "01",
+  "styles": 2,
+  "macros": 206
+ },
+ {
+  "id": "2605.00363",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2026,
+  "title": "Profile Likelihood Inference for Anisotropic Hyperbolic Wrapped Normal Models on Hyperbolic Space",
+  "month": "05",
+  "styles": 0,
+  "macros": 131
+ },
+ {
+  "id": "2609.00717",
+  "field": "maths",
+  "cat": "math.ST",
+  "year": 2026,
+  "title": "Extending Subsampling to Sequential Stopping",
+  "month": "09",
+  "styles": 0,
+  "macros": 575
+ },
+ {
+  "id": "2501.00925",
+  "field": "maths",
+  "cat": "math-ph",
+  "year": 2025,
+  "title": "Fisher Information in Kinetic Theory",
+  "month": "01",
+  "styles": 0,
+  "macros": 120
+ },
+ {
+  "id": "2507.00340",
+  "field": "maths",
+  "cat": "math-ph",
+  "year": 2025,
+  "title": "Chiral higher-spin symmetry of the celestial twistor sphere",
+  "month": "07",
+  "styles": 2,
+  "macros": 401
+ },
+ {
+  "id": "2601.00295",
+  "field": "maths",
+  "cat": "math-ph",
+  "year": 2026,
+  "title": "Coupled Modal-Nonmodal Interactions Due to Periodic, Infinite Train of Convecting Vortices (TCV)",
+  "month": "01",
+  "styles": 6,
+  "macros": 0
+ },
+ {
+  "id": "2605.00484",
+  "field": "maths",
+  "cat": "math-ph",
+  "year": 2026,
+  "title": "Almost global large deviations principle for the KdV equation",
+  "month": "05",
+  "styles": 0,
+  "macros": 30
+ },
+ {
+  "id": "2609.00528",
+  "field": "maths",
+  "cat": "math-ph",
+  "year": 2026,
+  "title": "Why Multi-Layer Message Passing Works: Completeness Theory for Graph Neural Network Interatomic Potentials",
+  "month": "09",
+  "styles": 1,
+  "macros": 21
+ },
+ {
+  "id": "2501.01941",
+  "field": "near",
+  "cat": "nlin.SI",
+  "year": 2025,
+  "title": "A Modified Davey-Stewartson System of Nonlinear Dust Acoustic Waves in (3+1)-Dimensions: Lie Symmetries and Exact Solutions",
+  "month": "01",
+  "styles": 0,
+  "macros": 53
+ },
+ {
+  "id": "2507.01253",
+  "field": "near",
+  "cat": "nlin.SI",
+  "year": 2025,
+  "title": "Soliton Synchronization with Randomness: Rogue Waves and Universality",
+  "month": "07",
+  "styles": 1,
+  "macros": 455
+ },
+ {
+  "id": "2601.00713",
+  "field": "near",
+  "cat": "nlin.SI",
+  "year": 2026,
+  "title": "Bethe Vectors in Quantum Integrable Models with Classical Symmetries",
+  "month": "01",
+  "styles": 0,
+  "macros": 247
+ },
+ {
+  "id": "2605.02643",
+  "field": "near",
+  "cat": "nlin.SI",
+  "year": 2026,
+  "title": "Generalized Kontsevich model, topological recursion, and $r$-spin theory",
+  "month": "05",
+  "styles": 0,
+  "macros": 134
+ },
+ {
+  "id": "2609.03197",
+  "field": "near",
+  "cat": "nlin.SI",
+  "year": 2026,
+  "title": "Computational Algorithms for Invariant Reduction of Variational Forms",
+  "month": "09",
+  "styles": 0,
+  "macros": 18
+ },
+ {
+  "id": "2501.00847",
+  "field": "near",
+  "cat": "hep-th",
+  "year": 2025,
+  "title": "Algebraic and optical properties of generalized Kerr-Schild spacetimes in arbitrary dimensions",
+  "month": "01",
+  "styles": 0,
+  "macros": 71
+ },
+ {
+  "id": "2507.01070",
+  "field": "near",
+  "cat": "hep-th",
+  "year": 2025,
+  "title": "Barrow holographic dark energy interacting model in the presence of radiation and matter",
+  "month": "07",
+  "styles": 1,
+  "macros": 86
+ },
+ {
+  "id": "2601.00256",
+  "field": "near",
+  "cat": "hep-th",
+  "year": 2026,
+  "title": "Equivariant Cohomology, BRST Quantization, and Analytic Localization: A Unified Framework",
+  "month": "01",
+  "styles": 0,
+  "macros": 12
+ },
+ {
+  "id": "2605.00476",
+  "field": "near",
+  "cat": "hep-th",
+  "year": 2026,
+  "title": "A consistent formulation of stochastic inflation I: Non-Markovian effects and issues beyond linear perturbations",
+  "month": "05",
+  "styles": 1,
+  "macros": 314
+ },
+ {
+  "id": "2609.00517",
+  "field": "near",
+  "cat": "hep-th",
+  "year": 2026,
+  "title": "Topological Recursion on Spectral Curves with Infinite Ramification Loci",
+  "month": "09",
+  "styles": 0,
+  "macros": 56
+ },
+ {
+  "id": "2501.00769",
+  "field": "near",
+  "cat": "gr-qc",
+  "year": 2025,
+  "title": "Prospects for measuring neutrino mass with 21-cm forest",
+  "month": "01",
+  "styles": 0,
+  "macros": 37
+ },
+ {
+  "id": "2507.00486",
+  "field": "near",
+  "cat": "gr-qc",
+  "year": 2025,
+  "title": "Uniform rate inflation in $f(T, \\mathcal{T})$-gravity",
+  "month": "07",
+  "styles": 1,
+  "macros": 0
+ },
+ {
+  "id": "2601.00162",
+  "field": "near",
+  "cat": "gr-qc",
+  "year": 2026,
+  "title": "Metric Reconstruction and Second Order Perturbation for Generic Spherically Symmetric spacetime",
+  "month": "01",
+  "styles": 0,
+  "macros": 8
+ },
+ {
+  "id": "2605.00520",
+  "field": "near",
+  "cat": "gr-qc",
+  "year": 2026,
+  "title": "Time-slicing quantum spacetimes",
+  "month": "05",
+  "styles": 0,
+  "macros": 100
+ },
+ {
+  "id": "2609.00589",
+  "field": "near",
+  "cat": "gr-qc",
+  "year": 2026,
+  "title": "Directional Response Optimization through Linear Recombination of Time-Delay Interferometry Channels in Space-based Gravitational Wave Detection",
+  "month": "09",
+  "styles": 0,
+  "macros": 5
+ },
+ {
+  "id": "2501.02004",
+  "field": "near",
+  "cat": "cs.IT",
+  "year": 2025,
+  "title": "General Information Metrics for Improving AI Model Training Efficiency",
+  "month": "01",
+  "styles": 1,
+  "macros": 0
+ },
+ {
+  "id": "2507.00451",
+  "field": "near",
+  "cat": "cs.IT",
+  "year": 2025,
+  "title": "Best Agent Identification for General Game Playing",
+  "month": "07",
+  "styles": 2,
+  "macros": 6
+ },
+ {
+  "id": "2601.00242",
+  "field": "near",
+  "cat": "cs.IT",
+  "year": 2026,
+  "title": "Neural Minimum Weight Perfect Matching for Quantum Error Codes",
+  "month": "01",
+  "styles": 4,
+  "macros": 176
+ },
+ {
+  "id": "2605.00376",
+  "field": "near",
+  "cat": "cs.IT",
+  "year": 2026,
+  "title": "Decoding Algorithms for Symbol-Error Correction in MDS Array Codes via Superregular Matrices",
+  "month": "05",
+  "styles": 1,
+  "macros": 3
+ },
+ {
+  "id": "2609.00522",
+  "field": "near",
+  "cat": "cs.IT",
+  "year": 2026,
+  "title": "Capacity Achieving Torn Paper Codes",
+  "month": "09",
+  "styles": 0,
+  "macros": 142
+ },
+ {
+  "id": "2501.00951",
+  "field": "near",
+  "cat": "cs.CC",
+  "year": 2025,
+  "title": "Pseudorandom quantum authentication",
+  "month": "01",
+  "styles": 0,
+  "macros": 116
+ },
+ {
+  "id": "2507.00612",
+  "field": "near",
+  "cat": "cs.CC",
+  "year": 2025,
+  "title": "Hamiltonicity Parameterized by Mim-Width is (Indeed) Para-NP-Hard",
+  "month": "07",
+  "styles": 1,
+  "macros": 32
+ },
+ {
+  "id": "2601.00387",
+  "field": "near",
+  "cat": "cs.CC",
+  "year": 2026,
+  "title": "Exponential lower bound via exponential sums",
+  "month": "01",
+  "styles": 0,
+  "macros": 159
+ },
+ {
+  "id": "2605.00947",
+  "field": "near",
+  "cat": "cs.CC",
+  "year": 2026,
+  "title": "Termination of Real Linear Loops",
+  "month": "05",
+  "styles": 0,
+  "macros": 59
+ },
+ {
+  "id": "2609.01605",
+  "field": "near",
+  "cat": "cs.CC",
+  "year": 2026,
+  "title": "Depth-1 expanders on the unitary group and applications",
+  "month": "09",
+  "styles": 1,
+  "macros": 288
+ },
+ {
+  "id": "2501.00991",
+  "field": "near",
+  "cat": "cs.DM",
+  "year": 2025,
+  "title": "Twin-width one",
+  "month": "01",
+  "styles": 1,
+  "macros": 5
+ },
+ {
+  "id": "2507.00728",
+  "field": "near",
+  "cat": "cs.DM",
+  "year": 2025,
+  "title": "Temporal Orienteering with Changing Fuel Costs",
+  "month": "07",
+  "styles": 1,
+  "macros": 46
+ },
+ {
+  "id": "2601.00720",
+  "field": "near",
+  "cat": "cs.DM",
+  "year": 2026,
+  "title": "Quantum Approaches to the Minimum Edge Multiway Cut Problem",
+  "month": "01",
+  "styles": 1,
+  "macros": 1
+ },
+ {
+  "id": "2605.00710",
+  "field": "near",
+  "cat": "cs.DM",
+  "year": 2026,
+  "title": "A Near-Linear-Time Algorithm for Finding a Well-Spread Perfect Matching in Bridgeless Cubic Graphs",
+  "month": "05",
+  "styles": 1,
+  "macros": 12
+ },
+ {
+  "id": "2609.01682",
+  "field": "near",
+  "cat": "cs.DM",
+  "year": 2026,
+  "title": "A Proof of Albertson's Conjecture",
+  "month": "09",
+  "styles": 0,
+  "macros": 10
+ },
+ {
+  "id": "2501.01512",
+  "field": "near",
+  "cat": "cs.LO",
+  "year": 2025,
+  "title": "A Primal-Dual Perspective on Program Verification Algorithms (Extended Version)",
+  "month": "01",
+  "styles": 3,
+  "macros": 60
+ },
+ {
+  "id": "2507.00465",
+  "field": "near",
+  "cat": "cs.LO",
+  "year": 2025,
+  "title": "Encoding Peano Arithmetic in a Minimal Fragment of Separation Logic",
+  "month": "07",
+  "styles": 3,
+  "macros": 87
+ },
+ {
+  "id": "2601.00791",
+  "field": "near",
+  "cat": "cs.LO",
+  "year": 2026,
+  "title": "Geometry of Reason: Spectral Signatures of Valid Mathematical Reasoning",
+  "month": "01",
+  "styles": 1,
+  "macros": 94
+ },
+ {
+  "id": "2605.00417",
+  "field": "near",
+  "cat": "cs.LO",
+  "year": 2026,
+  "title": "Multiset semantics in SPARQL, Relational Algebra and Datalog",
+  "month": "05",
+  "styles": 0,
+  "macros": 161
+ },
+ {
+  "id": "2609.01032",
+  "field": "near",
+  "cat": "cs.LO",
+  "year": 2026,
+  "title": "On Synthesis of Metric Interval Temporal Logics",
+  "month": "09",
+  "styles": 1,
+  "macros": 120
+ },
+ {
+  "id": "2501.01748",
+  "field": "near",
+  "cat": "q-fin.MF",
+  "year": 2025,
+  "title": "On consistency of optimal portfolio choice for state-dependent exponential utilities",
+  "month": "01",
+  "styles": 0,
+  "macros": 155
+ },
+ {
+  "id": "2507.00853",
+  "field": "near",
+  "cat": "q-fin.MF",
+  "year": 2025,
+  "title": "Ranking Quantilized Mean-Field Games with an Application to Early-Stage Venture Investments",
+  "month": "07",
+  "styles": 1,
+  "macros": 30
+ },
+ {
+  "id": "2601.01269",
+  "field": "near",
+  "cat": "q-fin.MF",
+  "year": 2026,
+  "title": "Critical volatility threshold for log-normal to power-law transition",
+  "month": "01",
+  "styles": 0,
+  "macros": 56
+ },
+ {
+  "id": "2605.01178",
+  "field": "near",
+  "cat": "q-fin.MF",
+  "year": 2026,
+  "title": "Modeling Stochastic Multi-Agent Interaction in Intraday Battery Energy Storage Dispatch with Market Power",
+  "month": "05",
+  "styles": 0,
+  "macros": 92
+ },
+ {
+  "id": "2609.03115",
+  "field": "near",
+  "cat": "q-fin.MF",
+  "year": 2026,
+  "title": "Mean-field equilibrium of heterogeneous agents under market impact",
+  "month": "09",
+  "styles": 0,
+  "macros": 8
+ }
+]

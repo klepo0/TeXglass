@@ -115,6 +115,7 @@ test('each set of papers is its own file, and no paper is in two sets', () => {
   assert.equal(path.basename(corpusFile(1)), 'papers.json');
   assert.equal(path.basename(corpusFile(2)), 'papers-2.json');
   assert.equal(path.basename(corpusFile(3)), 'papers-3.json');
+  assert.equal(path.basename(corpusFile(4)), 'papers-4.json');
   const seen = new Map();
   for (const n of Object.keys(SETS).map(Number)) {
     const papers = JSON.parse(fs.readFileSync(corpusFile(n), 'utf8'));
@@ -169,6 +170,29 @@ test('set 3 picks papers by their tables, algorithms and macros, and skips slide
   assert.equal(slides.score, 0, 'beamer slides are not picked');
   const old = await difficulty('9901.00001', write('c.tgz', '\\documentclass{article}\n' + body));
   assert.equal(old.tables, undefined, 'set 2 keeps its TikZ/diagram score');
+});
+
+test('set 4 picks papers by their own .sty/.cls files and macros, and skips slides', async () => {
+  const { difficulty, SETS } = require('../dashboard/pick-corpus.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pick-'));
+  const write = (name, files) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, tarGz(files));
+    return { file, type: 'application/gzip' };
+  };
+  const body = '\\begin{document}\n$\\R$\n\\end{document}\n';
+  const own = await difficulty('9901.00003', write('d.tgz', {
+    'main.tex': '\\documentclass{article}\n\\usepackage{mymacros}\n' + body,
+    'mymacros.sty': '\\newcommand{\\R}{\\mathbb R}\n\\def\\eps{\\varepsilon}\n',
+  }), 'style');
+  assert.equal(own.styles, 1);
+  assert.ok(own.macros >= 2, 'macros in the inlined .sty count');
+  const plain = await difficulty('9901.00004', write('e.tgz', { 'main.tex': '\\documentclass{article}\n\\newcommand{\\R}{\\mathbb R}\n' + body }), 'style');
+  assert.equal(plain.styles, 0);
+  assert.ok(own.score > plain.score, 'a paper with its own style file ranks higher');
+  const slides = await difficulty('9901.00005', write('f.tgz', { 'main.tex': '\\documentclass{beamer}\n' + body }), 'style');
+  assert.equal(slides.score, 0, 'beamer slides are not picked');
+  for (const [year] of SETS[4].periods) assert.ok(year >= 2025, 'set 4 is recent papers only');
 });
 
 test('a run in the browser notices maths, figures and diagrams the viewer could not show', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
