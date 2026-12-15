@@ -28,7 +28,7 @@ const NOT_CONNECTED = 'No TeXglass viewer is connected. Ask the reader to open T
 const INSTRUCTIONS = 'TeXglass is a reader for LaTeX papers with rendered maths, open in the reader’s browser. These tools read the paper open there ' +
   '(start with paper_overview; read_paper gives the whole paper page by page and read_source its LaTeX; read_result, read_section, find_results, search_text; ' +
   'list_results, list_references, list_notation and dependency_map list its parts; current_view is what is on the reader’s screen) and act in it ' +
-  '(go_to, add_note, edit_note, pin, create_slide_deck, add_slides, change_setting, open_arxiv_paper; open_tex opens LaTeX you have, as text or a .tex file on this computer; ' +
+  '(go_to, add_note, edit_note, pin, create_slide_deck, add_slides, edit_slide, reorder_slides, remove_slide_box, remove_slides, export_slide_deck (read_slide_deck shows a deck’s slides and boxes), change_setting, open_arxiv_paper; open_tex opens LaTeX you have, as text or a .tex file on this computer; ' +
   'undo_last_change takes the last change back). ' +
   'Maths comes as TeX. The reader is asked in TeXglass before you may read the paper, change anything, or see their own notes, pins and decks; ' +
   'if they say no, carry on without and do not ask again unless they do. If a tool says no viewer is connected, call texglass_status and pass on what it says.';

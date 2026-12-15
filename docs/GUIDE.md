@@ -1172,6 +1172,11 @@ for you:
 - **write, change or delete margin notes** (deleting asks you first);
 - **pin or unpin** results and equations;
 - **make a slide deck** or add slides to one, which opens in the slide builder;
+- **edit a deck**: read its slides, rewrite a slide's title, text or speaker
+  notes, reorder slides, take a box off a slide, or remove slides (removing
+  slides asks you first);
+- **export a deck**: open the print dialog (save as PDF) or download it as
+  Markdown;
 - **switch settings** and the light or dark theme;
 - **open another arXiv paper**, or open LaTeX it wrote (a worked example, a
   cleaned-up proof) in place of the paper.
@@ -1273,6 +1278,19 @@ lists every result, equation or figure with its section and `\label`;
 bibliography, the Notation tab and the Map. With your OK, **list_pins** shows
 your pins and every pin set with what is in it (names, text, passages and your
 pin notes, in the set's reading order).
+
+It can make a talk and then refine it. **create_slide_deck** and
+**add_slides** make slides; **read_slide_deck** shows a deck's slides with
+each box numbered (title, your text, linked pins and notes) and the speaker
+notes, or the whole deck as Markdown. **edit_slide** rewrites a slide's
+title, a text box or its speaker notes; **reorder_slides** puts the slides in
+a new order or moves one; **remove_slide_box** takes a box off a slide (a
+linked pin or note stays in your pins and notes); **remove_slides** removes
+slides after you agree. **export_slide_deck** opens the print dialog in
+TeXglass, one slide to a landscape page, so you can save it as a PDF, or
+downloads the deck as Markdown. Each edit opens the deck in the slide builder
+at that slide and has **Undo**. Linked pins and notes follow the paper, so the
+app cannot rewrite them; it can remove the box and write its own text instead.
 
 The app can also open LaTeX it has in TeXglass with **open_tex**: text you
 pasted or attached in its chat, or a `.tex` file on your computer (ask it, for

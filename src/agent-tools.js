@@ -26,7 +26,10 @@
  *   view()                    { el, section, selection } what is on screen
  *   margin()                  the margin (src/margin.js) or null
  *   insight()                 notation, map and pins (src/insight.js) or null
- *   slides                    { decks(), save(deck), remove(id), open(id, index) } or null
+ *   slides                    { decks(), save(deck), remove(id), open(id, index, grow) (grow: ids of
+ *                               boxes whose text changed, refitted once drawn; may return a promise),
+ *                               sources(), markdown(id, speaker), print(id), download(id, speaker),
+ *                               freeSpot(boxes, w, h), layout(deck) } or null (the last six optional)
  *   settings                  { list(), set(id, on) } the Settings switches
  *   theme                     { get(), set('light' | 'dark') }
  *   openArxiv(id)             open an arXiv paper: a promise of true/false
@@ -145,6 +148,70 @@
     const slidesOf = (list) => (Array.isArray(list) ? list : []).map((s) => ({
       title: one(s && s.title), text: String((s && s.text) || '').trim(), speaker: String((s && s.notes) || '').trim(), refs: [],
     })).filter((s) => s.title || s.text);
+
+    const clone = (x) => JSON.parse(JSON.stringify(x));
+    const needDeck = (name) => {
+      needPaper();
+      if (!host.slides) throw new Error('Slides are not available here.');
+      const found = deckOf(name);
+      if (!found) throw new Error(`There is no deck “${name}”. list_slide_decks gives the decks.`);
+      // a copy (stored decks can be live objects), with its boxes as the slide builder draws them,
+      // so box numbers match what the reader sees and nothing changes until it is saved
+      const deck = clone(found);
+      if (host.slides.layout) host.slides.layout(deck);
+      return deck;
+    };
+    /** A slide number (1 is the first) as an index, or an error naming the slides there are. */
+    const slideAt = (deck, n) => {
+      if (!Number.isInteger(n) || n < 1 || n > deck.slides.length) throw new Error(`“${deck.title}” has slides 1–${deck.slides.length}; there is no slide ${n}.`);
+      return n - 1;
+    };
+    /**
+     * A slide's boxes, in the order they are numbered. Where the slide builder could not
+     * lay a slide out (no layout in this host), its title and text count as two.
+     */
+    const boxesOf = (s) => (Array.isArray(s.boxes) ? s.boxes
+      : [s.title ? { kind: 'title', text: s.title, virtual: true } : null, String(s.text || '').trim() ? { kind: 'text', text: s.text, virtual: true } : null].filter(Boolean));
+    const boxAt = (s, n) => {
+      const list = boxesOf(s);
+      if (!Number.isInteger(n) || n < 1 || n > list.length) throw new Error(list.length ? `That slide has boxes 1–${list.length}; there is no box ${n}.` : 'That slide has no boxes.');
+      return n - 1;
+    };
+    const sourceOf = (id) => (host.slides && host.slides.sources ? host.slides.sources().find((x) => x.id === id) : null);
+    function boxView(b, i) {
+      if (b.kind !== 'ref') return { box: i + 1, kind: b.kind, heading: b.head ? one(b.head) : undefined, text: String(b.text || '') };
+      const x = sourceOf(b.ref);
+      return {
+        box: i + 1, kind: b.memo ? 'pin note' : x && x.kind === 'note' ? 'reading note' : 'pin', linked: true,
+        source: x ? one(x.title) : 'no longer available', text: x ? String((b.memo ? x.memo : x.text) || '') : '',
+      };
+    }
+    /** Pins and notes kept in a slide's speaker notes, as the slide builder lists them under the notes. */
+    function speakerLinks(s) {
+      const list = (s.refs || []).filter((r) => r.place === 'speaker').map((r) => {
+        const x = sourceOf(r.id);
+        return { kind: r.memo ? 'pin note' : x && x.kind === 'note' ? 'reading note' : 'pin', source: x ? one(x.title) : 'no longer available', text: x ? String((r.memo ? x.memo : x.text) || '') : '' };
+      });
+      return list.length ? list : undefined;
+    }
+    /** Save a changed deck, show it at slide `at`, and give the answer with an Undo that puts `before` back. */
+    function saveDeck(deck, before, at, done, result, grow) {
+      host.slides.save(deck);
+      const opened = host.slides.open(deck.id, at, grow);
+      // the snapshot for Undo is taken once the builder has refitted the rewritten boxes
+      if (opened && typeof opened.then === 'function') return opened.then(() => answer(deck, before, at, done, result));
+      return answer(deck, before, at, done, result);
+    }
+    function answer(deck, before, at, done, result) {
+      const after = snap(deckOf(deck.id));
+      return { result, done, undo: () => {
+        const now = deckOf(deck.id);
+        if (!now) throw new Error('The deck has been deleted since.');
+        if (snap(now) !== after) throw changedSince('The deck');
+        host.slides.save(before);
+        host.slides.open(before.id, Math.min(at, before.slides.length - 1));
+      } };
+    }
 
     /** A table as rows of cells ("| a | b |"), so cell and row boundaries survive. */
     function tableText(t) {
@@ -543,6 +610,28 @@
         },
       },
       {
+        name: 'read_slide_deck',
+        description: 'Everything on the slides of one of the reader’s decks (by id or title from list_slide_decks): each slide’s numbered boxes (title, text, or a linked pin or note) and speaker notes. Use the slide and box numbers with edit_slide, remove_slide_box, remove_slides and reorder_slides. With markdown: true, also the deck as Markdown (as Download Markdown in the slide builder gives it). The reader is asked before it is shared with you.',
+        input_schema: obj({
+          deck: str('The deck’s id or title.'),
+          markdown: { type: 'boolean', description: 'Optional: also give the whole deck as Markdown.' },
+          speaker_notes: { type: 'boolean', description: 'Optional, with markdown: put the speaker notes in the Markdown too.' },
+        }, ['deck']),
+        personal: { kind: 'decks', what: 'your slide decks for this paper' },
+        run(input) {
+          const deck = needDeck(input.deck);
+          const out = {
+            id: deck.id, title: deck.title,
+            slides: deck.slides.map((s, i) => ({ slide: i + 1, boxes: boxesOf(s).map(boxView), notes: String(s.speaker || '') || undefined, linked_notes: speakerLinks(s) })),
+          };
+          if (input.markdown) {
+            if (!host.slides.markdown) throw new Error('Markdown export is not available here.');
+            out.markdown = cut(host.slides.markdown(deck.id, !!input.speaker_notes) || '', MAX * 2);
+          }
+          return { result: out };
+        },
+      },
+      {
         name: 'list_settings',
         description: 'TeXglass settings the assistant can switch, with whether each is on, and the theme.',
         input_schema: obj({}),
@@ -702,6 +791,171 @@
             host.slides.save(before);
             host.slides.open(before.id, 0);
           } };
+        },
+      },
+      {
+        name: 'edit_slide',
+        description: 'Change one slide of a deck: its title, its text, or its speaker notes. Give box (from read_slide_deck) to rewrite that box; text without box rewrites the slide’s only text box (or adds one when it has none). Linked pins and notes follow the paper and cannot be rewritten here: remove the box and add text instead. Maths in $…$ or $$…$$.',
+        input_schema: obj({
+          deck: str('The deck’s id or title.'),
+          slide: { type: 'integer', description: 'The slide (1 is the first).' },
+          title: str('Optional: the new slide title.'),
+          text: str('Optional: the new text, short lines or bullet points ("- ").'),
+          box: { type: 'integer', description: 'Optional: the box to put text in (numbers from read_slide_deck).' },
+          notes: str('Optional: the new speaker notes ("" clears them).'),
+        }, ['deck', 'slide']),
+        write: true,
+        run(input) {
+          const deck = needDeck(input.deck);
+          const i = slideAt(deck, input.slide);
+          if (input.title == null && input.text == null && input.notes == null) throw new Error('Say what to change: title, text or notes.');
+          if (input.box != null && input.text == null) throw new Error('Give the text for that box.');
+          const before = clone(deck);
+          const s = deck.slides[i];
+          const what = [];
+          const grow = []; // boxes whose text changed: the builder makes them taller if it no longer fits
+          // the numbered box, found before a new title box moves the numbers
+          let target = null;
+          if (input.box != null) {
+            target = boxesOf(s)[boxAt(s, input.box)];
+            if (target.kind === 'ref') throw new Error(`Box ${input.box} is a linked ${target.memo ? 'pin note' : 'pin or note'}: it shows the paper as it is. Remove it with remove_slide_box and add text instead.`);
+          }
+          if (input.title != null) {
+            const t = one(input.title);
+            s.title = t;
+            if (Array.isArray(s.boxes)) {
+              const tb = s.boxes.find((b) => b.kind === 'title');
+              if (tb) { tb.text = t; grow.push(tb.id); }
+              else if (t) { const nb = { id: newId(), kind: 'title', text: t, x: 5, y: 4, w: 90, h: 12, size: 1 }; s.boxes.unshift(nb); grow.push(nb.id); }
+            }
+            what.push('title');
+          }
+          if (input.text != null) {
+            const text = String(input.text).trim();
+            if (target) {
+              const b = target;
+              if (b.virtual) { if (b.kind === 'title') s.title = one(text); else s.text = text; }
+              else { b.text = b.kind === 'title' ? one(text) : text; if (b.kind === 'title') s.title = b.text; grow.push(b.id); }
+            } else if (!Array.isArray(s.boxes)) {
+              s.text = text;
+            } else {
+              const own = s.boxes.filter((b) => b.kind === 'text');
+              if (own.length > 1) throw new Error(`Slide ${input.slide} has ${own.length} text boxes: say which with box (numbers from read_slide_deck).`);
+              if (own.length) { own[0].text = text; grow.push(own[0].id); }
+              else if (text) {
+                const h = Math.min(70, 10 + text.split('\n').length * 7);
+                const spot = host.slides.freeSpot ? host.slides.freeSpot(s.boxes, 90, h) : { x: 5, y: 20, w: 90, h };
+                const nb = Object.assign({ id: newId(), kind: 'text', text, size: 1 }, { w: 90, h }, spot);
+                s.boxes.push(nb);
+                grow.push(nb.id);
+              }
+            }
+            what.push('text');
+          }
+          if (input.notes != null) { s.speaker = String(input.notes).trim(); what.push('speaker notes'); }
+          return saveDeck(deck, before, i, `Changed the ${what.join(', ')} of slide ${i + 1} in “${deck.title}”`, { ok: true }, grow);
+        },
+      },
+      {
+        name: 'reorder_slides',
+        description: 'Put a deck’s slides in a new order: order lists every slide number once, in the new order (e.g. [1, 3, 2, 4]); or move one slide with slide and to.',
+        input_schema: obj({
+          deck: str('The deck’s id or title.'),
+          order: { type: 'array', items: { type: 'integer' }, description: 'Every slide number once, in the new order.' },
+          slide: { type: 'integer', description: 'Or: the slide to move (1 is the first)…' },
+          to: { type: 'integer', description: '…and where it goes (1 makes it the first).' },
+        }, ['deck']),
+        write: true,
+        run(input) {
+          const deck = needDeck(input.deck);
+          const n = deck.slides.length;
+          let order;
+          if (Array.isArray(input.order)) {
+            order = input.order.map(Number);
+            const ok = order.length === n && order.every((k) => Number.isInteger(k) && k >= 1 && k <= n) && new Set(order).size === n;
+            if (!ok) throw new Error(`order must list each of the slides 1–${n} exactly once.`);
+          } else {
+            const from = slideAt(deck, input.slide);
+            if (!Number.isInteger(input.to)) throw new Error('Say where the slide goes with to, or give order.');
+            const to = Math.max(0, Math.min(n - 1, input.to - 1));
+            order = Array.from({ length: n }, (_, k) => k + 1);
+            order.splice(from, 1);
+            order.splice(to, 0, from + 1);
+          }
+          const before = clone(deck);
+          deck.slides = order.map((k) => deck.slides[k - 1]);
+          return saveDeck(deck, before, 0, `Reordered the slides of “${deck.title}”`, { ok: true, order });
+        },
+      },
+      {
+        name: 'remove_slide_box',
+        description: 'Take one box off a slide (box numbers from read_slide_deck): a title, a text box, or a linked pin or note (the pin or note itself stays).',
+        input_schema: obj({
+          deck: str('The deck’s id or title.'),
+          slide: { type: 'integer', description: 'The slide (1 is the first).' },
+          box: { type: 'integer', description: 'The box (numbers from read_slide_deck).' },
+        }, ['deck', 'slide', 'box']),
+        write: true,
+        run(input) {
+          const deck = needDeck(input.deck);
+          const i = slideAt(deck, input.slide);
+          const s = deck.slides[i];
+          const b = boxesOf(s)[boxAt(s, input.box)];
+          const before = clone(deck);
+          if (b.virtual) { if (b.kind === 'title') s.title = ''; else s.text = ''; }
+          else {
+            s.boxes = s.boxes.filter((x) => x !== b);
+            if (b.kind === 'title') s.title = '';
+            const same = (x) => x.kind === 'ref' && x.ref === b.ref && !!x.memo === !!b.memo;
+            if (b.kind === 'ref' && !s.boxes.some(same)) s.refs = (s.refs || []).filter((r) => !(r.place === 'slide' && r.id === b.ref && !!r.memo === !!b.memo));
+          }
+          return saveDeck(deck, before, i, `Removed a box from slide ${i + 1} in “${deck.title}”`, { ok: true });
+        },
+      },
+      {
+        name: 'remove_slides',
+        description: 'Remove slides from a deck (numbers from list_slide_decks or read_slide_deck). The reader is asked first. To remove every slide, delete the deck.',
+        input_schema: obj({
+          deck: str('The deck’s id or title.'),
+          slides: { type: 'array', items: { type: 'integer' }, description: 'The slides to remove (1 is the first).' },
+        }, ['deck', 'slides']),
+        write: true,
+        confirm(input) {
+          const deck = deckOf(input.deck);
+          const list = (Array.isArray(input.slides) ? input.slides : []).join(', ');
+          return `Remove slide${(input.slides || []).length > 1 ? 's' : ''} ${list} from “${deck ? deck.title : input.deck}”?`;
+        },
+        run(input) {
+          const deck = needDeck(input.deck);
+          const gone = new Set((Array.isArray(input.slides) ? input.slides : []).map((k) => slideAt(deck, k)));
+          if (!gone.size) throw new Error('Say which slides to remove.');
+          if (gone.size >= deck.slides.length) throw new Error('That is every slide: to remove them all, delete the deck.');
+          const before = clone(deck);
+          deck.slides = deck.slides.filter((_, k) => !gone.has(k));
+          const first = Math.min(...gone);
+          return saveDeck(deck, before, Math.min(first, deck.slides.length - 1), `Removed ${gone.size} slide${gone.size > 1 ? 's' : ''} from “${deck.title}”`, { ok: true, slides: deck.slides.length });
+        },
+      },
+      {
+        name: 'export_slide_deck',
+        description: 'Export a deck on the reader’s computer: format "pdf" opens the print dialog in TeXglass, one slide to a landscape page, where the reader can save it as a PDF; "markdown" downloads it as a Markdown file. (To read the Markdown yourself, use read_slide_deck with markdown: true.)',
+        input_schema: obj({
+          deck: str('The deck’s id or title.'),
+          format: { type: 'string', enum: ['pdf', 'markdown'], description: 'pdf (print dialog) or markdown (a .md download).' },
+          speaker_notes: { type: 'boolean', description: 'Optional, for markdown: include the speaker notes.' },
+        }, ['deck', 'format']),
+        write: true,
+        run(input) {
+          const deck = needDeck(input.deck);
+          if (input.format === 'pdf') {
+            if (!host.slides.print || !host.slides.print(deck.id)) throw new Error('Printing slides is not available here.');
+            return { result: { ok: true, note: 'The print dialog is open in TeXglass; the reader chooses Save as PDF (or a printer) there.' }, done: `Opened “${deck.title}” for printing` };
+          }
+          if (input.format === 'markdown') {
+            if (!host.slides.download || !host.slides.download(deck.id, !!input.speaker_notes)) throw new Error('Markdown export is not available here.');
+            return { result: { ok: true }, done: `Downloaded “${deck.title}” as Markdown` };
+          }
+          throw new Error('format is "pdf" or "markdown".');
         },
       },
       {
