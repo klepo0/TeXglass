@@ -192,8 +192,10 @@
         if (!yes) throw new Error(`The reader chose not to share ${t.personal.what.replace(/^your /, 'their ')}. Carry on without them and do not ask again unless they do.`);
         c.shared.add(t.personal.kind);
       }
-      if (t.confirm) {
-        const yes = await ask(`${nameOf(c)}: ${t.confirm(input)}`, [{ label: 'Delete', value: true, primary: true }, { label: 'Keep', value: false }], false, c);
+      // confirm() gives the question, or nothing when this call deletes or replaces nothing
+      const question = t.confirm && t.confirm(input || {});
+      if (question) {
+        const yes = await ask(`${nameOf(c)}: ${question}`, [{ label: /^Replace/.test(question) ? 'Replace' : 'Delete', value: true, primary: true }, { label: 'Keep', value: false }], false, c);
         if (!c.live()) throw new Error(Gone);
         if (!yes) throw new Error('The reader said no. Do not try again unless they ask.');
       }

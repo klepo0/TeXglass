@@ -72,7 +72,7 @@
       paper ? `The open paper is “${paper.title || 'untitled'}”.` : 'No paper is open yet.',
       'Read the paper with the tools (paper_overview first, then read_section, read_result, search_text, current_view; read_paper, list_results, list_notation, list_references and dependency_map for the whole paper; read_source for the LaTeX itself: macros, labels, how something is typeset) instead of guessing what it says. read_paper and read_source come in pages: go on with from = next only while you still need more. Quote the paper’s numbering (Theorem 2.1, (3.4), §2).',
       'The reader’s own notes, pins and slide decks are private: list_notes, list_pins (their pins and each pin set with its items and notes) and list_slide_decks ask the reader before anything is shared with you, so call them only when the task needs them. If the reader says no, carry on without them.',
-      'You can act in TeXglass: go_to, add_note and edit_note (margin notes), pin, create_slide_deck and add_slides (read_slide_deck, edit_slide, reorder_slides, remove_slide_box and remove_slides edit a deck; export_slide_deck prints it or downloads Markdown), change_setting, open_arxiv_paper, open_tex (opens LaTeX you wrote in place of the paper). Do what the reader asks; each change you make shows the reader an Undo button. Only delete things when asked; the reader is asked to confirm.',
+      'You can act in TeXglass: go_to, add_note and edit_note (margin notes), pin (results, equations, figures, tables, proofs) and pin_text (words, a paragraph or the reader’s selection), save_pin_set, remove_from_pin_set, order_pin_set and delete_pin_set (pin sets), create_slide_deck and add_slides (read_slide_deck, edit_slide, reorder_slides, remove_slide_box and remove_slides edit a deck; export_slide_deck prints it or downloads Markdown), change_setting, open_arxiv_paper, open_tex (opens LaTeX you wrote in place of the paper). Do what the reader asks; each change you make shows the reader an Undo button. Only delete things when asked; the reader is asked to confirm.',
       'Margin notes and slides: short, plain sentences; maths in $…$ (inline) or $$…$$ (display), in the paper’s notation and macros.',
       'Answers: short and plain, maths in $…$. Cite IDs supplied by a tool or selection inline as [[source:S3]] next to the claim the passage supports. Never invent IDs. Label a step you supplied, rather than one in the paper, Inferred step. Say when the paper does not settle something.',
     ].join('\n');
@@ -672,7 +672,8 @@
           }
           shared.add(t.personal.kind);
         }
-        if (t.confirm && !(await confirmCard(t.confirm(c.input)))) {
+        const question = t.confirm && t.confirm(c.input || {}); // nothing when the call deletes or replaces nothing
+        if (question && !(await confirmCard(question))) {
           return { id: c.id, content: JSON.stringify({ error: 'The reader said no. Do not try again unless they ask.' }), error: true };
         }
         if (!still()) throw new Stale();

@@ -2565,6 +2565,101 @@
       if (n) changed();
       return n;
     }
+    /**
+     * Where exact words are in the text: { start, end } or null. The first match
+     * from block `el` on (else anywhere). Words copied from the AI tools' text
+     * (src/agent-tools.js, maths as $TeX$ or $$TeX$$) are found too: each
+     * formula counts as its TeX, and a match takes whole formulas.
+     */
+    function findQuote(ix, quote, el) {
+      quote = String(quote || '').replace(/\s+/g, ' ').trim();
+      if (!quote) return null;
+      let from = 0;
+      if (el) {
+        const first = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
+        if (first) from = first.start;
+      }
+      const flat = ix.text.replace(/\s/g, ' ');
+      let i = flat.indexOf(quote, from);
+      if (i < 0) i = flat.indexOf(quote);
+      if (i >= 0) return { start: i, end: i + quote.length };
+      if (!quote.includes('$')) return null;
+      // the text as the tools give it, spaces left out, each character with the span it stands for
+      let t = '';
+      const pos = [];
+      let math = null, mathAt = -1, prev = 0;
+      const text = (a, b) => {
+        for (let k = a; k < b; k++) if (!isSpace(ix.text[k])) { t += ix.text[k]; pos.push([k, k + 1]); }
+      };
+      for (const n of ix.nodes) {
+        const m = n.node.parentElement && n.node.parentElement.closest('.math[data-tex]');
+        if (m && m === math) {
+          for (let k = mathAt; k < pos.length; k++) pos[k][1] = n.end;
+          prev = n.end;
+          continue;
+        }
+        text(prev, n.start);
+        if (m) {
+          const tex = (m.querySelector('annotation[encoding="application/x-tex"]') || {}).textContent || m.dataset.tex || '';
+          const d = m.matches('.math-display') ? '$$' : '$';
+          math = m;
+          mathAt = pos.length;
+          // by UTF-16 code unit, as indexOf counts (a 𝔽 is two)
+          const f = (d + tex + d).replace(/\s/g, '');
+          for (let k = 0; k < f.length; k++) { t += f[k]; pos.push([n.start, n.end]); }
+        } else {
+          math = null;
+          text(n.start, n.end);
+        }
+        prev = n.end;
+      }
+      const q = quote.replace(/\s/g, '');
+      let j = -1;
+      for (let k = t.indexOf(q); k >= 0; k = t.indexOf(q, k + 1)) {
+        if (j < 0) j = k;
+        if (pos[k][0] >= from) { j = k; break; }
+      }
+      return j < 0 ? null : { start: pos[j][0], end: pos[j + q.length - 1][1] };
+    }
+
+    /**
+     * Pin a passage without the selection bar (the AI tools, src/agent-tools.js):
+     * o.selection, the reader's selection in the paper; o.quote, exact words
+     * (first match inside block o.el, or anywhere); o.whole, the whole paragraph
+     * (list item, display…) that holds the quote, or o.el itself when there is
+     * no quote. A highlight already on exactly that text is pinned rather than
+     * doubled. { id, created, quote }, or null (study tools off, a note being
+     * written, the words not found).
+     */
+    function pinPassage(o) {
+      o = o || {};
+      if (!study || editing) return null;
+      const ix = getIndex();
+      const el = o.el && doc.contains(o.el) ? o.el : null;
+      let at = null;
+      if (o.selection) {
+        at = selectionInDoc();
+      } else {
+        const quote = String(o.quote || '').trim();
+        if (quote) at = findQuote(ix, quote, el);
+        const block = at && o.whole ? blockAt(at) : !at && !quote && el ? el : null;
+        if (block) {
+          const inside = ix.nodes.filter((x) => block.contains(x.node) && x.end > x.start);
+          at = inside.length ? { start: inside[0].start, end: inside[inside.length - 1].end } : null;
+        }
+      }
+      if (!at) return null;
+      let { start, end } = at;
+      while (start < end && isSpace(ix.text[start])) start++;
+      while (end > start && isSpace(ix.text[end - 1])) end--;
+      if (end <= start) return null;
+      let a = list.find((x) => { const p = placed.get(x.id); return p && p.start === start && p.end === end; });
+      const created = !a;
+      if (a) { if (a.pin) return { id: a.id, created: false, already: true, quote: a.anchor.quote }; a.pin = true; }
+      else a = add(start, end, { color: 'yellow', pin: true });
+      changed();
+      return { id: a.id, created, quote: a.anchor.quote };
+    }
     /** Unpin a passage (its highlight stays). */
     function unpinText(id) {
       const a = byId(id);
@@ -2639,18 +2734,8 @@
         const ix = getIndex();
         const el = o.el && doc.contains(o.el) ? o.el : null;
         let start = -1, end = -1;
-        const quote = String(o.quote || '').replace(/\s+/g, ' ').trim();
-        if (quote) {
-          const flat = ix.text.replace(/\s/g, ' ');
-          let from = 0;
-          if (el) {
-            const first = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
-            if (first) from = first.start;
-          }
-          let i = flat.indexOf(quote, from);
-          if (i < 0) i = flat.indexOf(quote);
-          if (i >= 0) { start = i; end = i + quote.length; }
-        }
+        const found = findQuote(ix, o.quote, el);
+        if (found) ({ start, end } = found);
         if (start < 0 && el) {
           const node = ix.nodes.find((x) => el.contains(x.node) && x.end > x.start);
           if (node) { start = node.start; end = Math.min(node.end, node.start + 80); }
@@ -2706,7 +2791,9 @@
         finishPen();
         commitInk();
       },
-      pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts,
+      pinnedTexts, pinnedTextEls, goTo, unpinText, setPinnedTexts, pinPassage,
+      /** Pin a passage again (Undo of unpinning it): false if it is gone. */
+      repinText(id) { const a = byId(id); if (!a) return false; if (!a.pin) { a.pin = true; changed(); } return true; },
       /** Take a highlight away altogether (Undo of a pin that made it). */
       removeText: (id) => { if (byId(id)) remove(id); },
       /** The ids of the pinned passages. */
