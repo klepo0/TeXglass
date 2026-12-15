@@ -197,6 +197,22 @@ test('AI tools pin equations, figures, proofs, passages and the selection, and k
     assert.equal(await undo(), true);
     assert.deepEqual(await keys(), openKeys);
     assert.ok(await page.evaluate(() => window.TeXglassViewer.insight().setIsOn('Talk')));
+    // a repeated item does not show twice
+    const before = (await setKeys('Reading')).length;
+    assert.equal((await call('order_pin_set', { set: 'Reading', items: ['(1)', 'eq:(1)', '(1)'] })).error, undefined);
+    assert.equal((await setKeys('Reading')).length, before);
+    // the reader's unsaved changes to a set they left stay after Undo of an addition to it
+    const draftOf = (n) => page.evaluate((x) => window.TeXglassViewer.insight().pinSets().find((s) => s.name === x).draft, n);
+    await page.evaluate(() => {
+      const ins = window.TeXglassViewer.insight();
+      ins.loadView('Reading');
+      ins.togglePin(document.querySelector('#preview .theorem'));
+      ins.loadView('Talk');
+    });
+    assert.equal(await draftOf('Reading'), true);
+    assert.equal((await call('save_pin_set', { name: 'Reading', items: ['Figure 1'] })).error, undefined);
+    assert.equal(await undo(), true);
+    assert.equal(await draftOf('Reading'), true);
     // a paragraph is not pinned with pin
     assert.match((await call('pin', { target: 'Brims', on: true })).error, /cannot be pinned|pin_text/);
     assert.deepEqual(errors, []);

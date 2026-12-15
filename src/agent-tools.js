@@ -880,11 +880,8 @@
           }
           if (!key) throw new Error(`${nameOf(el)} cannot be pinned with pin (results, equations, figures, tables and proofs can); use pin_text for a paragraph or some words.`);
           if (!el) {
-            // a Notation row, by its key from list_pins: it can be unpinned here
-            if (on) throw new Error('Notation rows are pinned from the Notation tab.');
-            const had = ins.pinnedList().some((x) => x.key === key);
-            if (had) ins.unpinKey(key);
-            return { result: { ok: true, key, pinned: false }, done: had ? 'Unpinned a Notation row' : undefined, undo: null };
+            // a Notation row, by its key from list_pins
+            throw new Error('Notation rows are pinned and unpinned by the reader in the Notation tab.');
           }
           const name = key.startsWith('proof:') ? `the proof of ${nameOf(ins.elOfKey(key.slice(6)))}` : el.matches('figure') ? one((el.querySelector('.caption-head') || {}).textContent || 'the figure').replace(/[.:]\s*$/, '') : nameOf(el);
           const was = ins.isPinned(el);
@@ -1011,7 +1008,7 @@
           const ins = insightOn();
           const name = needSet(ins, input.set);
           const before = ins.setData(name);
-          ins.orderSet(name, (input.items || []).map((x) => keyFor(ins, x)));
+          ins.orderSet(name, Array.from(new Set((input.items || []).map((x) => keyFor(ins, x)))));
           return { result: { ok: true, order: ins.setItems(name).map((x) => x.key) }, done: `Reordered “${name}”`, undo: setUndo(ins, name, before) };
         },
       },
