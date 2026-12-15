@@ -49,13 +49,14 @@ Reading (no changes): `paper_overview`, `read_paper`, `read_section`,
 `current_view`, `list_notes`, `list_pins` (with the contents of pin sets),
 `list_slide_decks`, `read_slide_deck`, `list_settings`, `texglass_status`.
 
-Acting in the reader: `go_to`, `add_note`, `edit_note`, `pin`,
+Acting in the reader: `go_to`, `add_note`, `edit_note`, `pin`, `pin_text`,
+`save_pin_set`, `remove_from_pin_set`, `order_pin_set`,
 `create_slide_deck`, `add_slides`, `open_slide_deck`, `edit_slide`,
 `reorder_slides`, `remove_slide_box`, `export_slide_deck`, `change_setting`,
 `open_arxiv_paper`, `open_tex`, `undo_last_change`.
 
 Deleting (TeXglass always asks first): `delete_note`, `remove_slides`,
-`delete_slide_deck`.
+`delete_slide_deck`, `delete_pin_set`.
 
 ## What it runs and where your data goes
 
