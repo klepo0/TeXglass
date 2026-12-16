@@ -111,3 +111,26 @@ test('offline copies from before bookmarks become bookmarks, unless taken off th
   assert.equal(L.entries(after).find((e) => e.key === 'tex:mine.tex').saved, t1.toISOString());
   assert.deepEqual(L.migrate(after, [{ key: 'tex:mine.tex', title: 'Mine' }], t3), after);
 });
+
+test('a stale device cannot revive a bookmark after the deletion is six months old', () => {
+  const info = { key: 'arxiv:a', title: 'A' };
+  const stale = L.addEntry(null, info, t1);
+  const removed = L.removeEntry(stale, info.key, t2);
+  const later = new Date('2027-07-01T00:00:00Z');
+  const cloud = N.merge(L.emptyList(), removed, later);
+  const stored = N.parseFile(N.toStore({ library: cloud })).library;
+  assert.equal(stored.deleted[info.key], t2.toISOString());
+  assert.equal(L.has(N.merge(stale, stored, later), info.key), false);
+  assert.equal(L.has(N.merge(L.addEntry(stored, info, later), stored, later), info.key), true);
+});
+
+test('migrating a legacy offline copy does not timestamp it as a new bookmark', () => {
+  const info = { key: 'arxiv:a', title: 'A' };
+  const removed = L.removeEntry(L.addEntry(null, info, t1), info.key, t2);
+  // The old device upgrades before it sees the removal from the other device.
+  const migrated = L.migrate(L.emptyList(), [{ ...info, saved: t1.toISOString() }]);
+  assert.equal(migrated.notes[0].updated, t1.toISOString());
+  assert.equal(L.has(N.merge(migrated, removed, t3), info.key), false);
+  const undated = L.migrate(L.emptyList(), [info]);
+  assert.equal(L.has(N.merge(undated, removed, t3), info.key), false);
+});

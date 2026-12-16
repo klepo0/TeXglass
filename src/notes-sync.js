@@ -409,6 +409,7 @@
   function merge(a, b, now) {
     a = a || empty();
     b = b || empty();
+    const paper = a.paper || b.paper || null;
     const deleted = Object.assign({}, a.deleted);
     for (const [id, t] of Object.entries(b.deleted || {})) {
       if (!deleted[id] || Date.parse(t) > Date.parse(deleted[id])) deleted[id] = t;
@@ -429,10 +430,12 @@
       notes.push(n);
     }
     return {
-      paper: a.paper || b.paper || null,
+      paper,
       title: a.title || b.title || '',
       notes,
-      deleted: prune(deleted, now),
+      // A device can keep a stale bookmark indefinitely. Without a record of
+      // which devices saw each deletion, expiring it would bring the bookmark back.
+      deleted: paper === 'library' ? deleted : prune(deleted, now),
       progress: mergeProgress(a.progress, b.progress),
       map: mergeMap(a.map, b.map),
     };
@@ -1015,7 +1018,8 @@
      * Replace the gist's file with these papers. Resolves to the versions
      * another device wrote between the last read and this write (whose changes
      * this write replaced), newest first: [] when there were none, null when
-     * that cannot be told.
+     * that cannot be told. If the preflight sees a newer revision, return it
+     * instead of uploading a stale snapshot.
      */
     async function write(papers, file) {
       // Encrypt first, then recheck the destination immediately before sending.
@@ -1026,6 +1030,13 @@
       if (current.files?.[MOVED_FILE] || (current.files?.[PENDING_FILE] && !await pendingConfirmed(current))) throw movedError();
       const currentMode = await modeOf(current);
       if (mode && currentMode !== mode) throw new Error('Encryption changed while syncing. Try again; your local notes are kept.');
+      const currentVersion = versionOf(current);
+      if (seen && currentVersion && currentVersion !== seen) {
+        seen = currentVersion;
+        mustWrite.delete(file || GIST_FILE);
+        plainThere.delete(file || GIST_FILE);
+        return { current: await papersOf(current, file, false, true) };
+      }
       const g = await call('PATCH', '/gists/' + target, { files });
       mustWrite.delete(file || GIST_FILE);
       plainThere.delete(file || GIST_FILE);
@@ -1273,8 +1284,20 @@
         all[k] = out[k] = merged;
       }
       for (let round = 0; changed && round < 5; round++) {
-        let between = await write(all, file);
-        if (between && !between.length) break;
+        const between = await write(all, file);
+        if (between?.current) {
+          const current = between.current;
+          changed = mustWrite.has(file);
+          for (const k of new Set([...Object.keys(current), ...Object.keys(all)])) {
+            const merged = merge(current[k], all[k]);
+            const sent = forGist({ [k]: merged }, mode === 'encrypted')[k];
+            if (sent && !equal(sent, current[k] || empty())) changed = true;
+            all[k] = merged;
+            if (k in out) out[k] = merged;
+          }
+          continue;
+        }
+        if (between && !between.length) { changed = false; break; }
         let theirs = [];
         if (between) {
           for (const v of between) theirs.push(await papersOf(await call('GET', '/gists/' + (await find()) + '/' + v), file, true));
@@ -1293,6 +1316,7 @@
           }
         }
       }
+      if (changed) throw new Error('Another device kept changing the gist. Try syncing again; your local changes are kept.');
       return key == null ? out : out[key];
     }
 

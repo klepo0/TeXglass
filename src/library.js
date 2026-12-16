@@ -155,13 +155,14 @@
    * are not on the list and were not taken off it, so none goes missing from the
    * list. `here`: the offline records ({ key, title, arxiv?, gh? }).
    */
-  function migrate(list, here, now) {
+  function migrate(list, here) {
     let r = Object.assign(emptyList(), list || {});
     for (const rec of here || []) {
       if (!rec || !rec.key || has(r, rec.key) || (r.deleted && r.deleted[rec.key])) continue;
-      r = addEntry(r, rec, now);
-      const e = r.notes.find((n) => n.id === rec.key);
-      if (e && rec.saved) e.created = rec.saved;
+      // This is a legacy save, not a new bookmark. Use its original time so a
+      // removal on another device still wins even when we haven't fetched it yet.
+      const saved = Date.parse(rec.saved);
+      r = addEntry(r, rec, new Date(Number.isFinite(saved) ? saved : 0));
     }
     return r;
   }

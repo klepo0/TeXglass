@@ -1632,8 +1632,10 @@ can be bookmarked, saved offline, both or neither.
   offline or arXiv can't be reached, from Open, a `?arxiv=` link or a reload.
 - Signed in under **Sync notes with GitHub…**, your bookmarks and their tags
   (titles and links, not the papers) travel with your notes, automatically.
-  Removing a bookmark removes it everywhere. Offline copies stay on the device
-  where you saved them.
+  Removing a bookmark removes it everywhere, including when an older device
+  next syncs. To pull changes immediately or retry a failed sync, open
+  **Syncing with GitHub…** and choose **Sync now**. Offline copies stay on
+  the device where you saved them.
 - Papers you had saved offline before bookmarks existed are bookmarked for you
   the first time you open the new version, and keep their offline copies.
 - Works for any open document (arXiv, GitHub, AI preprints, your own files).
