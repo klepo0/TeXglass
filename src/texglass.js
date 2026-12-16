@@ -771,8 +771,11 @@
     '\\rmfamily': '\\rm',
     '\\mdseries': '',
     // text super- and subscripts, which LaTeX also allows in a formula (spin\textsuperscript{$c$})
-    '\\textsuperscript': '{}^{\\text{#1}}',
-    '\\textsubscript': '{}_{\\text{#1}}',
+    // (\textsubscript is set further down; both open maths when used inside a \text box)
+    '\\textsuperscript': (ctx) => {
+      const content = '{}^{\\text{' + group(ctx) + '}}';
+      return ctx.mode === 'text' ? '$' + content + '$' : content;
+    },
     // \href{url}{label} in a formula (a link in a \cite note, say): KaTeX draws links only when trusted, so the label, in the mode around it
     '\\href': (ctx) => {
       group(ctx);
