@@ -2026,7 +2026,7 @@
         "texglass.previews.citations": {
           "type": "boolean",
           "default": true,
-          "description": "Rest the pointer on a citation in the preview to see its bibliography entry."
+          "description": "Rest the pointer on a citation in the preview to see its bibliography entry and where else it is cited, or on a number in the reference list to see every place that cites it."
         },
         "texglass.citationLookup": {
           "type": "boolean",

@@ -600,6 +600,9 @@
     // A citation: the cited paper's title and abstract, looked up now (never while rendering).
     const cited = cites && featureOn('citeLookup') && cites.noteFor(target, { onChange: () => { if (popoverLink === a && !popover.hidden) placePopover(a, body); } });
     if (cited) body.appendChild(cited);
+    // the other places that cite the same reference (src/mentions.js)
+    const elsewhere = mentionsFor(target, a);
+    if (elsewhere) body.appendChild(elsewhere);
     popover.replaceChildren(body);
     popover.hidden = false;
     placePopover(a, body);
@@ -618,16 +621,41 @@
     // below or above, whichever fits; capped to the window and scrolled when it fits on neither side
     TeXglassPopover.place(popover, a);
   }
+  // Where a reference is cited: on its number in the reference list, a line for
+  // each place, and a click jumps there.
+  const MENTION_ANCHOR = window.TeXglassMentions ? TeXglassMentions.ANCHOR : null;
+  function mentionsFor(target, exclude) {
+    if (!window.TeXglassMentions || !target || !target.closest('.bibliography') || !preview.contains(target)) return null;
+    if (Features && !featureOn('citePreviews')) return null;
+    return TeXglassMentions.note(target, preview, { exclude, go: (el) => jumpTo(el) });
+  }
+  function showMentions(label) {
+    clearTimeout(hideTimer);
+    if (popoverLink === label && !popover.hidden) return;
+    const list = mentionsFor(label.parentElement, null);
+    if (!list) return;
+    popoverLink = label;
+    const body = document.createElement('div');
+    body.className = 'ref-popover-body';
+    body.appendChild(list);
+    popover.replaceChildren(body);
+    popover.hidden = false;
+    placePopover(label, body);
+  }
   preview.addEventListener('mouseover', (e) => {
     const a = e.target.closest('a.ref, .cite a');
-    if (!a) return;
+    if (!a) {
+      const label = MENTION_ANCHOR && e.target.closest(MENTION_ANCHOR);
+      if (label) showMentions(label);
+      return;
+    }
     if (Features && !featureOn(Features.previewKind(a))) return; // switched off in Settings
     const target = document.getElementById((a.getAttribute('href') || '').slice(1));
     if (!target || target.contains(a)) return;
     showPopover(a, target);
   });
   preview.addEventListener('mouseout', (e) => {
-    const a = e.target.closest('a.ref, .cite a');
+    const a = e.target.closest('a.ref, .cite a') || (MENTION_ANCHOR && e.target.closest(MENTION_ANCHOR));
     if (!a || popover.hidden || a.contains(e.relatedTarget)) return;
     if (popover.contains(e.relatedTarget)) return;
     hidePopoverSoon();

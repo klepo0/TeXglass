@@ -216,6 +216,7 @@ ${print ? `<script>${PRINT_SCRIPT}</script>\n` : ''}</body>
     'vendor/katex/katex.min.js',
     'src/texglass.js',
     'src/popover.js',
+    'src/mentions.js',
     'src/scroll.js',
     'src/find.js',
     'src/copytex.js',

@@ -2819,6 +2819,22 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
 .cited-body > .theorem { margin: -0.35em -0.7em; padding: 0.45em 0.7em 0.1em; border-left: none; background: none; border-radius: 0; }
 .cited-missing { margin: 0.2em 0 0.4em; }
 .cite-more { margin-top: 0.4em; }
+/* Where a reference is cited (src/mentions.js): in a citation's preview and on a reference's number. */
+.bibliography li > .bib-label { cursor: default; }
+.tg-mentions { font-size: 0.88em; line-height: 1.45; }
+.ref-popover-body > .tg-mentions:not(:first-child) { margin-top: 0.6em; padding-top: 0.5em; border-top: 1px solid var(--rule); }
+.tg-mentions-head { font-size: 0.85em; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.25em; }
+.tg-mentions-list { list-style: none; margin: 0; padding: 0; }
+.tg-mention {
+  display: block; width: 100%; margin: 0; padding: 0.3em 0.45em; border: 0; border-radius: 5px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.tg-mention:hover, .tg-mention:focus-visible { background: var(--code-bg); outline: none; }
+.tg-mention-where { display: block; font-size: 0.85em; color: var(--muted); }
+.tg-mention-text { display: block; }
+.tg-mention-text mark { background: var(--flash); color: inherit; border-radius: 3px; padding: 0 1px; }
+.tg-mention-text .katex-display, .tg-mention-text p { display: inline; margin: 0; }
+.tg-mentions-more { color: var(--muted); padding: 0.2em 0.45em; }
 .cite-more > summary { cursor: pointer; color: var(--muted); font-size: 0.95em; }
 .cite-more[open] > summary { margin-bottom: 0.25em; }
 /* An entry of the bibliography that is on arXiv: a button that opens it in TeXglass. */

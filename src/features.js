@@ -46,7 +46,7 @@
     { id: 'footnotePreviews', group: 'Previews on hover', label: 'Footnotes',
       hint: 'Rest on a footnote mark to read the footnote.', vscode: 'previews.footnotes' },
     { id: 'citePreviews', group: 'Previews on hover', label: 'Citations',
-      hint: 'Rest on a citation to see its bibliography entry.', vscode: 'previews.citations' },
+      hint: 'Rest on a citation to see its bibliography entry and where else it is cited; rest on a number in the reference list to see every place that cites it.', vscode: 'previews.citations' },
     { id: 'citeLookup', group: 'Previews on hover', label: 'Look up cited papers online', needs: 'citePreviews',
       hint: 'Add the cited paper’s title, authors and abstract, found on DataCite, Crossref and arXiv, and a button to open it in TeXglass. The citation is sent to those services.',
       vscode: 'citationLookup' },

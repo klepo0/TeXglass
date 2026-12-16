@@ -21,6 +21,7 @@ for (const [from, to] of [
   ['src/zoom.js', 'zoom.js'],
   ['src/scroll.js', 'scroll.js'],
   ['src/popover.js', 'popover.js'],
+  ['src/mentions.js', 'mentions.js'],
   ['src/copytex.js', 'copytex.js'],
   ['src/margin.js', 'margin.js'],
   ['src/askai.js', 'askai.js'],

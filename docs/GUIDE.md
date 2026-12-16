@@ -223,7 +223,14 @@ scroll it. It stays inside the window and closes with <kbd>Esc</kbd>.
 - **Citations**: the bibliography entry, then the cited paper's title and
   abstract, looked up on DataCite and Crossref only when you hover, and kept
   for the visit. The abstract starts folded: click **Abstract** to open it. **Open in TeXglass** opens the paper when it is on arXiv.
-  Offline, the bibliography entry shows on its own.
+  Offline, the bibliography entry shows on its own. Below, **Also cited**
+  lists the other places in the paper that cite the same reference.
+- **Where a reference is cited**: rest on a reference's number ("[12]") in
+  the reference list to see every place in the paper that cites it, one line
+  each: where it is (section, theorem, proof, footnote) and the words around
+  the citation, with the citation highlighted. Click a line to jump there;
+  **Back** returns to the reference list. On a touch screen, tap the number.
+  Switched with **Citations** in Settings.
 - **Cited theorems**: on a citation such as "[12, Theorem 4.1]" or "Theorem
   4.1 of [12]", when reference 12 is on arXiv, the preview shows Theorem 4.1
   itself, rendered from that paper's source. A result numbered as another kind
@@ -1429,7 +1436,7 @@ notes* has **Clear notes in this paper…** and **Clear all TeXglass notes…** 
 | --- | --- | --- |
 | Previews on hover | References | Previews of theorems, equations, sections and figures. |
 | | Footnotes | Footnote previews. |
-| | Citations | The bibliography entry when you rest on a citation. |
+| | Citations | The bibliography entry when you rest on a citation, and where a reference is cited (on its number in the reference list). |
 | | Look up cited papers online | Title, authors and abstract from DataCite, Crossref and arXiv (needs Citations). Off means no citation is sent anywhere. |
 | | Cited theorems | "[12, Theorem 4.1]" previews (needs the lookup). |
 | | Hypothesis checker | Results cited in proofs split into hypotheses to tick (needs References). |
@@ -1887,7 +1894,7 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.stepThroughProofs` | `true` | The "Step through" button by each proof. |
 | `texglass.previews.references` | `true` | Previews of references. |
 | `texglass.previews.footnotes` | `true` | Previews of footnotes. |
-| `texglass.previews.citations` | `true` | Previews of citations (the bibliography entry). |
+| `texglass.previews.citations` | `true` | Previews of citations (the bibliography entry) and where each reference is cited. |
 | `texglass.citationLookup` | `true` | Look up cited papers on DataCite, Crossref and arXiv. |
 | `texglass.citedTheoremPreviews` | `true` | "[12, Theorem 4.1]" previews from arXiv. |
 | `texglass.hypothesisChecker` | `true` | Hypotheses to tick in previews of cited results. |
@@ -1929,7 +1936,8 @@ adds the reading tools to the page, about 650 KB more, still one file that
 works offline:
 
 - previews of references, citations and footnotes on hover (a sheet on touch
-  screens), with what each result uses and where it is used;
+  screens), with what each result uses and where it is used, and where each
+  reference is cited;
 - notation on hover and **What does this use?** by each result;
 - the side panel with **Contents**, **Map** and **Notation** (not **Pins**);
 - **Navigate**: <kbd>Ctrl+F</kbd> to find, <kbd>Ctrl+G</kbd> to go to a
@@ -2054,7 +2062,8 @@ citations, footnotes, notation and the map's results. When you step through a
 proof, tap its text to show the next piece; a tap on a reference opens its
 preview instead.
 
-- A tap on a reference or citation shows it, without leaving your place.
+- A tap on a reference or citation shows it, without leaving your place. A
+  tap on a number in the reference list shows where that reference is cited.
   **Go there** in the sheet jumps to it, and the **Back** button at the top
   left brings you back.
 - A tap on a formula shows where its notation comes from.

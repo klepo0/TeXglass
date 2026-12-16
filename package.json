@@ -37,6 +37,7 @@
     "src/epub.js",
     "src/diagrams.js",
     "src/popover.js",
+    "src/mentions.js",
     "src/scroll.js",
     "src/find.js",
     "src/copytex.js",
