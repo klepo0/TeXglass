@@ -733,7 +733,9 @@
     '\\tensor': (ctx) => {
       const pre = optBracket(ctx);
       const base = group(ctx);
-      return `${pre ? `{}${pre}` : ''}{${base}}{}${group(ctx)}`;
+      // each index in a place of its own, so _a^b_c staggers instead of doubling a subscript
+      const slots = (idx) => tensorIndices(idx || '').map((x) => `{}${x}`).join('');
+      return `${slots(pre)}{${base}}${slots(group(ctx))}`;
     },
     // graphicx's mirror image, drawn as it is (\reflectbox{$\ddots$} is the dots the other way)
     '\\reflectbox': (ctx) => {
@@ -1082,6 +1084,23 @@
   const optBracket = (ctx) => (peekText(ctx) === '[' ? (ctx.popToken(), tokText(ctx.consumeArg([']']).tokens)) : null);
   const group = (ctx) => tokText(ctx.consumeArgs(1)[0]);
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
+  /** tensor's index list ^a_{bc}^d as its scripts, one each: ['^{a}', '_{bc}', '^{d}'] (text without scripts as it is). */
+  const tensorIndices = (s) => {
+    const out = [];
+    for (let i = 0; i < s.length;) {
+      const c = s[i];
+      if (c !== '^' && c !== '_') { if (!/\s/.test(c)) out.push(`{${c}}`); i++; continue; }
+      let j = i + 1;
+      while (/\s/.test(s[j] || '')) j++;
+      let arg;
+      if (s[j] === '{') { const g = readGroup(s, j); arg = g.content; j = g.end; }
+      else if (s[j] === '\\') { const m = /^\\(?:[A-Za-z@]+|.)/.exec(s.slice(j)); arg = m[0]; j += m[0].length; }
+      else { arg = s[j] || ''; j++; }
+      out.push(`${c}{${arg}}`);
+      i = j;
+    }
+    return out;
+  };
   /** KaTeX's tokens up to and with the next ';' outside braces, as TeX source (a TikZ statement), or null. */
   const tikzStatement = (ctx) => {
     let out = '';

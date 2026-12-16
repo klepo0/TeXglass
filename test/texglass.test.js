@@ -2687,7 +2687,7 @@ test('dashboard round: maths alphabets declared from fonts', () => {
 
 test('dashboard round: package symbols and environments KaTeX lacks', () => {
   const { html } = strictKatex(docOf('', String.raw`$\dddot x + \Vec{v} + \Hat{a} + \Sha(E) + a \sslash b + \hrectangle$,
-$\mathsmaller{x} \mathpzc{A} \mathbbold{1} \bbbr \faktor{G}{H} \tensor[^a]{T}{_b^c} \leftindex^a_b{X}$,
+$\mathsmaller{x} \mathpzc{A} \mathbbold{1} \bbbr \faktor{G}{H} \tensor[^a]{T}{_b^c} \tensor{R}{_a^b_c^{de}} \tensor[_i^j_k]{\Gamma}{^\mu} \leftindex^a_b{X}$,
 $I \trianglelefteqslant G$, $A \lhook\joinrel\xrightarrow{f} B$, $\underbracket[1pt]{ab}$, $\mathmakebox[2em][l]{x}$,
 $\reflectbox{$\ddots$}$, $\textcolor{rgb,255:red,0;green,14;blue,204}{x}$, $\bigboxplus_i A_i$
 \[ \begin{array}{cc}\toprule a & b \\ \midrule c & d \\ \cmidrule(lr){1-2} e & f \\ \bottomrule\end{array} \]
