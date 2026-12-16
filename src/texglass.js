@@ -776,9 +776,15 @@
     // \href{url}{label} in a formula (a link in a \cite note, say): KaTeX draws links only when trusted, so the label, in the mode around it
     '\\href': (ctx) => {
       group(ctx);
-      const label = group(ctx);
-      return ctx.mode === 'text' ? label : `{${label}}`;
+      // braced in either mode, so a \\bf in the label stays inside it
+      return `{${group(ctx)}}`;
     },
+    // nicematrix's \Cdots[options] and friends as plain dots (a paper's own definitions win)
+    '\\Cdots': (ctx) => { optBracket(ctx); return '\\cdots'; },
+    '\\Ldots': (ctx) => { optBracket(ctx); return '\\ldots'; },
+    '\\Vdots': (ctx) => { optBracket(ctx); return '\\vdots'; },
+    '\\Ddots': (ctx) => { optBracket(ctx); return '\\ddots'; },
+    '\\Iddots': (ctx) => { optBracket(ctx); return '\\iddots'; },
     '\\rotatebox': (ctx) => { optBracket(ctx); ctx.consumeArgs(1); return `\\text{${group(ctx)}}`; },
     // \framebox[width][pos]{…} and \makebox[width][pos]{…}: a framed or plain box of text
     '\\framebox': (ctx) => { optBracket(ctx); optBracket(ctx); return `\\fbox{${group(ctx)}}`; },
@@ -2794,14 +2800,13 @@
     tex = tex.replace(/\\(?:begin|end)\s*\{(?:centering|center)\}/g, '');
     // mathtools' multlined (lines one under another; its position and width are dropped)
     tex = tex.replace(/\\begin\s*\{multlined\}(?:\s*\[[^\]]*\]){0,2}/g, '\\begin{gathered}').replace(/\\end\s*\{multlined\}/g, '\\end{gathered}');
-    // nicematrix: its matrices as amsmath's, \Cdots and friends as plain dots
+    // nicematrix: its matrices as amsmath's (\Cdots and friends are fallback macros)
     if (/NiceMatrix|NiceArray/.test(tex)) {
       tex = tex.replace(/\\begin\s*\{([pbvBV]?)NiceMatrix\}(?:\s*\[[^\]]*\])?/g, (_, f) => `\\begin{${f}matrix}`)
         .replace(/\\end\s*\{([pbvBV]?)NiceMatrix\}/g, (_, f) => `\\end{${f}matrix}`)
         .replace(/\\begin\s*\{([pbvBV]?)NiceArray\}\s*(\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})(?:\s*\[[^\]]*\])?/g, (_, f, spec) => `${NICE_FENCES[f][0]}\\begin{array}${spec}`)
         .replace(/\\end\s*\{([pbvBV]?)NiceArray\}/g, (_, f) => `\\end{array}${NICE_FENCES[f][1]}`);
     }
-    tex = tex.replace(/\\([CLVD])dots(?![A-Za-z@])(?:\s*\[[^\]]*\])?/g, (_, k) => `\\${k.toLowerCase()}dots`).replace(/\\Iddots(?![A-Za-z@])/g, '\\iddots');
     // Plain TeX's \aligned … \endaligned spelling for an AMS sub-display.
     tex = tex.replace(/(?<!\\)\\aligned(?![A-Za-z@])([\s\S]*?)(?<!\\)\\endaligned(?![A-Za-z@])/g, '\\begin{aligned}$1\\end{aligned}');
     if (/\\vcenter\s*\{\s*\\offinterlineskip\s*\\halign/.test(tex)) tex = vcenterHalign(tex);

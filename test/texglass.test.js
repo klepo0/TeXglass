@@ -2652,6 +2652,15 @@ $\href{https://example.org}{x^2} + \href{https://example.org}{\mathbb{Z}}$`));
   assert.match(visible(html), /01AB/);
 });
 
+test('dashboard round: a \\bf in a link label stays inside it, and a paper\'s own \\Cdots wins', () => {
+  const { html } = strictKatex(docOf(String.raw`\newcommand{\Cdots}[1]{C_{#1}}`,
+  String.raw`$\text{before \href{https://example.org}{\bf bold} after}$ and $\Cdots{x}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /<mtext mathvariant="bold">bold<\/mtext><mtext>[ \u00a0]after<\/mtext>/);
+  assert.match(html, /<msub><mi>C<\/mi><mi>x<\/mi><\/msub>/);
+  assert.doesNotMatch(html, /⋯/);
+});
+
 test('dashboard round: a \\relax that opens a macro, and two-token KaTeX symbols as scripts', () => {
   const { html } = strictKatex(docOf(String.raw`\newcommand{\Grp}{\mathrm{Grp}}
 \newcommand{\Grpk}{\relax\ifmmode{\Grp^k}\else Grp\textsuperscript{$k$}\fi}
