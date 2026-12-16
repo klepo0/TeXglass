@@ -515,10 +515,11 @@ test('\\ifnum … \\else … \\fi in a \\foreach body picks a branch', () => {
     \fi
   }
   \ifodd 3 \draw (0,1) -- (1,1); \fi
+  \ifnum 1=1\relax \draw (0,2) -- (1,2); \fi
 \end{tikzpicture}
 \end{document}`);
   assert.doesNotMatch(html, /tikz-note/);
   const [pic] = models(html, 'data-tikz');
-  assert.equal(pic.paths.length, 7);
+  assert.equal(pic.paths.length, 8);
   assert.deepEqual(pic.paths.slice(0, 6).map((p) => (p.fill ? /red/.test(p.fill) ? 'r' : 'b' : '-')), ['b', '-', 'r', '-', 'b', '-']);
 });

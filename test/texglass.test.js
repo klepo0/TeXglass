@@ -2703,7 +2703,8 @@ $\reflectbox{$\ddots$}$, $\textcolor{rgb,255:red,0;green,14;blue,204}{x}$, $\big
 \[ \begin{array}{cc}\toprule a & b \\ \midrule c & d \\ \cmidrule(lr){1-2} e & f \\ \bottomrule\end{array} \]
 \[ P = \det\left( {\begin{array}{*{3}{c}} a & b & c \end{array}} \right) \]
 \[ M = \begin{pNiceMatrix}[margin] a & \Cdots & b \\ \Vdots & \Ddots & c \end{pNiceMatrix},\quad
-\begin{bNiceArray}{cc}[first-row] x & y \\ 1 & 2 \end{bNiceArray} \]
+\begin{bNiceArray}{cc}[first-row] x & y \\ 1 & 2 \end{bNiceArray},\quad
+\begin{pNiceArray}{*{2}{c}@{}p{2cm}} a & b & c \end{pNiceArray} \]
 \[ a = \begin{multlined}[t][.7\linewidth] b + c \\ + d \end{multlined} \]
 \[ \begin{CD} 0 @>>> E^\hbar@>>> F \end{CD} \]
 \[ \begin{centering} x = y \end{centering} \]

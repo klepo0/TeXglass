@@ -2809,6 +2809,8 @@
         .replace(/\\end\s*\{([pbvBV]?)NiceMatrix\}/g, (_, f) => `\\end{${f}matrix}`)
         .replace(/\\begin\s*\{([pbvBV]?)NiceArray\}\s*(\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})(?:\s*\[[^\]]*\])?/g, (_, f, spec) => `${NICE_FENCES[f][0]}\\begin{array}${spec}`)
         .replace(/\\end\s*\{([pbvBV]?)NiceArray\}/g, (_, f) => `\\end{array}${NICE_FENCES[f][1]}`);
+      // the arrays just made still need their column specs cleaned (*{n}{c}, @{}, p{…})
+      tex = arraySpecs(tex);
     }
     // Plain TeX's \aligned … \endaligned spelling for an AMS sub-display.
     tex = tex.replace(/(?<!\\)\\aligned(?![A-Za-z@])([\s\S]*?)(?<!\\)\\endaligned(?![A-Za-z@])/g, '\\begin{aligned}$1\\end{aligned}');
