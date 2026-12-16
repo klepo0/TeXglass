@@ -1720,6 +1720,16 @@
         i = e.end;
         continue;
       }
+      // \ifnum a<b … \else … \fi (in a \foreach body, with numbers from \pgfmathtruncatemacro):
+      // the branch the test picks
+      if (cmd === 'ifnum' || cmd === 'ifodd') {
+        const branch = this.ifnum(cmd, s, j);
+        if (!branch) { this.partial = true; i = j; continue; }
+        if (--this.budget < 0) { this.partial = true; return; }
+        this.run(branch.text, st);
+        i = branch.end;
+        continue;
+      }
       // a macro the picture defined, used as a statement (\def\branches#1{\draw[#1] …;} … \branches{red})
       const mac = !STATEMENTS.has(cmd) && this.macro(cmd);
       if (mac) {
@@ -1912,6 +1922,59 @@
     this.macros = this.macros || [];
     this.macros.push([name.replace(/^\\/, ''), val, nargs]);
     this.skipTo = e;
+  };
+
+  /**
+   * \ifnum<a><rel><b> … \else … \fi (or \ifodd<a> …) starting after the \ifnum at i:
+   * { text: the branch the test picks, end: after the \fi }, or null if the test can't be worked out.
+   */
+  TikzParser.prototype.ifnum = function (cmd, s, i) {
+    const operand = (at) => {
+      at = skipWs(s, at);
+      const m = /^(?:\\[A-Za-z]+|[+-]?\s*\d+(?:\.\d+)?|#\d)/.exec(s.slice(at));
+      if (!m) return null;
+      let v;
+      try { v = evaluate(this.subst(m[0])).v; } catch (err) { return null; }
+      if (typeof v !== 'number' || !isFinite(v)) return null;
+      let end = at + m[0].length;
+      if (s[end] === ' ') end++;
+      return { v: Math.trunc(v), end };
+    };
+    const a = operand(i);
+    if (!a) return null;
+    let k = a.end;
+    let truth;
+    if (cmd === 'ifodd') truth = a.v % 2 !== 0;
+    else {
+      k = skipWs(s, k);
+      const rel = s[k];
+      if (!/[<=>]/.test(rel || '')) return null;
+      const b = operand(k + 1);
+      if (!b) return null;
+      truth = rel === '<' ? a.v < b.v : rel === '>' ? a.v > b.v : a.v === b.v;
+      k = b.end;
+    }
+    // the usual \relax that ends a number is a no-op, not a statement of the branch
+    const relax = /^\s*\\relax(?![A-Za-z])/.exec(s.slice(k));
+    if (relax) k += relax[0].length;
+    // only TeX's own conditionals nest (\iff in a node label is an arrow, not an \if)
+    const re = /\\(if(?:num|odd|dim|x|case|cat|true|false|defined|csname|vmode|hmode|mmode|inner|void|hbox|vbox|eof)?|else|fi)(?![A-Za-z])/g;
+    re.lastIndex = k;
+    let depth = 0;
+    let elseAt = null;
+    let m;
+    while ((m = re.exec(s))) {
+      if (m[1] === 'fi') {
+        if (depth-- === 0) {
+          const yes = s.slice(k, elseAt ? elseAt.start : m.index);
+          const no = elseAt ? s.slice(elseAt.end, m.index) : '';
+          return { text: truth ? yes : no, end: m.index + m[0].length };
+        }
+      } else if (m[1] === 'else') {
+        if (depth === 0) elseAt = { start: m.index, end: m.index + m[0].length };
+      } else depth++;
+    }
+    return null;
   };
 
   /** The macro called name, as [name, body, nargs], or undefined. */

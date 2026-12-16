@@ -2200,11 +2200,18 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\qty`, `\dv`, …) work out of the box, and so does amsmath's `\sideset`
   (`\sideset{}{'}\sum`). Common symbols from other packages that KaTeX lacks
   (`\centernot`, `\bigtimes`, `\longhookrightarrow`, `\lightning`, `\agt`,
-  `\mapsfrom`, `\iddots`, astronomy's `\fdg` and `\Sun`, …) are drawn too, and
+  `\mapsfrom`, `\iddots`, astronomy's `\fdg` and `\Sun`, `\dddot`, `\Sha`,
+  `\sslash`, `\faktor`, `\tensor`, mathtools' `\leftindex` and
+  `\underbracket`, stmaryrd's `\bigboxplus`, svjour's `\bbbr`, …) are drawn too, and
   so are text symbols used in a formula (`\textmu`, `\textless`, textgreek's
   `\textgamma`). Quantities from `siunitx` and `units` (`\SI{5}{\tesla}`,
   `\si`, `\num`, `\ang`, `\unit[10]{Oe}`) work in formulas and in running
-  text, colour mixes such as `\color{black!30}` work in formulas, and plain
+  text, colour mixes such as `\color{black!30}` and TikZ's
+  `rgb,255:red,0;green,14;blue,204` (as quiver writes them) work in formulas,
+  booktabs rules (`\toprule`, `\midrule`) and column specs such as
+  `*{20}{c}` work in arrays, nicematrix's `pNiceMatrix` and `pNiceArray` are
+  drawn as ordinary matrices, mathtools' `multlined` as lines one under
+  another, and plain
   TeX's `\cases{…}`, `\matrix{…}` and `\pmatrix{…}` are drawn as their
   environments. The TeX FAQ's average integral (`\Xint-` built from
   `\setbox0`) is drawn as an integral with a bar. Chemical formulas with
@@ -2228,9 +2235,16 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   (`\NP`, `\PSPACE`, `\newclass`, `\newfunc`) and `etoolbox` toggles
   (`\iftoggle`) work in text and formulas. A paper's own package is found
   even when `\usepackage` spells its file name in a different case.
-- **Text in formulas**: `\mbox`, `\text`, `\parbox` (lines broken with `\\`
-  stay lines), `\textsc` and `\footnote` inside maths, with `$…$` of their
-  own. A `minipage` in a formula (as a sentence in an `align` row) is set as
+  Commands made in a loop (`\forcsvlist{\Alphabets}{A,…,Z}` with
+  `\expandafter\newcommand\csname c#1\endcsname{…}`) and maths alphabets
+  declared from fonts (`\DeclareMathAlphabet{\mathpzc}{OT1}{pzc}{m}{it}`,
+  `\DeclareSymbolFontAlphabet`) work, drawn with the nearest alphabet KaTeX
+  has.
+- **Text in formulas**: `\mbox`, `\text`, `\parbox` and minibox's `\minibox`
+  (lines broken with `\\` stay lines), xy-pic's `\txt`, `\textsc`,
+  `\textsuperscript`, `\href` (its text) and `\footnote` inside maths, with
+  `$…$` of their own, and the font switches `\itshape`, `\bfseries` and
+  `\ttfamily`. A `minipage` in a formula (as a sentence in an `align` row) is set as
   lines of text. A `tabular` written
   inside a formula becomes a table of text with maths in its cells, and
   `\includegraphics` inside a formula (such as
@@ -2280,6 +2294,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `edge from parent` labels), 3D coordinates `(x,y,z)`, colours defined
   inside a picture, `rand`, and macros that hold arithmetic
   (`\newcommand{\shift}{2*\gap}`) in coordinates are drawn too.
+  `\ifnum … \else … \fi` tests inside a picture (in a `\foreach` body, say)
+  draw the branch TeX would, and a one-statement picture in a formula
+  without braces (`\tikz\draw (0,0) circle (1pt);`, also from a macro) is
+  drawn in place. An Inkscape PDF+LaTeX figure (`\input{drawing.pdf_tex}`)
+  shows its picture, without the labels TeX would set on it.
   Heavier TikZ shows its source.
 
 Anything unknown is skipped gracefully. There is no TeX install and no compile

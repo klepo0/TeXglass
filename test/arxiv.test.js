@@ -393,3 +393,14 @@ test('imageResolver ignores a \\graphicspath in a comment', () => {
   const r = A.imageResolver({ 'fig/plot.png': 'blob:p' }, '%\\graphicspath{{./Code/}}\n\\graphicspath{{./fig/}}');
   assert.equal(r('plot.png'), 'blob:p');
 });
+
+test('flatten shows an Inkscape PDF+LaTeX figure as its picture', () => {
+  const files = {
+    'p.tex': '\\documentclass{article}\n\\begin{document}\n\\def\\svgwidth{4in}\\input{drawing.pdf_tex}\n\\input figs/other.pdf_tex\n\\end{document}',
+    'drawing.pdf_tex': '\\begingroup\\makeatletter\\begin{picture}(1,1)\\put(0,0){\\includegraphics[width=\\unitlength]{drawing.pdf}}\\end{picture}\\endgroup',
+  };
+  const out = A.flatten('p.tex', files);
+  assert.match(out, /\\includegraphics\{drawing\.pdf\}/);
+  assert.match(out, /\\includegraphics\{figs\/other\.pdf\}/);
+  assert.doesNotMatch(out, /begingroup/);
+});
