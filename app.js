@@ -4391,6 +4391,9 @@
     // A citation: the cited paper's title and abstract, looked up now (never while rendering).
     const cited = cites && featureOn('citeLookup') && cites.noteFor(target, { link: a, results: featureOn('citedResults'), onChange: () => { if (popoverLink === a && !popover.hidden) { scratchCitedButtons(body); placePopover(a, body); } } });
     if (cited) { body.appendChild(cited); scratchCitedButtons(body); }
+    // A citation: the other places that cite the same reference, a click goes there (src/mentions.js).
+    const elsewhere = mentionsFor(target, a);
+    if (elsewhere) body.appendChild(elsewhere);
     // On a touch screen the preview is a sheet at the bottom: a tap opened it, and
     // this button goes to the result itself (as a click on the link does elsewhere).
     if (asSheet()) {
@@ -4407,6 +4410,27 @@
     popover.replaceChildren(body);
     popover.hidden = false;
     placePopover(a, body);
+  }
+  // Where a reference is cited: on its number in the reference list (and in a
+  // citation's preview, above), a line for each place, a click jumps there.
+  const MENTION_ANCHOR = window.TeXglassMentions ? TeXglassMentions.ANCHOR : null;
+  function mentionsFor(target, exclude) {
+    if (!window.TeXglassMentions || !target || !target.closest('.bibliography') || !preview.contains(target)) return null;
+    if (Features && !featureOn('citePreviews')) return null;
+    return TeXglassMentions.note(target, preview, { exclude, go: (el) => jumpTo(el) });
+  }
+  function showMentions(label, entry) {
+    clearTimeout(hideTimer);
+    if (popoverLink === label && !popover.hidden) return;
+    const list = mentionsFor(entry, null);
+    if (!list) return;
+    popoverLink = label;
+    const body = document.createElement('div');
+    body.className = 'ref-popover-body';
+    body.appendChild(list);
+    popover.replaceChildren(body);
+    popover.hidden = false;
+    placePopover(label, body);
   }
   // "To scratch pad" in a preview: the previewed equation, result or figure (or a
   // result of a cited paper) lands on the scratch pad as a card, on the page in
@@ -4479,6 +4503,12 @@
   preview.addEventListener('mouseover', (e) => {
     if (asSheet()) return; // a tap opens the preview there (below)
     const a = e.target.closest(PREVIEW_LINKS);
+    if (!a && MENTION_ANCHOR) {
+      // a reference's number in the reference list: where it is cited
+      const label = e.target.closest(MENTION_ANCHOR);
+      if (label && !(editing && editing.el.contains(label) && !editing.previewEl.contains(label))) showMentions(label, label.parentElement);
+      return;
+    }
     if (!a || (editing && editing.el.contains(a) && !editing.previewEl.contains(a))) return;
     if (Features && !featureOn(Features.previewKind(a))) return; // switched off in Settings
     const target = document.getElementById(a.getAttribute('href').slice(1));
@@ -4487,7 +4517,7 @@
   });
   preview.addEventListener('mouseout', (e) => {
     if (asSheet()) return;
-    const a = e.target.closest(PREVIEW_LINKS);
+    const a = e.target.closest(PREVIEW_LINKS) || (MENTION_ANCHOR && e.target.closest(MENTION_ANCHOR));
     if (!a || popover.hidden || a.contains(e.relatedTarget)) return;
     if (popover.contains(e.relatedTarget)) return; // moving into the popover
     hidePopoverSoon();
@@ -4527,6 +4557,12 @@
   }
   preview.addEventListener('click', (e) => {
     if (mode === 'edit') return; // in Edit mode a click opens the block instead
+    // On a touch screen a tap on a reference's number in the reference list shows where it is cited.
+    const label = asSheet() && MENTION_ANCHOR && e.target.closest(MENTION_ANCHOR);
+    if (label) {
+      if (popoverLink !== label || popover.hidden) showMentions(label, label.parentElement);
+      return;
+    }
     const a = e.target.closest('a[href^="#"]');
     if (!a) return;
     const target = document.getElementById(a.getAttribute('href').slice(1));

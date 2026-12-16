@@ -1290,6 +1290,7 @@ ${INK_FILTERS}
 <script nonce="${nonce}" src="${res('shared', 'zoom.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'scroll.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'popover.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'mentions.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'copytex.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'margin.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'askai.js')}"></script>

@@ -5,11 +5,12 @@
  *
  * The page holds the rendered document and, before this script, the same
  * shared modules the viewer uses: KaTeX and src/texglass.js (to draw symbols
- * in the notation index), src/popover.js, src/scroll.js, src/find.js,
+ * in the notation index), src/popover.js, src/mentions.js, src/scroll.js, src/find.js,
  * src/copytex.js, src/insight.js and src/cite.js. This file only wires them
  * up, as the viewer does:
  *
- *   - previews of references, citations and footnotes on hover (a sheet on touch);
+ *   - previews of references, citations and footnotes on hover (a sheet on touch),
+ *     and where each reference is cited (on its number in the reference list);
  *   - notation on hover and "What does this use?" (src/insight.js);
  *   - a side panel with Contents, the Map of which results use which, and the
  *     Notation index;
@@ -115,6 +116,9 @@
     if (used) body.appendChild(used);
     const cited = cites && cites.noteFor(target, { link: a, onChange: () => { if (popoverLink === a && !popover.hidden) placePopover(a, body); } });
     if (cited) body.appendChild(cited);
+    // a citation: the other places that cite the same reference (src/mentions.js)
+    const elsewhere = mentionsFor(target, a);
+    if (elsewhere) body.appendChild(elsewhere);
     if (asSheet()) {
       const go = document.createElement('button');
       go.type = 'button';
@@ -130,6 +134,26 @@
     popover.hidden = false;
     placePopover(a, body);
   }
+  // Where a reference is cited: on its number in the reference list, a line for each place.
+  const MENTION_ANCHOR = window.TeXglassMentions ? TeXglassMentions.ANCHOR : null;
+  function mentionsFor(target, exclude) {
+    if (!window.TeXglassMentions || !target || !target.closest('.bibliography')) return null;
+    return TeXglassMentions.note(target, preview, { exclude, go: (el) => jumpTo(el) });
+  }
+  function showMentions(label) {
+    if (!popover) return;
+    clearTimeout(hideTimer);
+    if (popoverLink === label && !popover.hidden) return;
+    const list = mentionsFor(label.parentElement, null);
+    if (!list) return;
+    popoverLink = label;
+    const body = document.createElement('div');
+    body.className = 'ref-popover-body';
+    body.appendChild(list);
+    popover.replaceChildren(body);
+    popover.hidden = false;
+    placePopover(label, body);
+  }
   function placePopover(a, body) {
     let width = Math.min(560, window.innerWidth - 32);
     popover.style.width = width + 'px';
@@ -143,16 +167,20 @@
   preview.addEventListener('mouseover', (e) => {
     if (asSheet()) return;
     const a = e.target.closest(PREVIEW_LINKS);
+    const label = !a && MENTION_ANCHOR && e.target.closest(MENTION_ANCHOR);
+    if (label) { showMentions(label); return; }
     const target = a && targetOf(a);
     if (target && !target.contains(a)) showPopover(a, target);
   });
   preview.addEventListener('mouseout', (e) => {
     if (asSheet() || !popover) return;
-    const a = e.target.closest(PREVIEW_LINKS);
+    const a = e.target.closest(PREVIEW_LINKS) || (MENTION_ANCHOR && e.target.closest(MENTION_ANCHOR));
     if (!a || popover.hidden || a.contains(e.relatedTarget) || popover.contains(e.relatedTarget)) return;
     hidePopoverSoon();
   });
   preview.addEventListener('click', (e) => {
+    const label = asSheet() && MENTION_ANCHOR && e.target.closest(MENTION_ANCHOR);
+    if (label) { if (popoverLink !== label || popover.hidden) showMentions(label); return; }
     const a = e.target.closest('a[href^="#"]');
     const target = a && targetOf(a);
     if (!target) return;

@@ -169,7 +169,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 - **Diagrams drawn**: `tikz-cd`, `xymatrix`, `diagrams.sty` grids and TikZ pictures.
 - **More LaTeX rendered directly**: many `\halign` macros, acronym commands,
   named complexity classes and `mhchem` formulas. See [supported LaTeX](docs/GUIDE.md#what-latex-it-understands) for details.
-- **Hover previews** of references, footnotes, citations (with the cited paper's abstract) and cited theorems.
+- **Hover previews** of references, footnotes, citations (with the cited paper's abstract) and cited theorems; rest on a number in the reference list to see every place that cites it, and click one to go there.
 - **Go to** any theorem, equation or section by number or `\label` key, and **Back** to where you were after any jump.
 - **Contents** that follows you, folding sections and proofs, search, zoom, a text width you drag, light and dark, and a contrast setting from softer to higher.
 - **Open anything**: arXiv search, GitHub repositories, math preprints from OpenAI and Anthropic (try `oai knots` or `anthropic: knots` in **Open**), or local files, folders and `.zip` / `.tar.gz` archives.
