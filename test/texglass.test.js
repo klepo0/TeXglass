@@ -2733,6 +2733,14 @@ is a line.
   assert.match(html, /\[D:x = 1\]|x = 1/);
 });
 
+test('a comment after a \\\\ line break still joins the next line\'s word', () => {
+  const { html } = plain(String.raw`\begin{document}
+\begin{tabular}{l}top\\some%
+thing\end{tabular}
+\end{document}`);
+  assert.match(text(html), /something/);
+});
+
 test('dashboard round: \\tikz statements without braces in formulas, from a macro', () => {
   const { html } = strictKatex(docOf(String.raw`\usepackage{tikz}
 \newcommand{\arrowlen}{2em}

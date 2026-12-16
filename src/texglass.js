@@ -446,7 +446,9 @@
         i = next < 0 ? src.length : next + 1;
         while (src[i] === ' ' || src[i] === '\t') i++;
         // \ee%⏎is: the comment ended the command's name, so the next line's letters stay apart
-        if (/[A-Za-z]/.test(src[i] || '') && /\\[A-Za-z@]+$/.test(out.slice(-32).join(''))) { out.push(' '); map.push(i); }
+        // (an odd run of backslashes: in top\\some%⏎thing the \\ is a line break, not a command)
+        const word = /(\\+)[A-Za-z@]+$/.exec(out.slice(-32).join(''));
+        if (/[A-Za-z]/.test(src[i] || '') && word && word[1].length % 2 === 1) { out.push(' '); map.push(i); }
       } else {
         copy(i, i + 1);
         i++;
