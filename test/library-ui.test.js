@@ -463,3 +463,39 @@ test('a bookmark that cannot be saved locally is not reported as saved', { skip:
     assert.equal(await page.locator('#bookmark-pop').isVisible(), false);
   } finally { await browser.close(); }
 });
+
+test('Sync now reports a bookmark upload failure and retry keeps the bookmark', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const context = await browser.newContext({ viewport: { width: 1250, height: 850 } });
+    await serve(context, { up: true, hits: 0 });
+    await fakeGist(context, 'tok', gists);
+    let rejectBookmark = true;
+    await context.route('https://api.github.com/**', (route) => {
+      if (!rejectBookmark || route.request().method() !== 'PATCH' ||
+          !route.request().postData()?.includes('Test bookmark')) return route.fallback();
+      return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, body: '{}' });
+    });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem('texglass:gist-token', 'tok');
+      localStorage.setItem('texglass:library', JSON.stringify({
+        paper: 'library', notes: [{ id: 'arxiv:2501.01234', kind: 'saved',
+          anchor: { title: 'Test bookmark', arxiv: '2501.01234' }, updated: '2026-01-01T00:00:00Z' }],
+        progress: {}, deleted: {},
+      }));
+    });
+    await page.goto('http://texglass.test/');
+    await page.click('#more');
+    await page.click('#notes-sync');
+    await page.click('#notes-sync-now');
+    await page.waitForFunction(() => /Could not sync:.*503/.test(document.querySelector('#notes-sync-message').textContent));
+    assert.match(await page.evaluate(() => localStorage.getItem('texglass:library')), /Test bookmark/);
+    rejectBookmark = false;
+    await page.click('#notes-sync-now');
+    await page.waitForFunction(() => document.querySelector('#notes-sync-message').textContent === 'Up to date.');
+    assert.match([...gists.values()][0].files['texglass-notes.json'].content, /Test bookmark/);
+  } finally { await browser.close(); }
+});

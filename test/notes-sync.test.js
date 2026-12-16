@@ -346,3 +346,48 @@ test('sync carries the newer deletion time, even when both copies deleted the sa
   await g.sync(k, deleted(latest));
   assert.equal((await g.read())[k].deleted.a, latest);
 });
+
+test('bookmark sync rebases before PATCH when another device has already changed the gist', async () => {
+  const L = require('../src/library.js');
+  const a = { key: 'arxiv:a', title: 'Removed on phone' };
+  const base = L.addEntry(null, a, at('2026-01-01T00:00:00Z'));
+  const laptop = L.addEntry(base, { key: 'arxiv:b', title: 'Added on laptop' }, at('2026-01-03T00:00:00Z'));
+  const phone = L.addEntry(L.removeEntry(base, a.key, at('2026-01-02T00:00:00Z')),
+    { key: 'arxiv:c', title: 'Added on phone' }, at('2026-01-02T00:00:00Z'));
+  let reads = 0;
+  const patches = [];
+  const gist = S.gist('tok', { gistId: 'g1', fetch: async (url, init) => {
+    assert.equal(url, 'https://api.github.com/gists/g1');
+    let response;
+    if (init.method === 'GET') {
+      const first = ++reads === 1;
+      response = { id: 'g1', history: first ? [{ version: 'v1' }] : [{ version: 'v2' }, { version: 'v1' }],
+        files: { [S.GIST_FILE]: { content: S.toStore({ library: first ? base : phone }) } } };
+    } else {
+      const files = JSON.parse(init.body).files;
+      patches.push(S.parseFile(files[S.GIST_FILE].content).library);
+      response = { id: 'g1', history: [{ version: 'v3' }, { version: 'v2' }, { version: 'v1' }], files };
+    }
+    return { ok: true, status: 200, json: async () => response };
+  } });
+  const merged = await gist.sync(L.LIST_KEY, laptop);
+  const ids = (r) => L.entries(r).map((e) => e.key).sort();
+  assert.deepEqual(ids(merged), ['arxiv:b', 'arxiv:c']);
+  assert.equal(patches.length, 1);
+  assert.deepEqual(ids(patches[0]), ['arxiv:b', 'arxiv:c'], 'the stale snapshot is never uploaded');
+  assert.equal(patches[0].deleted[a.key], phone.deleted[a.key]);
+});
+
+test('bookmark sync reports continuous contention instead of claiming success', async () => {
+  const L = require('../src/library.js');
+  let reads = 0;
+  let writes = 0;
+  const gist = S.gist('tok', { gistId: 'g1', fetch: async (url, init) => {
+    if (init.method === 'PATCH') writes++;
+    const version = String(++reads);
+    return { ok: true, status: 200, json: async () => ({ id: 'g1', history: [{ version }],
+      files: { [S.GIST_FILE]: { content: S.toStore({}) } } }) };
+  } });
+  await assert.rejects(gist.sync(L.LIST_KEY, L.addEntry(null, { key: 'arxiv:a' })), /Another device kept changing/);
+  assert.equal(writes, 0);
+});

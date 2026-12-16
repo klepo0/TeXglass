@@ -2856,7 +2856,7 @@
   function syncStateLine() {
     if (!gistToken()) return '';
     if (store.get('texglass:gist-locked')) return 'Paused: your synced notes are encrypted, enter your passphrase below';
-    const err = store.get('texglass:gist-error');
+    const err = store.get('texglass:gist-error') || store.get('texglass:library-sync-error');
     if (err) return 'Syncing automatically · last try failed: ' + err;
     const ago = syncedAgo(store.get('texglass:gist-synced'));
     return (store.get('texglass:gist-encrypted') ? 'Syncing automatically, encrypted' : 'Syncing automatically') + (ago ? ' · last synced ' + ago : '');
@@ -2886,7 +2886,7 @@
   function syncDecksOn() { const tag = decksTag(); return !!tag && store.get('texglass:sync-decks') === tag; }
   function renderSyncDialog(note) {
     const on = !!gistToken();
-    const err = store.get('texglass:gist-error');
+    const err = store.get('texglass:gist-error') || store.get('texglass:library-sync-error');
     $('notes-sync-title').textContent = on ? 'Syncing with GitHub' : 'Sync notes with GitHub';
     const state = $('notes-sync-state');
     state.hidden = !on;
@@ -3034,7 +3034,7 @@
     await syncNotes(true, true);
     await syncLibrary();
     updateSyncMenu();
-    return store.get('texglass:gist-error') || '';
+    return store.get('texglass:gist-error') || store.get('texglass:library-sync-error') || '';
   }
   if (syncDialog) {
     $('notes-sync-form').addEventListener('submit', async (e) => {
@@ -3185,6 +3185,7 @@
       store.remove('texglass:sync-decks');
       store.remove(GIST_ID);
       store.remove('texglass:gist-error');
+      store.remove('texglass:library-sync-error');
       store.remove('texglass:gist-synced');
       store.remove('texglass:gist-encrypted');
       store.remove('texglass:gist-locked');
@@ -3608,27 +3609,34 @@
 
   /** Merge the bookmark list with the notes gist (if signed in there). Quiet. */
   function syncLibrary() {
-    if (!Library || !NotesSync || !gistToken() || navigator.onLine === false) return notesSyncing;
+    const token = gistToken();
+    if (!Library || !NotesSync || !token || navigator.onLine === false) return notesSyncing;
     if (librarySyncing) { libraryAgain = true; return notesSyncing; }
+    librarySyncing = true;
+    libraryAgain = false;
     const run = async () => {
-      librarySyncing = true;
-      libraryAgain = false;
       try {
+        if (token !== gistToken() || navigator.onLine === false) return;
         const g = await gistClient();
+        if (token !== gistToken()) return;
         const sent = JSON.stringify(readLibraryList());
         const merged = await g.sync(Library.LIST_KEY, JSON.parse(sent));
+        if (token !== gistToken()) return;
         gistDone(g);
         if (merged) {
           // bookmarks changed here while the request was out are merged in, not
           // overwritten, and sent on the next round
           const now = readLibraryList();
           const changed = JSON.stringify(now) !== sent;
-          writeLibraryList(Object.assign(Library.emptyList(), changed ? NotesSync.merge(now, merged) : merged));
+          if (!writeLibraryList(Object.assign(Library.emptyList(), changed ? NotesSync.merge(now, merged) : merged))) {
+            throw new Error('This browser could not save the synced bookmarks.');
+          }
           if (changed) libraryAgain = true;
         }
         if (Collections) {
           const sentCollections = readCollections();
           const mc = await g.sync(Collections.LIST_KEY, sentCollections);
+          if (token !== gistToken()) return;
           if (mc) {
             const now = readCollections();
             if (!NotesSync.equal(now, sentCollections)) libraryAgain = true;
@@ -3643,6 +3651,7 @@
           const sentDecks = JSON.stringify(decks.list(window));
           try {
             const md = await g.sync(decks.SYNC_KEY, JSON.parse(sentDecks), { privateOnly: true, file: NotesSync.SLIDES_FILE });
+            if (token !== gistToken()) return;
             if (md) {
               // decks saved or deleted here while the request was out win over its older answer
               const nowDecks = decks.list(window);
@@ -3652,17 +3661,23 @@
             }
             store.set('texglass:decks-sync-error', '');
           } catch (e) {
+            if (token !== gistToken()) return;
             store.set('texglass:decks-sync-error', e.message);
           }
         }
+        store.remove('texglass:library-sync-error');
         store.set('texglass:gist-synced', new Date().toISOString());
         updateLibraryButton();
         const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('.tag-editor');
         if (libraryDialog && libraryDialog.open && !typing) renderLibrary();
         if (arxivDialog.open) renderRecentSaved();
       } catch (e) {
-        /* the notes' own sync reports problems with the gist */
+        if (token === gistToken()) {
+          store.set('texglass:library-sync-error', e.message);
+          if (e.locked) store.set('texglass:gist-locked', e.locked);
+        }
       } finally {
+        updateSyncMenu();
         librarySyncing = false;
         if (libraryAgain) { libraryAgain = false; setTimeout(syncLibrary, 300); }
       }
