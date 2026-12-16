@@ -239,6 +239,9 @@
           if (beginDocument) { inPreamble = false; return m; }
           if (pkgs !== undefined) return localPackages(m, pkgs, (found) => expand(found, depth + 1, inPreamble));
           const name = arg !== undefined ? arg : impFile !== undefined ? impDir.replace(/\/?$/, '/') + impFile : bare;
+          // Inkscape's PDF+LaTeX export (\input{drawing.pdf_tex}) is the picture with its labels set
+          // by TeX on top: the picture itself is shown
+          if ((cmd === 'input' || bare !== undefined) && /\.(?:pdf|eps|ps)_tex$/i.test(name.trim())) return `\\includegraphics{${name.trim().replace(/_tex$/i, '')}}`;
           if (cmd === 'include' && only && !only.has(includeName(name))) return '\n';
           const found = resolvePath(texFiles, mainDir, name, ['', '.tex', '.ltx']);
           if (!found || found === path) return m;

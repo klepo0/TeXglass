@@ -445,6 +445,8 @@
         const next = src.indexOf('\n', i);
         i = next < 0 ? src.length : next + 1;
         while (src[i] === ' ' || src[i] === '\t') i++;
+        // \ee%⏎is: the comment ended the command's name, so the next line's letters stay apart
+        if (/[A-Za-z]/.test(src[i] || '') && /\\[A-Za-z@]+$/.test(out.slice(-32).join(''))) { out.push(' '); map.push(i); }
       } else {
         copy(i, i + 1);
         i++;
@@ -663,19 +665,142 @@
       return `\\begin{array}{${align}}${lines.map((l) => `\\text{${l}}`).join('\\\\')}\\end{array}`;
     },
     '\\textsc': '\\text{#1}',
+    // KaTeX draws these with \html@mathml{…}{…}, two tokens, so V^\imath or \mathbin\lrcorner would
+    // take only the first: the same, braced
+    '\\imath': '{\\html@mathml{\\@imath}{\u0131}}',
+    '\\jmath': '{\\html@mathml{\\@jmath}{\u0237}}',
+    '\\ulcorner': '{\\html@mathml{\\@ulcorner}{\\mathop{\\char"231c}}}',
+    '\\urcorner': '{\\html@mathml{\\@urcorner}{\\mathop{\\char"231d}}}',
+    '\\llcorner': '{\\html@mathml{\\@llcorner}{\\mathop{\\char"231e}}}',
+    '\\lrcorner': '{\\html@mathml{\\@lrcorner}{\\mathop{\\char"231f}}}',
+    // amsxtra's capital accents and the triple and quadruple dots above
+    '\\Vec': '\\vec{#1}',
+    '\\Dot': '\\dot{#1}',
+    '\\Ddot': '\\ddot{#1}',
+    '\\Hat': '\\hat{#1}',
+    '\\Check': '\\check{#1}',
+    '\\Acute': '\\acute{#1}',
+    '\\Grave': '\\grave{#1}',
+    '\\dddot': '{\\overset{\\raisebox{-0.45em}{\\text{\\small...}}}{#1}}',
+    '\\ddddot': '{\\overset{\\raisebox{-0.45em}{\\text{\\small....}}}{#1}}',
+    // symbols from other packages: Tate-Shafarevich Ш, stmaryrd's \sslash, txfonts' ⟜, stix's ▭
+    '\\Sha': '\\text{\u0428}',
+    '\\sslash': '\\mathbin{/\\mkern-6mu/}',
+    '\\multimapinv': '\\mathrel{\\circ\\mkern-3mu\\relbar}',
+    '\\hrectangle': '\\text{\u25ad}',
+    // stmaryrd's big operators
+    '\\bigboxplus': '\\mathop{\\vcenter{\\Large\\boxplus}}',
+    '\\bigboxtimes': '\\mathop{\\vcenter{\\Large\\boxtimes}}',
+    '\\bigboxdot': '\\mathop{\\vcenter{\\Large\\boxdot}}',
+    '\\bigboxminus': '\\mathop{\\vcenter{\\Large\\boxminus}}',
+    '\\bigcurlyvee': '\\mathop{\\vcenter{\\Large\\curlyvee}}',
+    '\\bigcurlywedge': '\\mathop{\\vcenter{\\Large\\curlywedge}}',
+    // complexity's #P
+    '\\sharpP': '\\mathsf{\\#P}',
+    '\\trianglelefteqslant': '\\trianglelefteq',
+    '\\trianglerighteqslant': '\\trianglerighteq',
+    '\\ntrianglelefteqslant': '\\ntrianglelefteq',
+    '\\ntrianglerighteqslant': '\\ntrianglerighteq',
+    // the hook of \hookrightarrow, put before an arrow with \joinrel
+    '\\lhook': '\\mathrel{\\subset\\mkern-2mu}',
+    '\\rhook': '\\mathrel{\\mkern-2mu\\supset}',
+    // relsize, and fonts KaTeX has no copy of: the nearest it has
+    '\\mathsmaller': '{\\scriptstyle #1}',
+    '\\mathpzc': '\\mathscr{#1}',
+    '\\mathbbold': '\\mathbb{#1}',
+    '\\mathbbl': '\\mathbb{#1}',
+    // svjour's blackboard letters
+    '\\bbbc': '\\mathbb{C}', '\\bbbf': '\\mathbb{F}', '\\bbbh': '\\mathbb{H}', '\\bbbk': '\\mathbb{K}',
+    '\\bbbm': '\\mathbb{M}', '\\bbbn': '\\mathbb{N}', '\\bbbp': '\\mathbb{P}', '\\bbbq': '\\mathbb{Q}',
+    '\\bbbr': '\\mathbb{R}', '\\bbbs': '\\mathbb{S}', '\\bbbt': '\\mathbb{T}', '\\bbbz': '\\mathbb{Z}',
+    // faktor's quotient \faktor{G}{H}: G over H with a slanted bar
+    '\\faktor': '{\\raisebox{0.25em}{$#1$}\\mkern-2mu/\\mkern-2mu\\raisebox{-0.25em}{$#2$}}',
+    // mathtools: brackets under and over, boxes of a width, indices on the left
+    '\\underbracket': (ctx) => { optBracket(ctx); optBracket(ctx); return `\\underbrace{${group(ctx)}}`; },
+    '\\overbracket': (ctx) => { optBracket(ctx); optBracket(ctx); return `\\overbrace{${group(ctx)}}`; },
+    '\\mathmakebox': (ctx) => { optBracket(ctx); optBracket(ctx); return `{${group(ctx)}}`; },
+    '\\leftindex': (ctx) => {
+      let scripts = '';
+      for (let k = 0; k < 2; k++) {
+        const t = peekText(ctx);
+        if (t !== '^' && t !== '_') break;
+        ctx.popToken();
+        scripts += `${t}{${group(ctx)}}`;
+      }
+      return `{}${scripts}{${group(ctx)}}`;
+    },
+    // tensor's \tensor[^a_b]{T}{^c_d}: the indices beside the letter
+    '\\tensor': (ctx) => {
+      const pre = optBracket(ctx);
+      const base = group(ctx);
+      return `${pre ? `{}${pre}` : ''}{${base}}{}${group(ctx)}`;
+    },
+    // graphicx's mirror image, drawn as it is (\reflectbox{$\ddots$} is the dots the other way)
+    '\\reflectbox': (ctx) => {
+      const body = group(ctx);
+      return /^\s*\$?\s*\\ddots\s*\$?\s*$/.test(body) ? '\\iddots' : `\\text{${body}}`;
+    },
+    // xy-pic's \txt{line\\ line} (also \txt<8em>{…}): centred lines of text
+    '\\txt': (ctx) => {
+      if (peekText(ctx) === '<') { ctx.popToken(); ctx.consumeArg(['>']); }
+      const lines = splitTop(group(ctx), rowSep).map((l) => l.trim()).filter(Boolean);
+      return lines.length < 2 ? `\\text{${lines[0] || ''}}` : `\\begin{array}{c}${lines.map((l) => `\\text{${l}}`).join('\\\\')}\\end{array}`;
+    },
+    '\\centerline': '{#1}',
+    // booktabs rules in an array: plain rules (\cmidrule under some columns only: none)
+    '\\toprule': (ctx) => { optBracket(ctx); return '\\hline'; },
+    '\\midrule': (ctx) => { optBracket(ctx); return '\\hline'; },
+    '\\bottomrule': (ctx) => { optBracket(ctx); return '\\hline'; },
+    '\\cmidrule': (ctx) => {
+      optBracket(ctx);
+      if (peekText(ctx) === '(') ctx.consumeArg([')']);
+      group(ctx);
+      return '';
+    },
+    '\\addlinespace': (ctx) => { optBracket(ctx); return ''; },
+    // TeX settings with no effect on a single formula
+    '\\nonscript': '',
+    '\\everymath': (ctx) => { if (peekText(ctx) === '=') ctx.popToken(); group(ctx); return ''; },
+    // the text font switches in a formula
+    '\\itshape': '\\it',
+    '\\bfseries': '\\bf',
+    '\\ttfamily': '\\tt',
+    '\\sffamily': '\\sf',
+    '\\rmfamily': '\\rm',
+    '\\mdseries': '',
+    // text super- and subscripts, which LaTeX also allows in a formula (spin\textsuperscript{$c$})
+    '\\textsuperscript': '{}^{\\text{#1}}',
+    '\\textsubscript': '{}_{\\text{#1}}',
+    // \href{url}{text} in a formula (a link in a \cite note, say): KaTeX draws links only when trusted, so the text
+    '\\href': (ctx) => { group(ctx); return `\\text{${group(ctx)}}`; },
     '\\rotatebox': (ctx) => { optBracket(ctx); ctx.consumeArgs(1); return `\\text{${group(ctx)}}`; },
     // \framebox[width][pos]{…} and \makebox[width][pos]{…}: a framed or plain box of text
     '\\framebox': (ctx) => { optBracket(ctx); optBracket(ctx); return `\\fbox{${group(ctx)}}`; },
     '\\makebox': (ctx) => { optBracket(ctx); optBracket(ctx); return `\\text{${group(ctx)}}`; },
+    // minibox's \minibox[c][frame]{line \\ line}: lines of text, which may hold maths of their own
+    '\\minibox': (ctx) => {
+      const opts = [optBracket(ctx), optBracket(ctx)].filter(Boolean).join(',');
+      const align = /(?:^|,)\s*r\s*(?:,|$)/.test(opts) ? 'r' : /(?:^|,)\s*c\s*(?:,|$)/.test(opts) ? 'c' : 'l';
+      const lines = splitTop(group(ctx), rowSep)
+        .map((l) => l.trim()).filter(Boolean);
+      const box = lines.length < 2 ? `\\text{${lines[0] || ''}}`
+        : `\\begin{array}{${align}}${lines.map((l) => `\\text{${l}}`).join('\\\\')}\\end{array}`;
+      return /frame/.test(opts) ? `\\fbox{$${box}$}` : box;
+    },
     // \ooalign{$\preceq$\cr\hidewidth\raise0.2ex\hbox{$\cdot$}\cr}: symbols drawn over each other
     '\\ooalign': (ctx) => {
+      const text = ctx.mode === 'text';
       const rows = group(ctx)
         .split(/\\cr(?![A-Za-z@])/)
-        .map((r) => r.replace(/\\hidewidth(?![A-Za-z@])/g, '')
-          .replace(/\\(raise|lower)\s*(-?[\d.]+\s*[a-z]{2})\s*\\hbox\s*/g, (_, w, d) => `\\raisebox{${w === 'lower' ? '-' : ''}${d.replace(/\s/g, '')}}`)
-          .trim().replace(/^\$([\s\S]*)\$$/, '$1'))
+        .map((r) => {
+          r = r.replace(/\\hidewidth(?![A-Za-z@])/g, '')
+            .replace(/\\(raise|lower)\s*(-?[\d.]+\s*[a-z]{2})\s*\\hbox\s*/g, (_, w, d) => `\\raisebox{${w === 'lower' ? '-' : ''}${d.replace(/\s/g, '')}}`)
+            .trim();
+          // inside \hbox{…} (\mathrel{\hbox{\ooalign{$\vert$\cr$\smile$}}}) the layers stay text, with their $…$
+          return text ? r : r.replace(/^\$([\s\S]*)\$$/, '$1');
+        })
         .filter(Boolean);
-      return rows.slice(1).map((r) => `\\mathrlap{${r}}`).join('') + (rows[0] || '');
+      return rows.slice(1).map((r) => (text ? `\\rlap{${r}}` : `\\mathrlap{${r}}`)).join('') + (rows[0] || '');
     },
     // \boldmath switches the maths inside a box to bold; KaTeX has no such switch.
     '\\boldmath': '',
@@ -953,6 +1078,20 @@
   const optBracket = (ctx) => (peekText(ctx) === '[' ? (ctx.popToken(), tokText(ctx.consumeArg([']']).tokens)) : null);
   const group = (ctx) => tokText(ctx.consumeArgs(1)[0]);
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
+  /** KaTeX's tokens up to and with the next ';' outside braces, as TeX source (a TikZ statement), or null. */
+  const tikzStatement = (ctx) => {
+    let out = '';
+    let depth = 0;
+    for (let n = 0; n < 4000; n++) {
+      const t = ctx.popToken();
+      if (t.text === 'EOF') { ctx.pushToken(t); return null; }
+      if (t.text === '{') depth++;
+      else if (t.text === '}') depth--;
+      out += /^\\[A-Za-z@]+$/.test(t.text) ? t.text + ' ' : t.text;
+      if (t.text === ';' && depth === 0) return out;
+    }
+    return null;
+  };
 
   // amsgen's test is on the supplied tokens, not their expansion.
   MATH_MACROS['\\@ifempty'] = (ctx) => {
@@ -1029,6 +1168,12 @@
     return hex && hex !== spec ? `\\${cmd}{${hex}}` : all;
   }));
   const mathColor = (spec) => {
+    // TikZ's own colour form, as quiver writes it: rgb,255:red,0;green,14;blue,204
+    const tikzRgb = /^\s*rgb\s*,\s*([\d.]+)\s*:\s*red\s*,\s*([\d.]+)\s*;\s*green\s*,\s*([\d.]+)\s*;\s*blue\s*,\s*([\d.]+)\s*$/.exec(spec);
+    if (tikzRgb) {
+      const max = parseFloat(tikzRgb[1]) || 1;
+      return '#' + tikzRgb.slice(2).map((x) => Math.round(Math.max(0, Math.min(1, parseFloat(x) / max)) * 255).toString(16).padStart(2, '0')).join('');
+    }
     const parts = spec.trim().split('!').map((p) => p.trim());
     if (parts.length < 2 || !XCOLOR_RGB[parts[0]]) return spec;
     let c = XCOLOR_RGB[parts[0]];
@@ -1839,6 +1984,8 @@
         spec = spec.replace(/[@!<>]\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, '');
       }
       spec = spec.replace(/[pmbw]\s*\{[^{}]*\}/g, 'l');
+      // *{20}{c}: twenty c columns, written out (KaTeX has no * in a column spec)
+      spec = spec.replace(/\*\s*\{\s*(\d+)\s*\}\s*\{([^{}]*)\}/g, (_, n, cols) => cols.repeat(Math.min(Number(n), 64)));
       // KaTeX has no [t]/[b] placement for an array: drop it
       out += tex.slice(last, m.index) + m[0].replace(/\[[^\]]*\]\s*/, '') + spec + '}';
       last = k + 1;
@@ -2607,10 +2754,31 @@
     return out;
   }
 
+  const NICE_FENCES = { '': ['', ''], p: ['\\left(', '\\right)'], b: ['\\left[', '\\right]'], v: ['\\left|', '\\right|'], V: ['\\left\\|', '\\right\\|'], B: ['\\left\\{', '\\right\\}'] };
+
   function plainTexMath(tex, display) {
     tex = mathColors(fencedSmallMatrices(tex));
     // ytableau's environment, drawn by the \texglassYtableau macro (see katexMacros)
     tex = tex.replace(/\\begin\s*\{ytableau\}([\s\S]*?)\\end\s*\{ytableau\}/g, (_, body) => `\\texglassYtableau{${body}}`);
+    // amscd arrows right after a command (E^\hbar@>>>): @ is not a letter in a paper's text, but KaTeX
+    // would read \hbar@ as one name
+    if (/\\begin\s*\{CD\}/.test(tex)) {
+      tex = tex.replace(/\\begin\s*\{CD\}[\s\S]*?\\end\s*\{CD\}/g, (cd) => cd.replace(/(\\[A-Za-z]+)@(?=[<>=|.AV)(])/g, '$1 @'));
+    }
+    // \mathop\bigwedge: TeX takes the operator as the atom's content; KaTeX wants it braced
+    tex = tex.replace(/(\\math(?:op|bin|rel|ord|open|close|punct|inner)(?![A-Za-z@]))\s*(\\(?:big(?:wedge|vee|cup|cap|oplus|otimes|odot|uplus|sqcup)|sum|prod|coprod|i{0,3}nt|oint|oiint|oiiint|intop|smallint)(?![A-Za-z@]))/g, '$1{$2}');
+    // \begin{centering} … \end{centering} around a diagram in a display: the display is centred anyway
+    tex = tex.replace(/\\(?:begin|end)\s*\{(?:centering|center)\}/g, '');
+    // mathtools' multlined (lines one under another; its position and width are dropped)
+    tex = tex.replace(/\\begin\s*\{multlined\}(?:\s*\[[^\]]*\]){0,2}/g, '\\begin{gathered}').replace(/\\end\s*\{multlined\}/g, '\\end{gathered}');
+    // nicematrix: its matrices as amsmath's, \Cdots and friends as plain dots
+    if (/NiceMatrix|NiceArray/.test(tex)) {
+      tex = tex.replace(/\\begin\s*\{([pbvBV]?)NiceMatrix\}(?:\s*\[[^\]]*\])?/g, (_, f) => `\\begin{${f}matrix}`)
+        .replace(/\\end\s*\{([pbvBV]?)NiceMatrix\}/g, (_, f) => `\\end{${f}matrix}`)
+        .replace(/\\begin\s*\{([pbvBV]?)NiceArray\}\s*(\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})(?:\s*\[[^\]]*\])?/g, (_, f, spec) => `${NICE_FENCES[f][0]}\\begin{array}${spec}`)
+        .replace(/\\end\s*\{([pbvBV]?)NiceArray\}/g, (_, f) => `\\end{array}${NICE_FENCES[f][1]}`);
+    }
+    tex = tex.replace(/\\([CLVD])dots(?![A-Za-z@])(?:\s*\[[^\]]*\])?/g, (_, k) => `\\${k.toLowerCase()}dots`).replace(/\\Iddots(?![A-Za-z@])/g, '\\iddots');
     // Plain TeX's \aligned … \endaligned spelling for an AMS sub-display.
     tex = tex.replace(/(?<!\\)\\aligned(?![A-Za-z@])([\s\S]*?)(?<!\\)\\endaligned(?![A-Za-z@])/g, '\\begin{aligned}$1\\end{aligned}');
     if (/\\vcenter\s*\{\s*\\offinterlineskip\s*\\halign/.test(tex)) tex = vcenterHalign(tex);
@@ -2618,6 +2786,7 @@
     // Plain TeX's composed hooked arrows (the other joins take only spacing).
     tex = tex.replace(/\\lhook\s*\\joinrel\s*\\relbar\s*\\joinrel\s*\\rightarrow/g, '\\hookrightarrow')
       .replace(/\\lhook\s*\\joinrel\s*\\rightarrow/g, '\\hookrightarrow')
+      .replace(/\\lhook\s*\\joinrel\s*\\xrightarrow(?![A-Za-z@])/g, '\\xhookrightarrow')
       .replace(/\\rhook\s*\\joinrel\s*\\relbar/g, '\\hookrightarrow');
     tex = tex.replace(/(?<!\\)\\[hm]box\s*\{\s*\\eufm(?![A-Za-z@])\s*([^{}]*)\}/g, '\\mathfrak{$1}');
     // TeX accepts a decimal comma in dimensions; KaTeX expects a decimal point.
@@ -2719,6 +2888,33 @@
     return m ? i + m[0].length : i;
   }
 
+  // KaTeX's own alphabets, which a paper's font set-up keeps
+  const KATEX_ALPHABETS = new Set(['mathrm', 'mathit', 'mathbf', 'mathsf', 'mathtt', 'mathcal', 'mathscr', 'mathfrak', 'mathbb', 'mathnormal', 'boldsymbol', 'bm']);
+
+  /**
+   * The KaTeX alphabet nearest a font named in \DeclareMathAlphabet (encoding, family,
+   * series, shape) or \DeclareSymbolFontAlphabet (a symbol font: AMSb, operators …).
+   */
+  function mathAlphabetFont(parts) {
+    if (parts.length === 1) {
+      const f = parts[0];
+      return /^(?:AMSb|bbold|bbm|msb|dsrom|bbb)$/i.test(f) ? 'mathbb' : /^(?:operators)$/.test(f) ? 'mathrm'
+        : /^(?:letters)$/.test(f) ? 'mathit' : /^(?:symbols|cal)$/i.test(f) ? 'mathcal' : /^(?:AMSa|eus|rsfs|scr)$/i.test(f) ? 'mathscr'
+        : /^(?:frak|euf|yfrak)$/i.test(f) ? 'mathfrak' : null;
+    }
+    const [, family = '', series = '', shape = ''] = parts;
+    if (/^(?:bbold|bbm|msb|dsrom|ds|bbb|fplmbb|txmia|ntxmia|BOONDOXds|stixbb|lmsb)$/i.test(family) || /bb$/i.test(family)) return 'mathbb';
+    if (/^(?:pzc|rsfs|mrsfs|rsfso|eus|calligra|boondoxo|BOONDOX-cal|BOONDOX-calo|esstixcal|dutchcal|mathc|zplm|ccr|cmbrs|stixscr)$/i.test(family) || /(?:scr|cal)/i.test(family)) return 'mathscr';
+    if (/^(?:euf|yfrak|ygoth|yswab|frak)$/i.test(family) || /frak/i.test(family)) return 'mathfrak';
+    if (/^(?:cmsy|lmsy|ntxsy)$/i.test(family)) return 'mathcal';
+    if (/tt$/i.test(family)) return 'mathtt';
+    if (/ss$/i.test(family) || /sf/i.test(family)) return 'mathsf';
+    if (/^b/.test(series)) return 'mathbf';
+    if (/^(?:it|sl)$/.test(shape)) return 'mathit';
+    if (family) return 'mathrm';
+    return null;
+  }
+
   /** Commands whose arguments are dropped entirely. */
   const DROP_ARGS = new Set([
     'usepackage', 'RequirePackage', 'setlength', 'addtolength', 'vspace', 'hspace', 'pagestyle',
@@ -2731,7 +2927,7 @@
     'DeclareGraphicsExtensions', 'urlstyle', 'keywords', 'subjclass', 'address', 'email', 'curraddr',
     'dedicatory', 'translator', 'setcopyright', 'raisebox_', 'enlargethispage', 'looseness', 'spacing',
     'DeclareFontEncoding', 'DeclareFontSubstitution', 'DeclareFontFamily',
-    'DeclareFontShape', 'DeclareMathAlphabet', 'SetMathAlphabet', 'DeclareSymbolFontAlphabet',
+    'DeclareFontShape', 'SetMathAlphabet',
     'setuptodonotes', 'presetkeys',
     'ProvidesPackage', 'ProvidesClass', 'hyphenation', 'typeout',
     // imsart / elsarticle front matter: running heads, e-mail labels, affiliations
@@ -3324,7 +3520,11 @@
           // also reads a space from the body between a command and its argument
           // ({…}\n {…} after \mathchoice), which TeX skips.
           // the paper's environments inside it (\newcommand{\cs}[2]{\begin{stack}…}) written out too
-          const body = plainTexMath(this.sizeDoubles(/\\begin/.test(mac.body) ? arraySpecs(this.mathEnvs(mac.body)) : mac.body).replace(/\}\s+(?=\{)/g, '}'), false);
+          // A \relax that opens the body (\newcommand{\Spinc}{\relax\ifmmode…}) does nothing in
+          // TeX, which skips it before a superscript's or argument's math (V^\Spinc); KaTeX would
+          // take it as the superscript, so it goes.
+          const body = plainTexMath(this.sizeDoubles(/\\begin/.test(mac.body) ? arraySpecs(this.mathEnvs(mac.body)) : mac.body).replace(/\}\s+(?=\{)/g, '}'), false)
+            .replace(/^\s*\\relax(?![A-Za-z@])\s*/, '');
           if (body !== mac.body) mac = Object.assign({}, mac, { body });
           // A zero array stretch is used to pack figure tables tightly. TeX
           // allows this; KaTeX rejects exactly zero for every array. A tiny
@@ -3423,11 +3623,15 @@
             .map((row) => splitTop(row, cellSep).map((c) => (/^\s*\\none\s*$/.test(c) ? null : c.replace(/^\s*\*\([^)]*\)/, '').trim()))));
         }
         if (this.siunitxQty && !this.macros.qty) m['\\qty'] = MATH_MACROS['\\SI'];
+        // KaTeX's own (undefined) \tikz, for pictures drawn no other way
+        m['\\texglassTikzRaw'] = () => ({ tokens: [{ text: '\\tikz', noexpand: true }], numArgs: 0 });
         m['\\texglassInlineTikz'] = this.macros.tikz ? '\\tikz' : (ctx) => {
           const opts = optBracket(ctx);
-          const raw = optGroup(ctx);
-          if (raw === null) return '\\tikz';
-          const fallback = '\\tikz' + (opts === null ? '' : '[' + opts + ']') + '{' + raw + '}';
+          let raw = optGroup(ctx);
+          // \tikz[…]\draw …; without braces (\newcommand{\tk}{\tikz[baseline]} then \tk\draw …;): one statement
+          if (raw === null && /^\\(?:draw|filldraw|fill|path|node)$/.test(peekText(ctx))) raw = tikzStatement(ctx);
+          if (raw === null) return '\\texglassTikzRaw' + (opts === null ? '' : '[' + opts + ']');
+          const fallback = '\\texglassTikzRaw' + (opts === null ? '' : '[' + opts + ']') + '{' + raw + '}';
           if (this.inPicture || this.params.size || !tikz()) return fallback;
           // Inline math pictures: paths, nodes and coordinates (\circled{1} as
           // \tikz[baseline=(char.base)]{\node[circle,draw] (char) {#1};}). Styles
@@ -3438,6 +3642,7 @@
           const options = opts?.replace(/(^|,)\s*baseline\s*(?=,|$)/g, '$1baseline=0pt');
           return this.inlineTikzMarker((options != null ? '[' + options + ']' : '') + raw) || fallback;
         };
+        if (!this.macros.tikz) m['\\tikz'] = m['\\texglassInlineTikz'];
         this._katexMacros = m;
       }
       // KaTeX only writes to the macros object for global definitions, so the
@@ -4277,6 +4482,15 @@
           const code = inlineCode(src, opt ? opt.end : s.end, name === 'lstinline');
           return res(`<code>${escapeHtml(code.content)}</code>`, code.end);
         }
+        // etoolbox's \forcsvlist{\cmd}{a,b,c}: \cmd{a}\cmd{b}\cmd{c}, as when a paper defines
+        // \cA … \cZ in one go
+        case 'forcsvlist': {
+          if (this.macros[name]) break;
+          const cmd = readArg(src, i);
+          const list = readArg(src, cmd.end);
+          const items = splitTop(list.content, (t, k) => (t[k] === ',' ? 1 : 0)).map((x) => x.trim()).filter(Boolean);
+          return res(this.flow(items.map((x) => `${cmd.content.trim()}{${x}}`).join(''), true), list.end);
+        }
         case 'newglossaryentry': {
           if (this.macros[name]) break;
           const key = readArg(src, i);
@@ -4296,6 +4510,26 @@
           if (this.macros[name]) break;
           const a = readArg(src, i);
           return res(this.inlineMath(chemTex(a.content)), a.end);
+        }
+        // A maths alphabet made from a font (\DeclareMathAlphabet{\mathpzc}{OT1}{pzc}{m}{it},
+        // \DeclareSymbolFontAlphabet{\math@bb}{AMSb}): the nearest alphabet KaTeX has
+        case 'DeclareMathAlphabet': case 'DeclareSymbolFontAlphabet': {
+          const cs = readArg(src, i);
+          let end = cs.end;
+          const parts = [];
+          for (let k = name === 'DeclareMathAlphabet' ? 4 : 1; k > 0; k--) {
+            const a = readArg(src, end);
+            if (!a) break;
+            parts.push(a.content.trim());
+            end = a.end;
+          }
+          const key = cs.content.trim().replace(/^\\/, '');
+          const font = mathAlphabetFont(parts);
+          if (font && /^[A-Za-z@]+$/.test(key) && !KATEX_ALPHABETS.has(key) && !this.lockedDef(key)) {
+            this.macros[key] = { nargs: 1, def: null, body: `\\${font}{#1}` };
+            this._katexMacros = null;
+          }
+          return res('', end);
         }
         // complexity's \newclass{\NP}{NP} and \newfunc{\poly}{poly}: commands for maths names
         case 'newclass': case 'renewclass': case 'newfunc': case 'renewfunc': case 'newlang': case 'renewlang': {
@@ -4569,7 +4803,13 @@
         case 'newcommand': case 'renewcommand': case 'providecommand': case 'DeclareRobustCommand':
         case 'newcommandx': {
           const s = readStar(src, i);
-          const nm = readArg(src, s.end);
+          let nm = readArg(src, s.end);
+          // \expandafter\newcommand\csname name\endcsname{…}: a name built from text
+          if (nm && nm.content === '\\csname') {
+            const e = src.indexOf('\\endcsname', nm.end);
+            const cs = e >= 0 && src.slice(nm.end, e).trim();
+            if (cs && /^[A-Za-z@]+$/.test(cs)) nm = { content: '\\' + cs, end: e + '\\endcsname'.length };
+          }
           let j = nm.end;
           const nargs = readOpt(src, j);
           if (nargs) j = nargs.end;
@@ -5272,6 +5512,8 @@
      */
     isMathBody(body, depth, seen) {
       if (/\$|\\\(|(?<!\\)\\\[|\\(?:ensuremath|url|href|text[a-z]*|begin|(?:sub)*section|paragraph|chapter|item)(?![A-Za-z])/.test(body)) return false;
+      // a macro that defines others (\expandafter\newcommand\csname c#1\endcsname{\mathcal{#1}}) draws nothing
+      if (/\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|[gex]?def|DeclareMathOperator)(?![A-Za-z@])/.test(body)) return false;
       // keys of labels, references and citations are names, not maths (sec:related_work)
       body = body.replace(/\\(?:label|[cC]?ref|eqref|autoref|pageref|cite[a-zA-Z]*|nocite|includegraphics|input|include)\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\}/g, '');
       if (MATH_ONLY.test(body)) return true;

@@ -502,3 +502,23 @@ test('TikZ: 3D coordinates, colours defined in the picture, rand and arithmetic 
     { math: (t) => t, text: (t) => t, macros: { shift: { body: '-2.5' }, doubleshift: { body: '2*\\shift' } } });
   assert.ok(!partial(html));
 });
+
+test('\\ifnum … \\else … \\fi in a \\foreach body picks a branch', () => {
+  const { html } = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+  \foreach \n in {1,...,6}{
+    \pgfmathtruncatemacro{\odd}{mod(\n,2)}
+    \ifnum\odd>0
+      \ifnum\n=3 \fill[red] (\n,0) circle (0.2); \else \fill[blue] (\n,0) circle (0.2); \fi
+    \else
+      \draw (\n,0) circle (0.2);
+    \fi
+  }
+  \ifodd 3 \draw (0,1) -- (1,1); \fi
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-note/);
+  const [pic] = models(html, 'data-tikz');
+  assert.equal(pic.paths.length, 7);
+  assert.deepEqual(pic.paths.slice(0, 6).map((p) => (p.fill ? /red/.test(p.fill) ? 'r' : 'b' : '-')), ['b', '-', 'r', '-', 'b', '-']);
+});

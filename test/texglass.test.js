@@ -2639,3 +2639,94 @@ test('a diagram\'s \\tag with $…$ in it', () => {
   const { html } = plain(String.raw`\begin{equation}\begin{tikzcd} A \arrow[r] & B \end{tikzcd}\tag{$\alpha$1}\end{equation}`);
   assert.match(html, /\[I:\\text\{\(\$\\alpha\$1\)\}\]/);
 });
+
+test('dashboard round: text boxes, links and font switches inside formulas', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{minibox}
+\newcommand{\why}[2]{\underset{\mathclap{\minibox[c]{$\uparrow$\\ \fbox{\footnotesize #2}}}}{#1}}
+\newcommand{\tagref}[1]{\cite[Tag~\href{https://example.org/tag/#1}{#1}]{book}}`,
+  String.raw`\[ a \why{=}{by $x>0$} b \why{\cong}{see \tagref{01AB}} c \]
+$\textsuperscript{$n$}x$, $x \itshape y \bfseries z \ttfamily w$, $\minibox[frame]{one}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /cc0000/);
+  assert.match(visible(html), /01AB/);
+});
+
+test('dashboard round: a \\relax that opens a macro, and two-token KaTeX symbols as scripts', () => {
+  const { html } = strictKatex(docOf(String.raw`\newcommand{\Grp}{\mathrm{Grp}}
+\newcommand{\Grpk}{\relax\ifmmode{\Grp^k}\else Grp\textsuperscript{$k$}\fi}
+\def\Bigand{\displaystyle \mathop \bigwedge}`,
+  String.raw`$V^\Grpk_n$, $u_{W^\Grpk}$, $x^\imath + y_\jmath$, $v\mathbin\lrcorner w$, $\Bigand_{i} A_i$, and \Grpk{} in text.`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /and Grp<sup>/);
+});
+
+test('dashboard round: commands defined in a loop with \\forcsvlist and \\csname', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{etoolbox}
+\newcommand{\Alphabets}[1]{\expandafter\newcommand\csname c#1\endcsname{\mathcal{#1}}%
+  \expandafter\newcommand\csname b#1\endcsname{\mathbb{#1}}}
+\forcsvlist{\Alphabets}{A,B,Q}`, String.raw`$\cA \cB \bQ$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /cc0000/);
+  assert.match(html, /mathcal/);
+  assert.match(html, /mathbb/);
+});
+
+test('dashboard round: maths alphabets declared from fonts', () => {
+  const { html } = strictKatex(docOf(String.raw`\makeatletter
+\DeclareSymbolFontAlphabet{\math@bb}{AMSb}
+\def\Ff{\math@bb{F}}
+\makeatother
+\DeclareMathAlphabet{\mathpzc}{OT1}{pzc}{m}{it}
+\DeclareMathAlphabet{\mathcal}{OMS}{cmsy}{m}{n}`, String.raw`$\Ff_q \mathpzc{C} \mathcal{D}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /mord mathbb/);
+  assert.match(html, /mord mathscr/);
+  assert.match(html, /mord mathcal/);
+});
+
+test('dashboard round: package symbols and environments KaTeX lacks', () => {
+  const { html } = strictKatex(docOf('', String.raw`$\dddot x + \Vec{v} + \Hat{a} + \Sha(E) + a \sslash b + \hrectangle$,
+$\mathsmaller{x} \mathpzc{A} \mathbbold{1} \bbbr \faktor{G}{H} \tensor[^a]{T}{_b^c} \leftindex^a_b{X}$,
+$I \trianglelefteqslant G$, $A \lhook\joinrel\xrightarrow{f} B$, $\underbracket[1pt]{ab}$, $\mathmakebox[2em][l]{x}$,
+$\reflectbox{$\ddots$}$, $\textcolor{rgb,255:red,0;green,14;blue,204}{x}$, $\bigboxplus_i A_i$
+\[ \begin{array}{cc}\toprule a & b \\ \midrule c & d \\ \cmidrule(lr){1-2} e & f \\ \bottomrule\end{array} \]
+\[ P = \det\left( {\begin{array}{*{3}{c}} a & b & c \end{array}} \right) \]
+\[ M = \begin{pNiceMatrix}[margin] a & \Cdots & b \\ \Vdots & \Ddots & c \end{pNiceMatrix},\quad
+\begin{bNiceArray}{cc}[first-row] x & y \\ 1 & 2 \end{bNiceArray} \]
+\[ a = \begin{multlined}[t][.7\linewidth] b + c \\ + d \end{multlined} \]
+\[ \begin{CD} 0 @>>> E^\hbar@>>> F \end{CD} \]
+\[ \begin{centering} x = y \end{centering} \]
+\[ \xymatrix{ \txt{two\\ lines} \ar[r] & \txt<5em>{one} } \]`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /cc0000/);
+  assert.match(html, /color:#000ecc/);
+});
+
+test('dashboard round: \\ooalign layers inside \\hbox in a formula', () => {
+  const { html } = strictKatex(docOf(String.raw`\def\indep{\mathrel{\raise0.2ex\hbox{\ooalign{\hidewidth$\vert$\hidewidth\cr\raise-0.9ex\hbox{$\smile$}}}}}
+\newcommand{\indepover}[1][]{\mathrel{\mathop{\vcenter{\hbox{\oalign{\noalign{\kern-.3ex}\hfil$\vert$\hfil\cr
+  \noalign{\kern-.7ex}$\smile$\cr\noalign{\kern-.3ex}}}}}\displaylimits_{#1}}}`,
+    String.raw`$A \indep_C B$ and $A \indepover[C] B$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /cc0000/);
+});
+
+test('dashboard round: a comment after a command keeps the next line apart', () => {
+  const { html } = plain(String.raw`\def\be{\begin{equation}}\def\ee{\end{equation}}
+\begin{document}
+\be x = 1\ee%
+is a line.
+\end{document}`);
+  assert.match(text(html), /is a line\./);
+  assert.match(html, /\[D:x = 1\]|x = 1/);
+});
+
+test('dashboard round: \\tikz statements without braces in formulas, from a macro', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{tikz}
+\newcommand{\arrowlen}{2em}
+\newcommand{\tk}{\tikz[baseline]}
+\def\longto{\;\tk\draw[->] (0,0.5ex) -- (\arrowlen,0.5ex);\;}`, String.raw`$A \longto B$ and $\tikz\draw (0,0) circle (1pt);$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /cc0000/);
+  assert.equal((html.match(/tg-tree/g) || []).length, 2);
+});
