@@ -771,8 +771,12 @@
     // text super- and subscripts, which LaTeX also allows in a formula (spin\textsuperscript{$c$})
     '\\textsuperscript': '{}^{\\text{#1}}',
     '\\textsubscript': '{}_{\\text{#1}}',
-    // \href{url}{text} in a formula (a link in a \cite note, say): KaTeX draws links only when trusted, so the text
-    '\\href': (ctx) => { group(ctx); return `\\text{${group(ctx)}}`; },
+    // \href{url}{label} in a formula (a link in a \cite note, say): KaTeX draws links only when trusted, so the label, in the mode around it
+    '\\href': (ctx) => {
+      group(ctx);
+      const label = group(ctx);
+      return ctx.mode === 'text' ? label : `{${label}}`;
+    },
     '\\rotatebox': (ctx) => { optBracket(ctx); ctx.consumeArgs(1); return `\\text{${group(ctx)}}`; },
     // \framebox[width][pos]{…} and \makebox[width][pos]{…}: a framed or plain box of text
     '\\framebox': (ctx) => { optBracket(ctx); optBracket(ctx); return `\\fbox{${group(ctx)}}`; },

@@ -2645,7 +2645,8 @@ test('dashboard round: text boxes, links and font switches inside formulas', () 
 \newcommand{\why}[2]{\underset{\mathclap{\minibox[c]{$\uparrow$\\ \fbox{\footnotesize #2}}}}{#1}}
 \newcommand{\tagref}[1]{\cite[Tag~\href{https://example.org/tag/#1}{#1}]{book}}`,
   String.raw`\[ a \why{=}{by $x>0$} b \why{\cong}{see \tagref{01AB}} c \]
-$\textsuperscript{$n$}x$, $x \itshape y \bfseries z \ttfamily w$, $\minibox[frame]{one}$`));
+$\textsuperscript{$n$}x$, $x \itshape y \bfseries z \ttfamily w$, $\minibox[frame]{one}$,
+$\href{https://example.org}{x^2} + \href{https://example.org}{\mathbb{Z}}$`));
   assert.deepEqual(katexErrors(html), []);
   assert.doesNotMatch(html, /cc0000/);
   assert.match(visible(html), /01AB/);
