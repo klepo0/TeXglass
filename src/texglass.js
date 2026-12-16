@@ -802,7 +802,9 @@
         .map((l) => l.trim()).filter(Boolean);
       const box = lines.length < 2 ? `\\text{${lines[0] || ''}}`
         : `\\begin{array}{${align}}${lines.map((l) => `\\text{${l}}`).join('\\\\')}\\end{array}`;
-      return /frame/.test(opts) ? `\\fbox{$${box}$}` : box;
+      if (/frame/.test(opts)) return `\\fbox{$${box}$}`;
+      // inside a \text box the lines' array needs maths around it
+      return ctx.mode === 'text' && lines.length > 1 ? `$${box}$` : box;
     },
     // \ooalign{$\preceq$\cr\hidewidth\raise0.2ex\hbox{$\cdot$}\cr}: symbols drawn over each other
     '\\ooalign': (ctx) => {

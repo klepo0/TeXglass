@@ -2655,7 +2655,8 @@ $\href{https://example.org}{x^2} + \href{https://example.org}{\mathbb{Z}}$`));
 test('dashboard round: a \\bf in a link label stays inside it, and a paper\'s own \\Cdots wins', () => {
   const { html } = strictKatex(docOf(String.raw`\newcommand{\Cdots}[1]{C_{#1}}`,
   String.raw`$\text{before \href{https://example.org}{\bf bold} after}$ and $\Cdots{x}$,
-$\text{spin\textsuperscript{c}}$, $\minibox{a\textsuperscript{2}\\ b\textsubscript{0}}$`));
+$\text{spin\textsuperscript{c}}$, $\minibox{a\textsuperscript{2}\\ b\textsubscript{0}}$,
+$\text{label: \minibox{first\\second}}$, $\minibox{x \minibox{y\\z}\\ w}$`));
   assert.deepEqual(katexErrors(html), []);
   assert.match(html, /<mtext mathvariant="bold">bold<\/mtext><mtext>[ \u00a0]after<\/mtext>/);
   assert.match(html, /<msub><mi>C<\/mi><mi>x<\/mi><\/msub>/);
