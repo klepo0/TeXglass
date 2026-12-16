@@ -1957,7 +1957,8 @@
     // the usual \relax that ends a number is a no-op, not a statement of the branch
     const relax = /^\s*\\relax(?![A-Za-z])/.exec(s.slice(k));
     if (relax) k += relax[0].length;
-    const re = /\\(if[A-Za-z]*|else|fi)(?![A-Za-z])/g;
+    // only TeX's own conditionals nest (\iff in a node label is an arrow, not an \if)
+    const re = /\\(if(?:num|odd|dim|x|case|cat|true|false|defined|csname|vmode|hmode|mmode|inner|void|hbox|vbox|eof)?|else|fi)(?![A-Za-z])/g;
     re.lastIndex = k;
     let depth = 0;
     let elseAt = null;
