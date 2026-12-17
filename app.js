@@ -131,7 +131,9 @@
     try {
       const keys = [];
       for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
-      ScreenPrefs.claim(rawStore, keys, store.kind);
+      // every Settings switch, also those never changed (absent: their default)
+      const switches = window.TeXglassFeatures ? window.TeXglassFeatures.LIST.map((f) => window.TeXglassFeatures.keyOf(f)) : [];
+      ScreenPrefs.claim(rawStore, keys, store.kind, switches);
     } catch (e) { /* storage unavailable */ }
   }
   // Settings: which reading aids are on (src/features.js), kept in this browser.

@@ -22,7 +22,7 @@
  * the settings last used. A tab left open on another kind of screen reads
  * and writes its own `key@kind` copies until it is reloaded there.
  *
- *   TeXglassScreenPrefs.claim(rawStore, allKeys)     // once, as the viewer opens
+ *   TeXglassScreenPrefs.claim(rawStore, allKeys, kind, knownKeys)  // once, as the viewer opens
  *   const store = TeXglassScreenPrefs.wrap(rawStore);  // { get(k), set(k, v), remove(k) }
  *   TeXglassScreenPrefs.kind()                       // 'laptop'
  *   TeXglassScreenPrefs.eventKey(e.key, rawStore, store.kind)  // the key a 'storage' event means here, or null
@@ -104,17 +104,20 @@
 
   /**
    * As the viewer opens: make this kind of screen the owner of the usual names. `keys` is
-   * every key in the store (to find the PREFIXES keys). raw.set returns false when the
+   * every key in the store (to find the PREFIXES keys); `known` lists PREFIXES keys that
+   * may not be stored yet (every Settings switch), so a switch left at its default is put
+   * aside as "no value" too. raw.set returns false when the
    * store is full: then nothing changes, and this page keeps to its own `key@kind`
    * copies as a tab on a second screen would. Returns whether the claim went through.
    */
-  function claim(raw, keys, win) {
+  function claim(raw, keys, win, known) {
     const mine = kindFor(win);
     const owner = raw.get(OWNER);
     if (owner === mine) return true;
     const ok = (r) => r !== false;
     if (owner && KINDS.includes(owner)) {
       const names = new Set(KEYS);
+      for (const k of known || []) if (perScreen(k)) names.add(k);
       for (const k of keys || []) {
         const parts = split(k);
         if (parts) names.add(parts[0]);

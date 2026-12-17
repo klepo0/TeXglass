@@ -179,3 +179,17 @@ test('a window keeps the kind of screen it opened on', () => {
   assert.equal(store.get('texglass:last'), 'laptop paper, edited');
   assert.equal(SP.eventKey('texglass:last@laptop', raw, store.kind), 'texglass:last');
 });
+
+test('a switch left at its default stays at its default on that screen', () => {
+  const known = ['texglass:feature-citeLookup'];
+  const raw = memory();
+  SP.claim(raw, [], LAPTOP, known); // never touched the switch: default
+  SP.claim(raw, raw.keys(), MONITOR, known);
+  SP.wrap(raw, MONITOR).set('texglass:feature-citeLookup', '0');
+  // a laptop tab still open reads its default
+  assert.equal(SP.wrap(raw, LAPTOP).get('texglass:feature-citeLookup'), null);
+  SP.claim(raw, raw.keys(), LAPTOP, known);
+  assert.equal(SP.wrap(raw, LAPTOP).get('texglass:feature-citeLookup'), null);
+  SP.claim(raw, raw.keys(), MONITOR, known);
+  assert.equal(SP.wrap(raw, MONITOR).get('texglass:feature-citeLookup'), '0');
+});
