@@ -102,11 +102,40 @@
   // Syntax colouring and completion for the inline editor.
   const editorOptions = { labels: () => lastLabels, source: () => doc };
 
-  const store = {
+  const rawStore = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } },
+    set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; /* storage unavailable or full */ } },
     remove(k) { try { localStorage.removeItem(k); } catch (e) { /* storage unavailable */ } },
   };
+  // Settings and the last paper are kept per kind of screen (phone, tablet, laptop,
+  // desktop), so a big monitor and a laptop's own screen each keep their own layout
+  // (src/screenprefs.js). Everything else is kept once for this browser.
+  const ScreenPrefs = window.TeXglassScreenPrefs || null;
+  const store = ScreenPrefs ? ScreenPrefs.wrap(rawStore) : rawStore;
+  /** The key a 'storage' event from another tab means here (null: another screen's setting). */
+  const storageKey = (k) => (ScreenPrefs ? ScreenPrefs.eventKey(k, rawStore, store.kind) : k);
+
+  // Until November 2026 the viewer was called TeXdown and kept its state under
+  // texdown:* keys. Carry those over once, so the last document, folds, theme
+  // and layout survive the rename.
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('texdown:') && localStorage.getItem('texglass:' + k.slice(8)) === null) {
+        localStorage.setItem('texglass:' + k.slice(8), localStorage.getItem(k));
+      }
+    }
+  } catch (e) { /* storage unavailable */ }
+  // This kind of screen takes over the settings' usual names (src/screenprefs.js).
+  if (ScreenPrefs) {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+      // every Settings switch, also those never changed (absent: their default)
+      const switches = window.TeXglassFeatures ? window.TeXglassFeatures.LIST.map((f) => window.TeXglassFeatures.keyOf(f)) : [];
+      ScreenPrefs.claim(rawStore, keys, store.kind, switches);
+    } catch (e) { /* storage unavailable */ }
+  }
   // Settings: which reading aids are on (src/features.js), kept in this browser.
   const Features = window.TeXglassFeatures || null;
   let features = Features ? Features.read(store) : {};
@@ -127,21 +156,9 @@
     : null;
   if (textWidth) {
     window.addEventListener('storage', (e) => {
-      if (e.key === TEXT_KEY) textWidth.set(window.TeXglassTextWidth.parse(e.newValue), false);
+      if (storageKey(e.key) === TEXT_KEY) textWidth.set(window.TeXglassTextWidth.parse(store.get(TEXT_KEY)), false);
     });
   }
-
-  // Until November 2026 the viewer was called TeXdown and kept its state under
-  // texdown:* keys. Carry those over once, so the last document, folds, theme
-  // and layout survive the rename.
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith('texdown:') && localStorage.getItem('texglass:' + k.slice(8)) === null) {
-        localStorage.setItem('texglass:' + k.slice(8), localStorage.getItem(k));
-      }
-    }
-  } catch (e) { /* storage unavailable */ }
 
   // --- rendering -------------------------------------------------------------
 
@@ -5300,12 +5317,13 @@
   }
   // Settings changed in another tab of this browser.
   window.addEventListener('storage', (e) => {
-    if (contrast && e.key === Contrast.KEY) {
+    const key = storageKey(e.key);
+    if (contrast && key === Contrast.KEY) {
       contrast.set(Contrast.read(store));
       if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
       return;
     }
-    if (!Features || !e.key || !Features.LIST.some((f) => Features.keyOf(f) === e.key)) return;
+    if (!Features || !key || !Features.LIST.some((f) => Features.keyOf(f) === key)) return;
     features = Features.read(store);
     applyFeatures();
   });

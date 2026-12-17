@@ -479,10 +479,12 @@
     const doc = o.document;
     const win = doc.defaultView;
     const store = storage(win);
-    const ls = {
+    const rawLs = {
       get(k) { try { return win.localStorage.getItem(k); } catch (e) { return null; } },
       set(k, v) { try { if (v == null) win.localStorage.removeItem(k); else win.localStorage.setItem(k, String(v)); } catch (e) { /* not kept */ } },
     };
+    // the pad's side and width are kept per kind of screen (src/screenprefs.js)
+    const ls = win.TeXglassScreenPrefs ? win.TeXglassScreenPrefs.wrap(rawLs, win) : rawLs;
 
     const panel = doc.createElement('section');
     panel.className = 'tg-sp';

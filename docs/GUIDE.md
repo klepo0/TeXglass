@@ -1419,7 +1419,8 @@ one you last switched to, clicked or typed in).
   Drag it to the edge of the window to let the text fill it; double-click an
   edge for the usual width; <kbd>←</kbd> <kbd>→</kbd> move a focused edge. The
   margin notes keep their column beside the text, and the width scales with
-  zoom. Remembered: in the web viewer and browser extension per browser, in
+  zoom. Remembered: in the web viewer and browser extension per browser and
+  kind of screen, in
   VS Code for every preview, and in the Overleaf view on its own (that panel is
   usually narrower). Not on phones, where the text always takes the screen.
 
@@ -1461,8 +1462,9 @@ and look; it applies at once, and **Back to standard** resets it (see
 A switch that needs another one is dimmed while that one is off. Where each
 one is kept:
 
-- **Web viewer and browser extension**: in that browser (the extension's
-  viewer and its Overleaf view share them). Not synced with your notes.
+- **Web viewer and browser extension**: in that browser, for each kind of
+  screen (see [Remembered per screen size](#web-viewer)); the extension's
+  viewer and its Overleaf view share them. Not synced with your notes.
 - **Overleaf view**: the gear in its toolbar shows the switches that apply
   there (no footnotes, cited theorems, hypothesis checker, notes or progress).
 - **VS Code**: the gear in the preview's title bar (**TeXglass: Settings:
@@ -1474,6 +1476,18 @@ one is kept:
 
 [klepo0.github.io/TeXglass](https://klepo0.github.io/TeXglass/). Nothing to
 install; after the first visit it opens and renders offline.
+
+**Remembered per screen size.** The web viewer and the browser extension's
+viewer reopen the last paper you read and keep your settings (theme, look,
+contrast, zoom, text width, side panel and margin, Preview or Edit, the
+reading aids in Settings) separately for each kind of screen: phone, tablet,
+laptop-sized screen (mouse or trackpad, under 1600 px wide) and larger
+monitor. A laptop plugged into a big monitor, or a tablet and a phone that
+share a browser, each come back the way you left them there. The screen
+counts, not the window, so resizing or rotating changes nothing. The first
+time you open the viewer on a new kind of screen it starts from the settings
+you used last. Notes, bookmarks, saved papers and sign-ins are shared by every
+screen.
 
 **Opening a document**
 

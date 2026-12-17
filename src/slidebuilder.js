@@ -1178,7 +1178,14 @@
 
     // the panel's width, by dragging its edge
     const WIDTH_KEY = 'texglass:slide-builder-width';
-    try { const w = +win.localStorage.getItem(WIDTH_KEY); if (w >= 25 && w <= 80) panel.style.setProperty('--tg-sb-width', w + '%'); } catch (e) { /* default width */ }
+    // kept per kind of screen (src/screenprefs.js)
+    const rawLs = {
+      get: (k) => win.localStorage.getItem(k),
+      set: (k, v) => win.localStorage.setItem(k, v),
+      remove: (k) => win.localStorage.removeItem(k),
+    };
+    const ls = win.TeXglassScreenPrefs ? win.TeXglassScreenPrefs.wrap(rawLs, win) : rawLs;
+    try { const w = +ls.get(WIDTH_KEY); if (w >= 25 && w <= 80) panel.style.setProperty('--tg-sb-width', w + '%'); } catch (e) { /* default width */ }
     grip.addEventListener('pointerdown', (e) => {
       const total = o.container.getBoundingClientRect();
       grip.setPointerCapture(e.pointerId);
@@ -1189,7 +1196,7 @@
       const up = () => {
         grip.removeEventListener('pointermove', move);
         grip.removeEventListener('pointerup', up);
-        try { win.localStorage.setItem(WIDTH_KEY, parseFloat(panel.style.getPropertyValue('--tg-sb-width')) || ''); } catch (err) { /* not kept */ }
+        try { ls.set(WIDTH_KEY, parseFloat(panel.style.getPropertyValue('--tg-sb-width')) || ''); } catch (err) { /* not kept */ }
         requestAnimationFrame(() => markOverflow(panel.querySelector('.tg-sb-edit')));
       };
       grip.addEventListener('pointermove', move);
