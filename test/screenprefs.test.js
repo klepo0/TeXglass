@@ -4,12 +4,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const SP = require('../src/screenprefs.js');
 
-function memory(init) {
+function memory(init, quota) {
   const m = new Map(Object.entries(init || {}));
+  const size = () => [...m].reduce((n, [k, v]) => n + k.length + v.length, 0);
   return {
     m,
     get: (k) => (m.has(k) ? m.get(k) : null),
-    set: (k, v) => { if (v === null || v === undefined) m.delete(k); else m.set(k, String(v)); },
+    set: (k, v) => {
+      if (v === null || v === undefined) { m.delete(k); return true; }
+      const was = m.get(k);
+      m.set(k, String(v));
+      if (quota && size() > quota) { if (was === undefined) m.delete(k); else m.set(k, was); return false; }
+      return true;
+    },
     remove: (k) => m.delete(k),
     keys: () => [...m.keys()],
   };
@@ -44,7 +51,7 @@ test('which keys are per screen', () => {
 
 test('first visit keeps settings kept before, and owns them', () => {
   const raw = memory({ 'texglass:zoom': '1.2', 'texglass:last': 'old paper' });
-  assert.equal(SP.claim(raw, raw.keys(), LAPTOP), 'laptop');
+  assert.equal(SP.claim(raw, raw.keys(), LAPTOP), true);
   const store = SP.wrap(raw, LAPTOP);
   assert.equal(store.get('texglass:zoom'), '1.2');
   assert.equal(store.get('texglass:last'), 'old paper');
@@ -120,4 +127,55 @@ test('a tab left open on another kind of screen keeps to its own copies', () => 
   assert.equal(SP.eventKey('texglass:zoom@laptop', raw, MONITOR), null);
   assert.equal(SP.eventKey('texglass:library', raw, LAPTOP), 'texglass:library');
   assert.equal(SP.eventKey(null, raw, LAPTOP), null);
+});
+
+test('switching back and forth keeps every screen\'s values and adds no keys', () => {
+  const raw = memory();
+  SP.claim(raw, [], LAPTOP);
+  SP.wrap(raw, LAPTOP).set('texglass:feature-citeLookup', '0');
+  SP.claim(raw, raw.keys(), MONITOR);
+  SP.wrap(raw, MONITOR).set('texglass:feature-citeLookup', '1');
+  let count = 0;
+  for (let i = 0; i < 4; i++) {
+    for (const [win, want] of [[LAPTOP, '0'], [MONITOR, '1']]) {
+      SP.claim(raw, raw.keys(), win);
+      assert.equal(SP.wrap(raw, win).get('texglass:feature-citeLookup'), want);
+    }
+    if (i === 0) count = raw.keys().length;
+    else assert.equal(raw.keys().length, count);
+  }
+  assert.ok(!raw.keys().some((k) => /@\w+@/.test(k)), raw.keys().join(' '));
+});
+
+test('a full store leaves both papers as they were', () => {
+  const big = 'x'.repeat(4000);
+  const raw = memory({}, 7000);
+  SP.claim(raw, [], LAPTOP);
+  SP.wrap(raw, LAPTOP).set('texglass:last', 'small paper');
+  SP.claim(raw, raw.keys(), MONITOR);
+  SP.wrap(raw, MONITOR).set('texglass:last', big); // now the monitor owns the usual name
+  // back on the laptop: putting the big paper aside needs room for a second copy, which is not there
+  assert.equal(SP.claim(raw, raw.keys(), LAPTOP), false);
+  const laptop = SP.wrap(raw, LAPTOP);
+  assert.equal(laptop.get('texglass:last'), 'small paper');
+  assert.equal(SP.wrap(raw, MONITOR).get('texglass:last'), big);
+  laptop.set('texglass:last', 'small paper, edited');
+  assert.equal(SP.wrap(raw, MONITOR).get('texglass:last'), big);
+  assert.equal(laptop.get('texglass:last'), 'small paper, edited');
+});
+
+test('a window keeps the kind of screen it opened on', () => {
+  const raw = memory();
+  const win = { screen: { width: 1440, height: 900 }, matchMedia: () => ({ matches: false }) };
+  SP.claim(raw, [], LAPTOP);
+  SP.wrap(raw, LAPTOP).set('texglass:last', 'laptop paper');
+  SP.claim(raw, raw.keys(), MONITOR);
+  SP.wrap(raw, MONITOR).set('texglass:last', 'monitor paper');
+  const store = SP.wrap(raw, win); // opened on the laptop screen (a tab left there)
+  assert.equal(store.kind, 'laptop');
+  win.screen = { width: 2560, height: 1440 }; // then dragged to the monitor
+  store.set('texglass:last', 'laptop paper, edited');
+  assert.equal(SP.wrap(raw, MONITOR).get('texglass:last'), 'monitor paper');
+  assert.equal(store.get('texglass:last'), 'laptop paper, edited');
+  assert.equal(SP.eventKey('texglass:last@laptop', raw, store.kind), 'texglass:last');
 });

@@ -25,7 +25,7 @@
  *   TeXglassScreenPrefs.claim(rawStore, allKeys)     // once, as the viewer opens
  *   const store = TeXglassScreenPrefs.wrap(rawStore);  // { get(k), set(k, v), remove(k) }
  *   TeXglassScreenPrefs.kind()                       // 'laptop'
- *   TeXglassScreenPrefs.eventKey(e.key, rawStore)    // the key a 'storage' event means here, or null
+ *   TeXglassScreenPrefs.eventKey(e.key, rawStore, store.kind)  // the key a 'storage' event means here, or null
  */
 (function (global) {
   'use strict';
@@ -48,8 +48,18 @@
   const KINDS = ['phone', 'tablet', 'laptop', 'desktop'];
   const SEP = '@';
 
+  /** A kind's copy `key@kind` as [key, kind], or null. */
+  function split(k) {
+    if (typeof k !== 'string') return null;
+    const at = k.lastIndexOf(SEP);
+    if (at <= 0 || !KINDS.includes(k.slice(at + 1))) return null;
+    const base = k.slice(0, at);
+    return KEYS.includes(base) || PREFIXES.some((p) => base.startsWith(p)) ? [base, k.slice(at + 1)] : null;
+  }
+
+  /** Whether `k` (a usual name, never a kind's copy) is kept per kind of screen. */
   function perScreen(k) {
-    return typeof k === 'string' && (KEYS.includes(k) || PREFIXES.some((p) => k.startsWith(p)));
+    return typeof k === 'string' && !split(k) && (KEYS.includes(k) || PREFIXES.some((p) => k.startsWith(p)));
   }
 
   /** The kind of screen for a size in CSS px and whether touch is the main pointer. */
@@ -82,72 +92,98 @@
   const removeFrom = (raw, k) => (raw.remove ? raw.remove(k) : raw.set(k, null));
   const has = (v) => v !== null && v !== undefined;
 
-  /** Whether this page keeps per-screen key `k` under another name (`k@kind`). */
-  function aside(raw, k, win) {
+  /** A kind given as itself, or the kind of a window's screen. */
+  const kindFor = (x) => (typeof x === 'string' && KINDS.includes(x) ? x : kind(x));
+
+  /** Whether a page on screen kind `mine` keeps per-screen key `k` under another name (`k@mine`). */
+  function aside(raw, k, mine) {
     if (!perScreen(k)) return false;
     const owner = raw.get(OWNER);
-    return !!owner && owner !== kind(win);
+    return !!owner && owner !== mine;
   }
 
   /**
    * As the viewer opens: make this kind of screen the owner of the usual names. `keys` is
-   * every key in the store (to find the PREFIXES keys). Returns this screen's kind.
+   * every key in the store (to find the PREFIXES keys). raw.set returns false when the
+   * store is full: then nothing changes, and this page keeps to its own `key@kind`
+   * copies as a tab on a second screen would. Returns whether the claim went through.
    */
   function claim(raw, keys, win) {
-    const mine = kind(win);
+    const mine = kindFor(win);
     const owner = raw.get(OWNER);
-    if (owner === mine) return mine;
+    if (owner === mine) return true;
+    const ok = (r) => r !== false;
     if (owner && KINDS.includes(owner)) {
       const names = new Set(KEYS);
       for (const k of keys || []) {
-        if (typeof k !== 'string') continue;
-        if (perScreen(k)) names.add(k);
-        const at = k.lastIndexOf(SEP);
-        if (at > 0 && perScreen(k.slice(0, at))) names.add(k.slice(0, at));
+        const parts = split(k);
+        if (parts) names.add(parts[0]);
+        else if (perScreen(k)) names.add(k);
       }
-      for (const k of names) {
-        const out = raw.get(k);
-        raw.set(k + SEP + owner, has(out) ? out : NONE);
-        const back = raw.get(k + SEP + mine);
-        if (has(back)) {
-          if (back === NONE) removeFrom(raw, k); else raw.set(k, back);
-          removeFrom(raw, k + SEP + mine);
+      const list = [...names];
+      const before = new Map(list.map((k) => [k, raw.get(k)]));
+      const undo = (stashed, restored) => {
+        for (const k of stashed) removeFrom(raw, k + SEP + owner);
+        for (const k of restored) {
+          removeFrom(raw, k);
+          if (has(before.get(k))) raw.set(k, before.get(k));
         }
+        return false;
+      };
+      // 1. put the outgoing kind's values aside
+      const stashed = [];
+      for (const k of list) {
+        const out = before.get(k);
+        if (!ok(raw.set(k + SEP + owner, has(out) ? out : NONE))) return undo(stashed, []);
+        stashed.push(k);
       }
+      // 2. bring back the incoming kind's (its copies stay until everything is in place)
+      const restored = [];
+      for (const k of list) {
+        const back = raw.get(k + SEP + mine);
+        if (!has(back)) continue;
+        restored.push(k);
+        removeFrom(raw, k);
+        if (back !== NONE && !ok(raw.set(k, back))) return undo(stashed, restored);
+      }
+      if (!ok(raw.set(OWNER, mine))) return undo(stashed, restored);
+      for (const k of restored) removeFrom(raw, k + SEP + mine);
+      return true;
     }
-    raw.set(OWNER, mine);
-    return mine;
+    return ok(raw.set(OWNER, mine));
   }
 
-  /** A store over a raw { get, set, remove } store that keeps per-screen keys per screen. */
+  /**
+   * A store over a raw { get, set, remove } store that keeps per-screen keys per screen.
+   * The kind of screen is taken once, here: a window moved to another screen keeps the
+   * settings it opened with until it is reloaded. store.kind names it.
+   */
   function wrap(raw, win) {
+    const mine = kindFor(win);
+    const name = (k) => (aside(raw, k, mine) ? k + SEP + mine : k);
     return {
+      kind: mine,
       get(k) {
-        if (!aside(raw, k, win)) return raw.get(k);
-        const v = raw.get(k + SEP + kind(win));
+        if (!aside(raw, k, mine)) return raw.get(k);
+        const v = raw.get(k + SEP + mine);
         return v === NONE ? null : has(v) ? v : raw.get(k);
       },
-      set(k, v) {
-        raw.set(aside(raw, k, win) ? k + SEP + kind(win) : k, v);
-      },
-      remove(k) {
-        removeFrom(raw, aside(raw, k, win) ? k + SEP + kind(win) : k);
-      },
+      set(k, v) { return raw.set(name(k), v); },
+      remove(k) { return removeFrom(raw, name(k)); },
     };
   }
 
   /**
-   * The key a 'storage' event (another tab of this browser) means for this page, or null
-   * when it is another kind of screen's setting; keys that are not per screen come back
-   * as they are.
+   * The key a 'storage' event (another tab of this browser) means for a page on screen
+   * kind `win` (a kind, or a window), or null when it is another kind of screen's
+   * setting; keys that are not per screen come back as they are.
    */
   function eventKey(k, raw, win) {
     if (typeof k !== 'string') return k;
-    const at = k.lastIndexOf(SEP);
-    if (at > 0 && KINDS.includes(k.slice(at + 1)) && perScreen(k.slice(0, at))) {
-      return k.slice(at + 1) === kind(win) && aside(raw, k.slice(0, at), win) ? k.slice(0, at) : null;
-    }
-    return aside(raw, k, win) ? null : k;
+    const mine = kindFor(win);
+    const parts = split(k);
+    if (parts) return parts[1] === mine && aside(raw, parts[0], mine) ? parts[0] : null;
+    return aside(raw, k, mine) ? null : k;
   }
 
   const api = { KEYS, PREFIXES, KINDS, OWNER, perScreen, kindOf, kind, claim, wrap, eventKey };

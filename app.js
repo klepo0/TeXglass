@@ -104,7 +104,7 @@
 
   const rawStore = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } },
+    set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; /* storage unavailable or full */ } },
     remove(k) { try { localStorage.removeItem(k); } catch (e) { /* storage unavailable */ } },
   };
   // Settings and the last paper are kept per kind of screen (phone, tablet, laptop,
@@ -113,7 +113,7 @@
   const ScreenPrefs = window.TeXglassScreenPrefs || null;
   const store = ScreenPrefs ? ScreenPrefs.wrap(rawStore) : rawStore;
   /** The key a 'storage' event from another tab means here (null: another screen's setting). */
-  const storageKey = (k) => (ScreenPrefs ? ScreenPrefs.eventKey(k, rawStore) : k);
+  const storageKey = (k) => (ScreenPrefs ? ScreenPrefs.eventKey(k, rawStore, store.kind) : k);
 
   // Until November 2026 the viewer was called TeXdown and kept its state under
   // texdown:* keys. Carry those over once, so the last document, folds, theme
@@ -131,7 +131,7 @@
     try {
       const keys = [];
       for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
-      ScreenPrefs.claim(rawStore, keys);
+      ScreenPrefs.claim(rawStore, keys, store.kind);
     } catch (e) { /* storage unavailable */ }
   }
   // Settings: which reading aids are on (src/features.js), kept in this browser.
