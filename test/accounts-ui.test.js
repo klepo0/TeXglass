@@ -67,6 +67,15 @@ test('Settings lists every sign-in in one place, and signs out of each or all', 
     assert.equal(await section.locator('[data-act="out"]:visible').count(), 0);
     assert.ok(await section.evaluate((el) => el.contains(document.activeElement)), 'focus moves into the section');
 
+    // switching the assistant off and on above updates its row at once
+    const aiSwitch = page.locator('.features-dialog input[data-id="assistant"]');
+    await aiSwitch.uncheck();
+    assert.match(await rowState(page, 'ai'), /switched off above/);
+    assert.equal(await section.locator('[data-account="ai"] [data-act="open"]').isVisible(), false);
+    await aiSwitch.check();
+    assert.doesNotMatch(await rowState(page, 'ai'), /switched off/);
+    assert.equal(await section.locator('[data-account="ai"] [data-act="open"]').isVisible(), true);
+
     // Connect… leads to the private-repository form; connect there
     await section.locator('[data-account="github"] [data-act="open"]').click();
     await page.locator('#github-browser-dialog').waitFor();

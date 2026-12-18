@@ -5377,6 +5377,7 @@
       element: f,
       /** Redraw the rows (Settings opening, a sign-in changed in another tab). */
       refresh() { f.querySelector('.accounts-confirm').hidden = true; say(''); render(); },
+      render,
       /** Bring the section into view and focus its first button. */
       show() {
         f.scrollIntoView({ block: 'start' });
@@ -5410,6 +5411,8 @@
   }) : null;
   // Sign-ins and keys, then About TeXglass, last in the list so that they scroll with it on a phone
   const accounts = settingsPanel ? accountsSection() : null;
+  // a switch above (the AI assistant) changes what its row offers
+  settingsPanel?.element.addEventListener('change', (e) => { if (e.target.closest('input[data-id]')) accounts.render(); });
   if (settingsPanel) settingsPanel.element.querySelector('.features-list').append(accounts.element, aboutSection());
   if ($('settings')) {
     if (settingsPanel) $('settings').addEventListener('click', () => openSettings());
