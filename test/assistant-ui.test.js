@@ -912,11 +912,25 @@ test('on a phone: the key, provider, model and message fields are 16px, so iOS d
     await page.tap('.tg-ai-fab');
     await page.waitForSelector('.tg-ai-setup:not([hidden])');
     const size = (sel) => page.$eval(sel, (el) => parseFloat(getComputedStyle(el).fontSize));
-    for (const sel of ['.tg-ai-key', '.tg-ai-provider', '.tg-ai-modelname', '.tg-ai-input']) {
+    for (const sel of ['.tg-ai-key', '.tg-ai-provider', '.tg-ai-modelname']) {
       assert.ok(await size(sel) >= 16, sel + ' is ' + await size(sel) + 'px');
     }
     await page.tap('.tg-ai-key');
     assert.equal(await page.evaluate(() => document.activeElement.className), 'tg-ai-key');
+    // save the (fake) key so the message box shows, then check that box as the reader sees it
+    await page.fill('.tg-ai-key', 'sk-ant-test');
+    await page.dispatchEvent('.tg-ai-key', 'change');
+    await page.waitForFunction(() => /2 models/.test(document.querySelector('.tg-ai-models-say').textContent));
+    await page.tap('.tg-ai-setup button[type="submit"]');
+    await page.waitForSelector('.tg-ai-ask:not([hidden])');
+    assert.ok(await page.isVisible('.tg-ai-input'));
+    assert.ok(await size('.tg-ai-input') >= 16, '.tg-ai-input is ' + await size('.tg-ai-input') + 'px');
+    await page.tap('.tg-ai-input');
+    assert.equal(await page.evaluate(() => document.activeElement.className), 'tg-ai-input');
+    // Send stays on screen beside the larger box
+    const send = await page.locator('.tg-ai-ask button[type="submit"]').boundingBox();
+    const vw = page.viewportSize().width;
+    assert.ok(send && send.x >= 0 && send.x + send.width <= vw, JSON.stringify(send));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
