@@ -22,6 +22,7 @@
  *   ai.setEnabled(true | false); ai.open(); ai.close(); ai.isOpen();
  *   ai.canAsk(); ai.ask(prompt, shown);  // askAI: send a prompt to the chat (shown: its short form)
  *   ai.paperChanged();                  // another paper opened: stops the answer, starts a new chat
+ *   ai.keys(); ai.forgetKeys(id?); ai.openSetup(); ai.status(); // Settings → Sign-ins and keys
  *
  * A question is bound to the paper open when it was sent, and to its source
  * text: if another paper is opened, the source is edited or reloaded (the
@@ -1042,7 +1043,32 @@
     }
 
     place();
-    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, ask: askFrom, canAsk, panel, button: fab, setWide, isWide: () => wide };
+    /**
+     * The keys saved for each provider, for Settings → Sign-ins and keys:
+     * [{ id, label, remembered }] (remembered: kept on this device, else for this
+     * tab or browser session only).
+     */
+    function keys() {
+      return Object.entries(PROVIDERS).filter(([id, p]) => !p.noKey && keyOf(id))
+        .map(([id, p]) => ({ id, label: p.label, remembered: !!store.get(K + 'key:' + id) }));
+    }
+    /** Forget the key of one provider, or every key when id is omitted. */
+    function forgetKeys(id) {
+      for (const k of id ? [id] : Object.keys(PROVIDERS)) { session.remove(K + 'key:' + k); store.remove(K + 'key:' + k); }
+      if (!setup.hidden) fillSetup(providerSel.value);
+      showModel();
+    }
+    /** Open the chat on its provider-and-key form ('' when the assistant is switched off). */
+    function openSetup() {
+      if (!enabled) return false;
+      open();
+      showSetup(true);
+      return true;
+    }
+    /** The provider in use and whether it is ready to answer. */
+    const status = () => ({ provider: provider(), label: PROVIDERS[provider()].label, ready: ready(), enabled });
+
+    return { open, close, isOpen: () => !panel.hidden, setEnabled, paperChanged, send, ask: askFrom, canAsk, panel, button: fab, setWide, isWide: () => wide, keys, forgetKeys, openSetup, status };
   }
 
   return { attach, answerHtml, systemPrompt, PROVIDERS, API };
