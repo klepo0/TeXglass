@@ -283,6 +283,20 @@
     return /\\[hc]line(?![A-Za-z])/.test(body) || rows.some((r) => splitTop(r, cellSep).length > 1);
   }
 
+  /**
+   * Whether a label on side a(bove), b(elow), l(eft) or r(ight) of an arrow
+   * going dx columns right and dy rows down is where tikzcd puts it: on the
+   * left of the arrow's way (else it needs a ').
+   */
+  function cdLabelLeft(side, dx, dy) {
+    // the left of the way, on screen (rows grow downwards), is (dy, -dx)
+    if (side === 'l') return dy ? dy < 0 : true;
+    if (side === 'r') return dy ? dy > 0 : true;
+    if (side === 'a') return dx ? dx > 0 : true;
+    if (side === 'b') return dx ? dx < 0 : true;
+    return true;
+  }
+
   // diagxy's shapes: where each object sits (row, column) and the arrows between them
   // (from, to, the side of the label: a above, b below, l left, r right)
   const DIAGXY = {
@@ -350,12 +364,7 @@
         else if (/^\.>$/.test(kind)) keys.push('dotted');
         else if (/^-$/.test(kind)) keys.push('dash');
         const where = sides && sides[k] ? sides[k] : side;
-        // tikzcd's label sits on the left of the arrow's way; ' puts it on the right
-        const dx = c1 - c0;
-        const dy = r1 - r0;
-        const left = dx ? (dx > 0 ? where === 'a' || where === 'l' && dy < 0 || where === 'r' && dy > 0 : where === 'b' || where === 'r' && dy < 0 || where === 'l' && dy > 0)
-          : dy > 0 ? where === 'r' : where === 'l';
-        if (labels[k]) keys.push(`"{${labels[k]}}"${left ? '' : "'"}`);
+        if (labels[k]) keys.push(`"{${labels[k]}}"${cdLabelLeft(where, c1 - c0, r1 - r0) ? '' : "'"}`);
         cells[r0][c0] += ` \\arrow[${keys.join(', ')}]`;
       });
       out += tex.slice(last, m.index) + `\\begin{tikzcd}${cells.map((r) => r.join(' & ')).join(' \\\\ ')}\\end{tikzcd}`;
@@ -6981,7 +6990,11 @@
             continue;
           }
           if (!at) return fallback();
-          const [dir, side, line] = a.content.split(',').map((x) => x.trim());
+          const fields = a.content.split(',').map((x) => x.trim());
+          const dir = fields[0];
+          // {ne,..}: no label side, just the line
+          const side = /^[tblr]$/.test(fields[1] || '') ? fields[1] : null;
+          const line = side ? fields[2] : fields[1];
           if (!/^[ewns]+$/.test(dir || '')) return fallback();
           let label = null;
           if (side && /^[tblr]$/.test(side)) { const l = readArg(row, j); label = l.content; j = l.end; }
@@ -6994,12 +7007,7 @@
           else if (line === '-') keys.push('dash');
           else if (line === 'J') keys.push('hook');
           else if (line === 'A') keys.push('two heads');
-          if (label !== null) {
-            // tikzcd puts a label on the left of the arrow's way; ' puts it on the right
-            const leftOfWay = dx ? (dx > 0 ? side === 't' : side === 'b') || (side === 'l' && dy < 0) || (side === 'r' && dy > 0)
-              : (dy > 0 ? side === 'r' : side === 'l');
-            keys.push(`"{${label}}"${leftOfWay ? '' : "'"}`);
-          }
+          if (label !== null) keys.push(`"{${label}}"${cdLabelLeft({ t: 'a', b: 'b', l: 'l', r: 'r' }[side], dx, dy) ? '' : "'"}`);
           at.arrows.push(`\\arrow[${keys.join(', ')}]`);
         }
       }

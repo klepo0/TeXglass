@@ -3008,7 +3008,7 @@
       if (line === '') { if (!head && !tail) o.push('draw=none'); }
       else if (/^--+$/.test(line)) o.push('dashed');
       else if (/^\.+$/.test(line)) o.push('dotted');
-      else if (/^~+$/.test(line)) o.push('decorate', 'decoration={snake,amplitude=.25mm,segment length=1.5mm,post length=1.2mm}');
+      else if (/^~+$/.test(line)) o.push('decorate', 'decoration={snake,amplitude=.3mm,segment length=2mm}');
       else if (/^=+$/.test(line)) o.push('double');
       else if (line !== '-') fail();
       return o;
@@ -3029,11 +3029,24 @@
       if (!text.trim()) return { pt: q.pt, node: null };
       const name = `xy${nodes++}`;
       out.push(`\\node[inner sep=${margin}pt] (${name}) at ${fmt(q.pt)} {$${text}$};`);
-      return { pt: q.pt, node: name };
+      // a guess at the node's half size in pt, for wavy lines (which cannot end at a node's border)
+      const chars = text.replace(/\\(?:frac|text|mathrm|mathbf|mathcal|scriptstyle)(?![A-Za-z])/g, '').replace(/\\[A-Za-z]+/g, 'x').replace(/[{}^_\s]/g, '').length;
+      const half = [Math.min(60, chars * 2.6 + margin + 1), (/\\frac/.test(text) ? 9 : 5) + margin];
+      return { pt: q.pt, node: name, half };
     };
+    // the point where the line from a to b leaves a's box (a guess: see object)
+    const border = (a, b) => {
+      if (!a.half) return a.pt;
+      const dx = b.pt[0] - a.pt[0];
+      const dy = b.pt[1] - a.pt[1];
+      const t = Math.min(dx ? a.half[0] / Math.abs(dx) : Infinity, dy ? a.half[1] / Math.abs(dy) : Infinity);
+      return t >= 1 ? a.pt : [a.pt[0] + t * dx, a.pt[1] + t * dy];
+    };
+    const ends = (a, b, opts) => (opts.includes('decorate') ? [fmt(border(a, b)), fmt(border(b, a))] : [ref(a), ref(b)]);
     const connect = (from, to, opts, controls) => {
       const via = controls.length ? ` .. controls ${controls.map(fmt).join(' and ')} .. ` : ' -- ';
-      out.push(`\\draw[${opts.join(',')}] ${ref(from)}${via}${ref(to)};`);
+      const [a, b] = ends(from, to, opts);
+      out.push(`\\draw[${opts.join(',')}] ${a}${via}${b};`);
       last = { from: from.pt, to: to.pt };
     };
     const stack = [];
@@ -3095,7 +3108,8 @@
           const target = position();
           if (!target) fail();
           const labelled = labels.map(([side, t]) => `node[midway,${side},sloped=false] {$${t}$}`).join(' ');
-          out.push(`\\draw[${opts.join(',')}] ${ref(c)} -- ${labelled ? labelled + ' ' : ''}${ref(target)};`);
+          const [a, b] = ends(c, target, opts);
+          out.push(`\\draw[${opts.join(',')}] ${a} -- ${labelled ? labelled + ' ' : ''}${b};`);
         } else if (src.startsWith('\\POS', k)) k += 4;
         else fail();
       }
