@@ -658,3 +658,13 @@ test('pgfplots: scatter plots, log tick values, macros redefined between plots',
   assert.match(re.src, /\\draw\[red\] \(0,0\) -- \(6\.87,0\.6\)/);
   assert.match(re.src, /\\draw\[blue\] \(0,0\) -- \(6\.87,6\)/);
 });
+
+test('pgfplots: draw=none helper paths and \\pgfplotsset in source order', () => {
+  const helper = Tikz._.pgfplotsToTikz('\\begin{axis}\\addplot[draw=none,name path=A] coordinates {(0,0) (1,1)};\\addplot[red,name path=B] coordinates {(0,1) (1,2)};\\addplot[blue!20] fill between[of=A and B];\\end{axis}');
+  assert.equal(helper.partial, false);
+  assert.equal((helper.src.match(/\\draw\[(black|red)\] \(0,/g) || []).length, 1);
+  assert.match(helper.src, /\\fill\[fill=blue!20\]/);
+  const order = Tikz._.pgfplotsToTikz('\\pgfplotsset{ymin=0,ymax=1}\\begin{axis}\\addplot[red] coordinates {(0,0) (1,1)};\\end{axis}\\pgfplotsset{ymax=10}\\begin{axis}\\addplot[blue] coordinates {(0,0) (1,1)};\\end{axis}');
+  assert.match(order.src, /\\draw\[red\] \(0,0\) -- \(6\.87,6\)/);
+  assert.match(order.src, /\\draw\[blue\] \(0,0\) -- \(6\.87,0\.6\)/);
+});

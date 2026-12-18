@@ -3498,8 +3498,10 @@
         if (isBar) fill = c[1]; else { mark = c[1]; if (c[2]) extra.push(c[2]); }
       }
       let only = false;
+      let noDraw = false;
       for (const [key, v] of pgfOpts(p.opts)) {
-        if (key === 'color' || key === 'draw') { if (v && v !== 'none') col = v; }
+        if (key === 'draw' && v === 'none') noDraw = true;
+        else if (key === 'color' || key === 'draw') { if (v && v !== 'none') col = v; }
         else if (key === 'fill') fill = v || col;
         else if (key === 'mark') mark = v || 'none';
         else if (key === 'no marks' || key === 'no markers') mark = 'none';
@@ -3509,7 +3511,7 @@
       }
       // only marks with no marker of its own: pgfplots draws its default dot
       if (only && mark === 'none' && !/(?:^|,)\s*mark\s*=/.test(p.opts)) mark = '*';
-      return { col, mark, extra, fill, only, isBar };
+      return { col, mark, extra, fill, only, isBar, noDraw };
     };
     let plotIndex = 0;
     const shown = [];
@@ -3558,9 +3560,10 @@
         // closed down to the x axis: filled (with a pattern, the hatching only)
         const base = Y(ylog ? y0 : Math.min(Math.max(0, y0), y1));
         const hatched = !st.fill && extra.some((e) => /^pattern/.test(e));
-        const fillOpts = [`draw=${st.col}`, hatched ? '' : `fill=${st.fill || st.col + '!20!white'}`].concat(extra).filter(Boolean).join(',');
+        const fillOpts = [`draw=${st.noDraw ? 'none' : st.col}`, hatched ? '' : `fill=${st.fill || st.col + '!20!white'}`].concat(extra).filter(Boolean).join(',');
         out.push(`\\${hatched ? 'draw' : 'filldraw'}[${fillOpts}] (${r3(pts[0][0])},${r3(base)}) -- ${path.join(' -- ')} -- (${r3(pts[pts.length - 1][0])},${r3(base)}) -- cycle;`);
-      } else if (!st.only) {
+      } else if (!st.only && !st.noDraw) {
+        // draw=none: a helper path (for fill between), not drawn
         if (pts.length > 1) out.push(`\\draw[${[st.col].concat(extra).join(',')}] ${smooth ? `plot[smooth] coordinates {${path.join(' ')}}` : path.join(' -- ')};`);
       }
       // marks are not cut at the box's edge (pgfplots draws them after the clip)
@@ -3628,7 +3631,7 @@
         const st = e.st;
         if (st.isBar) out.push(`\\filldraw[draw=${st.col},fill=${st.fill || st.col}] (${r3(left + 0.25)},${r3(y - 0.1)}) rectangle (${r3(left + 0.55)},${r3(y + 0.1)});`);
         else {
-          if (!st.only) out.push(`\\draw[${[st.col].concat(st.extra.filter((x) => x !== 'smooth')).join(',')}] (${r3(left + 0.15)},${r3(y)}) -- (${r3(left + 0.7)},${r3(y)});`);
+          if (!st.only && !st.noDraw) out.push(`\\draw[${[st.col].concat(st.extra.filter((x) => x !== 'smooth')).join(',')}] (${r3(left + 0.15)},${r3(y)}) -- (${r3(left + 0.7)},${r3(y)});`);
           if (st.mark !== 'none') out.push(markTikz(st.mark, left + 0.425, y, st.col));
         }
         out.push(`\\node[anchor=west,inner sep=1pt${font}] at (${r3(left + 0.8)},${r3(y)}) {${e.text}};`);
@@ -3748,23 +3751,26 @@ function splitStatements(s) {
       const open = s.indexOf('{', k);
       const e = matchGroup(s, open);
       const inner = s.slice(open + 1, e - 1);
-      if (!/\bcompat\b/.test(inner) || /,/.test(inner)) sets.push(inner.replace(/(^|,)\s*compat\s*=\s*[^,]*/g, ''));
-      s = s.slice(0, k) + s.slice(e);
+      // a mark where the settings were made: an axis gets only the ones before it
+      const keep = !/\bcompat\b/.test(inner) || /,/.test(inner);
+      if (keep) sets.push(inner.replace(/(^|,)\s*compat\s*=\s*[^,]*/g, ''));
+      s = s.slice(0, k) + (keep ? `\u0003${sets.length - 1}\u0003` : '') + s.slice(e);
     }
-    const styles = sets.join(',');
+    let styles = '';
+    const settle = (chunk) => chunk.replace(/\u0003(\d+)\u0003/g, (all, n) => { styles = styles ? `${styles},${sets[+n]}` : sets[+n]; return ''; });
     const out = [];
     const re = /\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|groupplot)\}/g;
     let last = 0;
     let m;
     let dx = 0;
     while ((m = re.exec(s))) {
-      out.push(s.slice(last, m.index));
+      out.push(settle(s.slice(last, m.index)));
       let i = m.index + m[0].length;
       let opts = '';
       const j = skipWs(s, i);
       if (s[j] === '[') { const e = matchGroup(s, j); opts = s.slice(j + 1, e - 1); i = e; }
       const end = findEnd(s, i, m[1]);
-      const body = s.slice(i, end.contentEnd);
+      const body = settle(s.slice(i, end.contentEnd));
       if (m[1] === 'groupplot') {
         const go = Object.create(null);
         for (const [k, v] of pgfOpts(opts)) go[k] = v;
@@ -3802,7 +3808,7 @@ function splitStatements(s) {
       last = end.end;
       re.lastIndex = end.end;
     }
-    out.push(s.slice(last));
+    out.push(settle(s.slice(last)));
     return { src: out.join('\n'), partial };
   }
 
