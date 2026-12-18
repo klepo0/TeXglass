@@ -261,9 +261,10 @@
     dialog.addEventListener('change', (e) => {
       const pick = e.target.closest('input[name="tg-preset"]');
       if (pick) {
+        // every switch the preset names is written, also those already showing its value
+        // (they may only show it for now, as on the tour paper), so the choice is kept whole
         const want = presetValues(pick.value);
-        const prefs = o.get() || {};
-        for (const f of ids) if (f.id in want && !!prefs[f.id] !== want[f.id]) o.set(f.id, want[f.id]);
+        for (const f of ids) if (f.id in want) o.set(f.id, want[f.id]);
         refresh();
         return;
       }
