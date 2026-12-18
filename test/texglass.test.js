@@ -2790,7 +2790,8 @@ test('dashboard round: a command that leads back to itself through another keeps
 \DeclareSymbolFontAlphabet{\math@bb}{AMSb}
 \AtBeginDocument{\protected\def\mathbb{\math@bb}}
 \def\FF{{\mathbb{F}}}
-\makeatother`, String.raw`$\FF_q$ and $\mathbb{R}$`));
+\def\foo{\chooseone{\bar}{x}}\def\chooseone#1#2{#2}\def\bar{\foo}
+\makeatother`, String.raw`$\FF_q$ and $\mathbb{R}$, $\foo$`));
   assert.deepEqual(katexErrors(html), []);
   assert.match(html, /mathbb/);
 });

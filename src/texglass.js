@@ -3640,7 +3640,10 @@
           const seen = new Set([name]);
           const walk = (body, depth) => {
             if (depth > 6 || /\\fi(?![A-Za-z@])/.test(body)) return false;
-            for (const r of body.matchAll(/\\([A-Za-z@]+)/g)) {
+            // only what expands right away: names inside braces may be arguments a macro drops
+            let level = 0;
+            const top = body.replace(/\\[{}]|[{}]|[^{}\\]+|\\[A-Za-z@]+|\\./g, (t) => { if (t === '{') { level++; return ' '; } if (t === '}') { level--; return ' '; } return level > 0 ? ' ' : t; });
+            for (const r of top.matchAll(/\\([A-Za-z@]+)/g)) {
               if (r[1] === name) return depth > 0;
               if (seen.has(r[1]) || !this.macros[r[1]] || this.macros[r[1]].let) continue;
               seen.add(r[1]);
