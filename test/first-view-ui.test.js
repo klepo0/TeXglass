@@ -153,11 +153,16 @@ test('a new browser starts calm, and presets bring the tools out', { skip: !chro
     assert.equal(await tour.locator('.tg-ai-fab').isVisible(), false);
 
     // a preset chosen on the tour paper is kept whole for the next paper
-    for (const [name, slides] of [['student', false], ['author', true]]) {
+    for (const [name, slides] of [['student', false], ['author', true], ['everything', true]]) {
       await tour.goto('http://texglass.test/index.html?tour');
       await tour.waitForFunction(() => document.getElementById('file-name').textContent === 'tour.tex');
       await tour.waitForSelector('#preview .theorem');
       await tour.click('#settings');
+      // Settings shows the reader's own choice (not the tour's temporary everything), and says so
+      if (name === 'student') {
+        assert.equal(await tour.locator('.features-dialog input[name="tg-preset"][value="reader"]').isChecked(), true);
+        assert.equal(await tour.isVisible('.features-notice'), true);
+      }
       await tour.locator(`.features-dialog input[name="tg-preset"][value="${name}"]`).check();
       await tour.click('.features-done');
       await tour.setInputFiles('#file-input', { name: 'gadgets.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });

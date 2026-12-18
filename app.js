@@ -154,11 +154,15 @@
   // the tour paper shows everything while it is open, since it walks through it all
   let touring = false;
   let openingTour = false; // loadTour is opening the bundled tour (load reads and clears it)
-  const featureBase = () => {
+  /** The preset this browser started from (null: none, everything on as before presets). */
+  const storedBase = () => {
     const b = rawStore.get(FIRST_VIEW_KEY);
-    return !touring && Features && Features.presetValues(b) ? b : null;
+    return Features && Features.presetValues(b) ? b : null;
   };
+  const featureBase = () => (touring ? null : storedBase());
   const readFeatures = () => (Features ? Features.read(store, featureBase()) : {});
+  /** The switches as kept, without the tour's temporary everything (what Settings shows). */
+  const savedFeatures = () => (Features ? Features.read(store, storedBase()) : {});
   let features = readFeatures();
   const featureOn = (id) => !Features || Features.on(features, id);
   if (margin) {
@@ -5415,6 +5419,10 @@
   const contrast = Contrast ? Contrast.attach({ doc: document, level: Contrast.read(store) }) : null;
   const settingsPanel = Features ? Features.panel({
     get: () => features,
+    saved: savedFeatures,
+    notice: () => (touring && storedBase()
+      ? 'The tour paper shows every reading aid you have not switched off, for now. Below are your own settings, used on every other paper.'
+      : ''),
     presets: true,
     // a switch (the AI assistant), or Turn everything back on, changes what its accounts row offers
     set: (id, on) => { setFeature(id, on); accounts?.render(); },

@@ -543,6 +543,8 @@ body {
 .features-presets .presets-custom { margin: 6px 0 2px; }
 .features-presets .presets-custom[hidden] { display: none; }
 .features-advanced { margin: 4px 0 8px; }
+.features-notice { margin: 0 20px 8px; padding: 6px 10px; border-radius: 6px; background: var(--accent-soft); font-size: 12.5px; }
+.features-notice[hidden] { display: none; }
 .features-advanced > summary { padding: 8px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); cursor: pointer; }
 .features-advanced > summary:hover { color: var(--ink); }
 .features-advanced-intro { margin: 0 0 4px; }
