@@ -2751,3 +2751,65 @@ test('dashboard round: \\tikz statements without braces in formulas, from a macr
   assert.doesNotMatch(html, /cc0000/);
   assert.equal((html.match(/tg-tree/g) || []).length, 2);
 });
+
+test('dashboard round: symbols built from box sizes, list loops, etoolbox tests and arrays in text boxes', () => {
+  const { html } = strictKatex(docOf(String.raw`\makeatletter
+\def\vint{\mathop{\mathchoice{\setbox0\hbox{$\displaystyle\intop$}\kern 0.22\wd0\vcenter{\hrule width 0.6\wd0}\kern -0.82\wd0}{\setbox0\hbox{$\textstyle\intop$}\kern 0.2\wd0\vcenter{\hrule width 0.6\wd0}\kern -0.8\wd0}{}{}}\!\int}
+\def\Ind{\setbox0=\hbox{$x$}\kern\wd0\hbox to 0pt{\hss$\mid$\hss}\lower.9\ht0\hbox to 0pt{\hss$\smile$\hss}\kern\wd0}
+\def\Notind{\setbox0=\hbox{$x$}\kern\wd0\hbox to 0pt{\mathchardef\nn=12854\hss$\nn$\kern1.4\wd0\hss}\hbox to0pt{\hss$\mid$\hss}\lower.9\ht0 \hbox to 0pt{\hss$\smile$\hss}\kern\wd0}
+\def\ind{\mathop{\mathpalette\Ind{}}}
+\def\nind{\mathop{\mathpalette\Notind{}}}
+\newcommand{\dd}[1]{\@for\@tok:={#1}\do{\partial_{\@tok}}}
+\newcommand{\letters}[1]{\@tfor\@c:=#1\do{[\@c]}}
+\newcommand{\Int}[2][]{\mathsf{int}\ifblank{#1}{}{_{#1}}(#2)}
+\newcommand{\pw}[1]{\ifnum\pdfstrcmp{#1}{1}=0 \else^{#1}\fi}
+\def\one{1}
+\DeclareRobustCommand*{\RaiseByDepth}{\raisebox{\depth}}
+\newcommand{\tinymat}[1]{\text{{\tiny\ensuremath
+    {\begin{pmatrix}#1\end{pmatrix}}}}}
+\newcommand{\asterism}{\smash{\raisebox{-.5ex}{\setlength{\tabcolsep}{.5pt}\begin{tabular}{@{}cc@{}}\multicolumn2c*\\[-1.7ex]*&*\end{tabular}}}}
+\makeatother`, String.raw`$\vint_B u$, $a \ind_C b$, $a \nind b$, $\dd{x,y}$, $\letters{ab}$, $\Int{A}$, $\Int[\tau]{A}$,
+$x\pw{1} y\pw{2}$, $z\pw{\one}w$, $\ifstrequal{a}{ a}{SAME}{DIFF}\ifstrequal{a}{a}{SAME}{DIFF}$, $\RaiseByDepth{Q}$, $\left\{ x \left| \text{\begin{array}{c}a\\b\end{array}} \right.\right\}$,
+\[ x \tag{\asterism} \] $g=\tinymat{1&0\\0&1}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /cc0000/);
+  const t = text(html);
+  assert.match(t, /∂x∂y/);
+  assert.match(t, /\[a\]\[b\]/);
+  assert.match(t, /int\(A\)/);
+  assert.match(t, /intτ\(A\)/);
+  assert.match(t, /xy2/);
+  assert.doesNotMatch(t, /x1y2/);
+  assert.match(t, /zw/);
+  assert.doesNotMatch(t, /z1w/);
+  assert.match(t, /DIFFSAME/);
+});
+
+test('dashboard round: a command that leads back to itself through another keeps KaTeX\'s own', () => {
+  const { html } = strictKatex(docOf(String.raw`\makeatletter
+\DeclareSymbolFontAlphabet{\math@bb}{AMSb}
+\AtBeginDocument{\protected\def\mathbb{\math@bb}}
+\def\FF{{\mathbb{F}}}
+\def\foo{\chooseone{\bar}{x}}\def\chooseone#1#2{#2}\def\bar{\foo}
+\makeatother`, String.raw`$\FF_q$ and $\mathbb{R}$, $\foo$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.match(html, /mathbb/);
+});
+
+test('diagbox: a table corner with a diagonal, in text and in arrays', () => {
+  const { html } = strictKatex(docOf(String.raw`\usepackage{diagbox}`, String.raw`\begin{tabular}{c|cc}\diagbox{$n$}{$g$} & 0 & 1\\ 1 & a & b\end{tabular}
+$\begin{array}{c|c}\hbox{\diagbox{$s_2$}{$s_1$}} & 0\end{array}$ $\diagbox{LL}{MID}{UR}$`));
+  assert.deepEqual(katexErrors(html), []);
+  assert.doesNotMatch(html, /cc0000/);
+  assert.match(html, /class="diagbox"><span class="diagbox-ur">/);
+  assert.match(html, /╲/);
+  for (const w of ['LL', 'MID', 'UR']) assert.match(html.replace(/<annotation[^]*?<\/annotation>/g, ''), new RegExp(`>${w}<`));
+});
+
+test('includegraphics with both width and height stretches to that box unless keepaspectratio', () => {
+  const img = (o) => TeXglass.render(`\\documentclass{article}\\begin{document}\\includegraphics[${o}]{a.png}\\end{document}`, { resolveImage: (f) => 'x/' + f }).html.match(/<img[^>]*>/)[0];
+  assert.match(img('width=6cm,height=3cm'), /style="width:17\.072em;height:8\.536em"/);
+  assert.match(img('height=3cm,width=6cm,keepaspectratio'), /style="height:8\.536em"/);
+  assert.match(img('width=6cm,height=3cm,keepaspectratio=false'), /style="width:17\.072em;height:8\.536em"/);
+  assert.match(img('width=6cm'), /style="width:17\.072em"/);
+});

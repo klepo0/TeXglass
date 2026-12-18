@@ -226,7 +226,7 @@ test('tikzpicture: plots, calc coordinates and expressions', () => {
 });
 
 test('tikzpicture: unsupported pictures fall back to their source', () => {
-  const { html } = plain(String.raw`\begin{tikzpicture}\begin{axis}\addplot {x^2};\end{axis}\end{tikzpicture}`);
+  const { html } = plain(String.raw`\begin{tikzpicture}\begin{polaraxis}\addplot {x^2};\end{polaraxis}\end{tikzpicture}`);
   assert.match(html, /tikz-fallback/);
   assert.match(html, /<details><summary>Source<\/summary><pre>/);
   const partial = plain(String.raw`\begin{tikzpicture}\draw (0,0) -- (1,1); \pic {foo};\end{tikzpicture}`).html;
@@ -524,4 +524,181 @@ test('\\ifnum … \\else … \\fi in a \\foreach body picks a branch', () => {
   assert.equal(pic.paths.length, 9);
   assert.doesNotMatch(JSON.stringify(pic), /iff/);
   assert.deepEqual(pic.paths.slice(0, 6).map((p) => (p.fill ? /red/.test(p.fill) ? 'r' : 'b' : '-')), ['b', '-', 'r', '-', 'b', '-']);
+});
+
+test('pgfplots: axes, ticks, plots from coordinates, tables and expressions, legends', () => {
+  const { html } = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+\begin{axis}[xlabel={$x$}, ylabel={Error}, xmin=0, xmax=2, ymin=0, ymax=4, grid=major, legend pos=north west]
+\addplot coordinates {(0,0) (1,1) (2,4)};
+\addplot[red, thick, domain=0:2, samples=5] {x^2 + (x>=1)*0};
+\addplot[blue, mark=square*] table[x=a, y=b] {
+a b
+0 1
+2 3
+};
+\draw (axis cs:1,1) -- (axis cs:2,1) node[right] {$1$};
+\legend{data, $x^2$, table}
+\end{axis}
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-fallback|tikz-note/);
+  const [pic] = models(html, 'data-tikz');
+  const text = JSON.stringify(pic);
+  // the three plots, the grid, the box and the legend are drawn
+  assert.ok(pic.paths.length > 20, String(pic.paths.length));
+  assert.match(html, /\[I:x\]/); // the x label
+  assert.match(html, /\[I:x\^2\]/); // a legend entry
+  assert.match(html, />data</);
+  // y ticks 0…4 and x ticks 0, 0.5, … 2 as labels
+  for (const t of ['0', '1', '2', '4', '0.5']) assert.ok(html.includes(`[I:${t}]`), t);
+  // the ylabel is turned on its side
+  assert.ok(pic.nodes.some((n) => n.rot === 90));
+  assert.ok(!/NaN/.test(text));
+});
+
+test('pgfplots: log axes, bars on symbolic coordinates, closed fills and groupplots', () => {
+  const log = plain(String.raw`\begin{document}\begin{tikzpicture}
+\begin{loglogaxis}[xlabel=$h$]
+\addplot coordinates {(0.01,1e-4) (0.1,1e-2) (1,1)};
+\end{loglogaxis}\end{tikzpicture}\end{document}`).html;
+  assert.doesNotMatch(log, /tikz-fallback|tikz-note/);
+  assert.ok(log.includes('[I:10^{-2}]'));
+  const bars = plain(String.raw`\begin{document}\begin{tikzpicture}
+\begin{axis}[ybar, symbolic x coords={one,two,three}, xtick=data]
+\addplot coordinates {(one,1) (two,3) (three,2)};
+\addplot coordinates {(one,2) (two,1) (three,2)};
+\end{axis}\end{tikzpicture}\end{document}`).html;
+  assert.doesNotMatch(bars, /tikz-fallback|tikz-note/);
+  assert.match(bars, />two</);
+  const [b] = models(bars, 'data-tikz');
+  assert.ok(b.paths.filter((p) => p.fill && p.draw).length >= 6);
+  const fill = plain(String.raw`\begin{document}\begin{tikzpicture}
+\begin{axis}[domain=0:1]
+\addplot[red, pattern=north east lines, pattern color=red] {x} \closedcycle;
+\addplot[name path=A, domain=0:1] {x};
+\addplot[name path=B, domain=0:1] {0};
+\addplot[blue!20] fill between[of=A and B];
+\end{axis}\end{tikzpicture}\end{document}`).html;
+  assert.doesNotMatch(fill, /tikz-fallback|tikz-note/);
+  const [f] = models(fill, 'data-tikz');
+  assert.ok(f.paths.some((p) => p.pat));
+  const group = plain(String.raw`\begin{document}\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1}, width=5cm, height=4cm]
+\nextgroupplot[title={left}]
+\addplot coordinates {(0,0) (1,1)};
+\nextgroupplot[title={right}]
+\addplot coordinates {(0,1) (1,0)};
+\end{groupplot}\end{tikzpicture}\end{document}`).html;
+  assert.doesNotMatch(group, /tikz-fallback|tikz-note/);
+  assert.match(group, />left</);
+  assert.match(group, />right</);
+  // a plot from a file the paper did not ship is left out, and the picture says so
+  const missing = plain(String.raw`\begin{document}\begin{tikzpicture}\begin{axis}
+\addplot table {nosuchfile.dat};
+\end{axis}\end{tikzpicture}\end{document}`).html;
+  assert.match(missing, /tikz-note/);
+});
+
+test('pgfmath comparisons and logic: <=, >=, ==, !=, && and ||', () => {
+  const { evaluate } = Tikz._;
+  assert.equal(evaluate('2 <= 2').v, 1);
+  assert.equal(evaluate('3 >= 4').v, 0);
+  assert.equal(evaluate('1 == 1 && 2 != 3').v, 1);
+  assert.equal(evaluate('0 || 1 < 0').v, 0);
+  assert.equal(evaluate('2*(0.5<.75) + 3*(0.5>=.75)').v, 2);
+  assert.equal(evaluate('3!').v, 6);
+});
+
+test('pgfplots: \\addplot+, bar baselines, picture-only axes and node text kept', () => {
+  const conv = (body, opts = '') => Tikz._.pgfplotsToTikz(`\\begin{axis}[${opts}]${body}\\end{axis}`);
+  const plus = conv('\\addplot+[red] coordinates {(0,0) (1,1)};');
+  assert.equal(plus.partial, false);
+  assert.match(plus.src, /\\draw\[red\] \(0,0\) -- /);
+  // the value axis of a bar chart starts at 0, so the first bar is not flat
+  const bars = conv('\\addplot coordinates {(1,10) (2,20)};', 'ybar');
+  const heights = [...bars.src.matchAll(/\\filldraw[^\n]*\(([\d.]+),([\d.]+)\) rectangle \(([\d.]+),([\d.]+)\)/g)].map((m) => +m[4] - +m[2]);
+  assert.equal(heights.length, 2);
+  assert.ok(heights[0] > 2.5 && Math.abs(heights[1] - 2 * heights[0]) < 0.01, String(heights));
+  // an axis with only a picture takes the picture's limits
+  const pic = conv('\\addplot graphics[xmin=10,xmax=20,ymin=30,ymax=40]{map.png};');
+  assert.match(pic.src, /at \(0,0\) \{\\includegraphics/);
+  assert.match(pic.src, /\{\$20\$\}/);
+  // coordinates in node text stay as written
+  const note = conv('\\addplot coordinates {(0,0) (10,10)};\\node at (axis cs:5,5) {Point $(1,2)$};', 'xmin=0,xmax=10,ymin=0,ymax=10');
+  assert.match(note.src, /\\node at \([\d.]+,[\d.]+\) \{Point \$\(1,2\)\$\}/);
+});
+
+test('pgfplots: plot-level bars, tick labels, row separators, macros and preamble settings', () => {
+  const conv = (body, opts = '', ctx) => Tikz._.pgfplotsToTikz(`\\begin{axis}[${opts}]${body}\\end{axis}`, ctx);
+  const hbar = conv('\\addplot[xbar] coordinates {(10,1) (20,2)};');
+  const boxes = [...hbar.src.matchAll(/\\filldraw[^\n]*\(([\d.]+),([\d.]+)\) rectangle \(([\d.]+),([\d.]+)\)/g)];
+  assert.equal(boxes.length, 2);
+  assert.ok(boxes.every((m) => +m[1] === 0 && +m[3] > 3), 'horizontal bars from 0');
+  const ticks = conv('\\addplot coordinates {(0,0) (2,2)};', 'xmin=1,xmax=2,xtick={0,1,2},xticklabels={zero,one,two}');
+  assert.deepEqual(ticks.src.match(/\{(zero|one|two)\}/g), ['{one}', '{two}']);
+  const rows = conv('\\addplot[red] table[row sep=\\\\] {x y\\\\0 0\\\\1 1\\\\};');
+  assert.equal(rows.partial, false);
+  assert.match(rows.src, /\\draw\[red\]/);
+  const mac = Tikz._.pgfplotsToTikz('\\def\\a{2}\\pgfmathsetmacro{\\b}{\\a*2}\\begin{axis}\\addplot[red] coordinates {(0,0) (1,\\a) (2,\\b)};\\end{axis}');
+  assert.match(mac.src, /\\draw\[red\] \(0,0\) -- \([\d.]+,3\) -- \(6\.87,6\)/);
+  const pre = conv('\\addplot[red] coordinates {(0,0) (1,1)};', '', { styles: 'compat=1.18,xmin=0,xmax=10,ymin=0,ymax=10' });
+  assert.match(pre.src, /\\draw\[red\] \(0,0\) -- \(0\.687,0\.6\)/);
+  assert.equal(Tikz._.evaluate('1 || 0 && 0').v, 1);
+});
+
+test('pgfplots: scatter plots, log tick values, macros redefined between plots', () => {
+  const conv = (body, opts = '', env = 'axis') => Tikz._.pgfplotsToTikz(`\\begin{${env}}[${opts}]${body}\\end{${env}}`);
+  const dots = conv('\\addplot[only marks] coordinates {(0,0) (1,1)};');
+  assert.equal((dots.src.match(/circle/g) || []).length, 2);
+  assert.doesNotMatch(dots.src, /\(0,0\) -- \(6\.87,6\)/);
+  const log = conv('\\addplot coordinates {(1,1) (100,2)};', 'xmin=1,xmax=100,xtick={2,5,10,20,50}', 'semilogxaxis');
+  for (const l of ['{$2$}', '{$5$}', '{$10^{1}$}', '{$20$}', '{$50$}']) assert.ok(log.src.includes(l), l);
+  const re = Tikz._.pgfplotsToTikz('\\begin{axis}[ymin=0,ymax=10]\\def\\a{1}\\addplot[red] coordinates {(0,0) (1,\\a)};\\def\\a{10}\\addplot[blue] coordinates {(0,0) (1,\\a)};\\end{axis}');
+  assert.match(re.src, /\\draw\[red\] \(0,0\) -- \(6\.87,0\.6\)/);
+  assert.match(re.src, /\\draw\[blue\] \(0,0\) -- \(6\.87,6\)/);
+});
+
+test('pgfplots: draw=none helper paths and \\pgfplotsset in source order', () => {
+  const helper = Tikz._.pgfplotsToTikz('\\begin{axis}\\addplot[draw=none,name path=A] coordinates {(0,0) (1,1)};\\addplot[red,name path=B] coordinates {(0,1) (1,2)};\\addplot[blue!20] fill between[of=A and B];\\end{axis}');
+  assert.equal(helper.partial, false);
+  assert.equal((helper.src.match(/\\draw\[(black|red)\] \(0,/g) || []).length, 1);
+  assert.match(helper.src, /\\fill\[fill=blue!20\]/);
+  const order = Tikz._.pgfplotsToTikz('\\pgfplotsset{ymin=0,ymax=1}\\begin{axis}\\addplot[red] coordinates {(0,0) (1,1)};\\end{axis}\\pgfplotsset{ymax=10}\\begin{axis}\\addplot[blue] coordinates {(0,0) (1,1)};\\end{axis}');
+  assert.match(order.src, /\\draw\[red\] \(0,0\) -- \(6\.87,6\)/);
+  assert.match(order.src, /\\draw\[blue\] \(0,0\) -- \(6\.87,0\.6\)/);
+});
+
+test('pgfplots: gaps in curves, \\pgfplotsextra, every axis plot styles, unfilled outlines', () => {
+  const conv = (body, opts = '') => Tikz._.pgfplotsToTikz(`\\begin{axis}[${opts}]${body}\\end{axis}`);
+  const root = conv('\\addplot[red,domain=-1:1,samples=5] {sqrt(x)};');
+  assert.equal(root.partial, false);
+  assert.match(root.src, /\\draw\[red\] \(0,0\) -- \([\d.]+,[\d.]+\) -- \(6\.87,6\)/);
+  const jump = conv('\\addplot[red,unbounded coords=jump] coordinates {(0,0) (1,1) (2,nan) (3,1) (4,0)};');
+  assert.equal((jump.src.match(/\\draw\[red\]/g) || []).length, 2);
+  const extra = conv('\\pgfplotsextra{\\draw (0,0);}\\addplot[red] coordinates {(0,0) (1,1)};');
+  assert.match(extra.src, /\\draw\[red\]/);
+  const every = conv('\\addplot coordinates {(0,0) (1,1)};', 'every axis plot/.append style={no marks,thick}');
+  assert.match(every.src, /\\draw\[blue,thick\]/);
+  assert.doesNotMatch(every.src, /circle/);
+  const cc = conv('\\addplot[draw=none,fill=blue] coordinates {(0,0) (1,1)} \\closedcycle;');
+  assert.match(cc.src, /\\filldraw\[draw=none,fill=blue\]/);
+});
+
+test('pgfplots: legend entries option, reversed axes, gaps in tables and on log axes', () => {
+  const conv = (body, opts = '', env = 'axis') => Tikz._.pgfplotsToTikz(`\\begin{${env}}[${opts}]${body}\\end{${env}}`);
+  const leg = conv('\\addplot[red] coordinates {(0,0) (1,1)};\\addplot[blue] coordinates {(0,1) (1,0)};', 'legend entries={One,Two}');
+  assert.match(leg.src, /\{One\}/);
+  assert.match(leg.src, /\{Two\}/);
+  const own = conv('\\addplot[red] coordinates {(0,0) (1,1)};\\legend{Mine}', 'legend entries={One}');
+  assert.match(own.src, /\{Mine\}/);
+  assert.doesNotMatch(own.src, /\{One\}/);
+  const rev = conv('\\addplot[red] coordinates {(0,0) (1,1)};', 'xmin=0,xmax=1,ymin=0,ymax=1,x dir=reverse');
+  assert.equal(rev.partial, false);
+  assert.match(rev.src, /\\draw\[red\] \(6\.87,0\) -- \(0,6\)/);
+  assert.match(rev.src, /at \(6\.87,0\) \{\$0\$\}/);
+  const table = conv('\\addplot[red] table {\nx y\n0 0\n1 1\n2 nan\n3 1\n4 0\n};', 'unbounded coords=jump');
+  assert.equal((table.src.match(/\\draw\[red\]/g) || []).length, 2);
+  const log = conv('\\addplot[red] coordinates {(1,1) (2,2) (3,-1) (4,3) (5,4)};', 'unbounded coords=jump', 'semilogyaxis');
+  assert.equal((log.src.match(/\\draw\[red\]/g) || []).length, 2);
 });

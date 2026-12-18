@@ -103,3 +103,39 @@ test('picture: a figure put a little below the picture keeps its bottom edge', {
     await browser.close();
   }
 });
+
+test('a quarter-turned node is placed by its own anchors (rotate=90,anchor=south sits left of the point)', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { html } = TeXglass.render(String.raw`\begin{document}
+\begin{tikzpicture}
+\draw (0,0) -- (0,4);
+\coordinate (p) at (0,2);
+\node[rotate=90,anchor=south] at (p) {a long label};
+\end{tikzpicture}
+
+\begin{tikzpicture}[font=\tiny]
+\node[inner sep=0] at (0,0) {\includegraphics[width=4cm,height=1cm]{a.png}};
+\end{tikzpicture}
+\end{document}`, { renderMath: (s) => s, resolveImage: () => PNG });
+    const page = await browser.newPage({ viewport: { width: 600, height: 800 } });
+    await page.setContent(`<style>${fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8')}</style><article id="doc" style="width:500px">${html}</article>`);
+    await page.addScriptTag({ path: path.join(ROOT, 'src/diagrams.js') });
+    await page.waitForFunction(() => document.querySelectorAll('.tikz-svg').length === 2);
+    const r = await page.evaluate(() => new Promise((done) => setTimeout(() => {
+      const line = document.querySelector('.tikz-svg path').getBoundingClientRect();
+      const label = document.querySelector('.tikz-node').getBoundingClientRect();
+      const img = document.querySelectorAll('.tikz-wrap')[1].querySelector('img').getBoundingClientRect();
+      done({ imgW: img.width, imgH: img.height, lineX: line.left + line.width / 2, lineMid: line.top + line.height / 2, right: label.right, mid: label.top + label.height / 2, tall: label.height > label.width });
+    }, 300)));
+    assert.ok(r.tall, 'the label runs upwards');
+    // width and height both follow the picture, not the tiny node font: 4cm by 1cm
+    assert.ok(Math.abs(r.imgW / r.imgH - 4) < 0.1, `image ${r.imgW}x${r.imgH}`);
+    assert.ok(r.imgW > 120, `image ${r.imgW} px wide`);
+    assert.ok(Math.abs(r.right - r.lineX) < 4, `label's right edge ${r.right} at the line ${r.lineX}`);
+    assert.ok(Math.abs(r.mid - r.lineMid) < 4, `label centred on the point: ${r.mid} vs ${r.lineMid}`);
+  } finally {
+    await browser.close();
+  }
+});

@@ -404,3 +404,36 @@ test('flatten shows an Inkscape PDF+LaTeX figure as its picture', () => {
   assert.match(out, /\\includegraphics\{figs\/other\.pdf\}/);
   assert.doesNotMatch(out, /begingroup/);
 });
+
+test('pgfplots tables read from the paper\'s data files are written into the source', () => {
+  const { fromFiles } = require('../src/arxiv.js');
+  const enc = (s) => new TextEncoder().encode(s);
+  const paper = fromFiles({
+    'paper/main.tex': enc(String.raw`\documentclass{article}\begin{document}
+\begin{tikzpicture}\begin{axis}
+\addplot table[x=k, y=err] {data/run.dat};
+\addplot table {missing.dat};
+% \addplot table {data/run.dat};
+\end{axis}\end{tikzpicture}
+\end{document}`),
+    'paper/data/run.dat': enc('k err\n1 0.5\n\n2 0.25\n'),
+  });
+  assert.match(paper.source, /table\[x=k, y=err\] \{\nk err\n1 0\.5\n2 0\.25\n\}/);
+  assert.match(paper.source, /table \{missing\.dat\}/);
+  assert.match(paper.source, /% \\addplot table \{data\/run\.dat\};/);
+});
+
+test('data files written into the source keep each file\'s start right', () => {
+  const { fromFiles } = require('../src/arxiv.js');
+  const enc = (s) => new TextEncoder().encode(s);
+  const paper = fromFiles({
+    'main.tex': enc(String.raw`\documentclass{article}\begin{document}
+\begin{tikzpicture}\begin{axis}\addplot table {run.dat};\end{axis}\end{tikzpicture}
+\input{part}
+\end{document}`),
+    'part.tex': enc('PART TEXT here'),
+    'run.dat': enc('x y\n1 2\n3 4\n'),
+  });
+  assert.match(paper.source, /\{\nx y\n1 2\n3 4\n\}/);
+  assert.equal(paper.source.slice(paper.starts['part.tex'], paper.starts['part.tex'] + 9), 'PART TEXT');
+});

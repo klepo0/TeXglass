@@ -466,8 +466,8 @@
         // pictures in nodes: their size does not follow the node's font, they go
         // under the drawing, and the layout runs again once they have loaded
         for (const img of e.querySelectorAll('img')) {
-          const sz = /^(width|height):([\d.]+)em$/.exec((img.getAttribute('style') || '').trim().replace(/;$/, ''));
-          if (sz) img.style[sz[1]] = `${f2(parseFloat(sz[2]) * em)}px`;
+          // width and height in em (either or both) become pixels of the picture
+          for (const sz of (img.getAttribute('style') || '').matchAll(/(?:^|;)\s*(width|height):\s*([\d.]+)em\b/g)) img.style[sz[1]] = `${f2(parseFloat(sz[2]) * em)}px`;
           e.classList.add('tikz-under');
           // also when the picture is swapped later (a PDF figure drawn by pdf.js)
           if (!img.tgRelayout) {
@@ -491,16 +491,26 @@
         const os = (n.os || 0) * S;
         w += 2 * os; h += 2 * os;
       }
+      // a node turned by a quarter (rotate=90, an axis label): its box turns too
+      if (n.rot && Math.abs(Math.round(n.rot / 90)) % 2 === 1 && Math.abs(n.rot % 90) < 1) [w, h] = [h, w];
       return { n, e, tw, th, w, h, shape: n.shape, cx: 0, cy: 0, ok: false };
     });
 
+    // a quarter-turned node's anchors turn with it (rotate=90: its south is on the right)
+    const TURN = { north: 'west', west: 'south', south: 'east', east: 'north' };
+    const turned = (b, a) => {
+      const k = b.n.rot && Math.abs(b.n.rot % 90) < 1 ? ((Math.round(b.n.rot / 90) % 4) + 4) % 4 : 0;
+      if (!k || typeof a !== 'string') return a;
+      const words = a.split(/\s+/).map((w) => { for (let j = 0; j < k && TURN[w]; j++) w = TURN[w]; return w; });
+      return words.sort((x, y) => (/^(north|south)$/.test(y) ? 1 : 0) - (/^(north|south)$/.test(x) ? 1 : 0)).join(' ');
+    };
     const place = (b, P) => {
       // P is where the node's anchor goes
       const n = b.n;
       let c = add(P, [(n.dx || 0) * S, -(n.dy || 0) * S]);
       if (n.anchor && n.anchor !== 'center') {
         b.cx = 0; b.cy = 0;
-        const a = anchorPoint(b, n.anchor);
+        const a = anchorPoint(b, turned(b, n.anchor));
         c = sub(c, a);
       }
       b.cx = c[0]; b.cy = c[1]; b.ok = true;
@@ -515,7 +525,7 @@
       if (!b) return [0, 0];
       let q;
       if (!b.ok) q = [b.cx, b.cy];
-      else if (p.a) q = anchorPoint(b, p.a);
+      else if (p.a) q = anchorPoint(b, turned(b, p.a));
       else if (toward && b.shape !== 'coord') q = border(b, sub(toward, [b.cx, b.cy]));
       else q = [b.cx, b.cy];
       return add(q, [(p.dx || 0) * S, -(p.dy || 0) * S]);
@@ -750,6 +760,7 @@
       b.e.style.left = `${f2(left - x0)}px`;
       b.e.style.top = `${f2(top - y0)}px`;
       b.e.style.visibility = 'visible';
+      b.e.style.transform = b.n.rot ? `rotate(${f2(-b.n.rot)}deg)` : '';
       // a node inside \clip (a picture cut to its panel): cut it to the clip's box
       const cb = b.n.clip !== undefined ? clipBox(b.n.clip) : null;
       b.e.style.clipPath = cb

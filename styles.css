@@ -1728,6 +1728,12 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
 .sc { font-variant: small-caps; }
 .sf { font-family: system-ui, sans-serif; }
 .fbox { border: 1px solid currentColor; padding: 0 0.2em; }
+/* diagbox's table corner: labels either side of a line from the top left to the bottom right */
+.diagbox { display: inline-grid; grid-template-columns: auto auto; min-width: 3.2em; gap: 0 0.4em; line-height: 1.2;
+  background: linear-gradient(to top right, transparent calc(50% - 0.6px), currentColor 50%, transparent calc(50% + 0.6px)); }
+.diagbox-ur { grid-column: 2; grid-row: 1; text-align: right; }
+.diagbox-ll { grid-column: 1; grid-row: 2; text-align: left; }
+.diagbox-mid { grid-column: 2; grid-row: 2; text-align: right; }
 .latex-logo sup { font-size: 0.75em; vertical-align: 0.25em; margin-left: -0.3em; margin-right: -0.12em; }
 .latex-logo sub { font-size: 1em; vertical-align: -0.5ex; margin-left: -0.1667em; margin-right: -0.125em; text-transform: uppercase; }
 .size-tiny { font-size: 0.5em; } .size-scriptsize { font-size: 0.7em; } .size-footnotesize { font-size: 0.8em; }
