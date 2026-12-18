@@ -46,7 +46,7 @@
 - **Ask about a proof, then check the paper.** The [AI assistant](#try-the-ai-assistant)
   can link an explanation back to the exact result, equation or proof it read.
 - **Your notes go with you.** Highlights, margin notes, reading progress and
-  your tagged bookmarks can sync through your own GitHub Gist, with no
+  your tagged library and sets can sync through your own GitHub Gist, with no
   TeXglass server. Slide sync is a separate opt-in. Enable a passphrase
   to encrypt the new synced copy before it reaches GitHub.
 - **Works offline and stays private.** Save papers for a train or a plane and
@@ -199,7 +199,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
   and add a note about why it matters. Group pins by theme in a **Pin set**,
   find them on the editable dependency map, or use **Read pinned items** to
   read and print a study sheet in your reading order.
-- **Bookmark** papers and tag them (synced), and **Save offline** to keep a paper on your device; find both under **My library**, filtered by tag.
+- **My library**: **Add to library** keeps a paper with your tags (synced), with a copy on your device for offline reading if you like; its **Sets** tab gathers your pin sets from every paper and your sets across papers.
 - **Share** a link that opens the paper in TeXglass at the section you are reading, or with the view you have on (your pins under **Read pinned items**, **What does this use?**).
 - **Show me around**: a short first-run tour of the controls, on phones too, replayable from Settings or the **…** menu.
 - **Sync** notes through a secret (unlisted) GitHub Gist, your browser's sync or VS Code Settings Sync. If you switch to encrypted Gist sync, [update all devices and review old plaintext copies](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-own-highlights-and-notes).

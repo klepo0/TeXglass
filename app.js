@@ -2036,7 +2036,7 @@
   // Move the rest into More and restore their original desktop order.
   const compact = $('more-compact');
   const COMPACT_MOVES = ['#settings', '#theme-toggle', '#share', '.mode-switch', '.zoom-group', '#fold-proofs',
-    '#bookmark', '#save-offline', '#scratch', '#gh-link', '#hand-toggle', '#render-actions', '#file-name']
+    '#bookmark', '#scratch', '#gh-link', '#hand-toggle', '#render-actions', '#file-name']
     .map((sel) => document.querySelector('.toolbar ' + sel))
     .filter(Boolean)
     .map((el) => ({ el, parent: el.parentNode, next: el.nextSibling }));
@@ -2981,7 +2981,7 @@
     } else if (passAction === 'encrypt') {
       about.textContent = 'Choose a passphrase (at least 8 characters). You type it once on each device. If you lose it, the copy on GitHub cannot be recovered; the notes on each device stay. Your notes move to a new unlisted Gist. The old Gist still has plain-text history. You can delete it after updating TeXglass on every device.';
     } else if (encrypted) {
-      about.textContent = 'End-to-end encrypted: GitHub, and anyone who gets your token, sees only scrambled data. This device keeps the key, so there is nothing to type here. Bookmarks and notes of papers from private repositories sync too.';
+      about.textContent = 'End-to-end encrypted: GitHub, and anyone who gets your token, sees only scrambled data. This device keeps the key, so there is nothing to type here. Your library and the notes of papers from private repositories sync too.';
     } else {
       about.textContent = 'Optional: encrypt your synced notes with a passphrase, so that GitHub, or anyone who gets your token, sees only scrambled data. It also lets bookmarks and notes of papers from private GitHub repositories sync.';
     }
@@ -3264,14 +3264,15 @@
   }
   if (!NotesSync || !margin) for (const id of ['notes-export', 'notes-import', 'notes-sync']) if ($(id)) $(id).hidden = true;
 
-  // --- bookmarks and offline copies ---------------------------------------------------
-  // Two separate things (src/library.js). A bookmark puts the paper on the
-  // reader's list, with tags of their own; the list (titles, links and tags, not
-  // the papers) syncs through the notes gist when the reader signed in there.
-  // "Save offline" keeps the open paper whole on this device (IndexedDB): source,
+  // --- My library: the synced list and offline copies -------------------------------
+  // Two kinds of keeping (src/library.js), one toolbar button ("Add to library",
+  // #bookmark). The list ("bookmarks" in the code) holds the paper with tags of
+  // the reader's own; it (titles, links and tags, not the papers) syncs through
+  // the notes gist when the reader signed in there. The button's card can keep
+  // the open paper whole on this device (IndexedDB, saveForOffline): source,
   // figures and where it came from; it opens with no connection, and an arXiv
   // paper asked for offline (or when arXiv can't be reached) opens from that copy.
-  // "My library…" lists both; a paper can be bookmarked, saved offline, or both.
+  // "My library…" lists both, and the sets (renderLibrarySets).
   const Library = window.TeXglassLibrary;
   const LIBRARY_LIST = 'texglass:library';
   const BOOKMARKS_MIGRATED = 'texglass:bookmarks-migrated';
@@ -3371,10 +3372,10 @@
       bm.setAttribute('aria-pressed', String(marked));
       bm.disabled = !paper;
       bm.title = (marked
-        ? 'Bookmarked: click to edit its tags or remove the bookmark'
-        : 'Bookmark this paper: it goes on your list (synced with your notes), with tags if you like') + privateNote;
-      bm.setAttribute('aria-label', marked ? 'Bookmarked' : 'Bookmark');
-      bm.querySelector('.tb-label').textContent = marked ? 'Bookmarked' : 'Bookmark';
+        ? 'In My library: click to edit its tags, keep a copy for offline reading, or remove it'
+        : 'Add this paper to My library: it is synced with your notes, with tags if you like, and you can keep a copy for offline reading') + privateNote;
+      bm.setAttribute('aria-label', marked ? 'In library' : 'Add to library');
+      bm.querySelector('.tb-label').textContent = marked ? 'In library' : 'Add to library';
     }
     if (paper && (saved || marked) && lastMarked !== paper.key) { lastMarked = paper.key; markOpened(paper.key); }
     store.set('texglass:last-saved', saved ? paper.key : '');
@@ -3409,6 +3410,24 @@
   const offlineLabel = (info) => info.ghRef ? (info.ghRefKind === 'tag' ? 'tag ' : '') + info.ghRef : 'unknown branch';
 
   /** Save the open paper offline on this device, or remove its offline copy. The bookmark list is left alone. */
+  /**
+   * Delete a paper's offline copy on this device. true once it is gone; false
+   * (and libraryHere left as it was) when the browser could not delete it.
+   */
+  async function deleteOffline(key) {
+    try {
+      const db = await dbForPaper(key);
+      if (!db) return false;
+      await db.remove(key);
+    } catch (e) {
+      return false;
+    }
+    libraryHere.delete(key);
+    updateLibraryButton();
+    return true;
+  }
+  const NOT_DELETED = 'The offline copy on this device could not be deleted. Try again, or remove it in My library.';
+
   async function saveForOffline() {
     const current = paper;
     const db = current && await dbForPaper(current.key);
@@ -3418,10 +3437,7 @@
     }
     const key = paper.key;
     if (libraryHere.has(key)) {
-      await db.remove(key);
-      libraryHere.delete(key);
-      updateLibraryButton();
-      flashStatus('Removed the offline copy from this device');
+      flashStatus(await deleteOffline(key) ? 'Removed the offline copy from this device' : NOT_DELETED);
       return;
     }
     const rec = savedRecord();
@@ -3570,16 +3586,14 @@
   function updatePopOffline() {
     const o = $('bookmark-offline');
     if (!o || !paper) return;
-    const here = libraryHere.has(paper.key);
-    o.textContent = here ? 'Saved offline on this device' : 'Also save offline';
-    o.disabled = here;
+    o.checked = libraryHere.has(paper.key);
   }
   async function toggleBookmark() {
     if (!paper || !Library) return;
     if (bookmarkPop && !bookmarkPop.hidden) { hideBookmarkPop(); return; }
     if (!isBookmarked(paper.key)) {
       if (!addBookmark(listInfo(savedRecord()))) return;
-      flashStatus('Bookmarked');
+      flashStatus('Added to My library');
       showBookmarkPop(true);
       return;
     }
@@ -3729,15 +3743,21 @@
     return notesSyncing;
   }
 
-  // The "My library" dialog: bookmarks and offline copies.
+  // The "My library" dialog: Papers (the synced list, with tags, and the offline
+  // copies on this device) and Sets (sets of pins across papers, and each paper's
+  // pin sets). Storage is as before: the list under "library", the sets across
+  // papers under "collections", a paper's sets in its notes (record.map.view).
   const libraryDialog = $('library-dialog');
+  let libraryView = 'papers'; // papers | sets
   let libraryFilter = '';
   let libraryKind = 'all'; // all | bookmarks | offline
   let libraryTag = ''; // show only the bookmarks with this tag
   let libraryEditing = ''; // the row whose tags are open for editing
+  /** A line in the tab on show (Papers or Sets). */
   function librarySay(text, warn) {
-    $('library-message').textContent = text;
-    $('library-message').classList.toggle('warn', !!warn);
+    const el = $(libraryView === 'sets' ? 'library-sets-message' : 'library-message');
+    el.textContent = text;
+    el.classList.toggle('warn', !!warn);
   }
   // When each listed paper was last opened here, so the Open dialog lists the recent ones first.
   const LIBRARY_OPENED = 'texglass:library-opened';
@@ -3838,6 +3858,8 @@
   }
 
   async function renderLibrary() {
+    renderLibraryViews();
+    if (libraryView === 'sets') { renderLibrarySets(); return; }
     const { rows, here } = await libraryRows();
     renderLibraryFilters(rows);
     const q = libraryFilter.trim().toLowerCase();
@@ -3874,8 +3896,8 @@
       bm.className = 'library-action library-bookmark';
       bm.innerHTML = BOOKMARK_SVG;
       bm.setAttribute('aria-pressed', String(r.bookmarked));
-      bm.setAttribute('aria-label', r.bookmarked ? 'Remove the bookmark' : 'Bookmark');
-      bm.title = r.bookmarked ? 'Bookmarked: click to remove the bookmark (an offline copy stays)' : 'Bookmark this paper';
+      bm.setAttribute('aria-label', r.bookmarked ? 'Remove from library' : 'Add to library');
+      bm.title = r.bookmarked ? 'In your library: click to take it out (an offline copy stays)' : 'Add it to your library, with tags (synced with your notes when you sign in to GitHub)';
       bm.addEventListener('click', () => {
         // A second tab may have changed the bookmark since this row was drawn.
         if (isBookmarked(r.key) !== r.bookmarked) { renderLibrary(); return; }
@@ -3943,20 +3965,20 @@
       }
       ol.appendChild(li);
     }
-    if (!rows.length) librarySay('No papers yet. Bookmark a paper, or save it offline, from the toolbar.');
+    if (!rows.length) librarySay('No papers yet. Open one and press Add to library in the toolbar.');
     else if (!shown.length) librarySay('No paper matches.');
     else librarySay('');
     const nb = rows.filter((r) => r.bookmarked).length;
     let foot = rows.length
-      ? `${nb} bookmarked · ${here.length} saved offline on this device, ${Library.formatSize(here.reduce((n, r) => n + (r.bytes || 0), 0))}.`
+      ? `${nb} in your library · ${here.length} kept offline on this device, ${Library.formatSize(here.reduce((n, r) => n + (r.bytes || 0), 0))}.`
       : '';
-    if (rows.length && gistToken()) foot += ' Bookmarks and their tags sync automatically with your notes on GitHub; offline copies stay on each device.';
-    else if (rows.length && NotesSync) foot += ' Sign in under Sync notes with GitHub to see your bookmarks on your other devices.';
+    if (rows.length && gistToken()) foot += ' Your library, its tags and your sets sync automatically with your notes on GitHub; offline copies stay on each device.';
+    else if (rows.length && NotesSync) foot += ' Sign in under Sync notes with GitHub to see your library on your other devices.';
     $('library-foot').textContent = foot;
     updateLibraryButton();
   }
 
-  /** Open a listed paper: its offline copy, else from arXiv or GitHub. keep: also save it offline. */
+  /** Open a listed paper: its offline copy, else from arXiv or GitHub. keep: also save it offline. true once it is open. */
   async function openFromLibrary(r, keep, chosenCopy) {
     const say = (text, warn) => (libraryDialog.open ? librarySay(text, warn) : flashStatus(text));
     const exact = exactBookmark(r);
@@ -3970,23 +3992,23 @@
       libraryDialog.close();
       if (arxivDialog.open) arxivDialog.close();
       await openSaved(rec);
-      return;
+      return true;
     }
     if (chosenCopy || (!r.arxiv && !r.gh)) {
       if (libraryDialog.open) await renderLibrary();
       say('That offline copy is no longer available on this device.', true);
-      return;
+      return false;
     }
     if (navigator.onLine === false) {
       say(info && exact ? 'The bookmark points to ' + offlineLabel({ ghRef: exact.ref, ghRefKind: exact.refKind }) + ', but the offline copy is from ' + offlineLabel(info) + '.'
         : 'Opening it needs a connection. It stays on your list.', true);
-      return;
+      return false;
     }
     say('Downloading…');
     const ok = r.arxiv ? await importArxiv(r.arxiv) : await importGitHub(r.gh, { exact, private: NotesSync.isPrivateKey?.(r.key) });
     if (!ok || !paper) {
       say('Could not download it. Try again when you are online.', true);
-      return;
+      return false;
     }
     // Opening learned whether its ref is a branch or a tag: keep that with the bookmark.
     // Re-read the bookmark: another tab may have pointed it elsewhere meanwhile,
@@ -4002,17 +4024,127 @@
     libraryDialog.close();
     if (arxivDialog.open) arxivDialog.close();
     if (keep && !libraryHere.has(paper.key)) await saveForOffline();
+    return true;
   }
 
   async function removeOffline(key) {
-    const db = await dbForPaper(key);
-    if (db) await db.remove(key).catch(() => {});
-    libraryHere.delete(key);
+    const gone = await deleteOffline(key);
     await renderLibrary();
+    if (!gone) librarySay(NOT_DELETED, true);
   }
 
-  function showLibrary() {
+  function renderLibraryViews() {
+    for (const b of $('library-views').querySelectorAll('[data-view]')) {
+      const on = b.dataset.view === libraryView;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    $('library-papers').hidden = libraryView !== 'papers';
+    $('library-sets').hidden = libraryView !== 'sets';
+    $('library-sets-message').hidden = libraryView !== 'sets';
+    $('library-foot').hidden = libraryView !== 'papers';
+    const n = (Collections ? Collections.names(readCollections()).length : 0) + paperSets().reduce((k, p) => k + p.sets.length, 0);
+    $('library-tab-sets').textContent = n ? `Sets (${n})` : 'Sets';
+  }
+
+  /** Each paper with pin sets in its notes on this device: [{ key, title, sets: [{ name, size }] }], latest first. */
+  function paperSets() {
+    if (!NotesSync) return [];
+    const out = [];
+    const seen = new Set();
+    const add = (key, rec) => {
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      const view = rec && rec.map && rec.map.view;
+      if (!view || typeof view !== 'object') return;
+      const sets = Object.entries(view).filter(([, e]) => e && e.p && typeof e.p === 'object')
+        .map(([name, e]) => ({ name, size: Object.keys(e.p).length + (Array.isArray(e.x) ? e.x.length : 0), t: Date.parse(e.t) || 0 }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      if (sets.length) out.push({ key, title: rec.title || '', sets, t: Math.max(...sets.map((x) => x.t)) });
+    };
+    if (paper && paper.record) add(paper.key, paper.record);
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || '';
+        for (const pre of [NOTES, PRIVATE_NOTES]) if (k.startsWith(pre)) add(k.slice(pre.length), readNotes(k.slice(pre.length)));
+      }
+    } catch (e) { /* storage unavailable */ }
+    return out.sort((a, b) => b.t - a.t);
+  }
+
+  /**
+   * A paper by its notes key, as My library's Papers list has it: the synced
+   * entry (with the exact GitHub branch and file), else this device's offline
+   * copy, else its arXiv id. null when there is no way to get it again.
+   */
+  async function libraryRowOf(key) {
+    const e = Library ? Library.entries(readLibraryList()).find((x) => x.key === key) : null;
+    if (e) return e;
+    if (libraryHere.has(key)) {
+      const db = await dbForPaper(key);
+      const rec = db && await db.get(key).catch(() => null);
+      if (rec) return listInfo(rec);
+    }
+    return key.startsWith('arxiv:') ? { key, arxiv: key.slice(6) } : null;
+  }
+  /** Whether the Sets tab can open this paper (the open one, or one My library can get). */
+  function canOpenPaper(key) {
+    if (paper && paper.key === key) return true;
+    const e = Library ? Library.entries(readLibraryList()).find((x) => x.key === key) : null;
+    return !!(libraryHere.has(key) || key.startsWith('arxiv:') || (e && (e.arxiv || e.gh)));
+  }
+  const libraryTitleOf = (key) => (Library ? Library.entries(readLibraryList()).find((x) => x.key === key)?.title : '') || '';
+
+  /**
+   * Open a paper's pin set: the paper first (if another is open), the way the
+   * Papers list opens it (exact GitHub branch, matching offline copy), then its
+   * set in the Pins tab.
+   */
+  async function openPaperSet(key, name) {
+    if (!paper || paper.key !== key) {
+      const row = await libraryRowOf(key);
+      if (!row) { librarySay('Could not open that paper: it is not on arXiv or GitHub, nor kept on this device.', true); renderLibraryViews(); return; }
+      librarySay('');
+      if (!(await openFromLibrary(row)) || !paper || paper.key !== key) { renderLibraryViews(); return; }
+      await render();
+    }
+    if (libraryDialog.open) libraryDialog.close();
+    if (!sideView || !pinsPanel || tocToggle.hidden) { flashStatus(`Its set “${name}” is under Pin sets in the Pins list`); return; }
+    tocWanted = true;
+    showToc();
+    sideView.show('pins');
+    pinsPanel.page('set', name);
+  }
+
+  const libraryCollOpen = new Set(); // the sets across papers shown open
+  const escapeHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  function renderLibrarySets() {
+    const box = $('library-sets');
+    const cur = Collections ? readCollections() : null;
+    const names = cur ? Collections.names(cur) : [];
+    const per = paperSets();
+    const here = paper ? paper.key : null;
+    let html = '<p class="library-intro">A set gathers pins to read together. Make one in a paper’s <strong>Pins</strong> tab (<strong>Add to set…</strong>); a set across papers holds pins from several papers, for a talk or a literature review.</p>';
+    html += '<h3 class="library-sets-head">Across papers</h3>';
+    html += names.length && window.TeXglassPins?.collectionsListHtml
+      ? TeXglassPins.collectionsListHtml({ names, items: (n) => Collections.items(cur, n), here, open: libraryCollOpen, saved: (k) => libraryHere.has(k) })
+      : '<p class="tg-sets-empty">None yet. In a paper’s Pins tab, choose <strong>Add to set… → New set across papers…</strong>, then add pins from the next paper to the same set.</p>';
+    html += '<h3 class="library-sets-head">In one paper</h3>';
+    if (!per.length) html += '<p class="tg-sets-empty">None yet. Pin results in a paper, then <strong>Add to set…</strong> in its Pins tab.</p>';
+    for (const p of per) {
+      const can = canOpenPaper(p.key);
+      html += `<div class="tg-coll-paper${p.key === here ? ' tg-coll-here' : ''}">${mathText(shownTitle(p.title || libraryTitleOf(p.key)) || whereOf({ key: p.key }))}${p.key === here ? ' <span class="tg-sets-now">open</span>' : ''}</div>`;
+      for (const x of p.sets) {
+        html += `<div class="tg-coll-row"><button type="button" class="tg-coll-go library-set-go" data-paper="${escapeHtml(p.key)}" data-set="${escapeHtml(x.name)}"${can ? '' : ' disabled title="This paper is not on arXiv or GitHub, nor saved on this device: open it yourself"'}>` +
+          `<span class="tg-pins-name">${escapeHtml(x.name)}</span> <span class="tg-coll-meta">${x.size} ${x.size === 1 ? 'item' : 'items'}</span></button></div>`;
+      }
+    }
+    box.innerHTML = html;
+  }
+
+  function showLibrary(view) {
     if (!libraryDialog) return;
+    if (view) libraryView = view;
     if (arxivDialog.open) arxivDialog.close();
     libraryFilter = $('library-search').value = '';
     libraryEditing = '';
@@ -4024,14 +4156,29 @@
   if (Library && NotesSync && libraryDialog) {
     $('save-offline').addEventListener('click', () => saveForOffline());
     $('bookmark').addEventListener('click', () => toggleBookmark());
-    $('bookmark-remove').addEventListener('click', () => {
+    // Remove from library: off the synced list, and its offline copy here goes too
+    $('bookmark-remove').addEventListener('click', async () => {
       if (!paper) return;
-      if (!removeBookmark(paper.key)) return;
+      const key = paper.key;
+      if (!removeBookmark(key)) return;
       hideBookmarkPop();
       bookmarkOpener().focus({ preventScroll: true });
-      flashStatus('Bookmark removed');
+      if (libraryHere.has(key) && !(await deleteOffline(key))) {
+        // off the synced list, but the copy is still here: say so, so it can be tried again
+        flashStatus('Removed from My library, but the offline copy on this device could not be deleted. Try again in My library.');
+        return;
+      }
+      flashStatus('Removed from My library');
     });
-    $('bookmark-offline').addEventListener('click', async () => { await saveForOffline(); updatePopOffline(); });
+    $('bookmark-offline').addEventListener('change', async (e) => {
+      const want = e.target.checked;
+      try {
+        if (paper && want !== libraryHere.has(paper.key)) await saveForOffline();
+      } finally {
+        updatePopOffline(); // the box shows what is really on the device
+      }
+    });
+    $('bookmark-library').addEventListener('click', () => { hideBookmarkPop(); showLibrary(); });
     $('bookmark-done').addEventListener('click', () => {
       const input = bookmarkPop.querySelector('.tag-input');
       if (input && input.value.trim()) input.blur();
@@ -4055,6 +4202,26 @@
     libraryDialog.addEventListener('click', (e) => { if (e.target === libraryDialog) libraryDialog.close(); });
     $('library-search').addEventListener('input', (e) => { libraryFilter = e.target.value; renderLibrary(); });
     for (const b of $('library-kinds').querySelectorAll('button')) b.addEventListener('click', () => { libraryKind = b.dataset.kind; renderLibrary(); });
+    const views = $('library-views');
+    for (const b of views.querySelectorAll('[data-view]')) b.addEventListener('click', () => { libraryView = b.dataset.view; renderLibrary(); });
+    views.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      libraryView = libraryView === 'papers' ? 'sets' : 'papers';
+      renderLibrary();
+      views.querySelector(`[data-view="${libraryView}"]`).focus();
+    });
+    const setsBox = $('library-sets');
+    if (Collections && window.TeXglassPins?.bindCollections) {
+      TeXglassPins.bindCollections(setsBox, {
+        C: { read: readCollections, write: (l) => writeCollections(l), open: (it) => { libraryDialog.close(); openCollected(it); } },
+        Coll: Collections, open: libraryCollOpen, refresh: () => renderLibrary(),
+      });
+    }
+    setsBox.addEventListener('click', (e) => {
+      const go = e.target.closest('.library-set-go');
+      if (go) openPaperSet(go.dataset.paper, go.dataset.set);
+    });
     offlinePapers().then(async (all) => {
       for (const r of all) libraryHere.add(r.key);
       // once: papers saved offline before bookmarks existed become bookmarks too
@@ -5183,6 +5350,7 @@
         collections: Collections ? {
           read: readCollections, write: (l) => writeCollections(l), here: collectionHere,
           saved: (k) => libraryHere.has(k), open: (it) => openCollected(it),
+          library: Library && NotesSync && libraryDialog ? () => showLibrary('sets') : undefined,
         } : undefined,
       })) : undefined,
     });
@@ -5544,7 +5712,7 @@
       { target: () => shownEl($('pins')), title: 'Pinned',
         body: `<p>Pin results, equations and symbols${key('P')} and they gather here. <b>Read pinned items</b> hides the rest of the paper; “What does this use?” opens there too.</p>` },
       { target: () => orMore('share') || orMore('bookmark'), title: 'Share, save, go back',
-        body: '<p><b>Share</b> a link that opens this paper at the section you are reading. <b>Bookmark</b> puts it on your list, with tags; <b>Save offline</b> keeps it on this device. ' +
+        body: '<p><b>Share</b> a link that opens this paper at the section you are reading. <b>Add to library</b> keeps it in My library, with tags and, if you like, a copy on this device for offline reading. ' +
           `After a jump, <b>Back</b>${key('Alt+←')} returns you to where you were.</p>` },
       { target: () => orMore('settings') || shownEl($('more')), title: 'Settings and “…”',
         body: '<p>Pick a preset in <b>Settings</b>: <b>Reader</b> keeps the screen calm; <b>Student</b> and <b>Author</b> bring out the map, notation, pins and more. Or switch reading aids on and off one by one. ' +

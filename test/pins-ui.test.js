@@ -208,7 +208,7 @@ test('the pin lists everything pinned, from previews, the Notation tab and a sel
   }
 });
 
-test('on a phone the pin takes Save for offline\'s place in the toolbar and opens the Pins tab as a drawer', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+test('on a phone the pin sits in the toolbar and opens the Pins tab as a drawer', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
@@ -216,13 +216,13 @@ test('on a phone the pin takes Save for offline\'s place in the toolbar and open
     await serve(page);
     await page.goto('http://texglass.test/index.html');
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
-    // the pin is in the toolbar, right after Navigate; Save for offline is in the "…" menu
+    // the pin is in the toolbar, right after Navigate; Add to library is in the "…" menu
     assert.equal(await page.isVisible('.toolbar > #pins'), true);
     assert.equal(await page.evaluate(() => document.getElementById('find').nextElementSibling.id), 'pins');
     assert.equal(await page.isVisible('#save-offline'), false);
     // Contents stays visible in the phone toolbar.
     assert.equal(await page.isVisible('.toolbar > #toc-toggle .tb-label'), true);
-    assert.equal(await page.locator('#more-compact #save-offline').count(), 1, 'Save for offline in the menu');
+    assert.equal(await page.locator('#more-compact #bookmark').count(), 1, 'Add to library in the menu');
     await page.click('#toc-toggle');
     await page.waitForTimeout(300);
     assert.equal(await page.isVisible('#toc-pane'), true, 'Contents opens the side panel');
