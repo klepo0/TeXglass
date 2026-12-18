@@ -3260,7 +3260,7 @@
     const legend = [];
     let rest = '';
     let cycle = 0;
-    const re = /\\(addplot\+?|addplot3|legend|addlegendentry|closedcycle)\b|\\pgfplotsextra\b/g;
+    const re = /\\(addplot(?![A-Za-z@\d])\+?|addplot3|legend|addlegendentry|closedcycle)(?![A-Za-z@])|\\pgfplotsextra\b/g;
     let last = 0;
     let m;
     while ((m = re.exec(body))) {
@@ -3388,12 +3388,12 @@
     rest += body.slice(last);
 
     // limits
-    const all = plots.flatMap((p) => p.pts).filter((p) => (!xlog || p[0] > 0) && (!ylog || p[1] > 0));
+    const all = plots.flatMap((p) => (p.graphics ? [[p.graphics.at[0], p.graphics.at[2]], [p.graphics.at[1], p.graphics.at[3]]].filter((q) => q.every(isFinite)) : p.pts)).filter((p) => (!xlog || p[0] > 0) && (!ylog || p[1] > 0));
     const lim = (ax, k, log) => {
       if (o[ax + 'min'] !== undefined && o[ax + 'max'] !== undefined) return [pgfNum(o[ax + 'min']), pgfNum(o[ax + 'max'])];
       let lo = all.length ? Math.min(...all.map((p) => p[k])) : 0;
       let hi = all.length ? Math.max(...all.map((p) => p[k])) : 1;
-      if (bars === (k ? 'x' : 'y') && !log) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+      if (bars === (k ? 'y' : 'x') && !log) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
       if (o[ax + 'min'] !== undefined) lo = pgfNum(o[ax + 'min']);
       if (o[ax + 'max'] !== undefined) hi = pgfNum(o[ax + 'max']);
       if (lo === hi) { if (log) { lo /= 10; hi *= 10; } else { lo -= 1; hi += 1; } }
@@ -3625,11 +3625,12 @@
     for (const stmt of splitStatements(other)) {
       if (!/^\s*\\(?:draw|fill|filldraw|node|path|coordinate)\b/.test(stmt)) { if (stmt.replace(/;/g, '').trim() && !/^\s*\\(?:label|pgfmathsetmacro|def|let)\b/.test(stmt)) partial = true; continue; }
       let bad = false;
-      const moved = stmt.replace(/\(\s*((?:axis cs|rel axis cs|axis description cs)\s*:[^()]*|[-+.\deE\s]+,[-+.\deE\s]+)\)/g, (all, inner) => {
+      // coordinates only, not node text in braces ({Point $(1,2)$})
+      const moved = outsideBraces(stmt, (part) => part.replace(/\(\s*((?:axis cs|rel axis cs|axis description cs)\s*:[^()]*|[-+.\deE\s]+,[-+.\deE\s]+)\)/g, (all, inner) => {
         const p = mapCoord(inner);
         if (!p) { bad = true; return all; }
         return `(${r3(p[0])},${r3(p[1])})`;
-      });
+      }));
       if (bad) { partial = true; continue; }
       statements.push(moved);
     }
@@ -3639,7 +3640,21 @@
   }
 
   /** The statements (ending in ;) of a TikZ body, at top level. */
-  function splitStatements(s) {
+  /** Apply f to the parts of s outside top-level {…} groups. */
+function outsideBraces(s, f) {
+  let out = '';
+  let from = 0;
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') { i++; continue; }
+    if (c === '{') { if (!depth) { out += f(s.slice(from, i)); from = i; } depth++; }
+    else if (c === '}' && depth && !--depth) { out += s.slice(from, i + 1); from = i + 1; }
+  }
+  return out + (depth ? s.slice(from) : f(s.slice(from)));
+}
+
+function splitStatements(s) {
     const out = [];
     let i = 0;
     while (i < s.length) {

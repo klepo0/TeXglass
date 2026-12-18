@@ -1575,9 +1575,19 @@
   MATH_MACROS['\\ifstrempty'] = stringTest((a) => !a);
   MATH_MACROS['\\ifstrequal'] = stringTest((a, b) => a.trim() === b.trim());
   // pdfTeX's \pdfstrcmp{a}{b}: 0 when the strings are the same, as \ifnum tests it
+  // compares the expanded strings, as pdfTeX does (\def\one{1}: \pdfstrcmp{\one}{1} is 0)
+  const expandedGroup = (ctx) => {
+    const toks = ctx.consumeArgs(1)[0];
+    if (!ctx.expandTokens) return tokText(toks);
+    try {
+      return tokText(ctx.expandTokens(toks).reverse());
+    } catch (e) {
+      return tokText(toks);
+    }
+  };
   MATH_MACROS['\\pdfstrcmp'] = (ctx) => {
-    const a = group(ctx).trim();
-    const b = group(ctx).trim();
+    const a = expandedGroup(ctx).trim();
+    const b = expandedGroup(ctx).trim();
     return a === b ? '0' : a < b ? '-1' : '1';
   };
   // LaTeX's list loops, as macros in formulas use them: \@for\x:=a,b,c\do{…\x…}

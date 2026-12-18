@@ -2763,12 +2763,13 @@ test('dashboard round: symbols built from box sizes, list loops, etoolbox tests 
 \newcommand{\letters}[1]{\@tfor\@c:=#1\do{[\@c]}}
 \newcommand{\Int}[2][]{\mathsf{int}\ifblank{#1}{}{_{#1}}(#2)}
 \newcommand{\pw}[1]{\ifnum\pdfstrcmp{#1}{1}=0 \else^{#1}\fi}
+\def\one{1}
 \DeclareRobustCommand*{\RaiseByDepth}{\raisebox{\depth}}
 \newcommand{\tinymat}[1]{\text{{\tiny\ensuremath
     {\begin{pmatrix}#1\end{pmatrix}}}}}
 \newcommand{\asterism}{\smash{\raisebox{-.5ex}{\setlength{\tabcolsep}{.5pt}\begin{tabular}{@{}cc@{}}\multicolumn2c*\\[-1.7ex]*&*\end{tabular}}}}
 \makeatother`, String.raw`$\vint_B u$, $a \ind_C b$, $a \nind b$, $\dd{x,y}$, $\letters{ab}$, $\Int{A}$, $\Int[\tau]{A}$,
-$x\pw{1} y\pw{2}$, $\RaiseByDepth{Q}$, $\left\{ x \left| \text{\begin{array}{c}a\\b\end{array}} \right.\right\}$,
+$x\pw{1} y\pw{2}$, $z\pw{\one}w$, $\RaiseByDepth{Q}$, $\left\{ x \left| \text{\begin{array}{c}a\\b\end{array}} \right.\right\}$,
 \[ x \tag{\asterism} \] $g=\tinymat{1&0\\0&1}$`));
   assert.deepEqual(katexErrors(html), []);
   assert.doesNotMatch(html, /cc0000/);
@@ -2779,6 +2780,8 @@ $x\pw{1} y\pw{2}$, $\RaiseByDepth{Q}$, $\left\{ x \left| \text{\begin{array}{c}a
   assert.match(t, /intτ\(A\)/);
   assert.match(t, /xy2/);
   assert.doesNotMatch(t, /x1y2/);
+  assert.match(t, /zw/);
+  assert.doesNotMatch(t, /z1w/);
 });
 
 test('dashboard round: a command that leads back to itself through another keeps KaTeX\'s own', () => {

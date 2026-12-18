@@ -609,3 +609,22 @@ test('pgfmath comparisons and logic: <=, >=, ==, !=, && and ||', () => {
   assert.equal(evaluate('2*(0.5<.75) + 3*(0.5>=.75)').v, 2);
   assert.equal(evaluate('3!').v, 6);
 });
+
+test('pgfplots: \\addplot+, bar baselines, picture-only axes and node text kept', () => {
+  const conv = (body, opts = '') => Tikz._.pgfplotsToTikz(`\\begin{axis}[${opts}]${body}\\end{axis}`);
+  const plus = conv('\\addplot+[red] coordinates {(0,0) (1,1)};');
+  assert.equal(plus.partial, false);
+  assert.match(plus.src, /\\draw\[red\] \(0,0\) -- /);
+  // the value axis of a bar chart starts at 0, so the first bar is not flat
+  const bars = conv('\\addplot coordinates {(1,10) (2,20)};', 'ybar');
+  const heights = [...bars.src.matchAll(/\\filldraw[^\n]*\(([\d.]+),([\d.]+)\) rectangle \(([\d.]+),([\d.]+)\)/g)].map((m) => +m[4] - +m[2]);
+  assert.equal(heights.length, 2);
+  assert.ok(heights[0] > 2.5 && Math.abs(heights[1] - 2 * heights[0]) < 0.01, String(heights));
+  // an axis with only a picture takes the picture's limits
+  const pic = conv('\\addplot graphics[xmin=10,xmax=20,ymin=30,ymax=40]{map.png};');
+  assert.match(pic.src, /at \(0,0\) \{\\includegraphics/);
+  assert.match(pic.src, /\{\$20\$\}/);
+  // coordinates in node text stay as written
+  const note = conv('\\addplot coordinates {(0,0) (10,10)};\\node at (axis cs:5,5) {Point $(1,2)$};', 'xmin=0,xmax=10,ymin=0,ymax=10');
+  assert.match(note.src, /\\node at \([\d.]+,[\d.]+\) \{Point \$\(1,2\)\$\}/);
+});
