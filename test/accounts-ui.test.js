@@ -75,9 +75,9 @@ test('Settings lists every sign-in in one place, and signs out of each or all', 
     await aiSwitch.check();
     assert.doesNotMatch(await rowState(page, 'ai'), /switched off/);
     assert.equal(await section.locator('[data-account="ai"] [data-act="open"]').isVisible(), true);
-    // … and Turn everything back on too
+    // … and the Everything preset too
     await aiSwitch.uncheck();
-    await page.click('.features-reset');
+    await page.locator('input[name="tg-preset"][value="everything"]').check();
     assert.doesNotMatch(await rowState(page, 'ai'), /switched off/);
     assert.equal(await section.locator('[data-account="ai"] [data-act="open"]').isVisible(), true);
 

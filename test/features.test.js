@@ -54,7 +54,7 @@ test('a feature is off while one it works through is off', () => {
 test('every feature but the web-only ones has a VS Code setting', () => {
   const pkg = require('../vscode/package.json');
   const props = pkg.contributes.configuration.properties || Object.assign({}, ...[].concat(pkg.contributes.configuration).map((c) => c.properties));
-  assert.deepEqual(Features.LIST.filter((f) => f.web).map((f) => f.id), ['assistant', 'aiApps']);
+  assert.deepEqual(Features.LIST.filter((f) => f.web).map((f) => f.id), ['assistant', 'pins', 'authorTools', 'aiApps']);
   for (const f of Features.LIST) {
     if (f.web) {
       assert.equal(f.vscode, undefined, f.id);
@@ -69,4 +69,45 @@ test('the parts handed to insight and the side panel', () => {
   const prefs = { dependencyMap: false, notationIndex: true, usesButtons: false, proseDefinitions: true };
   assert.deepEqual(Features.insightParts(prefs), { map: false, notation: true, uses: false, words: true });
   assert.deepEqual(Features.sideTabs(prefs), { deps: false, notation: true });
+});
+
+test('every feature sits in one of the three sections, Advanced last and folded', () => {
+  assert.deepEqual(Features.SECTIONS.map((x) => x.id), ['reading', 'notes', 'advanced']);
+  const ids = new Set(Features.SECTIONS.map((x) => x.id));
+  for (const f of Features.LIST) assert.ok(ids.has(f.section), f.id);
+  assert.equal(Features.SECTIONS[2].folded, true);
+});
+
+test('presets: Reader keeps the screen calm, Student and Author add their tools', () => {
+  const reader = Features.presetValues('reader');
+  for (const id of ['notationIndex', 'dependencyMap', 'usesButtons', 'pins', 'assistant', 'authorTools', 'progress', 'proofSteps']) assert.equal(reader[id], false, id);
+  for (const id of ['refPreviews', 'footnotePreviews', 'citePreviews', 'notationHover', 'notes']) assert.equal(reader[id], true, id);
+  const student = Features.presetValues('student');
+  assert.equal(student.dependencyMap, true);
+  assert.equal(student.progress, true);
+  assert.equal(student.proofSteps, true);
+  assert.equal(student.authorTools, false);
+  const author = Features.presetValues('author');
+  assert.equal(author.authorTools, true);
+  assert.equal(author.progress, false);
+  assert.ok(Object.values(Features.presetValues('everything')).every(Boolean));
+  // the look and AI apps on this computer are never part of a preset
+  for (const p of Features.PRESETS) {
+    assert.equal('handwriting' in Features.presetValues(p.id), false);
+    assert.equal('aiApps' in Features.presetValues(p.id), false);
+  }
+  assert.equal(Features.presetValues('nope'), null);
+});
+
+test('read with a base preset: unchanged switches follow it, changed ones stay', () => {
+  const prefs = Features.read(memory({ 'texglass:feature-dependencyMap': '1' }), 'reader');
+  assert.equal(prefs.dependencyMap, true);
+  assert.equal(prefs.notationIndex, false);
+  assert.equal(prefs.pins, false);
+  assert.equal(prefs.refPreviews, true);
+  assert.equal(prefs.handwriting, false);
+  assert.equal(Features.presetOf(Features.read(memory(), 'reader')), 'reader');
+  assert.equal(Features.presetOf(Features.read(memory())), 'everything');
+  assert.equal(Features.presetOf(prefs), null);
+  assert.equal(Features.presetOf(Object.assign({}, Features.read(memory(), 'reader'), Features.presetValues('author'))), 'author');
 });

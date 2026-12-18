@@ -53,6 +53,7 @@ test('the Settings panel switches reading aids off and on', { skip: !chromium &&
     const box = (id) => page.locator(`.features-dialog input[data-id="${id}"]`);
     const toggle = async (id) => {
       await page.click('#settings');
+      if (!(await box(id).isVisible())) await page.click('.features-advanced > summary'); // the rarely used ones
       await box(id).click();
       await page.click('.features-done');
     };
@@ -95,9 +96,9 @@ test('the Settings panel switches reading aids off and on', { skip: !chromium &&
     await toggle('usesButtons');
     assert.equal(await page.locator('.uses-btn').first().isVisible(), false);
 
-    // the reading progress menu item and the panel are the same setting
+    // reading progress: no markers by the results
     await toggle('progress');
-    assert.equal(await page.getAttribute('#progress-toggle', 'aria-checked'), 'false');
+    assert.equal(await page.locator('#preview .rp-marks').count(), 0);
 
     // the handwritten look follows the panel and the pen button
     await toggle('handwriting');
@@ -113,7 +114,8 @@ test('the Settings panel switches reading aids off and on', { skip: !chromium &&
     assert.equal(await page.locator('[data-side-tab="deps"]').isHidden(), true);
     await page.click('#settings');
     assert.equal(await box('refPreviews').isChecked(), false);
-    await page.click('.features-reset');
+    assert.equal(await page.locator('input[name="tg-preset"]:checked').count(), 0); // the reader's own mix
+    await page.locator('input[name="tg-preset"][value="everything"]').check();
     assert.equal(await box('refPreviews').isChecked(), true);
     assert.equal(await box('dependencyMap').isChecked(), true);
     await page.click('.features-done');

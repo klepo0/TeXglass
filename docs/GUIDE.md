@@ -55,7 +55,9 @@ viewer, or a VS Code preview), a few cards point out where things are: **Open**,
 the side panel (Contents, Map, Pins, Notation), **Navigate**, what you can do in
 the text (previews, pins, What does this use?, Step through, notes), the **pin**
 with Read pinned items, **Share**, **Bookmark**, **Save offline** and **Back**, and **Settings**
-and the **…** menu. On a phone the cards sit at the bottom of the screen (or the
+and the **…** menu. Cards only name what is switched on: on a
+[calm first screen](#settings-switching-features-on-or-off) the side panel card
+names Contents and points to Settings for the rest. On a phone the cards sit at the bottom of the screen (or the
 top) and point at the compact toolbar; the side panel opens as its drawer while
 its card shows.
 
@@ -207,8 +209,8 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   - The **Map** colours results by status.
   - Statuses are kept by `\label` with your notes, so they sync with them and
     survive a revised version of the paper.
-  - Turn it off in the web viewer's **…** menu (**Reading progress**) or with
-    `texglass.readingProgress` in VS Code. Not in the Overleaf panel.
+  - Turn it on or off in [Settings](#settings-switching-features-on-or-off)
+    (**Reading progress**), or with `texglass.readingProgress` in VS Code. Not in the Overleaf panel.
 
 ## Previews on hover
 
@@ -1430,33 +1432,64 @@ one you last switched to, clicked or typed in).
 
 ## Settings: switching features on or off
 
-The **gear** button (on a phone, **… → Settings**) opens Settings, a list of TeXglass's reading aids with a
-switch for each. Turn off what you don't use; **Turn everything back on**
-restores them. Choices apply to every paper at once. **Show me around** at the
-foot replays the [first-run tour](#first-run-tour-show-me-around). Under the switches, *Your
-notes* has **Clear notes in this paper…** and **Clear all TeXglass notes…** (see
-[Your own highlights and notes](#your-own-highlights-and-notes)).
+The **gear** button (on a phone, **… → Settings**) opens Settings. Choices apply
+to every paper at once. **Show me around** at the foot replays the
+[first-run tour](#first-run-tour-show-me-around).
+
+**A calm first screen.** A browser that has never opened TeXglass starts from
+the **Reader** preset: the paper, **Contents**, **Navigate** (search) and the
+**Scratch pad**, with previews and notation on hover. The map, the notation
+index, pins, "What does this use?", reading progress, Step through, the AI
+assistant and slides stay out of sight until you switch them on. Pins show up
+anyway once something in the paper is pinned (from a preview, for example).
+Browsers that used TeXglass before keep every switch they never changed on,
+as before. The tour paper (**Take the tour**) shows everything you have not
+switched off while it is open, since it walks through it all.
+
+**Presets** at the top of Settings set many switches at once:
+
+| Preset | Turns on |
+| --- | --- |
+| Reader | Previews of references, footnotes and citations (with the online lookup and cited theorems), notation on hover (also symbols introduced in words), click a formula to copy its LaTeX, highlights and notes. Everything else is off. |
+| Student | Reader, plus the notation index, the dependency map, "What does this use?", pins, the AI assistant, reading progress, Step through proofs and the hypothesis checker. |
+| Author | Reader, plus the notation index, the dependency map, "What does this use?", pins, the AI assistant, and slides and tools for authors. |
+| Everything | Every switch below. |
+
+A preset leaves the handwritten look and AI apps on this computer alone. Change
+any switch afterwards and no preset is ticked: Settings says it is your own
+mix. Presets are in the web viewer and the browser extension's viewer.
+
+The switches come in three groups. **Advanced** is folded; open it to see the
+rarely changed ones.
 
 | Group | Switch | What it covers |
 | --- | --- | --- |
-| Previews on hover | References | Previews of theorems, equations, sections and figures. |
-| | Footnotes | Footnote previews. |
-| | Citations | The bibliography entry when you rest on a citation, and where a reference is cited (on its number in the reference list). |
-| | Look up cited papers online | Title, authors and abstract from DataCite, Crossref and arXiv (needs Citations). Off means no citation is sent anywhere. |
-| | Cited theorems | "[12, Theorem 4.1]" previews (needs the lookup). |
-| | Hypothesis checker | Results cited in proofs split into hypotheses to tick (needs References). |
-| Notation and structure | Notation on hover | Where a formula's symbols are defined. |
-| | Symbols introduced in words | Also read "let X be", "denote by X". |
+| Reading | Previews of references | Previews of theorems, equations, sections and figures. |
+| | Footnote previews | Footnote previews. |
+| | Citation previews | The bibliography entry when you rest on a citation, and where a reference is cited (on its number in the reference list). |
+| | Notation on hover | Where a formula's symbols are defined. |
 | | Notation index | The Notation tab. |
 | | Dependency map | The Map tab, the larger map (<kbd>M</kbd>), and "Uses / Used in" under previews. |
 | | "What does this use?" buttons | The button by each result. |
-| Study | Highlights and notes | Same as the `…` menu item. |
-| | Reading progress | Same as the `…` menu item. |
 | | Step through proofs | The **Step through** button by each proof. |
-| Page | Click a formula to copy its LaTeX | |
+| | AI assistant | The droid button and its chat (web viewer and browser extension only). Off hides the button. |
 | | Handwritten notes look | Same as the pen button. |
-| AI assistant | AI assistant | The droid button and its chat (web viewer and browser extension only). Off hides the button. |
+| Notes and sync | Highlights and notes | Select text to highlight it or write a note. |
+| | Pins | The **Pinned** button and the Pins tab (web viewer and browser extension only). While off, they still appear once something in the paper is pinned. |
+| | Reading progress | The marker by each result. |
+| | Slides and tools for authors | **Slides…** and **Copy AI prompt for authors** in the **…** menu (web viewer and browser extension only). |
+| Advanced | Look up cited papers online | Title, authors and abstract from DataCite, Crossref and arXiv (needs Citation previews). Off means no citation is sent anywhere. |
+| | Cited theorems | "[12, Theorem 4.1]" previews (needs the lookup). |
+| | Hypothesis checker | Results cited in proofs split into hypotheses to tick (needs Previews of references). |
+| | Symbols introduced in words | Also read "let X be", "denote by X". |
+| | Click a formula to copy its LaTeX | |
 | | AI apps on this computer (MCP) | Off by default. Lets Claude Desktop, Cursor and other AI apps use the open tab through `npx texglass mcp` (see [AI apps on this computer](#ai-apps-on-this-computer-mcp)). |
+
+**Contrast** follows the Reading group. Under Notes and sync, *Your notes* has
+**Clear notes in this paper…** and **Clear all TeXglass notes…** (see
+[Your own highlights and notes](#your-own-highlights-and-notes)), then
+**Sign-ins and keys**. Where there are no presets (VS Code, the Overleaf view),
+**Turn everything back on** at the foot restores every switch.
 
 ### Sign-ins and keys
 
@@ -1477,7 +1510,7 @@ nothing is deleted on GitHub or at your AI provider. Signing in still happens
 in each feature's own form, which says what the token may do. VS Code uses its
 own accounts (**Accounts** in the Activity Bar) and SecretStorage instead.
 
-Under the switches, **Contrast** is a slider from **Softer** to **Higher** (five
+After the Reading switches, **Contrast** is a slider from **Softer** to **Higher** (five
 steps, **Standard** in the middle) for the text against the page, in every theme
 and look; it applies at once, and **Back to standard** resets it (see
 [Looks](#looks-themes-handwritten-notes-zoom)). It is also in the Overleaf view.
@@ -1706,15 +1739,15 @@ can be bookmarked, saved offline, both or neither.
 
 - **Papers**: **AI preprints…**, **My library…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
 - **Save**: save changes to the source (<kbd>Ctrl+S</kbd>).
-- **Present & export**: open **Slides…** (the slide builder), print the full paper or save
+- **Present & export**: open **Slides…** (the slide builder, with **Slides
+  and tools for authors** on in Settings), print the full paper or save
   it as a PDF, or open **Export as…** for HTML, HTML with reading tools, EPUB,
   or **Convert to .tex** (TeXmark only). These options use the full paper,
   even while reading a pin set. Use the reading view's **Export handout**
   or **Handout & share** menu for a scoped handout.
-- **Study**: **All my notes**, **Highlights and notes**, and **Reading progress**.
-- **Your notes**: **Sync notes with GitHub…** (**Syncing with GitHub…** once
+- **Your notes**: **All my notes**, **Sync notes with GitHub…** (**Syncing with GitHub…** once
   signed in), **Export notes** and **Import notes…**.
-- **For authors**: **Copy AI prompt for authors** (see
+- **For authors** (with **Slides and tools for authors** on in Settings): **Copy AI prompt for authors** (see
   [Let an AI chatbot suggest the hints](#let-an-ai-chatbot-suggest-the-hints)).
 - **Sign-ins and keys…**: Settings, at [the list of every sign-in](#sign-ins-and-keys).
 - At the very end, **Show me around** (the [first-run tour](#first-run-tour-show-me-around)

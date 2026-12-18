@@ -94,6 +94,7 @@
   let params = null; // sliders for texglass.sty's \tgparam (src/params.js)
   let picker = null; // "Show pinned results" (src/pick.js)
   let pinsButton = null; // the toolbar's pin: everything pinned (src/pins.js)
+  let somePinned = false; // something in this paper is pinned (the Pins show up even while switched off)
   let cites = null; // citation previews (src/cite.js)
   let hypotheses = null; // the hypothesis checker in previews of cited results (src/hypotheses.js)
   let sideView = null; // the side panel's tabs (TeXglassInsight.sidePanel)
@@ -115,6 +116,17 @@
   /** The key a 'storage' event from another tab means here (null: another screen's setting). */
   const storageKey = (k) => (ScreenPrefs ? ScreenPrefs.eventKey(k, rawStore, store.kind) : k);
 
+  // A browser that has never opened TeXglass starts calm: the Reader preset of
+  // Settings (src/features.js), so the first screen holds the paper, Contents,
+  // Search and the scratch pad, and the rest waits until it is switched on.
+  // Earlier readers keep every switch they never touched on, as before presets.
+  // Automated browsers (the tests) start with everything on, unless they set the key.
+  const FIRST_VIEW_KEY = 'texglass:first-view';
+  try {
+    let seen = navigator.webdriver;
+    for (let i = 0; i < localStorage.length && !seen; i++) seen = /^(texglass|texdown):/.test(localStorage.key(i) || '');
+    if (!seen) rawStore.set(FIRST_VIEW_KEY, 'reader');
+  } catch (e) { /* storage unavailable: as before */ }
   // Until November 2026 the viewer was called TeXdown and kept its state under
   // texdown:* keys. Carry those over once, so the last document, folds, theme
   // and layout survive the rename.
@@ -138,7 +150,15 @@
   }
   // Settings: which reading aids are on (src/features.js), kept in this browser.
   const Features = window.TeXglassFeatures || null;
-  let features = Features ? Features.read(store) : {};
+  // the preset a switch the reader never changed follows (null: everything on);
+  // the tour paper shows everything while it is open, since it walks through it all
+  let touring = false;
+  const featureBase = () => {
+    const b = rawStore.get(FIRST_VIEW_KEY);
+    return !touring && Features && Features.presetValues(b) ? b : null;
+  };
+  const readFeatures = () => (Features ? Features.read(store, featureBase()) : {});
+  let features = readFeatures();
   const featureOn = (id) => !Features || Features.on(features, id);
   if (margin) {
     margin.setWidth(parseFloat(store.get('texglass:margin-width')));
@@ -899,6 +919,7 @@
   const noteDraftKey = () => paper && JSON.stringify([paper.key, opened.gh?.links?.view, opened.gh?.ref, NotesSync.hash(doc)]);
 
   function load(text, name, images, gh, arxiv) {
+    if ((name === 'tour.tex') !== touring) setTouring(name === 'tour.tex');
     // Save a note still waiting for the pen's pause against the old paper,
     // before changing its key, privacy state, or rendered passages.
     margin?.finishHandwriting?.();
@@ -2326,8 +2347,6 @@
   function updateStudy() {
     const on = !!(margin && NotesSync && paper && studyOn() && mode !== 'edit');
     if (margin) margin.setStudy(on);
-    const item = $('notes-toggle');
-    if (item) item.setAttribute('aria-checked', String(studyOn()));
     if ($('all-notes')) {
       $('all-notes').hidden = !margin?.openNotes;
       $('all-notes').disabled = !on;
@@ -3226,10 +3245,7 @@
     if (narrow.matches && !tocPane.hidden) { tocWanted = false; showToc(); }
     margin?.openNotes($('more'));
   });
-  if ($('notes-toggle')) {
-    $('notes-toggle').addEventListener('click', () => {
-      setFeature('notes', !studyOn());
-    });
+  if ($('notes-export')) {
     $('notes-export').addEventListener('click', exportNotes);
     $('notes-import').addEventListener('click', () => $('notes-file').click());
     $('notes-file').addEventListener('change', (e) => {
@@ -3238,7 +3254,7 @@
     });
     $('notes-sync').addEventListener('click', showSyncDialog);
   }
-  if (!NotesSync || !margin) for (const id of ['notes-toggle', 'notes-export', 'notes-import', 'notes-sync']) if ($(id)) $(id).hidden = true;
+  if (!NotesSync || !margin) for (const id of ['notes-export', 'notes-import', 'notes-sync']) if ($(id)) $(id).hidden = true;
 
   // --- bookmarks and offline copies ---------------------------------------------------
   // Two separate things (src/library.js). A bookmark puts the paper on the
@@ -4206,8 +4222,6 @@
   // (record.progress), so it is exported, imported and synced with them.
   function progressOn() { return featureOn('progress'); }
   function updateProgress() {
-    const item = $('progress-toggle');
-    if (item) item.setAttribute('aria-checked', String(progressOn()));
     if (!progress) return;
     progress.setMap(paper ? paper.record.progress : {});
     progress.setEnabled(!!(paper && progressOn() && mode !== 'edit'));
@@ -4235,13 +4249,6 @@
     paper.record = Object.assign({}, paper.record, { map: m });
     writeNotes(paper.key, paper.record);
     queueNotePush(paper);
-  }
-
-  if ($('progress-toggle')) {
-    $('progress-toggle').addEventListener('click', () => {
-      setFeature('progress', !progressOn());
-    });
-    if (!NotesSync || !window.TeXglassProgress) $('progress-toggle').hidden = true;
   }
 
   // --- print / save as PDF -----------------------------------------------------
@@ -4959,7 +4966,7 @@
     if (!outline.open(set, from, restore)) flashStatus('Open a paper before starting a slide outline.');
   }
   if (outline && $('outline-open')) {
-    $('outline-open').hidden = false;
+    $('outline-open').hidden = !featureOn('authorTools');
     const launch = $('outline-open');
     launch.addEventListener('click', () => openOutline(null, moreBtn, () => {
       if (launch.hidden || launch.disabled || !moreBtn.getClientRects().length) return false;
@@ -5084,6 +5091,8 @@
   pinsButton = window.TeXglassPins && insight && $('pins')
     ? TeXglassPins.attach({
       button: $('pins'),
+      hideWhenEmpty: () => !featureOn('pins'),
+      onSome: pinsCount,
       buttonName: () => narrow.matches ? 'Pins' : 'Pinned',
       insight,
       margin,
@@ -5216,7 +5225,12 @@
       insight.setHover(featureOn('notationHover'));
       if (Features) insight.setFeatures(Features.insightParts(features));
     }
-    if (sideView && sideView.setTabs && Features) sideView.setTabs(Features.sideTabs(features));
+    if (sideView && sideView.setTabs && Features) sideView.setTabs({ ...Features.sideTabs(features), pins: pinsShown() });
+    if (pinsButton) pinsButton.refresh();
+    // Slides… and the AI prompt for authors, in the … menu
+    const authoring = featureOn('authorTools');
+    if ($('outline-open')) $('outline-open').hidden = !(outline && authoring);
+    if ($('more-authors')) $('more-authors').hidden = !authoring;
     updateStudy();
     updateProgress();
     if (steps) steps.setEnabled(featureOn('proofSteps') && mode !== 'edit');
@@ -5227,10 +5241,17 @@
     if (popoverLink && !popover.hidden && Features && !featureOn(Features.previewKind(popoverLink))) hidePopover();
     if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
   }
+  // Pins: switched on, or something in this paper is pinned (then they show up anyway)
+  function pinsShown() { return featureOn('pins') || somePinned; }
+  function pinsCount(some) {
+    if (some === somePinned) return;
+    somePinned = some;
+    if (sideView && sideView.setTabs && Features && !featureOn('pins')) sideView.setTabs({ pins: pinsShown() });
+  }
   function setFeature(id, on) {
     if (!Features) return;
     Features.write(store, id, on);
-    features = Features.read(store);
+    features = readFeatures();
     applyFeatures();
   }
   /**
@@ -5390,6 +5411,7 @@
   const contrast = Contrast ? Contrast.attach({ doc: document, level: Contrast.read(store) }) : null;
   const settingsPanel = Features ? Features.panel({
     get: () => features,
+    presets: true,
     // a switch (the AI assistant), or Turn everything back on, changes what its accounts row offers
     set: (id, on) => { setFeature(id, on); accounts?.render(); },
     contrast: contrast ? {
@@ -5412,7 +5434,14 @@
   }) : null;
   // Sign-ins and keys, then About TeXglass, last in the list so that they scroll with it on a phone
   const accounts = settingsPanel ? accountsSection() : null;
-  if (settingsPanel) settingsPanel.element.querySelector('.features-list').append(accounts.element, aboutSection());
+  if (settingsPanel) {
+    // Sign-ins and keys go with Notes and sync, before Advanced
+    const list = settingsPanel.element.querySelector('.features-list');
+    const advanced = list.querySelector('.features-advanced');
+    if (advanced) advanced.before(accounts.element);
+    else list.append(accounts.element);
+    list.append(aboutSection());
+  }
   if ($('settings')) {
     if (settingsPanel) $('settings').addEventListener('click', () => openSettings());
     else $('settings').hidden = true;
@@ -5451,7 +5480,7 @@
       return;
     }
     if (!Features || !key || !Features.LIST.some((f) => Features.keyOf(f) === key)) return;
-    features = Features.read(store);
+    features = readFeatures();
     applyFeatures();
   });
 
@@ -5463,6 +5492,22 @@
   const shownEl = (el) => (el && !el.hidden && el.offsetParent !== null ? el : null);
   // a toolbar button, or "…" when a narrow window moved it into the menu
   const orMore = (id) => (narrow.matches && $(id) && $(id).closest('#more-menu') ? $('more') : shownEl($(id)));
+  /** The side panel's tabs, as the tour names them: only those switched on. */
+  function sidePanelWords() {
+    const parts = ['<b>Contents</b>'];
+    if (featureOn('dependencyMap')) parts.push('the <b>Map</b> of which result uses which');
+    if (pinsShown()) parts.push('your <b>Pins</b>');
+    if (featureOn('notationIndex')) parts.push('the <b>Notation</b> index: where each symbol is defined');
+    if (parts.length === 1) return 'The <b>Contents</b> of the paper. Switch on the map, pins and the notation index in Settings, and they appear here as tabs.';
+    return parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] + '.';
+  }
+  /** The buttons by each result and proof, as the tour names them. */
+  function byResult() {
+    const bits = [];
+    if (featureOn('usesButtons')) bits.push('By each result: a pin and <b>What does this use?</b>');
+    if (featureOn('proofSteps')) bits.push((bits.length ? 'by' : 'By') + ' each proof, <b>Step through</b>');
+    return bits.length ? bits.join('; ') + '.' : '';
+  }
   function coachSteps() {
     const phone = narrow.matches;
     const touch = coarse.matches;
@@ -5476,14 +5521,13 @@
         target: () => (phone ? (tocWanted ? tocPane : null) : (shownEl(tocPane) || orMore('toc-toggle'))),
         before: () => { if (phone && !tocWanted && !tocToggle.hidden) { tocWanted = true; tocOpened = true; showToc(); } },
         after: () => { if (tocOpened) { tocOpened = false; tocWanted = false; showToc(); } },
-        body: '<p><b>Contents</b>, the <b>Map</b> of which result uses which, your <b>Pins</b>, and the <b>Notation</b> index: where each symbol is defined.' +
-          (phone ? ' Tap <b>Contents</b> in the toolbar, or swipe in from the edge.' : '') + '</p>' },
+        body: '<p>' + sidePanelWords() + (phone ? ' Tap <b>Contents</b> in the toolbar, or swipe in from the edge.' : '') + '</p>' },
       { target: () => shownEl($('find')), title: phone ? 'Find' : 'Navigate',
         body: `<p>Search the text${key('Ctrl+F')}, go to “Theorem 2.1”${key('Ctrl+G')}, or ask the <b>Uses</b> tab for “Lemma 2 but not Assumption A”.</p>` },
       { title: 'Reading the paper', hot: true,
         target: () => preview.querySelector('.theorem'),
         body: `<p>${rest} a reference to preview it, or a formula to see where its symbols are defined. ` +
-          'By each result: a pin and <b>What does this use?</b>; by each proof, <b>Step through</b>.</p>' +
+          byResult() + '</p>' +
           `<p>Select text to highlight it or write a note in the margin${phone ? ' (swipe in from the right to see your notes)' : ''}.</p>` },
       { target: () => shownEl($('pins')), title: 'Pinned',
         body: `<p>Pin results, equations and symbols${key('P')} and they gather here. <b>Read pinned items</b> hides the rest of the paper; “What does this use?” opens there too.</p>` },
@@ -5491,7 +5535,8 @@
         body: '<p><b>Share</b> a link that opens this paper at the section you are reading. <b>Bookmark</b> puts it on your list, with tags; <b>Save offline</b> keeps it on this device. ' +
           `After a jump, <b>Back</b>${key('Alt+←')} returns you to where you were.</p>` },
       { target: () => orMore('settings') || shownEl($('more')), title: 'Settings and “…”',
-        body: '<p>Switch reading aids on or off in <b>Settings</b>. Export, print and your notes are in the <b>…</b> menu, and so is this tour: <b>Show me around</b>.</p>' },
+        body: '<p>Pick a preset in <b>Settings</b>: <b>Reader</b> keeps the screen calm; <b>Student</b> and <b>Author</b> bring out the map, notation, pins and more. Or switch reading aids on and off one by one. ' +
+          'Export, print and your notes are in the <b>…</b> menu, and so is this tour: <b>Show me around</b>.</p>' },
     ];
   }
   function startCoach() {
@@ -5568,7 +5613,7 @@
     handButton.title = on ? label : 'Show as handwritten notes (chalk on a board in the dark theme)';
     if (save) {
       store.set('texglass:look', on ? 'notes' : 'standard');
-      if (Features) features = Features.read(store);
+      if (Features) features = readFeatures();
       if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
     }
   }
@@ -7421,6 +7466,14 @@
         showStatus('The tour could not be loaded.', true);
         return loadWelcome();
       });
+  }
+
+  /** The tour paper shows every reading aid the reader has not switched off (see featureBase). */
+  function setTouring(on) {
+    if (touring === on) return;
+    touring = on;
+    features = readFeatures();
+    applyFeatures();
   }
 
   /** The document kept in storage (the last one opened that was not private), or the welcome page. */

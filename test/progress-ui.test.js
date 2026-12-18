@@ -124,9 +124,10 @@ test('reading progress: markers, Contents, read next, questions and the map', { 
     await page.waitForSelector('[data-label="lem:base"] .rp-mark[data-s="understood"]');
     assert.equal(await page.locator('[data-label="thm:main"] .rp-q[aria-pressed="true"]').count(), 1);
 
-    // switched off from the … menu: no markers, no summary
-    await page.click('#more');
-    await page.click('#progress-toggle');
+    // switched off in Settings: no markers, no summary
+    await page.click('#settings');
+    await page.locator('.features-dialog input[data-id="progress"]').uncheck();
+    await page.click('.features-done');
     assert.equal(await page.locator('#preview .rp-marks').count(), 0);
     assert.equal(await page.locator('.rp-summary').isVisible(), false);
   } finally {
