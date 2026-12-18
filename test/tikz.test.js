@@ -702,3 +702,59 @@ test('pgfplots: legend entries option, reversed axes, gaps in tables and on log 
   const log = conv('\\addplot[red] coordinates {(1,1) (2,2) (3,-1) (4,3) (5,4)};', 'unbounded coords=jump', 'semilogyaxis');
   assert.equal((log.src.match(/\\draw\[red\]/g) || []).length, 2);
 });
+
+test('pgfplots: error bars and stacked bars fall back instead of drawing misleading data', () => {
+  const fixtures = {
+    "err": "\\begin{axis}\\addplot[red,error bars/.cd,y dir=both,y explicit] coordinates {(1,10) +- (0,2) (2,12) +- (0,3)};\\end{axis}",
+    "rawErr": "\\begin{axis}\\addplot[red] coordinates {(1,10) +- (0,2) (2,12) +- (0,3)};\\end{axis}",
+    "tab": "\\begin{axis}\\addplot[red] table[x=x,y=y,y error=err] {x y err\n1 10 2\n2 12 3\n};\\end{axis}",
+    "stack": "\\begin{axis}[ybar stacked]\\addplot[red] coordinates {(1,2) (2,3)};\\end{axis}",
+    "control": "\\begin{axis}\\addplot[red] coordinates {(1,10) (2,12)};\\end{axis}",
+    "asymmetric": "\\begin{axis}\\addplot[red] coordinates {(1,10) [meta] += (0,2) -= (0,1) (2,12) +- (0,3)};\\end{axis}",
+    "inherited": "\\begin{axis}[every axis plot/.append style={error bars/y dir=both,error bars/y fixed=2}]\\addplot[red] coordinates {(1,10) (2,12)};\\end{axis}",
+    "stackPlots": "\\begin{axis}[stack plots=y]\\addplot[red] coordinates {(1,1) (2,2)} \\closedcycle;\\addplot[blue] coordinates {(1,1) (2,2)} \\closedcycle;\\end{axis}",
+    "mixed": "\\begin{axis}\\addplot[red] coordinates {(1,10) +- (0,2)};\\end{axis}\\node at (3,8) {Label};\\draw (0,0)--(5,5);",
+    "group": "\\begin{groupplot}[group style={group size=2 by 1}]\\nextgroupplot\\addplot[red] coordinates {(1,1) (2,2)};\\nextgroupplot\\addplot[blue,error bars/.cd,y dir=both,y explicit] coordinates {(1,1) +- (0,1)};\\end{groupplot}"
+  };
+  for (const [name, src] of Object.entries(fixtures)) {
+    if (name === 'control') continue;
+    const converted = Tikz._.pgfplotsToTikz(src);
+    assert.equal(converted.partial, true, name);
+    assert.equal(converted.omit, true, name);
+    const { html } = plain('\\begin{document}\\begin{tikzpicture}' + src + '\\end{tikzpicture}\\end{document}');
+    assert.match(html, /tikz-fallback/, name);
+    assert.match(html, /<summary>Source<\/summary>/, name);
+    assert.doesNotMatch(html, /data-tikz=/, name);
+  }
+  const converted = Tikz._.pgfplotsToTikz(fixtures.control);
+  assert.equal(converted.partial, false);
+  assert.match(converted.src, /\\draw\[red\]/);
+  const unstacked = Tikz._.pgfplotsToTikz('\\begin{axis}[stack plots=false]\\addplot[red] coordinates {(1,1) (2,2)};\\end{axis}');
+  assert.equal(unstacked.partial, false);
+});
+
+test('pgfplots: only active error-bar directions hide ordinary plots', () => {
+  const points = String.raw`\addplot[red] coordinates {(0,1) (1,2)};`;
+  const fixtures = [
+    String.raw`\begin{axis}[error bars/y dir=none]${points}\end{axis}`,
+    String.raw`\begin{axis}\addplot[red,error bars/.cd,y dir=none] coordinates {(0,1) (1,2)};\end{axis}`,
+    String.raw`\pgfplotsset{error bars/error bar style={red}}\begin{axis}[x dir=reverse]${points}\end{axis}`,
+  ];
+  for (const src of fixtures) {
+    const { html } = plain(String.raw`\begin{document}\begin{tikzpicture}${src}\end{tikzpicture}\end{document}`);
+    assert.match(html, /data-tikz=/);
+    assert.doesNotMatch(html, /tikz-fallback/);
+  }
+  const enabled = String.raw`\begin{axis}\addplot[red,/pgfplots/error bars/.cd,y dir=both,y fixed=.25] coordinates {(0,1) (1,2)};\end{axis}`;
+  assert.equal(Tikz._.pgfplotsToTikz(enabled).omit, true);
+});
+
+test('pgfplots: qualified stacked-bar keys fall back to source', () => {
+  for (const key of ['/pgfplots/ybar stacked', '/pgfplots/xbar stacked=minus']) {
+    const src = String.raw`\begin{document}\begin{tikzpicture}\begin{axis}[${key}]\addplot[red] coordinates {(1,2) (2,3)};\addplot[blue] coordinates {(1,3) (2,4)};\end{axis}\end{tikzpicture}\end{document}`;
+    const { html } = plain(src);
+    assert.match(html, /tikz-fallback/, key);
+    assert.match(html, /<summary>Source<\/summary>/, key);
+    assert.doesNotMatch(html, /data-tikz=/, key);
+  }
+});

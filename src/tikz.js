@@ -3259,7 +3259,8 @@
    */
   function axisTikz(env, optText, body, ox, oy, tables, styles) {
     const o = Object.create(null);
-    for (const [k, v] of pgfOpts([styles, optText].filter(Boolean).join(','))) {
+    const axisOptions = pgfOpts([styles, optText].filter(Boolean).join(','));
+    for (const [k, v] of axisOptions) {
       if (k === 'every axis plot') o[k] = o[k] ? `${o[k]},${v}` : v;
       else o[k] = v === null ? true : v;
     }
@@ -3269,6 +3270,28 @@
     const H = Math.max(1.5, len(o.height, 7.3) - (o['scale only axis'] ? 0 : 1.3));
     const xlog = env === 'loglogaxis' || env === 'semilogxaxis' || o.xmode === 'log';
     const ylog = env === 'loglogaxis' || env === 'semilogyaxis' || o.ymode === 'log';
+    // Dropping uncertainty or drawing stacked bars as ordinary lines changes
+    // what the data say. Mark the axis unsupported rather than approximating it.
+    const unqualified = (k) => k.replace(/^\/?pgfplots\//, '');
+    // stack plots=false switches stacking off, so only a real direction counts.
+    const stacked = (k, v) => /^[xy]bar stacked$/.test(unqualified(k))
+      || (unqualified(k) === 'stack plots' && /^[xy]$/.test(String(v).trim()));
+    const unsupportedPlotOptions = (pairs) => {
+      let inErrorBars = false;
+      const directions = Object.create(null);
+      for (const [key, v] of pairs) {
+        const k = unqualified(key);
+        if (stacked(k, v)) return true;
+        if (k.endsWith('/.cd')) inErrorBars = k === 'error bars/.cd';
+        const dir = /^(error bars\/)?([xyz]) dir$/.exec(k);
+        if (dir && (dir[1] || inErrorBars)) directions[dir[2]] = v;
+      }
+      // A style, error magnitude, or "none" direction doesn't enable error bars.
+      return Object.values(directions).some((v) => /^(plus|minus|both)$/.test(String(v).trim()));
+    };
+    // omit: the whole picture falls back, so no half-drawn picture or empty groupplot cell is left
+    const omitAxis = () => ({ tikz: '', partial: true, omit: true, size: [W, H] });
+    if (unsupportedPlotOptions(axisOptions) || unsupportedPlotOptions(pgfOpts(o['every axis plot']))) return omitAxis();
     const bars = o.ybar !== undefined ? 'y' : o.xbar !== undefined ? 'x' : null;
     const symbolic = o['symbolic x coords'] ? splitTop(unbrace(String(o['symbolic x coords'])), ',').map((t) => t.trim()) : null;
     const xOf = (t) => (symbolic ? symbolic.indexOf(String(t).trim()) : pgfNum(t));
@@ -3324,7 +3347,9 @@
       if (/\\closedcycle\s*$/.test(s)) s = s.replace(/\\closedcycle\s*$/, '').trim();
       const closed = /\\closedcycle/.test(body.slice(i, end));
       const po = Object.create(null);
-      for (const [k, v] of pgfOpts(opts)) po[k] = v === null ? true : v;
+      const plotOptions = pgfOpts(opts);
+      if (unsupportedPlotOptions(plotOptions)) return omitAxis();
+      for (const [k, v] of plotOptions) po[k] = v === null ? true : v;
       const plot = { plus: m[1] === 'addplot+', po, opts, pts: [], closed, forget: po['forget plot'] !== undefined, labels: [], breaks: new Set() };
       const jump = /^jump$/.test(String(po['unbounded coords'] || o['unbounded coords'] || ''));
       let pts = null;
@@ -3333,6 +3358,7 @@
       if (coordsM) {
         const e = matchGroup(s, coordsM[0].length - 1);
         const inner = s.slice(coordsM[0].length, e - 1);
+        if (/\)(?:\s*\[[^\]]*\])?\s*(?:\+-|\+=|-=)\s*\(/.test(inner)) return omitAxis();
         pts = [];
         for (const c of inner.matchAll(/\(([^()]*)\)(?:\s*\[([^\]]*)\])?/g)) {
           const [a, b] = splitTop(c[1], ',');
@@ -3358,6 +3384,7 @@
           if (to[index] !== undefined) return parseInt(to[index], 10);
           return dflt;
         };
+        if (Object.keys(to).some((k) => /^(?:table\/)?[xyz] error\b/.test(unqualified(k)))) return omitAxis();
         const cx = col('x', 'x index', 0);
         const cy = col('y', 'y index', 1);
         const expr = to['y expr'] || to['x expr'] ? to : null;
@@ -3806,6 +3833,7 @@ function splitStatements(s) {
     let styles = '';
     const settle = (chunk) => chunk.replace(/\u0003(\d+)\u0003/g, (all, n) => { styles = styles ? `${styles},${sets[+n]}` : sets[+n]; return ''; });
     const out = [];
+    let omit = false; // an axis with error bars or stacked plots: the picture is not drawn
     const re = /\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|groupplot)\}/g;
     let last = 0;
     let m;
@@ -3844,11 +3872,13 @@ function splitStatements(s) {
           const oy = -row * (H + vsep - 0.8);
           const placed = axisTikz('axis', optsK, b, ox, oy, tables, styles);
           if (placed.partial) partial = true;
+          if (placed.omit) omit = true;
           out.push(placed.tikz);
         });
       } else {
         const r = axisTikz(m[1], opts, body, dx, 0, tables, styles);
         if (r.partial) partial = true;
+        if (r.omit) omit = true;
         out.push(r.tikz);
         // a second axis in the same picture (side by side with no \begin{scope}) is drawn over the first, as in pgfplots
       }
@@ -3856,7 +3886,7 @@ function splitStatements(s) {
       re.lastIndex = end.end;
     }
     out.push(settle(s.slice(last)));
-    return { src: out.join('\n'), partial };
+    return { src: out.join('\n'), partial, omit };
   }
 
   function tikzpicture(body, cb) {
@@ -3871,6 +3901,7 @@ function splitStatements(s) {
       let r = null;
       try { r = pgfplotsToTikz(src, { styles: cb && cb.pgfplots, macros: cb && cb.macros }); } catch (e) { r = null; }
       if (!r) return fallback('pgfplots plots are not rendered here');
+      if (r.omit) return fallback('pgfplots error bars and stacked plots are not rendered here');
       s = r.src;
       plotsPartial = r.partial;
     } else if (/\\begin\s*\{polaraxis\}|\\addplot\b/.test(src)) return fallback('pgfplots plots are not rendered here');
