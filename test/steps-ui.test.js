@@ -242,7 +242,10 @@ test('on a phone a tap steps, and a tap on a reference opens its sheet', { skip:
   try {
     const { page, errors } = await open(browser, { viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
     await page.locator('.tg-step-btn').tap();
+    // the first piece is on screen before the tap that steps (a slow runner can lag behind)
+    await page.waitForSelector('.tg-step-now');
     await page.locator('.tg-step-now').tap();
+    await page.waitForFunction(() => /We show it is bounded/.test((document.querySelector('.tg-step-now') || {}).textContent || ''));
     assert.match((await state(page)).now, /^We show it is bounded/);
     const count = await page.locator('.tg-step-count').textContent();
     await page.locator('.tg-step-now a.ref').tap();
