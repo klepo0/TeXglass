@@ -1536,13 +1536,25 @@ $x=\includegraphics[height=1em]{\imgdir\stem.png}$
 test('filename expansion leaves unsupported and recursive macros unresolved', () => {
   const { html } = strict(String.raw`
 \def\cyclic{\cyclic}
-\newcommand{\needsArg}[1]{#1}
+\newcommand{\withOpt}[1][x]{#1}
 \begin{document}
 \includegraphics{\cyclic.png}
-\includegraphics{\needsArg{plain}.png}
+\includegraphics{\withOpt{plain}.png}
 \end{document}`, { resolveImage: (name) => name === 'plain.png' ? 'figure' : null });
   assert.equal((html.match(/graphic-placeholder/g) || []).length, 2);
   assert.doesNotMatch(html, /<img /);
+});
+
+test('filename expansion puts in the arguments of macros (\\si{figs/plot})', () => {
+  const { html } = strict(String.raw`
+\newcommand{\si}[1]{#1}
+\newcommand{\figdir}{figs}
+\begin{document}
+\includegraphics{\si {figs/plot}}
+\includegraphics{\figdir/\si{other}}
+\end{document}`, { resolveImage: (name) => /^figs\/(plot|other)$/.test(name) ? 'figure' : null });
+  assert.doesNotMatch(html, /graphic-placeholder/);
+  assert.equal((html.match(/<img /g) || []).length, 2);
 });
 
 test('references, proof marks and breaks reached through macros inside formulas', () => {
