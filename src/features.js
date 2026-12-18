@@ -85,6 +85,9 @@
     { id: 'handwriting', group: 'Page', label: 'Handwritten notes look', off: true,
       hint: 'Notes on squared paper, or chalk on a board in the dark theme. Also the pen button.',
       key: 'texglass:look', yes: 'notes', no: 'standard', vscode: 'previewStyle' },
+    { id: 'sketchUI', group: 'Page', label: 'Hand-drawn buttons and panels', off: true, web: true,
+      hint: 'Pen-drawn outlines and a handwriting font for TeXglass’s own buttons, menus, panels and dialogs (after Looseleaf). The paper keeps its type.',
+      key: 'texglass:ui', yes: 'sketch', no: 'standard' },
 
     // web: only in the web viewer and the browser extension's viewer (no VS Code setting)
     { id: 'assistant', group: 'AI assistant', label: 'AI assistant', web: true,

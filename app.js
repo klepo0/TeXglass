@@ -5224,6 +5224,8 @@
     // on at load: the link asks before it connects; switched on in Settings (a click): at once
     if (mcpLink) { mcpLink.setEnabled(featureOn('aiApps'), featuresApplied); featuresApplied = true; }
     if (typeof setHandwritten === 'function' && (rootEl.dataset.look === 'notes') !== featureOn('handwriting')) setHandwritten(featureOn('handwriting'), false);
+    // hand-drawn buttons and panels (src/sketch.js)
+    if (window.TeXglassSketch) { if (featureOn('sketchUI')) TeXglassSketch.enable(); else TeXglassSketch.disable(); }
     if (popoverLink && !popover.hidden && Features && !featureOn(Features.previewKind(popoverLink))) hidePopover();
     if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
   }

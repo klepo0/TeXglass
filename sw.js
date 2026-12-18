@@ -34,6 +34,9 @@ const PRECACHE = [
   'manifest.webmanifest',
   ...['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'].map((f) => `icons/${f}`),
   'app.js',
+  // the hand-drawn interface (src/sketch.js): Kevin Sans from Looseleaf (MIT)
+  'vendor/looseleaf/KevinSans-Regular.woff2',
+  'vendor/looseleaf/KevinSans-Bold.woff2',
   'styles.css',
   // the tour (?tour, Take the tour): a short paper that shows the features
   'examples/tour.tex',
@@ -49,7 +52,7 @@ const PRECACHE = [
   'vendor/katex/katex.min.css',
   ...KATEX_FONTS,
   ...['agent-tools', 'arxiv', 'askai', 'assistant', 'bib', 'blockheights', 'cite', 'cited', 'coach', 'copytex', 'diagrams', 'diff', 'editor', 'epub', 'eps', 'export', 'features', 'find', 'github', 'hypotheses', 'insight', 'library', 'collections', 'contrast', 'local', 'openai-math', 'ai-preprints',
-    'margin', 'mcp-link', 'mentions', 'pick', 'pins', 'outline', 'slidebuilder', 'scratchpad', 'screenprefs', 'notes-sync', 'params', 'pdf', 'popover', 'progress', 'reader', 'steps', 'render-worker', 'scroll', 'share', 'stats', 'texfallback', 'texglass', 'textwidth', 'tikz', 'touch', 'widemath', 'zoom'].map((f) => `src/${f}.js`),
+    'margin', 'mcp-link', 'mentions', 'pick', 'pins', 'outline', 'slidebuilder', 'scratchpad', 'screenprefs', 'notes-sync', 'params', 'pdf', 'popover', 'progress', 'reader', 'steps', 'render-worker', 'scroll', 'share', 'sketch', 'stats', 'texfallback', 'texglass', 'textwidth', 'tikz', 'touch', 'widemath', 'zoom'].map((f) => `src/${f}.js`),
 ];
 
 if (typeof module === 'object' && module.exports) module.exports = { CACHE, PRECACHE, NETWORK_WAIT, networkFirst };

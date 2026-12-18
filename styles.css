@@ -4281,3 +4281,83 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
   /* enlarged on a phone: the whole screen, under the notch and above the home bar */
   .tg-ai.tg-ai-full { inset: 0; width: 100%; height: auto; border-radius: 0; border: 0; padding-top: env(safe-area-inset-top, 0px); }
 }
+
+/* --- hand-drawn interface (opt-in, src/sketch.js) ---------------------------------
+   Pen-drawn outlines on TeXglass's own controls, in Kevin Sans, after Looseleaf
+   (github.com/kevintngo/looseleaf, MIT; font in vendor/looseleaf). The paper keeps
+   its own type. src/sketch.js draws each outline into --tg-sk-frame (always shown)
+   and --tg-sk-fill (hatching for pressed or chosen controls). */
+@font-face { font-family: "Kevin Sans"; src: url("vendor/looseleaf/KevinSans-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Kevin Sans"; src: url("vendor/looseleaf/KevinSans-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+:root[data-ui="sketch"] {
+  --tg-sk-font: "Kevin Sans", "Segoe Print", "Comic Sans MS", system-ui, sans-serif;
+  --tg-sk-ink: #2a2420;
+  --tg-sk-accent: #2c4f9e;
+  --tg-sk-hi: #f6d64a;
+  --bg: #f8f5ee;
+  --toolbar: #f8f5ee;
+  --accent: #2c4f9e;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-ui="sketch"]:not([data-theme="light"]) { --tg-sk-ink: #d8d3c8; --tg-sk-accent: #9db8e6; --tg-sk-hi: #7d6a22; --bg: #1c1d20; --toolbar: #1c1d20; --accent: #9db8e6; }
+}
+:root[data-ui="sketch"][data-theme="dark"] { --tg-sk-ink: #d8d3c8; --tg-sk-accent: #9db8e6; --tg-sk-hi: #7d6a22; --bg: #1c1d20; --toolbar: #1c1d20; --accent: #9db8e6; }
+
+/* the hand: every control, menu, panel and dialog, but not the paper */
+:root[data-ui="sketch"] :is(.toolbar, .toc-pane, .more-menu, dialog, .find-bar, .tg-assistant, .rp-summary),
+:root[data-ui="sketch"] :is(.toolbar, .toc-pane, .more-menu, dialog, .find-bar) :is(button, input, select, textarea, kbd),
+:root[data-ui="sketch"] .ref-popover-body button,
+:root[data-ui="sketch"] .side-tabs button,
+:root[data-ui="sketch"] .features-dialog { font-family: var(--tg-sk-font); }
+:root[data-ui="sketch"] .toolbar button:not(.more-menu *), :root[data-ui="sketch"] .toolbar .support-link { font-size: 15px; letter-spacing: -0.01em; }
+:root[data-ui="sketch"] :is(.toc-pane, .more-menu, dialog) { letter-spacing: -0.015em; }
+:root[data-ui="sketch"] .rp-summary button { padding: 3px 10px; }
+:root[data-ui="sketch"] .side-tabs button { font-size: 13px; letter-spacing: 0.02em; text-transform: none; }
+:root[data-ui="sketch"] .toc-pane { font-size: 14.5px; }
+:root[data-ui="sketch"] .features-dialog h2, :root[data-ui="sketch"] dialog h2 { font-weight: 700; font-size: 21px; }
+:root[data-ui="sketch"] .features-list legend { text-transform: none; font-size: 14px; letter-spacing: 0.02em; color: var(--tg-sk-accent); }
+:root[data-ui="sketch"] .brand { transform: rotate(-2deg); }
+
+/* outlines instead of borders */
+:root[data-ui="sketch"] :is(.toolbar button:not(.more-menu *), .toolbar .more-compact button, .toolbar .support-link, dialog button:not(.features-close):not(.toc-close):not(.link-button), .features-foot button, .ref-popover-body button, .rp-summary, .rp-summary button,
+  dialog input[type="text"], dialog input[type="search"], dialog input:not([type]), dialog select, dialog textarea, .find-bar input) {
+  border-color: transparent !important;
+  border-radius: 8px;
+  background-color: transparent;
+  background-image: var(--tg-sk-frame);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow: none;
+}
+:root[data-ui="sketch"] :is(.toolbar button:not(.more-menu *)[aria-pressed="true"], .toolbar .more-compact button[aria-pressed="true"], .toolbar .more-button[aria-expanded="true"], .features-foot button.primary, dialog button.primary) {
+  background-color: transparent !important;
+  background-image: var(--tg-sk-frame), var(--tg-sk-fill) !important;
+  color: var(--ink) !important;
+}
+@media (hover: hover) {
+  :root[data-ui="sketch"] :is(.toolbar button:not(.more-menu *), dialog button, .features-foot button, .rp-summary button):not(:disabled):hover { background-image: var(--tg-sk-frame), var(--tg-sk-fill) !important; }
+  :root[data-ui="sketch"] .toolbar button:not(.more-menu *):not(:disabled):hover { transform: rotate(-1deg); }
+}
+:root[data-ui="sketch"] .toolbar button:not(.more-menu *):active { transform: translateY(1px) rotate(0.6deg); }
+:root[data-ui="sketch"] .toolbar :is(.mode-switch, .zoom-group) { gap: 3px; }
+:root[data-ui="sketch"] .toolbar :is(.mode-switch, .zoom-group) button { margin-left: 0; border-radius: 8px; }
+:root[data-ui="sketch"] .toolbar .icon-button svg, :root[data-ui="sketch"] .toolbar .tb-icon, :root[data-ui="sketch"] .toc-pane-head svg { filter: url(#tg-sk-rough); }
+:root[data-ui="sketch"] .toolbar { border-bottom-color: transparent; background-image: var(--tg-sk-frame); background-size: 100% 100%; background-repeat: no-repeat; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-ui="sketch"] .toc-pane { border-color: transparent !important; background-image: var(--tg-sk-frame); background-size: 100% 100%; background-repeat: no-repeat; }
+:root[data-ui="sketch"] .side-tabs button[aria-selected="true"] { background: var(--tg-sk-fill) 0 0 / 100% 100% no-repeat; color: var(--tg-sk-accent); }
+:root[data-ui="sketch"] .rp-summary { padding: 8px 10px; }
+
+/* paper cards: menus, dialogs and previews */
+:root[data-ui="sketch"] :is(.more-menu, dialog[open], .ref-popover-body) {
+  border-color: transparent !important;
+  border-radius: 4px;
+  background-color: var(--paper);
+  background-image: var(--tg-sk-frame);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow: 3px 4px 0 rgba(58, 44, 30, 0.14), 0 10px 30px rgba(0, 0, 0, 0.10);
+}
+:root[data-ui="sketch"] .features-foot { border-top-color: transparent; }
+:root[data-ui="sketch"] .feature:hover { background: none; text-decoration: underline wavy var(--tg-sk-hi) 2px; text-underline-offset: 4px; }
+:root[data-ui="sketch"] :is(.feature input, .features-contrast input[type="range"]) { accent-color: var(--tg-sk-ink); }
+:root[data-ui="sketch"] .toolbar .more-menu button:hover, :root[data-ui="sketch"] .toolbar .more-menu button:focus-visible { background: none; text-decoration: underline wavy var(--tg-sk-hi) 2px; text-underline-offset: 4px; }
