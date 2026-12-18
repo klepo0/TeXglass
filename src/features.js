@@ -12,6 +12,9 @@
  *   const panel = TeXglassFeatures.panel({
  *     get: () => prefs,                                  // the current values
  *     set: (id, on) => { ... },                          // the reader changed one
+ *     saved: () => prefs,                                // optional: the values as kept, when get() shows others for now
+ *     notice: () => 'text',                              // optional: a line under the intro ('' for none)
+ *     presets: true,                                     // optional: Reader / Student / Author / Everything on top
  *     ids: [...],                                        // optional: only these (default: all)
  *     web: false,                                        // optional: leave out the web-only ones (VS Code)
  *     footer: element,                                   // optional: added under the list
@@ -37,75 +40,126 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // needs: the feature this one works through (shown dimmed while that one is off)
-  // vscode: its texglass.* setting (handwriting is texglass.previewStyle)
+  // section: where Settings lists it (SECTIONS); needs: the feature this one works through
+  // (shown dimmed while that one is off); vscode: its texglass.* setting (handwriting is
+  // texglass.previewStyle); web: only in the web viewer and the browser extension's viewer
   const LIST = [
-    { id: 'refPreviews', group: 'Previews on hover', label: 'References',
+    { id: 'refPreviews', section: 'reading', label: 'Previews of references',
       hint: 'Rest on a link to a theorem, equation, section or figure to see it without leaving your place.',
       vscode: 'previews.references' },
-    { id: 'footnotePreviews', group: 'Previews on hover', label: 'Footnotes',
+    { id: 'footnotePreviews', section: 'reading', label: 'Footnote previews',
       hint: 'Rest on a footnote mark to read the footnote.', vscode: 'previews.footnotes' },
-    { id: 'citePreviews', group: 'Previews on hover', label: 'Citations',
+    { id: 'citePreviews', section: 'reading', label: 'Citation previews',
       hint: 'Rest on a citation to see its bibliography entry and where else it is cited; rest on a number in the reference list to see every place that cites it.', vscode: 'previews.citations' },
-    { id: 'citeLookup', group: 'Previews on hover', label: 'Look up cited papers online', needs: 'citePreviews',
-      hint: 'Add the cited paper’s title, authors and abstract, found on DataCite, Crossref and arXiv, and a button to open it in TeXglass. The citation is sent to those services.',
-      vscode: 'citationLookup' },
-    { id: 'citedResults', group: 'Previews on hover', label: 'Cited theorems', needs: 'citeLookup',
-      hint: '“[12, Theorem 4.1]” shows that theorem, from the cited paper’s source on arXiv.',
-      vscode: 'citedTheoremPreviews' },
-    { id: 'hypotheses', group: 'Previews on hover', label: 'Hypothesis checker', needs: 'refPreviews',
-      hint: 'A result cited in a proof previews as its hypotheses, each with a box to tick, and its conclusion.',
-      vscode: 'hypothesisChecker' },
-
-    { id: 'notationHover', group: 'Notation and structure', label: 'Notation on hover',
+    { id: 'notationHover', section: 'reading', label: 'Notation on hover',
       hint: 'Rest on a formula to see where its symbols are defined.',
       key: 'texglass:notationHover', yes: 'on', no: 'off', vscode: 'notationHover' },
-    { id: 'proseDefinitions', group: 'Notation and structure', label: 'Symbols introduced in words',
-      hint: 'Also find symbols the text defines in words (“let X be”, “denote by X”), for notation on hover and the notation index.',
-      vscode: 'notationFromText' },
-    { id: 'notationIndex', group: 'Notation and structure', label: 'Notation index',
+    { id: 'notationIndex', section: 'reading', label: 'Notation index',
       hint: 'The Notation tab of the side panel.', vscode: 'notationIndex' },
-    { id: 'dependencyMap', group: 'Notation and structure', label: 'Dependency map',
+    { id: 'dependencyMap', section: 'reading', label: 'Dependency map',
       hint: 'The Map tab, the larger map (M) and “Uses / Used in” under previews.', vscode: 'dependencyMap' },
-    { id: 'usesButtons', group: 'Notation and structure', label: '“What does this use?” buttons',
+    { id: 'usesButtons', section: 'reading', label: '“What does this use?” buttons',
       hint: 'A button by each result that lights up what it rests on.', vscode: 'whatDoesThisUse' },
-
-    { id: 'notes', group: 'Study', label: 'Highlights and notes',
-      hint: 'Select text to highlight it or write a note in the margin.',
-      key: 'texglass:study', yes: '1', no: '0', vscode: 'studyTools' },
-    { id: 'progress', group: 'Study', label: 'Reading progress',
-      hint: 'A marker by each result to note how far you have read it; progress shows in Contents and on the map.',
-      key: 'texglass:progress', yes: '1', no: '0', vscode: 'readingProgress' },
-    { id: 'proofSteps', group: 'Study', label: 'Step through proofs',
+    { id: 'proofSteps', section: 'reading', label: 'Step through proofs',
       hint: 'A “Step through” button by each proof shows it one sentence at a time.',
       vscode: 'stepThroughProofs' },
-
-    { id: 'copyMath', group: 'Page', label: 'Click a formula to copy its LaTeX',
-      hint: 'A click on a formula copies its source.', vscode: 'clickToCopyMath' },
-    { id: 'handwriting', group: 'Page', label: 'Handwritten notes look', off: true,
+    { id: 'assistant', section: 'reading', label: 'AI assistant', web: true,
+      hint: 'The droid button in the lower right corner: a chat with your own AI account (API key or Ollama) that reads the paper and can write notes and slides. Off hides the button.' },
+    { id: 'handwriting', section: 'reading', label: 'Handwritten notes look', off: true,
       hint: 'Notes on squared paper, or chalk on a board in the dark theme. Also the pen button.',
       key: 'texglass:look', yes: 'notes', no: 'standard', vscode: 'previewStyle' },
 
-    // web: only in the web viewer and the browser extension's viewer (no VS Code setting)
-    { id: 'assistant', group: 'AI assistant', label: 'AI assistant', web: true,
-      hint: 'The droid button in the lower right corner: a chat with your own AI account (API key or Ollama) that reads the paper and can write notes and slides. Off hides the button.' },
-    { id: 'aiApps', group: 'AI assistant', label: 'AI apps on this computer (MCP)', web: true, off: true,
+    { id: 'notes', section: 'notes', label: 'Highlights and notes',
+      hint: 'Select text to highlight it or write a note in the margin.',
+      key: 'texglass:study', yes: '1', no: '0', vscode: 'studyTools' },
+    { id: 'pins', section: 'notes', label: 'Pins', web: true,
+      hint: 'The Pinned button in the toolbar and the Pins tab. While this is off they still appear once something in the paper is pinned.' },
+    { id: 'progress', section: 'notes', label: 'Reading progress',
+      hint: 'A marker by each result to note how far you have read it; progress shows in Contents and on the map.',
+      key: 'texglass:progress', yes: '1', no: '0', vscode: 'readingProgress' },
+    { id: 'authorTools', section: 'notes', label: 'Slides and tools for authors', web: true,
+      hint: 'Slides… (make slides beside the paper) and Copy AI prompt for authors in the … menu.' },
+
+    { id: 'citeLookup', section: 'advanced', label: 'Look up cited papers online', needs: 'citePreviews',
+      hint: 'Add the cited paper’s title, authors and abstract, found on DataCite, Crossref and arXiv, and a button to open it in TeXglass. The citation is sent to those services.',
+      vscode: 'citationLookup' },
+    { id: 'citedResults', section: 'advanced', label: 'Cited theorems', needs: 'citeLookup',
+      hint: '“[12, Theorem 4.1]” shows that theorem, from the cited paper’s source on arXiv.',
+      vscode: 'citedTheoremPreviews' },
+    { id: 'hypotheses', section: 'advanced', label: 'Hypothesis checker', needs: 'refPreviews',
+      hint: 'A result cited in a proof previews as its hypotheses, each with a box to tick, and its conclusion.',
+      vscode: 'hypothesisChecker' },
+    { id: 'proseDefinitions', section: 'advanced', label: 'Symbols introduced in words',
+      hint: 'Also find symbols the text defines in words (“let X be”, “denote by X”), for notation on hover and the notation index.',
+      vscode: 'notationFromText' },
+    { id: 'copyMath', section: 'advanced', label: 'Click a formula to copy its LaTeX',
+      hint: 'A click on a formula copies its source.', vscode: 'clickToCopyMath' },
+    { id: 'aiApps', section: 'advanced', label: 'AI apps on this computer (MCP)', web: true, off: true,
       hint: 'Let Claude Desktop, Cursor, VS Code and other AI apps use this tab through “npx texglass mcp”, with your own subscription. TeXglass asks before the app reads the paper, changes anything or sees your notes.' },
   ];
+  const SECTIONS = [
+    { id: 'reading', label: 'Reading' },
+    { id: 'notes', label: 'Notes and sync' },
+    { id: 'advanced', label: 'Advanced', folded: true },
+  ];
+
+  // Presets: a bundle of switches for a kind of reader. Picking one sets every switch
+  // it names; the look (handwriting) and AI apps on this computer are left alone.
+  // A new browser starts from Reader (see read's `base`): the paper, Contents and
+  // Search, with previews on hover, and nothing else on screen.
+  const READER = ['refPreviews', 'footnotePreviews', 'citePreviews', 'citeLookup', 'citedResults',
+    'notationHover', 'proseDefinitions', 'copyMath', 'notes'];
+  const STRUCTURE = ['notationIndex', 'dependencyMap', 'usesButtons', 'pins', 'assistant'];
+  const PRESETS = [
+    { id: 'reader', label: 'Reader', on: READER,
+      hint: 'Just the paper, Contents, Search and the scratch pad, with previews and notation on hover.' },
+    { id: 'student', label: 'Student', on: [...READER, ...STRUCTURE, 'hypotheses', 'progress', 'proofSteps'],
+      hint: 'Also the map, the notation index, pins, “What does this use?”, reading progress, step-by-step proofs and the AI assistant.' },
+    { id: 'author', label: 'Author', on: [...READER, ...STRUCTURE, 'authorTools'],
+      hint: 'Also the map, the notation index, pins, “What does this use?”, the AI assistant, slides and the AI prompt for authors.' },
+    { id: 'everything', label: 'Everything', on: null,
+      hint: 'Every reading aid on.' },
+  ];
+  const PRESET_IDS = LIST.filter((f) => f.id !== 'handwriting' && f.id !== 'aiApps').map((f) => f.id);
+  const PRESET_BY_ID = new Map(PRESETS.map((p) => [p.id, p]));
+
+  /** A preset's switches: { refPreviews: true, pins: false, … } (null: no such preset). */
+  function presetValues(id) {
+    const p = PRESET_BY_ID.get(id);
+    if (!p) return null;
+    const out = {};
+    for (const f of PRESET_IDS) out[f] = !p.on || p.on.includes(f);
+    return out;
+  }
+
+  /** The preset the switches match, or null (the reader's own mix). */
+  function presetOf(prefs) {
+    for (const p of PRESETS) {
+      const v = presetValues(p.id);
+      if (PRESET_IDS.every((f) => !!(prefs && prefs[f]) === v[f])) return p.id;
+    }
+    return null;
+  }
+
   const BY_ID = new Map(LIST.map((f) => [f.id, f]));
 
   const keyOf = (f) => f.key || 'texglass:feature-' + f.id;
   const defaultOf = (f) => !f.off;
 
-  /** Every feature's value from a { get(k) } store. */
-  function read(store) {
+  /**
+   * Every feature's value from a { get(k) } store. `base`, a preset's id, gives the
+   * value of a switch the reader never changed (without it: everything but the
+   * handwritten look and AI apps on, as before presets).
+   */
+  function read(store, base) {
     const out = {};
+    const preset = base ? presetValues(base) : null;
     for (const f of LIST) {
       let v = null;
       try { v = store && store.get(keyOf(f)); } catch (e) { v = null; }
       const yes = f.yes || '1';
       const no = f.no || '0';
-      out[f.id] = v === yes ? true : v === no ? false : defaultOf(f);
+      out[f.id] = v === yes ? true : v === no ? false : preset && f.id in preset ? preset[f.id] : defaultOf(f);
     }
     return out;
   }
@@ -159,25 +213,32 @@
     const dialog = doc.createElement('dialog');
     dialog.className = 'features-dialog';
     dialog.setAttribute('aria-labelledby', 'features-title');
+    const presets = !!o.presets;
     let html = '<div class="features-head"><h2 id="features-title">Settings</h2>' +
       '<button type="button" class="features-close" aria-label="Close">×</button></div>' +
-      '<p class="features-intro">Switch TeXglass’s reading aids on or off. Choices are kept for every paper.</p>' +
+      `<p class="features-intro">${presets ? 'Start from a preset, then switch' : 'Switch'} TeXglass’s reading aids on or off. Choices are kept for every paper.</p>` +
+      '<p class="features-notice" role="note" hidden></p>' +
       '<div class="features-list">';
-    let group = null;
-    for (const f of ids) {
-      if (f.group !== group) {
-        if (group !== null) html += '</fieldset>';
-        group = f.group;
-        html += `<fieldset><legend>${esc(group)}</legend>`;
+    if (presets) html += PRESETS_HTML;
+    const row = (f) => `<label class="feature" data-feature="${f.id}"><input type="checkbox" data-id="${f.id}">` +
+      `<span class="feature-text"><span class="feature-label">${esc(f.label)}</span>` +
+      `<span class="feature-hint">${esc(f.hint)}</span></span></label>`;
+    for (const sec of SECTIONS) {
+      const mine = ids.filter((f) => f.section === sec.id);
+      if (sec.folded) {
+        if (mine.length) {
+          html += `<details class="features-advanced" data-section="${sec.id}"><summary>${esc(sec.label)}</summary>` +
+            '<p class="feature-hint features-advanced-intro">Rarely changed: what previews look up online, and smaller aids.</p>' +
+            mine.map(row).join('') + '</details>';
+        }
+        continue;
       }
-      html += `<label class="feature" data-feature="${f.id}"><input type="checkbox" data-id="${f.id}">` +
-        `<span class="feature-text"><span class="feature-label">${esc(f.label)}</span>` +
-        `<span class="feature-hint">${esc(f.hint)}</span></span></label>`;
+      if (mine.length) html += `<fieldset data-section="${sec.id}"><legend>${esc(sec.label)}</legend>${mine.map(row).join('')}</fieldset>`;
+      if (sec.id === 'reading' && o.contrast) html += contrastHtml(o.contrast.levels);
+      if (sec.id === 'notes' && o.notes) html += CLEAR_HTML;
     }
-    if (group !== null) html += '</fieldset>';
-    if (o.contrast) html += contrastHtml(o.contrast.levels);
-    if (o.notes) html += CLEAR_HTML;
-    html += '</div><div class="features-foot"><button type="button" class="features-reset">Turn everything back on</button>' +
+    html += '</div><div class="features-foot">' +
+      (presets ? '' : '<button type="button" class="features-reset">Turn everything back on</button>') +
       '<button type="button" class="features-done primary">Done</button></div>';
     dialog.innerHTML = html;
     if (o.footer) dialog.querySelector('.features-foot').before(o.footer);
@@ -187,7 +248,17 @@
     function refresh() {
       if (clearing) clearing.refresh();
       if (contrast) contrast.refresh();
-      const prefs = o.get() || {};
+      // the switches as kept, not as shown for now (the tour paper shows everything)
+      const prefs = (o.saved ? o.saved() : o.get()) || {};
+      const note = dialog.querySelector('.features-notice');
+      const notice = o.notice ? o.notice() : '';
+      note.textContent = notice || '';
+      note.hidden = !notice;
+      if (presets) {
+        const now = presetOf(prefs);
+        dialog.querySelectorAll('input[name="tg-preset"]').forEach((r) => { r.checked = r.value === now; });
+        dialog.querySelector('.presets-custom').hidden = !!now;
+      }
       dialog.querySelectorAll('input[data-id]').forEach((box) => {
         const f = BY_ID.get(box.dataset.id);
         box.checked = prefs[f.id] === undefined ? defaultOf(f) : !!prefs[f.id];
@@ -197,6 +268,15 @@
       });
     }
     dialog.addEventListener('change', (e) => {
+      const pick = e.target.closest('input[name="tg-preset"]');
+      if (pick) {
+        // every switch the preset names is written, also those already showing its value
+        // (they may only show it for now, as on the tour paper), so the choice is kept whole
+        const want = presetValues(pick.value);
+        for (const f of ids) if (f.id in want) o.set(f.id, want[f.id]);
+        refresh();
+        return;
+      }
       const box = e.target.closest('input[data-id]');
       if (!box) return;
       o.set(box.dataset.id, box.checked);
@@ -205,7 +285,7 @@
     const close = () => { if (dialog.open) dialog.close(); else dialog.removeAttribute('open'); };
     dialog.querySelector('.features-close').addEventListener('click', close);
     dialog.querySelector('.features-done').addEventListener('click', close);
-    dialog.querySelector('.features-reset').addEventListener('click', () => {
+    dialog.querySelector('.features-reset')?.addEventListener('click', () => {
       const prefs = o.get() || {};
       for (const f of ids) {
         if (f.off) continue; // a look, not a reading aid
@@ -223,7 +303,7 @@
         if (dialog.open) return;
         if (typeof dialog.showModal === 'function') dialog.showModal();
         else dialog.setAttribute('open', '');
-        const first = dialog.querySelector('input[data-id]');
+        const first = dialog.querySelector('input[name="tg-preset"]:checked, input[name="tg-preset"], input[data-id]');
         if (first) first.focus();
       },
       close,
@@ -231,6 +311,14 @@
       isOpen: () => dialog.open || dialog.hasAttribute('open'),
     };
   }
+
+  // --- presets ---------------------------------------------------------------------------
+  // At the top of the web viewer's Settings: one radio button per preset; none is
+  // ticked while the switches are the reader's own mix.
+  const PRESETS_HTML = '<fieldset class="features-presets"><legend>Presets</legend><div class="presets">' +
+    PRESETS.map((p) => `<label class="preset"><input type="radio" name="tg-preset" value="${p.id}">` +
+      `<span class="feature-text"><span class="feature-label">${esc(p.label)}</span><span class="feature-hint">${esc(p.hint)}</span></span></label>`).join('') +
+    '</div><p class="feature-hint presets-custom" hidden>Your own mix: a switch below differs from every preset.</p></fieldset>';
 
   // --- contrast ------------------------------------------------------------------------
   // A five-step slider, Softest … Highest, Standard in the middle (src/contrast.js does
@@ -392,5 +480,5 @@
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
     '<path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4.9a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.4A7.6 7.6 0 0 0 7 6.4l-2.4-.9-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.4h4l.4-2.4a7.6 7.6 0 0 0 2.6-1.5l2.4.9 2-3.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 
-  return { LIST, read, write, on, previewKind, insightParts, sideTabs, panel, keyOf, describeNotes, ICON };
+  return { LIST, SECTIONS, PRESETS, presetValues, presetOf, read, write, on, previewKind, insightParts, sideTabs, panel, keyOf, describeNotes, ICON };
 });

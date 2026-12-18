@@ -19,7 +19,9 @@
  *     showPinned(),       // optional: show only the pinned items ("Read pinned items")
  *     readSet(name),      // optional: show only a pin set's items (TeXglassPins.readSet)
  *     pinMore(),          // optional: start pinning results (with nothing pinned yet)
- *     hideWhenEmpty,      // optional: hide the button while nothing is pinned (VS Code)
+ *     hideWhenEmpty,      // optional: hide the button while nothing is pinned (VS Code); or a
+ *                         //   function, asked each time (the web viewer: Pins switched off)
+ *     onSome(some),       // optional: told after each refresh whether anything is pinned
  *     onOpen(),           // optional: before the list opens (close other menus)
  *     root,               // optional: the document, for P (pin what is under the pointer)
  *     toc,                // optional: the contents list, to show how many pins each section holds
@@ -744,7 +746,11 @@
       button.setAttribute('aria-label', label);
       button.title = n ? `${label}. Click to see them all and jump to one` : 'Pinned: results, equations and symbols you pin gather here';
       button.classList.toggle('tg-pins-some', !!n);
-      if (opts.hideWhenEmpty) button.hidden = !n && !(has('pinSets') && insight.pinSets().length);
+      const some = !!n || !!(has('pinSets') && insight.pinSets().length);
+      const hide = typeof opts.hideWhenEmpty === 'function' ? opts.hideWhenEmpty() : opts.hideWhenEmpty;
+      if (hide) button.hidden = !some;
+      else if (typeof opts.hideWhenEmpty === 'function') button.hidden = false;
+      if (opts.onSome) opts.onSome(some);
     }
 
     function place() {

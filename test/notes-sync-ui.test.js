@@ -94,7 +94,6 @@ test('notes in the web viewer: kept per paper, exported, imported and synced thr
     const gists = await fakeGist(laptop, 'tok');
     const page = await laptop.newPage();
     await openDoc(page);
-    assert.equal(await page.getAttribute('#notes-toggle', 'aria-checked'), 'true');
     await highlight(page, 'main difficulty');
     const s = await stored(page);
     assert.match(s.key, /^texglass:notes:tex:bounds\.tex#[0-9a-f]{8}$/);
@@ -173,9 +172,9 @@ test('notes in the web viewer: kept per paper, exported, imported and synced thr
     assert.equal((await stored(p3)).record.notes.length, 1);
 
     // Study tools off: no bar, notes kept.
-    await p3.click('#more');
-    await p3.click('#notes-toggle');
-    assert.equal(await p3.getAttribute('#notes-toggle', 'aria-checked'), 'false');
+    await p3.click('#settings');
+    await p3.locator('.features-dialog input[data-id="notes"]').uncheck();
+    await p3.click('.features-done');
     assert.equal(await p3.evaluate(() => localStorage.getItem('texglass:study')), '0');
   } finally {
     await browser.close();

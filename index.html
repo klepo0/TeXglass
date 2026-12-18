@@ -92,7 +92,7 @@
     <input id="folder-input" type="file" webkitdirectory hidden>
     <input id="notes-file" type="file" accept=".json,application/json" hidden>
     <div class="more-group">
-      <button id="more" class="more-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: papers, save, present and export, study, notes" title="More: papers, save, present and export, study, notes"><span class="more-glyph" aria-hidden="true">…</span><span class="tb-phone-label" aria-hidden="true">More</span></button>
+      <button id="more" class="more-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More: papers, save, present and export, notes" title="More: papers, save, present and export, notes"><span class="more-glyph" aria-hidden="true">…</span><span class="tb-phone-label" aria-hidden="true">More</span></button>
       <div id="more-menu" class="more-menu" role="menu" aria-labelledby="more" hidden>
         <!-- On a phone the toolbar keeps a few large buttons; the rest move up here (app.js, compact toolbar). -->
         <div id="more-compact" class="more-compact" hidden></div>
@@ -118,18 +118,16 @@
           </div>
         </div>
         <div class="more-sep" role="separator"></div>
-        <div class="more-head" role="presentation">Study</div>
-        <button id="all-notes" type="button" role="menuitem" hidden>All my notes</button>
-        <button id="notes-toggle" type="button" role="menuitemcheckbox" aria-checked="true" title="Select text in the preview to highlight it or write a note beside it">Highlights and notes</button>
-        <button id="progress-toggle" type="button" role="menuitemcheckbox" aria-checked="true" title="A marker by each theorem, lemma, definition and proof to note how far you have read it (unread, skimmed, read, understood, or ? to ask about); progress shows in Contents and on the map">Reading progress</button>
-        <div class="more-sep" role="separator"></div>
         <div class="more-head" role="presentation">Your notes</div>
+        <button id="all-notes" type="button" role="menuitem" hidden>All my notes</button>
         <button id="notes-sync" type="button" role="menuitem" title="Keep your highlights and notes in step on all your devices, through an unlisted GitHub Gist">Sync notes with GitHub…</button>
         <button id="notes-export" type="button" role="menuitem" title="Download this paper's highlights and notes as a file (paper.texglass.json)">Export notes</button>
         <button id="notes-import" type="button" role="menuitem" title="Add the highlights and notes from an exported file to this paper">Import notes…</button>
+        <div id="more-authors" role="none" hidden>
         <div class="more-sep" role="separator"></div>
         <div class="more-head" role="presentation">For authors</div>
         <button id="ai-prompt" type="button" role="menuitem" title="For authors: copy a prompt to paste into an AI chatbot with your .tex file; it suggests texglass.sty hints (what symbols mean, links for the map, proof steps) that leave your PDF unchanged">Copy AI prompt for authors</button>
+        </div>
         <div class="more-sep" role="separator"></div>
         <button id="accounts-open" type="button" role="menuitem" title="Every sign-in TeXglass uses in this browser, in one place: notes sync, private GitHub repositories and the AI assistant's keys">Sign-ins and keys…</button>
         <div class="more-sep" role="separator" hidden id="install-sep"></div>
