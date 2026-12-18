@@ -195,7 +195,7 @@ test('an offline copy the browser cannot delete stays shown, and Remove from lib
 
     // Remove from library: off the synced list, the copy still shown as here
     await page.click('#bookmark-remove');
-    await page.waitForFunction(() => /Removed from your synced library, but the offline copy/.test(document.getElementById('status').textContent));
+    await page.waitForFunction(() => /Removed from My library, but the offline copy/.test(document.getElementById('status').textContent));
     assert.equal(await page.getAttribute('#bookmark', 'aria-pressed'), 'false');
     assert.equal(await page.getAttribute('#save-offline', 'aria-pressed'), 'true');
     assert.equal(await stored(), 1, 'the copy is still on the device');

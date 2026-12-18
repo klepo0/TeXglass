@@ -1691,11 +1691,11 @@ and **Sets**.
   browser cannot delete it, TeXglass says so and the copy stays listed, so you
   can try again).
 - **Papers** lists your library and the papers kept offline on this device.
-  **All**, **Synced** and **Offline here** switch between them, and the **Tags**
+  **All**, **In library** and **Offline here** switch between them, and the **Tags**
   row shows only the papers with the tag you press (press it again for all).
   Each paper shows its tags; **Add tags** or **Edit tags** changes them right
-  there, and pressing a tag filters by it. The ribbon on each row puts the
-  paper on your synced list or takes it off (an offline copy stays); **Remove
+  there, and pressing a tag filters by it. The ribbon on each row adds the
+  paper to your library or takes it out (an offline copy stays); **Remove
   copy** deletes an offline copy; **Save offline** downloads a paper from arXiv
   or GitHub and keeps it here. Tap a paper to open it: from its offline copy
   (with or without a connection), else from arXiv or GitHub. A GitHub paper
@@ -1725,7 +1725,7 @@ and **Sets**.
   next syncs. To pull changes immediately or retry a failed sync, open
   **Syncing with GitHub…** and choose **Sync now**. Offline copies stay on
   the device where you saved them.
-- Papers you had saved offline before the synced list existed were put on it
+- Papers you had saved offline before the library list existed were put on it
   for you, and keep their offline copies. Bookmarks, saved papers and
   collections from earlier versions are all still here: bookmarks are the
   papers in your library and collections are your sets across papers.

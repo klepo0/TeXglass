@@ -3888,8 +3888,8 @@
       bm.className = 'library-action library-bookmark';
       bm.innerHTML = BOOKMARK_SVG;
       bm.setAttribute('aria-pressed', String(r.bookmarked));
-      bm.setAttribute('aria-label', r.bookmarked ? 'Take off the synced list' : 'Add to the synced list');
-      bm.title = r.bookmarked ? 'On your synced list: click to take it off (an offline copy stays)' : 'Put it on your synced list, to see it on your other devices';
+      bm.setAttribute('aria-label', r.bookmarked ? 'Remove from library' : 'Add to library');
+      bm.title = r.bookmarked ? 'In your library: click to take it out (an offline copy stays)' : 'Add it to your library, with tags (synced with your notes when you sign in to GitHub)';
       bm.addEventListener('click', () => {
         // A second tab may have changed the bookmark since this row was drawn.
         if (isBookmarked(r.key) !== r.bookmarked) { renderLibrary(); return; }
@@ -3962,7 +3962,7 @@
     else librarySay('');
     const nb = rows.filter((r) => r.bookmarked).length;
     let foot = rows.length
-      ? `${nb} in your synced library · ${here.length} kept offline on this device, ${Library.formatSize(here.reduce((n, r) => n + (r.bytes || 0), 0))}.`
+      ? `${nb} in your library · ${here.length} kept offline on this device, ${Library.formatSize(here.reduce((n, r) => n + (r.bytes || 0), 0))}.`
       : '';
     if (rows.length && gistToken()) foot += ' Your library, its tags and your sets sync automatically with your notes on GitHub; offline copies stay on each device.';
     else if (rows.length && NotesSync) foot += ' Sign in under Sync notes with GitHub to see your library on your other devices.';
@@ -4157,7 +4157,7 @@
       bookmarkOpener().focus({ preventScroll: true });
       if (libraryHere.has(key) && !(await deleteOffline(key))) {
         // off the synced list, but the copy is still here: say so, so it can be tried again
-        flashStatus('Removed from your synced library, but the offline copy on this device could not be deleted. Try again in My library.');
+        flashStatus('Removed from My library, but the offline copy on this device could not be deleted. Try again in My library.');
         return;
       }
       flashStatus('Removed from My library');

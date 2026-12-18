@@ -159,7 +159,7 @@ test('saving papers for offline reading, opening them offline, and the list on a
     assert.match(await page.textContent('#library-list .arxiv-result-meta'), /arXiv:2401\.00001 · offline, \d+ B · bookmarked/);
     assert.deepEqual(await page.$$eval('#library-list .library-tags .tag-chip', (els) => els.map((e) => e.textContent)), ['to read', 'heat']);
     assert.deepEqual(await page.$$eval('#library-tagbar .tag-filter', (els) => els.map((e) => e.textContent)), ['heat1', 'to read1']);
-    assert.match(await page.textContent('#library-foot'), /1 in your synced library · 1 kept offline on this device/);
+    assert.match(await page.textContent('#library-foot'), /1 in your library · 1 kept offline on this device/);
     await page.screenshot({ path: process.env.LIBRARY_SHOT || path.join(require('os').tmpdir(), 'library.png') });
     await page.click('#library-close');
     // Another paper is opened; then, with no connection, the saved one opens from the Open dialog.
