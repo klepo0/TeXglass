@@ -64,14 +64,14 @@
 
 ## Try the AI assistant
 
-1. Open Khoa Lê’s [*A stochastic sewing lemma and applications* (arXiv v5)](https://klepo0.github.io/TeXglass/?arxiv=1810.10500v5).
+1. Open OpenAI’s [*Euclidean geometry in the asymptotic spectrum of tensors*](https://klepo0.github.io/TeXglass/?gh=https://github.com/openai/math/blob/main/preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026/build/main.tex).
 2. Open the **droid** at the lower right, choose a provider and model using
    the **key** button, then paste this prompt:
 
-   > Read Theorem 2.1 and the proof of Lemma 2.13. At one dyadic level, why
-   > do the conditional means of the three-point defects add linearly, while
-   > the centred terms get a square-root gain? Explain why the thresholds
-   > are 1 and 1/2, and link to the estimates you use.
+   > Using Theorem 1.1 and the triangle figure, why does sharing one bit
+   > among three sites cost half the perimeter, while putting an independent
+   > bit on each edge costs the full perimeter? Explain how mean width
+   > enters and link to the passages you use.
 
 3. Click a source in the answer to see the passage, even inside a folded
    proof. If chat closes, use **Back** to return to the answer. Choose **Save
