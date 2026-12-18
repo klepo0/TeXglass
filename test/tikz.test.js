@@ -684,3 +684,21 @@ test('pgfplots: gaps in curves, \\pgfplotsextra, every axis plot styles, unfille
   const cc = conv('\\addplot[draw=none,fill=blue] coordinates {(0,0) (1,1)} \\closedcycle;');
   assert.match(cc.src, /\\filldraw\[draw=none,fill=blue\]/);
 });
+
+test('pgfplots: legend entries option, reversed axes, gaps in tables and on log axes', () => {
+  const conv = (body, opts = '', env = 'axis') => Tikz._.pgfplotsToTikz(`\\begin{${env}}[${opts}]${body}\\end{${env}}`);
+  const leg = conv('\\addplot[red] coordinates {(0,0) (1,1)};\\addplot[blue] coordinates {(0,1) (1,0)};', 'legend entries={One,Two}');
+  assert.match(leg.src, /\{One\}/);
+  assert.match(leg.src, /\{Two\}/);
+  const own = conv('\\addplot[red] coordinates {(0,0) (1,1)};\\legend{Mine}', 'legend entries={One}');
+  assert.match(own.src, /\{Mine\}/);
+  assert.doesNotMatch(own.src, /\{One\}/);
+  const rev = conv('\\addplot[red] coordinates {(0,0) (1,1)};', 'xmin=0,xmax=1,ymin=0,ymax=1,x dir=reverse');
+  assert.equal(rev.partial, false);
+  assert.match(rev.src, /\\draw\[red\] \(6\.87,0\) -- \(0,6\)/);
+  assert.match(rev.src, /at \(6\.87,0\) \{\$0\$\}/);
+  const table = conv('\\addplot[red] table {\nx y\n0 0\n1 1\n2 nan\n3 1\n4 0\n};', 'unbounded coords=jump');
+  assert.equal((table.src.match(/\\draw\[red\]/g) || []).length, 2);
+  const log = conv('\\addplot[red] coordinates {(1,1) (2,2) (3,-1) (4,3) (5,4)};', 'unbounded coords=jump', 'semilogyaxis');
+  assert.equal((log.src.match(/\\draw\[red\]/g) || []).length, 2);
+});

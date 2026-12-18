@@ -3277,6 +3277,7 @@
     // the plots: their points first, so the limits can follow the data
     const plots = [];
     const legend = [];
+    if (o['legend entries'] !== undefined && o['legend entries'] !== true) legend.push(...splitTop(unbrace(String(o['legend entries'])), ',').map((t) => unbrace(t.trim())));
     let rest = '';
     let cycle = 0;
     const re = /\\(addplot(?![A-Za-z@\d])\+?|addplot3|legend|addlegendentry|closedcycle)(?![A-Za-z@])|\\pgfplotsextra\b/g;
@@ -3366,9 +3367,10 @@
           let y = pgfNum(r[cy]);
           if (expr) {
             const sub = (t) => t.replace(/\\thisrow\s*\{([^}]*)\}/g, (_, c) => `(${r[data.head.indexOf(c.trim())]})`).replace(/\\thisrowno\s*\{(\d+)\}/g, (_, c) => `(${r[+c]})`);
-            try { if (to['x expr']) x = evaluate(sub(to['x expr'])).v; if (to['y expr']) y = evaluate(sub(to['y expr'])).v; } catch (e) { continue; }
+            try { if (to['x expr']) x = evaluate(sub(to['x expr'])).v; if (to['y expr']) y = evaluate(sub(to['y expr'])).v; } catch (e) { x = NaN; }
           }
           if (isFinite(x) && isFinite(y)) pts.push([x, y]);
+          else if (jump && pts.length) plot.breaks.add(pts.length);
         }
       } else if (/^fill between\b/.test(s)) {
         // fillbetween: the region between two named plots
@@ -3450,8 +3452,11 @@
     const [y0, y1] = lim('y', 1, ylog);
     const tx = (v) => (xlog ? Math.log10(v) : v);
     const ty = (v) => (ylog ? Math.log10(v) : v);
-    const X = (v) => ((tx(v) - tx(x0)) / (tx(x1) - tx(x0) || 1)) * W;
-    const Y = (v) => ((ty(v) - ty(y0)) / (ty(y1) - ty(y0) || 1)) * H;
+    // x dir=reverse / y dir=reverse: the axis runs from right to left (top to bottom)
+    const xrev = /^reverse$/.test(String(o['x dir'] || ''));
+    const yrev = /^reverse$/.test(String(o['y dir'] || ''));
+    const X = (v) => { const f = (tx(v) - tx(x0)) / (tx(x1) - tx(x0) || 1); return (xrev ? 1 - f : f) * W; };
+    const Y = (v) => { const f = (ty(v) - ty(y0)) / (ty(y1) - ty(y0) || 1); return (yrev ? 1 - f : f) * H; };
     const r3 = (v) => round(v);
     const out = [];
     const lines = o['axis lines'] || o['axis lines*'] || 'box';
@@ -3545,7 +3550,11 @@
       const st = styleOf(p, plotIndex);
       plotIndex++;
       const kept = [];
-      p.pts.forEach((q, i) => { if ((!xlog || q[0] > 0) && (!ylog || q[1] > 0)) kept.push([[X(q[0]), Y(q[1])], i]); });
+      const jumps = /^jump$/.test(String(p.po['unbounded coords'] || o['unbounded coords'] || ''));
+      p.pts.forEach((q, i) => {
+        if ((!xlog || q[0] > 0) && (!ylog || q[1] > 0)) kept.push([[X(q[0]), Y(q[1])], i]);
+        else if (jumps && p.breaks) p.breaks.add(i + 1);
+      });
       const pts = kept.map((k) => k[0]);
       // the line's pieces between gaps (undefined samples, unbounded coords=jump)
       const pieces = [[]];
@@ -3557,7 +3566,9 @@
       if (p.graphics) {
         const [a, b, c, d] = p.graphics.at;
         if ([a, b, c, d].every(isFinite)) {
-          graphics.push(`\\node[anchor=south west,inner sep=0] at (${r3(X(a))},${r3(Y(c))}) {\\includegraphics[${p.graphics.opts ? p.graphics.opts.replace(/^,/, '') + ',' : ''}width=${r3(X(b) - X(a))}cm,height=${r3(Y(d) - Y(c))}cm]{${p.graphics.file}}};`);
+          // on a reversed axis the picture is not mirrored here: drawn in its box, marked as not exact
+          if (xrev || yrev) partial = true;
+          graphics.push(`\\node[anchor=south west,inner sep=0] at (${r3(Math.min(X(a), X(b)))},${r3(Math.min(Y(c), Y(d)))}) {\\includegraphics[${p.graphics.opts ? p.graphics.opts.replace(/^,/, '') + ',' : ''}width=${r3(Math.abs(X(b) - X(a)))}cm,height=${r3(Math.abs(Y(d) - Y(c)))}cm]{${p.graphics.file}}};`);
         }
         continue;
       }
