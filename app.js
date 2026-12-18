@@ -3197,22 +3197,24 @@
       $('notes-sync-now').disabled = false;
       renderSyncDialog(err ? 'Could not sync: ' + err : 'Up to date.');
     });
-    $('notes-sync-signout').addEventListener('click', () => {
-      store.remove('texglass:gist-token');
-      store.remove('texglass:sync-decks');
-      store.remove(GIST_ID);
-      store.remove('texglass:gist-error');
-      store.remove('texglass:library-sync-error');
-      store.remove('texglass:gist-synced');
-      store.remove('texglass:gist-encrypted');
-      store.remove('texglass:gist-locked');
-      store.remove('texglass:gist-strays');
-      store.remove('texglass:gist-retained');
-      keepNotesLock(null); // the key goes with the sign-in
-      syncDialog.close();
-      updateSyncMenu();
-      flashStatus('Signed out. Notes stay in this browser.');
-    });
+    $('notes-sync-signout').addEventListener('click', () => signOutOfSync());
+  }
+  /** Stop syncing: forget the gist token, its state and the encryption key. Notes stay. */
+  function signOutOfSync({ quiet = false } = {}) {
+    store.remove('texglass:gist-token');
+    store.remove('texglass:sync-decks');
+    store.remove(GIST_ID);
+    store.remove('texglass:gist-error');
+    store.remove('texglass:library-sync-error');
+    store.remove('texglass:gist-synced');
+    store.remove('texglass:gist-encrypted');
+    store.remove('texglass:gist-locked');
+    store.remove('texglass:gist-strays');
+    store.remove('texglass:gist-retained');
+    keepNotesLock(null); // the key goes with the sign-in
+    if (syncDialog?.open) syncDialog.close();
+    updateSyncMenu();
+    if (!quiet) flashStatus('Signed out. Notes stay in this browser.');
   }
   updateSyncMenu();
   if ($('more')) $('more').addEventListener('click', updateSyncMenu); // keep "last synced" fresh
@@ -5262,6 +5264,126 @@
     }
     return f;
   }
+  /**
+   * "Sign-ins and keys" in Settings: every account TeXglass can reach from this
+   * browser, in one place, each with its state and the buttons to sign in or out.
+   *   - notes sync: the GitHub token that may use gists (the sync dialog);
+   *   - private GitHub repositories: the fine-grained token of Open → Browse my
+   *     GitHub repositories, for this tab or remembered on this device;
+   *   - the AI assistant: an API key per provider, for this session or remembered.
+   * Signing in still happens in each feature's own form (they explain what the
+   * token may do); this section opens it. "Sign out of everything" forgets all
+   * of them on this device; notes, bookmarks and papers stay.
+   */
+  function accountsSection() {
+    const f = document.createElement('fieldset');
+    f.className = 'features-accounts';
+    f.id = 'settings-accounts';
+    f.innerHTML = '<legend>Sign-ins and keys</legend>' +
+      '<p class="accounts-intro">TeXglass has no account of its own. These are the tokens and keys you gave it, kept in this browser only.</p>' +
+      '<ul class="accounts-list">' +
+      '<li data-account="sync"><span class="account-text"><span class="account-name">Notes sync</span><span class="account-state"></span></span>' +
+      '<span class="account-actions"><button type="button" data-act="open"></button><button type="button" data-act="out">Sign out</button></span></li>' +
+      '<li data-account="github"><span class="account-text"><span class="account-name">Private GitHub repositories</span><span class="account-state"></span></span>' +
+      '<span class="account-actions"><button type="button" data-act="open"></button><button type="button" data-act="out">Disconnect</button></span></li>' +
+      '<li data-account="ai"><span class="account-text"><span class="account-name">AI assistant</span><span class="account-state"></span></span>' +
+      '<span class="account-actions"><button type="button" data-act="open">Set up…</button><button type="button" data-act="out">Forget keys</button></span></li>' +
+      '</ul>' +
+      '<div class="accounts-foot"><button type="button" class="accounts-all">Sign out of everything…</button></div>' +
+      '<div class="accounts-confirm" role="group" aria-labelledby="accounts-confirm-title" hidden>' +
+      '<p class="accounts-confirm-title" id="accounts-confirm-title">Sign out of everything on this device?</p>' +
+      '<p class="accounts-confirm-about">TeXglass forgets every token and key above. Your notes, bookmarks and saved papers stay in this browser, and nothing is deleted on GitHub or at your AI provider.</p>' +
+      '<div class="accounts-confirm-actions"><button type="button" class="accounts-cancel">Cancel</button><button type="button" class="accounts-go danger">Sign out of everything</button></div></div>' +
+      '<p class="accounts-done" role="status" aria-live="polite"></p>';
+    const row = (id) => f.querySelector(`[data-account="${id}"]`);
+    const say = (text) => { f.querySelector('.accounts-done').textContent = text; };
+    const fullDate = (d) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+    const has = {
+      sync: () => !!(NotesSync && margin && $('notes-sync')),
+      github: () => !!window.TeXglassGitHub && !!$('arxiv-my-github'),
+      ai: () => !!assistant,
+    };
+    const signedIn = {
+      sync: () => has.sync() && !!store.get('texglass:gist-token'),
+      github: () => has.github() && !!githubSession,
+      ai: () => has.ai() && assistant.keys().length > 0,
+    };
+    function render() {
+      for (const id of Object.keys(has)) {
+        const li = row(id);
+        li.hidden = !has[id]();
+        if (li.hidden) continue;
+        const on = signedIn[id]();
+        li.classList.toggle('account-on', on);
+        li.querySelector('[data-act="out"]').hidden = !on;
+        let state = '', open = '';
+        if (id === 'sync') {
+          state = on ? 'GitHub Gist · ' + (syncStateLine() || 'signed in') : 'Not signed in. Keeps your highlights, notes and bookmarks in step on your devices.';
+          open = on ? 'Manage…' : 'Sign in…';
+        } else if (id === 'github') {
+          state = !on ? 'Not connected. Opens papers from your private repositories.'
+            : githubSavedAt ? 'Connected · remembered on this device until ' + fullDate(githubRememberUntil(githubSavedAt))
+            : 'Connected for this tab';
+          open = on ? 'Browse…' : 'Connect…';
+        } else {
+          const keys = assistant.keys();
+          const st = assistant.status();
+          state = keys.length
+            ? keys.map((k) => k.label.replace(/ \(.*\)$/, '') + (k.remembered ? ' key, remembered on this device' : ' key, for this session')).join(' · ')
+            : st.ready ? st.label + ', no key needed' : 'No key. Ask questions about the paper with your own AI account.';
+          if (!st.enabled) state += ' · switched off above';
+          li.querySelector('[data-act="open"]').hidden = !st.enabled;
+          li.querySelector('[data-act="out"]').textContent = keys.length > 1 ? 'Forget keys' : 'Forget key';
+          open = 'Set up…';
+        }
+        li.querySelector('.account-state').textContent = state;
+        li.querySelector('[data-act="open"]').textContent = open;
+      }
+      const any = Object.keys(has).some((id) => signedIn[id]());
+      f.querySelector('.accounts-all').disabled = !any;
+      f.querySelector('.accounts-all').title = any ? '' : 'Nothing to sign out of';
+    }
+    // leave Settings for the feature's own form
+    const leave = (then) => { settingsPanel.close(); setTimeout(then, 0); };
+    const open = {
+      sync: () => leave(showSyncDialog),
+      github: () => leave(() => $('arxiv-my-github').click()),
+      ai: () => leave(() => assistant.openSetup()),
+    };
+    const out = {
+      sync: () => signOutOfSync({ quiet: true }),
+      github: () => disconnectGitHub('Disconnected from GitHub.', false, { everything: true }),
+      ai: () => assistant.forgetKeys(),
+    };
+    const done = { sync: 'Signed out of notes sync. Your notes stay in this browser.', github: 'Disconnected from GitHub; the remembered token is forgotten.', ai: 'AI keys forgotten on this device.' };
+    f.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const id = btn.closest('[data-account]')?.dataset.account;
+      if (btn.dataset.act === 'open') return open[id]();
+      if (btn.dataset.act === 'out') { out[id](); render(); say(done[id]); btn.closest('li').querySelector('[data-act="open"]').focus(); return; }
+      const confirm = f.querySelector('.accounts-confirm');
+      if (btn.classList.contains('accounts-all')) { confirm.hidden = false; say(''); f.querySelector('.accounts-cancel').focus(); return; }
+      if (btn.classList.contains('accounts-cancel')) { confirm.hidden = true; f.querySelector('.accounts-all').focus(); return; }
+      if (btn.classList.contains('accounts-go')) {
+        for (const id of Object.keys(has)) if (signedIn[id]()) out[id]();
+        confirm.hidden = true;
+        render();
+        say('Signed out of everything on this device. Your notes, bookmarks and saved papers stay.');
+        f.querySelector('.accounts-all').focus();
+      }
+    });
+    return {
+      element: f,
+      /** Redraw the rows (Settings opening, a sign-in changed in another tab). */
+      refresh() { f.querySelector('.accounts-confirm').hidden = true; say(''); render(); },
+      /** Bring the section into view and focus its first button. */
+      show() {
+        f.scrollIntoView({ block: 'start' });
+        f.querySelector('.accounts-list > li:not([hidden]) button:not([hidden])')?.focus({ preventScroll: true });
+      },
+    };
+  }
   // Contrast (src/contrast.js): one step for every theme and look, kept in this browser.
   const Contrast = window.TeXglassContrast || null;
   const contrast = Contrast ? Contrast.attach({ doc: document, level: Contrast.read(store) }) : null;
@@ -5286,16 +5408,19 @@
       return p;
     })() : null,
   }) : null;
-  // About TeXglass, last in the list so that it scrolls with it on a phone
-  if (settingsPanel) settingsPanel.element.querySelector('.features-list').appendChild(aboutSection());
+  // Sign-ins and keys, then About TeXglass, last in the list so that they scroll with it on a phone
+  const accounts = settingsPanel ? accountsSection() : null;
+  if (settingsPanel) settingsPanel.element.querySelector('.features-list').append(accounts.element, aboutSection());
   if ($('settings')) {
     if (settingsPanel) $('settings').addEventListener('click', () => openSettings());
     else $('settings').hidden = true;
   }
   // On a phone, Settings fills the screen, so the phone's Back (button or swipe)
   // closes it: opening it adds a history entry, and going back closes it.
-  function openSettings() {
+  function openSettings({ section } = {}) {
+    accounts?.refresh();
     settingsPanel.open();
+    if (section === 'accounts') accounts?.show();
     if ((narrow.matches || coarse.matches) && !(history.state && history.state.tgSettings)) {
       try { history.pushState({ ...(history.state || {}), tgSettings: true }, ''); } catch { /* sandboxed */ }
     }
@@ -5376,6 +5501,11 @@
       steps: coachSteps(),
       finish: onTour ? null : { label: 'Try it on a paper', action: () => { loadTour(); } },
     });
+  }
+  // … → Sign-ins and keys…: Settings, at the section that lists every sign-in
+  if ($('accounts-open')) {
+    if (settingsPanel) $('accounts-open').addEventListener('click', () => openSettings({ section: 'accounts' }));
+    else $('accounts-open').hidden = true;
   }
   if ($('coach-open')) {
     if (Coach) $('coach-open').addEventListener('click', () => startCoach());

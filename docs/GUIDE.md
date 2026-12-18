@@ -1454,6 +1454,25 @@ notes* has **Clear notes in this paper…** and **Clear all TeXglass notes…** 
 | AI assistant | AI assistant | The droid button and its chat (web viewer and browser extension only). Off hides the button. |
 | | AI apps on this computer (MCP) | Off by default. Lets Claude Desktop, Cursor and other AI apps use the open tab through `npx texglass mcp` (see [AI apps on this computer](#ai-apps-on-this-computer-mcp)). |
 
+### Sign-ins and keys
+
+Web viewer and browser extension: **Sign-ins and keys** in Settings (or
+**… → Sign-ins and keys…**, which opens Settings there) lists every account
+TeXglass can reach from this browser, in one place. TeXglass has no account of
+its own; each row is a token or key you gave it, with its state and buttons:
+
+| Row | Shows | Buttons |
+| --- | --- | --- |
+| Notes sync | Signed in or not, and the sync state (as in the sync dialog) | **Sign in…** / **Manage…** opens [Sync notes with GitHub](#your-own-highlights-and-notes); **Sign out** |
+| Private GitHub repositories | Connected for this tab, or remembered on this device until a date | **Connect…** / **Browse…** opens [My GitHub repositories](#web-viewer); **Disconnect** (also forgets a remembered token) |
+| AI assistant | Each provider with a key, and whether it is remembered or for this session only | **Set up…** opens the assistant's provider and key form (while the assistant is on); **Forget key** forgets them all |
+
+**Sign out of everything…** asks once, then forgets every token and key in
+this browser. Your notes, bookmarks, saved papers and settings stay, and
+nothing is deleted on GitHub or at your AI provider. Signing in still happens
+in each feature's own form, which says what the token may do. VS Code uses its
+own accounts (**Accounts** in the Activity Bar) and SecretStorage instead.
+
 Under the switches, **Contrast** is a slider from **Softer** to **Higher** (five
 steps, **Standard** in the middle) for the text against the page, in every theme
 and look; it applies at once, and **Back to standard** resets it (see
@@ -1693,6 +1712,7 @@ can be bookmarked, saved offline, both or neither.
   signed in), **Export notes** and **Import notes…**.
 - **For authors**: **Copy AI prompt for authors** (see
   [Let an AI chatbot suggest the hints](#let-an-ai-chatbot-suggest-the-hints)).
+- **Sign-ins and keys…**: Settings, at [the list of every sign-in](#sign-ins-and-keys).
 - At the very end, **Show me around** (the [first-run tour](#first-run-tour-show-me-around)
   of the controls) and **Take the tour** (see above).
 
