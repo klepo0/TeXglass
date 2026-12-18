@@ -628,3 +628,21 @@ test('pgfplots: \\addplot+, bar baselines, picture-only axes and node text kept'
   const note = conv('\\addplot coordinates {(0,0) (10,10)};\\node at (axis cs:5,5) {Point $(1,2)$};', 'xmin=0,xmax=10,ymin=0,ymax=10');
   assert.match(note.src, /\\node at \([\d.]+,[\d.]+\) \{Point \$\(1,2\)\$\}/);
 });
+
+test('pgfplots: plot-level bars, tick labels, row separators, macros and preamble settings', () => {
+  const conv = (body, opts = '', ctx) => Tikz._.pgfplotsToTikz(`\\begin{axis}[${opts}]${body}\\end{axis}`, ctx);
+  const hbar = conv('\\addplot[xbar] coordinates {(10,1) (20,2)};');
+  const boxes = [...hbar.src.matchAll(/\\filldraw[^\n]*\(([\d.]+),([\d.]+)\) rectangle \(([\d.]+),([\d.]+)\)/g)];
+  assert.equal(boxes.length, 2);
+  assert.ok(boxes.every((m) => +m[1] === 0 && +m[3] > 3), 'horizontal bars from 0');
+  const ticks = conv('\\addplot coordinates {(0,0) (2,2)};', 'xmin=1,xmax=2,xtick={0,1,2},xticklabels={zero,one,two}');
+  assert.deepEqual(ticks.src.match(/\{(zero|one|two)\}/g), ['{one}', '{two}']);
+  const rows = conv('\\addplot[red] table[row sep=\\\\] {x y\\\\0 0\\\\1 1\\\\};');
+  assert.equal(rows.partial, false);
+  assert.match(rows.src, /\\draw\[red\]/);
+  const mac = Tikz._.pgfplotsToTikz('\\def\\a{2}\\pgfmathsetmacro{\\b}{\\a*2}\\begin{axis}\\addplot[red] coordinates {(0,0) (1,\\a) (2,\\b)};\\end{axis}');
+  assert.match(mac.src, /\\draw\[red\] \(0,0\) -- \([\d.]+,3\) -- \(6\.87,6\)/);
+  const pre = conv('\\addplot[red] coordinates {(0,0) (1,1)};', '', { styles: 'compat=1.18,xmin=0,xmax=10,ymin=0,ymax=10' });
+  assert.match(pre.src, /\\draw\[red\] \(0,0\) -- \(0\.687,0\.6\)/);
+  assert.equal(Tikz._.evaluate('1 || 0 && 0').v, 1);
+});

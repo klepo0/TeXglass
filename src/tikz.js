@@ -1145,11 +1145,19 @@
       }
       return v;
     }
-    function logic() {
+    // && binds tighter than ||, as in pgfmath
+    function conj() {
       let v = cmp();
       for (;;) {
         ws();
-        if (s.startsWith('&&', i)) { i += 2; const w = cmp(); v = v && w ? 1 : 0; } else if (s.startsWith('||', i)) { i += 2; const w = cmp(); v = v || w ? 1 : 0; } else return v;
+        if (s.startsWith('&&', i)) { i += 2; const w = cmp(); v = v && w ? 1 : 0; } else return v;
+      }
+    }
+    function logic() {
+      let v = conj();
+      for (;;) {
+        ws();
+        if (s.startsWith('||', i)) { i += 2; const w = conj(); v = v || w ? 1 : 0; } else return v;
       }
     }
     function expr() {
@@ -3321,7 +3329,7 @@
         if (src[0] === '{') src = s.slice(tableM[0].length).trim().slice(1, matchGroup(src, 0) - 1);
         const name = src.trim();
         if (tables[name]) data = tables[name];
-        else if (/\n/.test(src) && /\d/.test(src)) data = pgfTable(src, topts);
+        else if ((/\n/.test(src) || /\\\\/.test(src)) && /\d/.test(src)) data = pgfTable(src, topts);
         if (!data) { partial = true; plots.push(plot); continue; }
         const to = Object.create(null);
         for (const [k, v] of pgfOpts(topts)) to[k] = v;
@@ -3387,19 +3395,22 @@
     }
     rest += body.slice(last);
 
+    // bar direction per plot (\addplot[xbar] in a plain axis too), else the axis's
+    const barDir = (p) => (p.po.xbar !== undefined ? 'x' : p.po.ybar !== undefined ? 'y' : bars);
+    const dirs = new Set(plots.map(barDir).filter(Boolean));
     // limits
     const all = plots.flatMap((p) => (p.graphics ? [[p.graphics.at[0], p.graphics.at[2]], [p.graphics.at[1], p.graphics.at[3]]].filter((q) => q.every(isFinite)) : p.pts)).filter((p) => (!xlog || p[0] > 0) && (!ylog || p[1] > 0));
     const lim = (ax, k, log) => {
       if (o[ax + 'min'] !== undefined && o[ax + 'max'] !== undefined) return [pgfNum(o[ax + 'min']), pgfNum(o[ax + 'max'])];
       let lo = all.length ? Math.min(...all.map((p) => p[k])) : 0;
       let hi = all.length ? Math.max(...all.map((p) => p[k])) : 1;
-      if (bars === (k ? 'y' : 'x') && !log) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+      if (dirs.has(k ? 'y' : 'x') && !log) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
       if (o[ax + 'min'] !== undefined) lo = pgfNum(o[ax + 'min']);
       if (o[ax + 'max'] !== undefined) hi = pgfNum(o[ax + 'max']);
       if (lo === hi) { if (log) { lo /= 10; hi *= 10; } else { lo -= 1; hi += 1; } }
       // enlarged a little where the data sets the limits (pgfplots' enlargelimits for bars and symbols)
       const enl = o[`enlarge ${ax} limits`] !== undefined ? o[`enlarge ${ax} limits`] : o.enlargelimits;
-      const f = enl === undefined ? (symbolic || (bars && k === 0 && ax === 'x') ? 0.1 : 0) : enl === 'false' ? 0 : enl === true || enl === 'true' ? 0.1 : parseFloat(enl) || 0;
+      const f = enl === undefined ? (symbolic || (dirs.has(ax === 'x' ? 'y' : 'x')) ? 0.1 : 0) : enl === 'false' ? 0 : enl === true || enl === 'true' ? 0.1 : parseFloat(enl) || 0;
       if (f) {
         if (log) { const a = Math.log10(lo); const b = Math.log10(hi); lo = Math.pow(10, a - (b - a) * f); hi = Math.pow(10, b + (b - a) * f); }
         else { const d = (hi - lo) * f; if (o[ax + 'min'] === undefined) lo -= d; if (o[ax + 'max'] === undefined) hi += d; }
@@ -3436,8 +3447,13 @@
       }
       return niceTicks(lo, hi, (ax === 'x' ? W : H) > 4 ? 5 : 4);
     };
-    const xt = ticksOf('x', x0, x1, xlog).filter((v) => X(v) > -1e-6 && X(v) < W + 1e-6);
-    const yt = ticksOf('y', y0, y1, ylog).filter((v) => Y(v) > -1e-6 && Y(v) < H + 1e-6);
+    const xAll = ticksOf('x', x0, x1, xlog);
+    const yAll = ticksOf('y', y0, y1, ylog);
+    const xIn = (v) => X(v) > -1e-6 && X(v) < W + 1e-6;
+    const yIn = (v) => Y(v) > -1e-6 && Y(v) < H + 1e-6;
+    const xt = xAll.filter(xIn);
+    const yt = yAll.filter(yIn);
+    // labels go with the ticks as given, before ticks outside the axis are dropped
     const labelsOf = (ax, ticks, log) => {
       const given = o[ax + 'ticklabels'];
       if (given !== undefined && given !== true) { const l = splitTop(unbrace(String(given)), ',').map((t) => t.trim()); return ticks.map((_, k) => l[k] || ''); }
@@ -3445,8 +3461,8 @@
       if (symbolic && ax === 'x') return ticks.map((v) => symbolic[v] || '');
       return ticks.map((v) => tickLabel(v, log));
     };
-    const xl = labelsOf('x', xt, xlog);
-    const yl = labelsOf('y', yt, ylog);
+    const xl = labelsOf('x', xAll, xlog).filter((_, k) => xIn(xAll[k]));
+    const yl = labelsOf('y', yAll, ylog).filter((_, k) => yIn(yAll[k]));
     // where the axes cross for axis lines=middle/center
     const midX = lines === 'middle' || lines === 'center' ? Math.min(Math.max(X(xlog ? 1 : 0), 0), W) : 0;
     const midY = lines === 'middle' || lines === 'center' ? Math.min(Math.max(Y(ylog ? 1 : 0), 0), H) : 0;
@@ -3462,7 +3478,7 @@
     // plots, cut to the axis box
     const clipAt = out.length;
     out.push(`\\begin{scope}\\clip (0,0) rectangle (${r3(W)},${r3(H)});`);
-    const barPlots = plots.filter((p) => bars || p.po.ybar !== undefined || p.po.xbar !== undefined);
+    const barPlots = plots.filter((p) => barDir(p));
     const barW = len(o['bar width'], 0.35);
     const styleOf = (p, k) => {
       let col = 'black';
@@ -3517,9 +3533,10 @@
       if (st.isBar) {
         const k = barPlots.indexOf(p);
         const off = (k - (barPlots.length - 1) / 2) * (barW + 0.07);
-        const base = bars === 'x' ? X(xlog ? x0 : Math.max(x0, 0)) : Y(ylog ? y0 : Math.max(y0, 0));
+        const dir = barDir(p);
+        const base = dir === 'x' ? X(xlog ? x0 : Math.max(x0, 0)) : Y(ylog ? y0 : Math.max(y0, 0));
         for (const q of pts) {
-          const box = bars === 'x'
+          const box = dir === 'x'
             ? `(${r3(base)},${r3(q[1] + off - barW / 2)}) rectangle (${r3(q[0])},${r3(q[1] + off + barW / 2)})`
             : `(${r3(q[0] + off - barW / 2)},${r3(base)}) rectangle (${r3(q[0] + off + barW / 2)},${r3(q[1])})`;
           out.push(`\\filldraw[draw=${st.col},fill=${st.fill || st.col}${st.extra.length ? ',' + st.extra.join(',') : ''}] ${box};`);
@@ -3668,12 +3685,43 @@ function splitStatements(s) {
   }
 
   /**
+   * Numbers kept in macros put in where plot data uses them: \def\a{2},
+   * \newcommand{\a}{2} or \pgfmathsetmacro{\a}{1+1} in the picture, and the
+   * document's macros whose body is a number.
+   */
+  function numericMacros(s, docMacros) {
+    const vals = Object.create(null);
+    if (docMacros) {
+      for (const n of Object.keys(docMacros)) {
+        const d = docMacros[n];
+        if (d && !d.delims && !d.nargs && typeof d.body === 'string' && /^\s*[-+]?(\d+\.?\d*|\.\d+)\s*$/.test(d.body)) vals[n] = d.body.trim();
+      }
+    }
+    s = s.replace(/\\(?:def|gdef|edef)\s*\\([A-Za-z]+)\s*\{([^{}]*)\}|\\(?:re)?newcommand\*?\s*\{?\\([A-Za-z]+)\}?\s*\{([^{}]*)\}|\\pgfmathsetmacro\s*\{?\\([A-Za-z]+)\}?\s*\{([^{}]*)\}/g, (all, n1, b1, n2, b2, n3, b3) => {
+      const n = n1 || n2 || n3;
+      const b = (b1 !== undefined ? b1 : b2 !== undefined ? b2 : b3).trim();
+      let v = null;
+      if (/^[-+]?(\d+\.?\d*|\.\d+)$/.test(b)) v = b;
+      else if (n3) { try { const r = evaluate(b.replace(/\\([A-Za-z]+)/g, (m, k) => (k in vals ? `(${vals[k]})` : m))); if (r && isFinite(r.v)) v = String(r.v); } catch (e) { /* not a number */ } }
+      if (v === null) return all;
+      vals[n] = v;
+      return '';
+    });
+    const names = Object.keys(vals);
+    if (!names.length) return s;
+    return s.replace(/\\([A-Za-z]+)(?![A-Za-z@])\s?/g, (all, n) => (n in vals ? vals[n] + (/\s$/.test(all) ? ' ' : '') : all));
+  }
+
+  /**
    * The picture's pgfplots axes written as TikZ: { src, partial }, or null when
    * the picture has none.
    */
-  function pgfplotsToTikz(src) {
+  function pgfplotsToTikz(src, ctx) {
     if (!AXIS_ENV.test(src)) return null;
-    let s = src.replace(/(^|[^\\])%.*$/gm, '$1');
+    ctx = ctx || {};
+    // the document's own \pgfplotsset{…} from the preamble comes first
+    let s = (ctx.styles ? `\\pgfplotsset{${ctx.styles}}` : '') + src.replace(/(^|[^\\])%.*$/gm, '$1');
+    s = numericMacros(s, ctx.macros);
     let partial = false;
     // tables read in the picture: \pgfplotstableread[opts]{data}\name
     const tables = Object.create(null);
@@ -3760,7 +3808,7 @@ function splitStatements(s) {
     let plotsPartial = false;
     if (/\\begin\s*\{(axis|semilogyaxis|semilogxaxis|loglogaxis|groupplot)\}/.test(src)) {
       let r = null;
-      try { r = pgfplotsToTikz(src); } catch (e) { r = null; }
+      try { r = pgfplotsToTikz(src, { styles: cb && cb.pgfplots, macros: cb && cb.macros }); } catch (e) { r = null; }
       if (!r) return fallback('pgfplots plots are not rendered here');
       s = r.src;
       plotsPartial = r.partial;

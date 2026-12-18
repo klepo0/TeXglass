@@ -2769,7 +2769,7 @@ test('dashboard round: symbols built from box sizes, list loops, etoolbox tests 
     {\begin{pmatrix}#1\end{pmatrix}}}}}
 \newcommand{\asterism}{\smash{\raisebox{-.5ex}{\setlength{\tabcolsep}{.5pt}\begin{tabular}{@{}cc@{}}\multicolumn2c*\\[-1.7ex]*&*\end{tabular}}}}
 \makeatother`, String.raw`$\vint_B u$, $a \ind_C b$, $a \nind b$, $\dd{x,y}$, $\letters{ab}$, $\Int{A}$, $\Int[\tau]{A}$,
-$x\pw{1} y\pw{2}$, $z\pw{\one}w$, $\RaiseByDepth{Q}$, $\left\{ x \left| \text{\begin{array}{c}a\\b\end{array}} \right.\right\}$,
+$x\pw{1} y\pw{2}$, $z\pw{\one}w$, $\ifstrequal{a}{ a}{SAME}{DIFF}\ifstrequal{a}{a}{SAME}{DIFF}$, $\RaiseByDepth{Q}$, $\left\{ x \left| \text{\begin{array}{c}a\\b\end{array}} \right.\right\}$,
 \[ x \tag{\asterism} \] $g=\tinymat{1&0\\0&1}$`));
   assert.deepEqual(katexErrors(html), []);
   assert.doesNotMatch(html, /cc0000/);
@@ -2782,6 +2782,7 @@ $x\pw{1} y\pw{2}$, $z\pw{\one}w$, $\RaiseByDepth{Q}$, $\left\{ x \left| \text{\b
   assert.doesNotMatch(t, /x1y2/);
   assert.match(t, /zw/);
   assert.doesNotMatch(t, /z1w/);
+  assert.match(t, /DIFFSAME/);
 });
 
 test('dashboard round: a command that leads back to itself through another keeps KaTeX\'s own', () => {
@@ -2801,4 +2802,11 @@ $\begin{array}{c|c}\hbox{\diagbox{$s_2$}{$s_1$}} & 0\end{array}$`));
   assert.doesNotMatch(html, /cc0000/);
   assert.match(html, /class="diagbox"><span class="diagbox-ur">/);
   assert.match(html, /╲/);
+});
+
+test('includegraphics with both width and height stretches to that box unless keepaspectratio', () => {
+  const img = (o) => TeXglass.render(`\\documentclass{article}\\begin{document}\\includegraphics[${o}]{a.png}\\end{document}`, { resolveImage: (f) => 'x/' + f }).html.match(/<img[^>]*>/)[0];
+  assert.match(img('width=6cm,height=3cm'), /style="width:17\.072em;height:8\.536em"/);
+  assert.match(img('height=3cm,width=6cm,keepaspectratio'), /style="height:8\.536em"/);
+  assert.match(img('width=6cm'), /style="width:17\.072em"/);
 });

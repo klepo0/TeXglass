@@ -1573,7 +1573,7 @@
   };
   MATH_MACROS['\\ifblank'] = stringTest((a) => !a.trim());
   MATH_MACROS['\\ifstrempty'] = stringTest((a) => !a);
-  MATH_MACROS['\\ifstrequal'] = stringTest((a, b) => a.trim() === b.trim());
+  MATH_MACROS['\\ifstrequal'] = stringTest((a, b) => a === b);
   // pdfTeX's \pdfstrcmp{a}{b}: 0 when the strings are the same, as \ifnum tests it
   // compares the expanded strings, as pdfTeX does (\def\one{1}: \pdfstrcmp{\one}{1} is 0)
   const expandedGroup = (ctx) => {
@@ -1586,8 +1586,8 @@
     }
   };
   MATH_MACROS['\\pdfstrcmp'] = (ctx) => {
-    const a = expandedGroup(ctx).trim();
-    const b = expandedGroup(ctx).trim();
+    const a = expandedGroup(ctx);
+    const b = expandedGroup(ctx);
     return a === b ? '0' : a < b ? '-1' : '1';
   };
   // LaTeX's list loops, as macros in formulas use them: \@for\x:=a,b,c\do{…\x…}
@@ -4421,6 +4421,11 @@
       if (name === 'fontsize') return res('', readArg(src, readArg(src, i).end).end);
 
       // TikZ styles and colours, kept for tikzpicture.
+      if (name === 'pgfplotsset') {
+        const a = readArg(src, i);
+        this.pgfplotsStyles = (this.pgfplotsStyles ? this.pgfplotsStyles + ',' : '') + a.content;
+        return res('', a.end);
+      }
       if (name === 'tikzset') {
         const a = readArg(src, i);
         this.inlineTikzCache = null;
@@ -4966,7 +4971,11 @@
           // width=4.85cm (or height=3cm): an absolute size, in em of a 10pt font
           const abs = !pct && o && /(?:^|,)\s*(width|height)\s*=\s*([\d.]+)\s*(cm|mm|in|pt|bp|em)\s*(?:,|$)/.exec(o.content);
           const absEm = abs ? Math.round((parseFloat(abs[2]) * { cm: 28.4528, mm: 2.84528, in: 72.27, pt: 1, bp: 1.00375, em: 10 }[abs[3]]) / 10 * 1000) / 1000 : 0;
-          const style = pct ? ` style="width:${pct}%"` : absEm ? ` style="${abs[1]}:${absEm}em"` : '';
+          const em = (m) => Math.round((parseFloat(m[1]) * { cm: 28.4528, mm: 2.84528, in: 72.27, pt: 1, bp: 1.00375, em: 10 }[m[2]]) / 10 * 1000) / 1000;
+          const sizeOf = (k) => o && new RegExp(`(?:^|,)\\s*${k}\\s*=\\s*([\\d.]+)\\s*(cm|mm|in|pt|bp|em)\\s*(?:,|$)`).exec(o.content);
+          // both width and height, without keepaspectratio: stretched to that box, as LaTeX does
+          const both = !pct && !/keepaspectratio/.test(o ? o.content : '') && !!sizeOf('width') && !!sizeOf('height');
+          const style = pct ? ` style="width:${pct}%"` : both ? ` style="width:${em(sizeOf('width'))}em;height:${em(sizeOf('height'))}em"` : absEm ? ` style="${abs[1]}:${absEm}em"` : '';
           const html = resolved
             ? `<img class="graphic" src="${escapeHtml(resolved)}" alt="${escapeHtml(a.content)}"${style}>`
             : `<span class="graphic-placeholder">[image: ${escapeHtml(a.content.trim())}]</span>`;
@@ -6787,6 +6796,7 @@
             math: (t, display) => this.renderMath(t, display),
             text: (t) => this.flow(t, true),
             styles: this.tikzStyles || '',
+            pgfplots: this.pgfplotsStyles || '',
             colors: this.tikzColors || null,
             macros: this.macros,
           });
