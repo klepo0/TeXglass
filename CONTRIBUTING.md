@@ -20,8 +20,15 @@ features.
    all your later contributions. The maintainer's own pull requests skip the
    CLA, so they leave out that line of the pull request template.
 
+Every pull request runs the tests on GitHub (the **Test** workflow,
+`.github/workflows/test.yml`): `npm test`, then `npm test` in `vscode/`, with
+Playwright's Chromium and WebKit for the viewer's UI tests. The result shows on
+the pull request as a passing or failing check; open its details to see which
+test failed. Pushes to `main` run it too.
+
 The maintainer reviews every pull request before merging. Workflows on pull
-requests from first-time contributors run only after approval.
+requests from first-time contributors, the tests included, run only after
+approval.
 
 ## Where the code is
 

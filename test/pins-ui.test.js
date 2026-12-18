@@ -138,7 +138,8 @@ test('the pin lists everything pinned, from previews, the Notation tab and a sel
     await page.waitForTimeout(400);
 
     // text, from the selection bar
-    await page.locator('#preview p', { hasText: 'Middle words' }).first().scrollIntoViewIfNeeded();
+    // to the middle of the window, clear of the "Pinned …" bar at the bottom
+    await page.locator('#preview p', { hasText: 'Middle words' }).first().evaluate((p) => p.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(300);
     const mid = await page.locator('#preview p', { hasText: 'Middle words' }).first().boundingBox();
     await page.mouse.move(mid.x + 2, mid.y + mid.height / 2);
