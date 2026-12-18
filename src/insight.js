@@ -1693,7 +1693,10 @@
     const where = (el) => getLocate()(el, getGraph());
 
     let refreshViews = () => {};
+    // counts changes to the page (and to the features); a view drawn since the last one needs no redraw
+    let pageGen = 0;
     function invalidate() {
+      pageGen++;
       graph = null;
       index = null;
       locate = null;
@@ -2282,6 +2285,7 @@
     }
 
     function fill(view) {
+      view.gen = pageGen;
       const t0 = Date.now();
       try {
         if (view.tab === 'deps') fillDeps(view);
@@ -5266,7 +5270,9 @@
       refreshTimer = setTimeout(() => {
         // not in the middle of a drag on a map (it would drop the drag): a moment later
         if (Array.from(views).some((v) => v.isShown() && v.body.querySelector('.dep-dragging, .dep-node-dragging'))) { refreshViews(); return; }
-        for (const v of views) if (v.isShown()) fill(v);
+        // not a tab opened after the change: redrawing it would take away the
+        // reader's focus or what they are typing in its search
+        for (const v of views) if (v.isShown() && v.gen !== pageGen) fill(v);
       }, 300);
     };
 
@@ -5308,7 +5314,7 @@
         if (!feats.uses && focusState) unfocus();
         if (before.words !== feats.words) { index = null; hidePop(); }
         if (dialog && dialog.open && !tabOn(dialogView.tab)) dialog.close();
-        if (Object.keys(feats).some((k) => before[k] !== feats[k])) refreshViews();
+        if (Object.keys(feats).some((k) => before[k] !== feats[k])) { pageGen++; refreshViews(); }
       },
       features: () => Object.assign({}, feats),
       // o: { at } (the result to start at; scroll and collapse are no longer needed:
