@@ -3269,6 +3269,11 @@
     const H = Math.max(1.5, len(o.height, 7.3) - (o['scale only axis'] ? 0 : 1.3));
     const xlog = env === 'loglogaxis' || env === 'semilogxaxis' || o.xmode === 'log';
     const ylog = env === 'loglogaxis' || env === 'semilogyaxis' || o.ymode === 'log';
+    // Dropping uncertainty or drawing stacked bars as ordinary lines changes
+    // what the data say. Mark the axis unsupported rather than approximating it.
+    const unsupportedPlotOptions = (opts) => Object.keys(opts).some((k) => /^(?:\/pgfplots\/)?error bars(?:\/|$)|^[xyz] (?:error|explicit|fixed)\b|^[xy]bar stacked$/.test(k));
+    const omitAxis = () => ({ tikz: '', partial: true, size: [W, H] });
+    if (unsupportedPlotOptions(o) || pgfOpts(o['every axis plot']).some(([k]) => unsupportedPlotOptions({ [k]: true }))) return omitAxis();
     const bars = o.ybar !== undefined ? 'y' : o.xbar !== undefined ? 'x' : null;
     const symbolic = o['symbolic x coords'] ? splitTop(unbrace(String(o['symbolic x coords'])), ',').map((t) => t.trim()) : null;
     const xOf = (t) => (symbolic ? symbolic.indexOf(String(t).trim()) : pgfNum(t));
@@ -3325,6 +3330,7 @@
       const closed = /\\closedcycle/.test(body.slice(i, end));
       const po = Object.create(null);
       for (const [k, v] of pgfOpts(opts)) po[k] = v === null ? true : v;
+      if (unsupportedPlotOptions(po)) return omitAxis();
       const plot = { plus: m[1] === 'addplot+', po, opts, pts: [], closed, forget: po['forget plot'] !== undefined, labels: [], breaks: new Set() };
       const jump = /^jump$/.test(String(po['unbounded coords'] || o['unbounded coords'] || ''));
       let pts = null;
@@ -3333,6 +3339,7 @@
       if (coordsM) {
         const e = matchGroup(s, coordsM[0].length - 1);
         const inner = s.slice(coordsM[0].length, e - 1);
+        if (/\)(?:\s*\[[^\]]*\])?\s*(?:\+-|\+=|-=)\s*\(/.test(inner)) return omitAxis();
         pts = [];
         for (const c of inner.matchAll(/\(([^()]*)\)(?:\s*\[([^\]]*)\])?/g)) {
           const [a, b] = splitTop(c[1], ',');
@@ -3358,6 +3365,7 @@
           if (to[index] !== undefined) return parseInt(to[index], 10);
           return dflt;
         };
+        if (unsupportedPlotOptions(to)) return omitAxis();
         const cx = col('x', 'x index', 0);
         const cy = col('y', 'y index', 1);
         const expr = to['y expr'] || to['x expr'] ? to : null;

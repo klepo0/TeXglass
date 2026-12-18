@@ -702,3 +702,28 @@ test('pgfplots: legend entries option, reversed axes, gaps in tables and on log 
   const log = conv('\\addplot[red] coordinates {(1,1) (2,2) (3,-1) (4,3) (5,4)};', 'unbounded coords=jump', 'semilogyaxis');
   assert.equal((log.src.match(/\\draw\[red\]/g) || []).length, 2);
 });
+
+test('pgfplots: error bars and stacked bars fall back instead of drawing misleading data', () => {
+  const fixtures = {
+    "err": "\\begin{axis}\\addplot[red,error bars/.cd,y dir=both,y explicit] coordinates {(1,10) +- (0,2) (2,12) +- (0,3)};\\end{axis}",
+    "rawErr": "\\begin{axis}\\addplot[red] coordinates {(1,10) +- (0,2) (2,12) +- (0,3)};\\end{axis}",
+    "tab": "\\begin{axis}\\addplot[red] table[x=x,y=y,y error=err] {x y err\n1 10 2\n2 12 3\n};\\end{axis}",
+    "stack": "\\begin{axis}[ybar stacked]\\addplot[red] coordinates {(1,2) (2,3)};\\end{axis}",
+    "control": "\\begin{axis}\\addplot[red] coordinates {(1,10) (2,12)};\\end{axis}",
+    "asymmetric": "\\begin{axis}\\addplot[red] coordinates {(1,10) [meta] += (0,2) -= (0,1) (2,12) +- (0,3)};\\end{axis}",
+    "inherited": "\\begin{axis}[every axis plot/.append style={error bars/y dir=both,error bars/y fixed=2}]\\addplot[red] coordinates {(1,10) (2,12)};\\end{axis}"
+  };
+  for (const [name, src] of Object.entries(fixtures)) {
+    if (name === 'control') continue;
+    const converted = Tikz._.pgfplotsToTikz(src);
+    assert.equal(converted.partial, true, name);
+    assert.equal(converted.src.trim(), '', name);
+    const { html } = plain('\\begin{document}\\begin{tikzpicture}' + src + '\\end{tikzpicture}\\end{document}');
+    assert.match(html, /tikz-fallback/, name);
+    assert.match(html, /<summary>Source<\/summary>/, name);
+    assert.doesNotMatch(html, /data-tikz=/, name);
+  }
+  const converted = Tikz._.pgfplotsToTikz(fixtures.control);
+  assert.equal(converted.partial, false);
+  assert.match(converted.src, /\\draw\[red\]/);
+});
