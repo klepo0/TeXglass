@@ -73,6 +73,8 @@ jobs:
           v=$(node -p "require('./vscode/package.json').version")
           # the npm package (root package.json) carries the same version
           npm version "$v" --no-git-tag-version --allow-same-version
+          # the Claude plugin runs exactly this npm version (npx texglass@$v mcp)
+          node plugins/sync-version.js
           if git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then
             echo "::error::Tag v$v already exists"
             exit 1
@@ -95,6 +97,10 @@ jobs:
           echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
           # the npm package is published with the same version (not committed here)
           npm version "$tag" --no-git-tag-version --allow-same-version
+          node plugins/sync-version.js
+          if ! git diff --quiet -- plugins; then
+            echo "::warning::plugins/texglass still pinned an older texglass; commit 'node plugins/sync-version.js' to main so the Claude plugin runs v$tag"
+          fi
 
       - name: Install
         run: |

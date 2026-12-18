@@ -1337,18 +1337,24 @@ you have not saved.
 
 1. Install [Node.js](https://nodejs.org) 18 or later.
 2. Add TeXglass to the AI app as a local (stdio) MCP server with the command
-   `npx -y texglass mcp`. In Claude Desktop: **Settings → Developer → Edit
-   Config**, then add to `claude_desktop_config.json`:
+   `npx -y texglass mcp` (TeXglass 1.4.0 and later).
+   - **Claude Code** (and Cowork on your computer): install the **TeXglass
+     plugin**, which adds the server for you. In Claude Code, run
+     `/plugin install texglass --marketplace klepo0/TeXglass`. The plugin
+     runs the TeXglass version it names, and it updates with each release.
+   - **Claude Desktop** chat: **Settings → Developer → Edit Config**, then add to
+     `claude_desktop_config.json`:
 
-   ```json
-   { "mcpServers": { "texglass": { "command": "npx", "args": ["-y", "texglass", "mcp"] } } }
-   ```
+     ```json
+     { "mcpServers": { "texglass": { "command": "npx", "args": ["-y", "texglass", "mcp"] } } }
+     ```
 
-   and restart Claude Desktop. Other apps have a similar list of MCP servers.
-   This command needs an npm release that includes `mcp`. If the installed
-   package does not recognise it, use `node /absolute/path/to/TeXglass/bin/texglass.js mcp`
-   from a current checkout (set `command` to `node` and pass the script path
-   and `mcp` as separate arguments).
+     and restart Claude Desktop. Chat does not start servers from plugins,
+     so add it here even if you installed the plugin.
+   - Other apps have a similar list of MCP servers. To run the newest code
+     from a checkout instead, set `command` to `node` and pass
+     `/absolute/path/to/TeXglass/bin/texglass.js` and `mcp` as separate
+     arguments.
 3. In TeXglass, switch on **AI apps on this computer (MCP)** in
    [Settings](#settings-switching-features-on-or-off). Your browser asks once
    whether TeXglass may reach apps on this device: allow it. (When the switch
