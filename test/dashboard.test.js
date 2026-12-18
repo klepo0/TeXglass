@@ -208,7 +208,7 @@ test('a run in the browser notices maths, figures and diagrams the viewer could 
         'Fine: $x^2$. Not fine: $\\nosuchmacro{x}$ and \\frobnicate.',
         '\\includegraphics{missing-figure}',
         '\\begin{axis}\\addplot{x};\\end{axis}',
-        '\\begin{tikzpicture}\\begin{axis}\\addplot{x};\\end{axis}\\end{tikzpicture}',
+        '\\begin{tikzpicture}\\begin{polaraxis}\\addplot{x};\\end{polaraxis}\\end{tikzpicture}',
         '\\end{document}',
       ].join('\n'),
     }));

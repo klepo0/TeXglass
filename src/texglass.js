@@ -1479,6 +1479,9 @@
     const height = optBracket(ctx);
     const depth = optBracket(ctx);
     const content = group(ctx);
+    // raised by its own size (\raisebox{\depth}{…}, from a macro that gives only the shift):
+    // the box at the baseline, as raiseBySize does with the box in sight
+    if (/\\(?:height|depth|totalheight|width)(?![A-Za-z@])/.test(shift)) return `\\hbox{${content}}`;
     const body = ctx.mode !== 'text' && content.includes('$') ? `\\text{${content}}` : content;
     const box = `\\texglassRaisebox{${shift}}{${body}}`;
     const top = zeroLength(height);
@@ -1558,6 +1561,82 @@
     if (test === null) return { tokens: [{ text: '\\ifthenelse', noexpand: true }], numArgs: 0 };
     return test ? yes : no;
   };
+
+  // etoolbox's string tests, as macros with an optional argument use them
+  // (\newcommand{\Int}[2][]{\mathsf{int}\ifblank{#1}{}{_{#1}}(#2)})
+  const stringTest = (test) => (ctx) => {
+    const args = [];
+    for (let k = test.length; k > 0; k--) args.push(group(ctx));
+    const yes = group(ctx);
+    const no = group(ctx);
+    return test(...args) ? yes : no;
+  };
+  MATH_MACROS['\\ifblank'] = stringTest((a) => !a.trim());
+  MATH_MACROS['\\ifstrempty'] = stringTest((a) => !a);
+  MATH_MACROS['\\ifstrequal'] = stringTest((a, b) => a.trim() === b.trim());
+  // pdfTeX's \pdfstrcmp{a}{b}: 0 when the strings are the same, as \ifnum tests it
+  MATH_MACROS['\\pdfstrcmp'] = (ctx) => {
+    const a = group(ctx).trim();
+    const b = group(ctx).trim();
+    return a === b ? '0' : a < b ? '-1' : '1';
+  };
+  // LaTeX's list loops, as macros in formulas use them: \@for\x:=a,b,c\do{…\x…}
+  // runs the body once per comma-separated item, \@tfor\x:=abc\do{…} once per
+  // token or group, each time with \x set to the item
+  const listLoop = (comma) => (ctx) => {
+    ctx.consumeSpaces();
+    const cs = ctx.popToken().text;
+    if (!/^\\[A-Za-z@]+$/.test(cs)) return '';
+    ctx.consumeSpaces();
+    if (ctx.future().text === ':') ctx.popToken();
+    if (ctx.future().text === '=') ctx.popToken();
+    let list = tokText(ctx.consumeArg(['\\do']).tokens).trim();
+    const body = group(ctx);
+    // \@for expands the list once: \@for\x:=\mylist\do
+    const named = /^\\[A-Za-z@]+$/.test(list) && ctx.macros.get(list);
+    if (comma && named && typeof named === 'string') list = named;
+    let items = [];
+    if (comma) items = splitTop(list, (s, k) => (s[k] === ',' ? 1 : 0)).filter((x) => x.trim()).map((x) => x.trim());
+    else {
+      for (let k = skipWhite(list, 0); k < list.length; k = skipWhite(list, k)) {
+        if (list[k] === '{') { const g = readGroup(list, k); items.push(g.content); k = g.end; continue; }
+        const word = /^\\(?:[A-Za-z@]+|.)/.exec(list.slice(k));
+        const item = word ? word[0] : list[k];
+        items.push(item);
+        k += item.length;
+      }
+    }
+    return items.slice(0, 200).map((x) => `\\def${cs}{${x}}${body}`).join('');
+  };
+  // diagbox's corner of a table, in an array: \diagbox{lower left}{upper right}, the
+  // labels as scripts on either side of a diagonal
+  MATH_MACROS['\\diagbox'] = (ctx) => {
+    optBracket(ctx);
+    const parts = [group(ctx), group(ctx)];
+    if (peekText(ctx) === '{') parts.splice(1, 0, group(ctx));
+    const box = (t) => `\\text{${t}}`;
+    const tex = `{}_{${box(parts[0])}}\\!\\diagdown\\!{}^{${box(parts[parts.length - 1])}}`;
+    return ctx.mode === 'text' ? `$${tex}$` : tex;
+  };
+  // \mathchardef\nn=12854 in a formula (a box trick's own name for a symbol): the
+  // negation slash of the symbol font, other symbols draw nothing
+  MATH_MACROS['\\mathchardef'] = (ctx) => {
+    ctx.consumeSpaces();
+    const cs = ctx.popToken().text;
+    ctx.consumeSpaces();
+    if (ctx.future().text === '=') ctx.popToken();
+    let code = katexNumber(ctx);
+    if (code === null && ctx.future().text === '"') {
+      ctx.popToken();
+      let hex = '';
+      while (/^[0-9A-F]$/.test(ctx.future().text)) hex += ctx.popToken().text;
+      code = hex ? parseInt(hex, 16) : null;
+    }
+    if (/^\\[A-Za-z@]+$/.test(cs)) ctx.macros.set(cs, code !== null && (code & 0xfff) === 0x236 ? '\\not' : '');
+    return '';
+  };
+  MATH_MACROS['\\@for'] = listLoop(true);
+  MATH_MACROS['\\@tfor'] = listLoop(false);
 
   // LaTeX allows rules in text boxes. An optional raise of zero and widths of
   // 1em/0.4pt are visible fallbacks for a register whose value is unavailable.
@@ -2531,6 +2610,49 @@
    * KaTeX knows no \height, so a box lowered by about half its height is
    * centred with \vcenter, and other moves by its own size are dropped.
    */
+  /**
+   * An array or matrix written straight in a text box of a formula
+   * (\text{\begin{array}{c}…\end{array}}, \mbox{\begin{array}…}): TeX lets an
+   * array start there in text, KaTeX wants it in maths, so it goes in $…$.
+   */
+  function mathEnvsInText(tex) {
+    const box = /(?<!\\)\\(?:text[a-z]*|mbox|hbox|raisebox\s*\{[^{}]*\}\s*(?:\[[^\]]*\]\s*){0,2})\s*(?=\{)/g;
+    const env = /\\begin\s*\{(array|[pbvBV]?matrix|smallmatrix|aligned|gathered|cases)\}/g;
+    let out = '';
+    let last = 0;
+    for (let m, guard = 0; guard < 200 && (m = box.exec(tex)); guard++) {
+      const at = m.index + m[0].length;
+      const g = readGroup(tex, at);
+      let content = '';
+      let k = 0;
+      let math = false;
+      for (let e; (env.lastIndex = k, e = env.exec(g.content)); ) {
+        // only where the box is text: not inside its own $…$
+        const before = g.content.slice(k, e.index);
+        math = (before.replace(/\\\$/g, '').match(/\$/g) || []).length % 2 ? !math : math;
+        const end = findEnvEnd(g.content, e.index + e[0].length, e[1]);
+        if (!end) break;
+        content += before + (math || inMathGroup(g.content, e.index) ? g.content.slice(e.index, end.end) : `$${g.content.slice(e.index, end.end)}$`);
+        k = end.end;
+      }
+      if (!k) continue;
+      out += tex.slice(last, at) + '{' + content + g.content.slice(k) + '}';
+      last = g.end;
+      box.lastIndex = g.end;
+    }
+    return out + tex.slice(last);
+  }
+
+  /** Is position i of s inside \ensuremath{…} or \(…\)? */
+  function inMathGroup(s, i) {
+    for (const m of s.slice(0, i).matchAll(/\\ensuremath\s*(?=\{)/g)) {
+      const g = readGroup(s, m.index + m[0].length);
+      if (g.end > i) return true;
+    }
+    const head = s.slice(0, i);
+    return head.lastIndexOf('\\(') > head.lastIndexOf('\\)');
+  }
+
   function raiseBySize(tex) {
     const re = /(?<!\\)\\raisebox\s*\{\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)?)\s*\\(height|depth|totalheight|width)(?![A-Za-z@])\s*\}\s*(?:\[[^\]]*\]\s*){0,2}/g;
     let out = '';
@@ -2581,7 +2703,8 @@
       const cell = (c) => {
         // rules before the row stay outside the text
         const lead = /^(\s*(?:\\hline|\\cline\s*\{[^{}]*\}|\\toprule|\\midrule|\\bottomrule)\s*)*/.exec(c)[0];
-        let body = c.slice(lead.length).replace(/\\multicolumn\s*\{[^{}]*\}\s*\{[^{}]*\}\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g, '$1');
+        // (also \multicolumn2c* with single-token arguments)
+        let body = c.slice(lead.length).replace(/\\multicolumn\s*(?:\{[^{}]*\}|[^\s{}\\])\s*(?:\{[^{}]*\}|[^\s{}\\])\s*(?:\{((?:[^{}]|\{[^{}]*\})*)\}|([^\s{}\\]))/g, (_, g, t) => (g !== undefined ? g : t));
         // text, with its $…$ maths and groups as they are
         return lead + (body.trim() ? `\\text{${body}}` : body);
       };
@@ -2839,6 +2962,20 @@
     tex = tex.replace(/(?<!\\)\\tikz(?![A-Za-z@])(?=\s*(?:\[[^\]]*\]\s*)?\{)/g, '\\texglassInlineTikz');
     // LaTeX accepts a braced delimiter argument; KaTeX expects a single token.
     tex = tex.replace(/(?<!\\)(\\(?:[bB]ig(?:g)?[lmr]?|left|middle|right)(?![A-Za-z@]))\s*\{\s*(\\(?:[A-Za-z@]+|[{}|])|[()[\]|./<>])\s*\}/g, '$1 $2 ');
+    // A size taken from a box register (\kern0.22\wd0, \lower.9\ht0) after \setbox0\hbox{…}:
+    // boxes are not measured here, so a letter's size (0.6em wide, 0.7em high, 0.2em deep).
+    // Not an assignment (\ht0=0pt), which the \ht macro reads.
+    if (/\\(?:wd|ht|dp)(?![A-Za-z@])/.test(tex)) {
+      tex = tex.replace(/([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+))?\s*(?<!\\)\\(wd|ht|dp)\s*(\d+|\\[A-Za-z@]+)(?![A-Za-z@\d])(?!\s*=)/g, (_, f, which, box) => {
+        const size = { wd: 0.6, ht: 0.7, dp: 0.2 }[which] * (f ? parseFloat(f.replace(/\s/g, '')) : 1);
+        return `${Math.round(size * 1000) / 1000}em`;
+      });
+      // \hbox to0pt{\hss…\hss}: a box of no width, the content centred on its place (or to one side)
+      tex = tex.replace(/(?<!\\)\\hbox\s*to\s*0\s*(?:pt|em|ex|mm|cm)?\s*\{\s*(\\hss(?![A-Za-z@]))?((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*?)(\\hss\s*)?\}/g, (all, before, body, after) => {
+        const lap = before && after ? 'clap' : before ? 'llap' : after ? 'rlap' : null;
+        return lap ? `\\hbox{\\${lap}{${body}}}` : all;
+      });
+    }
     // Plain TeX moves an hbox by a size or a named length register. If the
     // register's value is unavailable, keep drawing the box at its baseline.
     tex = tex.replace(/\\(raise|lower)(?![A-Za-z@])\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)|\\[A-Za-z@]+)\s*\\hbox(?![A-Za-z@])\s*(?=\{)/g,
@@ -2865,6 +3002,7 @@
         tex = tex.slice(0, m.index + m[0].length) + `{$${box.content}$}` + tex.slice(box.end);
       }
     }
+    if (/\\(?:text[a-z]*|mbox|hbox|raisebox)\s*\{[^]*\\begin\s*\{(?:array|[pbvBV]?matrix|smallmatrix|aligned|gathered|cases)\}/.test(tex)) tex = mathEnvsInText(tex);
     if (/\\l?eqno(?![A-Za-z@])/.test(tex)) {
       const tags = tex.match(/\\l?eqno(?![A-Za-z@])/g).length;
       tex = tex.replace(/\\l?eqno(?![A-Za-z@])\s*((?:[^\\]|\\(?!\\|cr(?![A-Za-z@])|end(?![A-Za-z@])))*)/g, (_, num) => {
@@ -3484,6 +3622,22 @@
           return v;
         };
         const isSetupOnly = (name) => { const v = setupOf(name, 0); return v.pure && v.cat; };
+        // whether a command's body leads back to it through other commands of the paper
+        // (not through TeX tests, which can end the loop)
+        const leadsBack = (name) => {
+          const seen = new Set([name]);
+          const walk = (body, depth) => {
+            if (depth > 6 || /\\fi(?![A-Za-z@])/.test(body)) return false;
+            for (const r of body.matchAll(/\\([A-Za-z@]+)/g)) {
+              if (r[1] === name) return depth > 0;
+              if (seen.has(r[1]) || !this.macros[r[1]] || this.macros[r[1]].let) continue;
+              seen.add(r[1]);
+              if (walk(this.macros[r[1]].body, depth + 1)) return true;
+            }
+            return false;
+          };
+          return walk(this.macros[name].body, 0);
+        };
         const keep = new Set();
         for (const name in this.macros) {
           const mac = this.macros[name];
@@ -3520,6 +3674,9 @@
           // a command without arguments that uses itself (\DeclareRobustCommand\em{\@nomath\em …},
           // where TeX's tests end it) only loops in KaTeX: KaTeX's own, or none, is used
           if (!mac.nargs && !mac.delims && !mac.let && /^[A-Za-z@]+$/.test(name) && new RegExp(`\\\\${name}(?![A-Za-z@])`).test(mac.body)) continue;
+          // the same through other commands of the paper (\protected\def\mathbb{\math@bb} after
+          // \DeclareSymbolFontAlphabet made \math@bb a \mathbb): KaTeX's own is used
+          if (!mac.nargs && !mac.delims && !mac.let && /^[A-Za-z@]+$/.test(name) && leadsBack(name)) continue;
           // a letter drawn by hand from box registers (\setbox0\hbox{\rm C}…\vrule…\box0): KaTeX has
           // no boxes to measure, so the blackboard letter it stands for
           const letter = !mac.nargs && !mac.delims && handDrawnLetter(mac.body);
@@ -3560,7 +3717,7 @@
           // A \relax that opens the body (\newcommand{\Spinc}{\relax\ifmmode…}) does nothing in
           // TeX, which skips it before a superscript's or argument's math (V^\Spinc); KaTeX would
           // take it as the superscript, so it goes.
-          const body = plainTexMath(this.sizeDoubles(/\\begin/.test(mac.body) ? arraySpecs(this.mathEnvs(mac.body)) : mac.body).replace(/\}\s+(?=\{)/g, '}'), false)
+          const body = plainTexMath(this.sizeDoubles(/\\begin/.test(mac.body) ? arraySpecs(this.mathEnvs(/\\begin\s*\{(?:tabular|minipage)\}/.test(mac.body) ? textEnvsInMath(mac.body) : mac.body)) : mac.body).replace(/\}\s+(?=\{)/g, '}'), false)
             .replace(/^\s*\\relax(?![A-Za-z@])\s*/, '');
           if (body !== mac.body) mac = Object.assign({}, mac, { body });
           // A zero array stretch is used to pack figure tables tightly. TeX
@@ -3570,7 +3727,11 @@
             && /^\s*\+?(?:0+(?:\.0*)?|\.0+)\s*$/.test(mac.body);
           const own = zeroStretch ? '0.000001'
             : mac.xparse ? xparseMathMacro(mac)
-            : mac.nargs || mac.delims || mac.body.includes('$') ? userMathMacro(mac) : mac.body;
+            : mac.nargs || mac.delims || mac.body.includes('$') ? userMathMacro(mac)
+            // an array made by a macro used in a text box (\tag{\asterism}, the array a
+            // tabular became): maths there
+            : /\\begin\s*\{(?:array|[pbvBV]?matrix|smallmatrix|aligned|gathered|cases)\}/.test(mac.body) ? ((b) => (ctx) => (ctx.mode === 'text' ? `$${b}$` : b))(mac.body)
+            : mac.body;
           const low = isLowLevel(name, 0);
           if (low && name === 'infer' && this.macros['@infer']) m['\\infer'] = (ctx) => inferenceRule(ctx, false);
           else if (name === 'inferrule' && this.macros['mpr@inferrule']) m['\\inferrule'] = (ctx) => inferenceRule(ctx, true);
@@ -4527,6 +4688,21 @@
           const list = readArg(src, cmd.end);
           const items = splitTop(list.content, (t, k) => (t[k] === ',' ? 1 : 0)).map((x) => x.trim()).filter(Boolean);
           return res(this.flow(items.map((x) => `${cmd.content.trim()}{${x}}`).join(''), true), list.end);
+        }
+        // diagbox's table corner \diagbox[opts]{lower left}{upper right} (or three parts):
+        // the labels on either side of a diagonal line
+        case 'diagbox': {
+          if (this.macros[name]) break;
+          const opt = readOpt(src, i);
+          const parts = [readArg(src, opt ? opt.end : i)];
+          parts.push(readArg(src, parts[0].end));
+          const third = src[skipWhite(src, parts[1].end)] === '{' ? readArg(src, parts[1].end) : null;
+          if (third) parts.push(third);
+          const cell = (p, cls) => `<span class="${cls}">${this.flow(p.content.trim(), true)}</span>`;
+          const html = third
+            ? cell(parts[0], 'diagbox-ll') + cell(parts[1], 'diagbox-mid') + cell(parts[2], 'diagbox-ur')
+            : cell(parts[1], 'diagbox-ur') + cell(parts[0], 'diagbox-ll');
+          return res(`<span class="diagbox">${html}</span>`, parts[parts.length - 1].end);
         }
         case 'newglossaryentry': {
           if (this.macros[name]) break;
@@ -6890,11 +7066,19 @@
   function katexNumber(ctx) {
     let s = '';
     let t = katexPop(ctx);
+    // a command that gives the number (\pdfstrcmp{a}{b}) is expanded first, as TeX does
+    if (/^\\[A-Za-z@]+$/.test(t.text) && typeof ctx.macros.get(t.text) === 'function' && NUMBER_MACROS.has(t.text)) {
+      ctx.pushToken(t);
+      t = ctx.expandNextToken();
+      while (t.text === ' ') t = ctx.popToken();
+    }
     if (t.text === '-' || t.text === '+') { s = t.text; t = katexPop(ctx); }
     while (/^\d$/.test(t.text)) { s += t.text; t = ctx.popToken(); }
     if (t.text !== ' ') ctx.pushToken(t);
     return /\d/.test(s) ? parseInt(s, 10) : null;
   }
+
+  const NUMBER_MACROS = new Set(['\\pdfstrcmp']);
 
   const katexBranch = (ctx, value) => {
     if (!value) katexSkip(ctx, true);

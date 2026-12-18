@@ -347,6 +347,25 @@
    * inlined (flatten) and its figures returned as Blobs.
    * Returns { name, source, images: { path: Blob }, main, files: [paths], starts }.
    */
+  /**
+   * pgfplots tables read from data files of the paper (\addplot table {data/run.dat},
+   * \pgfplotstableread{file}\name): the file's numbers written in place, so the
+   * viewer can draw the plot. Large files and ones that are not text stay as they are.
+   */
+  function plotTables(source, raw, base) {
+    if (!/\\addplot|\\pgfplotstableread/.test(source)) return source;
+    const re = /(\\addplot\+?\s*(?:\[(?:[^\[\]]|\[[^\]]*\])*\])?\s*table\s*(?:\[(?:[^\[\]]|\[[^\]]*\])*\])?\s*|\\pgfplotstableread\s*(?:\[[^\]]*\])?\s*)\{([^{}\n\\]+)\}/g;
+    return source.replace(re, (all, head, name) => {
+      const path = resolvePath(raw, base, name, ['', '.dat', '.csv', '.txt', '.tsv']);
+      if (!path || /\.(tex|sty|cls|bib|bbl|pdf|png|jpe?g|eps)$/i.test(path)) return all;
+      const data = raw[path];
+      if (!data || data.length > 400000) return all;
+      const text = decodeText(data);
+      if (/[\u0000-\u0008]/.test(text) || !/\d/.test(text)) return all;
+      return `${head}{\n${text.replace(/[{}]/g, '').replace(/\n\s*\n/g, '\n').trim()}\n}`;
+    });
+  }
+
   function fromFiles(raw, opts) {
     opts = opts || {};
     const texFiles = {};
@@ -388,7 +407,7 @@
     const main = opts.main && texFiles[opts.main] != null ? opts.main : pickMain(candidates);
     if (!main) throw new Error('No .tex file found.');
     const starts = {};
-    const source = flatten(main, texFiles, { starts });
+    const source = plotTables(flatten(main, texFiles, { starts }), raw, main.includes('/') ? main.slice(0, main.lastIndexOf('/')) : '');
     return { name: main.split('/').pop(), source, images, main, files: Object.keys(raw), starts };
   }
 

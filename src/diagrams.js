@@ -491,6 +491,8 @@
         const os = (n.os || 0) * S;
         w += 2 * os; h += 2 * os;
       }
+      // a node turned by a quarter (rotate=90, an axis label): its box turns too
+      if (n.rot && Math.abs(Math.round(n.rot / 90)) % 2 === 1 && Math.abs(n.rot % 90) < 1) [w, h] = [h, w];
       return { n, e, tw, th, w, h, shape: n.shape, cx: 0, cy: 0, ok: false };
     });
 
@@ -750,6 +752,7 @@
       b.e.style.left = `${f2(left - x0)}px`;
       b.e.style.top = `${f2(top - y0)}px`;
       b.e.style.visibility = 'visible';
+      b.e.style.transform = b.n.rot ? `rotate(${f2(-b.n.rot)}deg)` : '';
       // a node inside \clip (a picture cut to its panel): cut it to the clip's box
       const cb = b.n.clip !== undefined ? clipBox(b.n.clip) : null;
       b.e.style.clipPath = cb

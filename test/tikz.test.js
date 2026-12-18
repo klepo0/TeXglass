@@ -226,7 +226,7 @@ test('tikzpicture: plots, calc coordinates and expressions', () => {
 });
 
 test('tikzpicture: unsupported pictures fall back to their source', () => {
-  const { html } = plain(String.raw`\begin{tikzpicture}\begin{axis}\addplot {x^2};\end{axis}\end{tikzpicture}`);
+  const { html } = plain(String.raw`\begin{tikzpicture}\begin{polaraxis}\addplot {x^2};\end{polaraxis}\end{tikzpicture}`);
   assert.match(html, /tikz-fallback/);
   assert.match(html, /<details><summary>Source<\/summary><pre>/);
   const partial = plain(String.raw`\begin{tikzpicture}\draw (0,0) -- (1,1); \pic {foo};\end{tikzpicture}`).html;
@@ -524,4 +524,88 @@ test('\\ifnum … \\else … \\fi in a \\foreach body picks a branch', () => {
   assert.equal(pic.paths.length, 9);
   assert.doesNotMatch(JSON.stringify(pic), /iff/);
   assert.deepEqual(pic.paths.slice(0, 6).map((p) => (p.fill ? /red/.test(p.fill) ? 'r' : 'b' : '-')), ['b', '-', 'r', '-', 'b', '-']);
+});
+
+test('pgfplots: axes, ticks, plots from coordinates, tables and expressions, legends', () => {
+  const { html } = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+\begin{axis}[xlabel={$x$}, ylabel={Error}, xmin=0, xmax=2, ymin=0, ymax=4, grid=major, legend pos=north west]
+\addplot coordinates {(0,0) (1,1) (2,4)};
+\addplot[red, thick, domain=0:2, samples=5] {x^2 + (x>=1)*0};
+\addplot[blue, mark=square*] table[x=a, y=b] {
+a b
+0 1
+2 3
+};
+\draw (axis cs:1,1) -- (axis cs:2,1) node[right] {$1$};
+\legend{data, $x^2$, table}
+\end{axis}
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-fallback|tikz-note/);
+  const [pic] = models(html, 'data-tikz');
+  const text = JSON.stringify(pic);
+  // the three plots, the grid, the box and the legend are drawn
+  assert.ok(pic.paths.length > 20, String(pic.paths.length));
+  assert.match(html, /\[I:x\]/); // the x label
+  assert.match(html, /\[I:x\^2\]/); // a legend entry
+  assert.match(html, />data</);
+  // y ticks 0…4 and x ticks 0, 0.5, … 2 as labels
+  for (const t of ['0', '1', '2', '4', '0.5']) assert.ok(html.includes(`[I:${t}]`), t);
+  // the ylabel is turned on its side
+  assert.ok(pic.nodes.some((n) => n.rot === 90));
+  assert.ok(!/NaN/.test(text));
+});
+
+test('pgfplots: log axes, bars on symbolic coordinates, closed fills and groupplots', () => {
+  const log = plain(String.raw`\begin{document}\begin{tikzpicture}
+\begin{loglogaxis}[xlabel=$h$]
+\addplot coordinates {(0.01,1e-4) (0.1,1e-2) (1,1)};
+\end{loglogaxis}\end{tikzpicture}\end{document}`).html;
+  assert.doesNotMatch(log, /tikz-fallback|tikz-note/);
+  assert.ok(log.includes('[I:10^{-2}]'));
+  const bars = plain(String.raw`\begin{document}\begin{tikzpicture}
+\begin{axis}[ybar, symbolic x coords={one,two,three}, xtick=data]
+\addplot coordinates {(one,1) (two,3) (three,2)};
+\addplot coordinates {(one,2) (two,1) (three,2)};
+\end{axis}\end{tikzpicture}\end{document}`).html;
+  assert.doesNotMatch(bars, /tikz-fallback|tikz-note/);
+  assert.match(bars, />two</);
+  const [b] = models(bars, 'data-tikz');
+  assert.ok(b.paths.filter((p) => p.fill && p.draw).length >= 6);
+  const fill = plain(String.raw`\begin{document}\begin{tikzpicture}
+\begin{axis}[domain=0:1]
+\addplot[red, pattern=north east lines, pattern color=red] {x} \closedcycle;
+\addplot[name path=A, domain=0:1] {x};
+\addplot[name path=B, domain=0:1] {0};
+\addplot[blue!20] fill between[of=A and B];
+\end{axis}\end{tikzpicture}\end{document}`).html;
+  assert.doesNotMatch(fill, /tikz-fallback|tikz-note/);
+  const [f] = models(fill, 'data-tikz');
+  assert.ok(f.paths.some((p) => p.pat));
+  const group = plain(String.raw`\begin{document}\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1}, width=5cm, height=4cm]
+\nextgroupplot[title={left}]
+\addplot coordinates {(0,0) (1,1)};
+\nextgroupplot[title={right}]
+\addplot coordinates {(0,1) (1,0)};
+\end{groupplot}\end{tikzpicture}\end{document}`).html;
+  assert.doesNotMatch(group, /tikz-fallback|tikz-note/);
+  assert.match(group, />left</);
+  assert.match(group, />right</);
+  // a plot from a file the paper did not ship is left out, and the picture says so
+  const missing = plain(String.raw`\begin{document}\begin{tikzpicture}\begin{axis}
+\addplot table {nosuchfile.dat};
+\end{axis}\end{tikzpicture}\end{document}`).html;
+  assert.match(missing, /tikz-note/);
+});
+
+test('pgfmath comparisons and logic: <=, >=, ==, !=, && and ||', () => {
+  const { evaluate } = Tikz._;
+  assert.equal(evaluate('2 <= 2').v, 1);
+  assert.equal(evaluate('3 >= 4').v, 0);
+  assert.equal(evaluate('1 == 1 && 2 != 3').v, 1);
+  assert.equal(evaluate('0 || 1 < 0').v, 0);
+  assert.equal(evaluate('2*(0.5<.75) + 3*(0.5>=.75)').v, 2);
+  assert.equal(evaluate('3!').v, 6);
 });

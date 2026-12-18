@@ -404,3 +404,19 @@ test('flatten shows an Inkscape PDF+LaTeX figure as its picture', () => {
   assert.match(out, /\\includegraphics\{figs\/other\.pdf\}/);
   assert.doesNotMatch(out, /begingroup/);
 });
+
+test('pgfplots tables read from the paper\'s data files are written into the source', () => {
+  const { fromFiles } = require('../src/arxiv.js');
+  const enc = (s) => new TextEncoder().encode(s);
+  const paper = fromFiles({
+    'paper/main.tex': enc(String.raw`\documentclass{article}\begin{document}
+\begin{tikzpicture}\begin{axis}
+\addplot table[x=k, y=err] {data/run.dat};
+\addplot table {missing.dat};
+\end{axis}\end{tikzpicture}
+\end{document}`),
+    'paper/data/run.dat': enc('k err\n1 0.5\n\n2 0.25\n'),
+  });
+  assert.match(paper.source, /table\[x=k, y=err\] \{\nk err\n1 0\.5\n2 0\.25\n\}/);
+  assert.match(paper.source, /table \{missing\.dat\}/);
+});

@@ -175,7 +175,10 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   Young diagrams from `youngtab` (`\yng(3,2,1)`) and `ytableau`
   (`\ydiagram`, `\ytableaushort` and the `ytableau` environment, with their
   entries) and small inline `\tikz` drawings inside formulas (also with
-  nodes, such as a circled number) are drawn too.
+  nodes, such as a circled number) are drawn too. **pgfplots** charts are
+  drawn: line and scatter plots from coordinates, tables (written in the
+  paper or in its data files) and formulas, log axes, bar charts, filled
+  areas (`\closedcycle`, `fill between`), legends and `groupplot` grids.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line (`\todo[inline]` stays in the line).
   - Drag the line between the text and the margin to resize it, or use
@@ -2237,7 +2240,12 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   another, and plain
   TeX's `\cases{…}`, `\matrix{…}` and `\pmatrix{…}` are drawn as their
   environments. The TeX FAQ's average integral (`\Xint-` built from
-  `\setbox0`) is drawn as an integral with a bar. Chemical formulas with
+  `\setbox0`) is drawn as an integral with a bar, and other symbols that
+  macros build from box sizes (`\kern0.22\wd0`, `\lower.9\ht0`,
+  `\hbox to0pt{\hss…\hss}`) are drawn with a letter's size for the box.
+  Macros that loop with `\@for` or `\@tfor`, test with etoolbox's
+  `\ifblank` or compare with `\pdfstrcmp` work in formulas, and so does an
+  array written straight inside `\text{…}`. Chemical formulas with
   mhchem's `\ce{H2O}` (subscripts, charges, reaction arrows) work in formulas
   and in running text.
 - **Macros**: `\newcommand`, `\renewcommand`, `\def` (delimited parameters
@@ -2320,7 +2328,16 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\ifnum … \else … \fi` tests inside a picture (in a `\foreach` body, say)
   draw the branch TeX would, and a one-statement picture in a formula
   without braces (`\tikz\draw (0,0) circle (1pt);`, also from a macro) is
-  drawn in place. An Inkscape PDF+LaTeX figure (`\input{drawing.pdf_tex}`)
+  drawn in place. pgfplots axes (`axis`, `loglogaxis`, `semilogyaxis`,
+  `groupplot`) are drawn with their ticks, labels, legend and grid:
+  `\addplot` from `coordinates`, from a `table` (inline, read with
+  `\pgfplotstableread`, or from a data file shipped with the paper, with
+  `x=`/`y=` columns or `y expr`), from an expression with `domain` and
+  `samples`, `ybar`/`xbar` bars with `symbolic x coords`, `\closedcycle`
+  fills with patterns, `fill between`, `\addplot graphics`, and `\draw` or
+  `\node` at `axis cs:` points. 3D plots and other heavier options are left
+  out, and the picture says it is drawn only in part. A `\diagbox` table
+  corner is drawn with its diagonal line. An Inkscape PDF+LaTeX figure (`\input{drawing.pdf_tex}`)
   shows its picture, without the labels TeX would set on it.
   Heavier TikZ shows its source.
 
