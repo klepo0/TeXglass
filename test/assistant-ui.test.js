@@ -893,3 +893,48 @@ test('the assistant: answers appear as they are written, and Stop keeps what cam
     await browser.close();
   }
 });
+
+test('on a phone: the key, provider, model and message fields are 16px, so iOS does not zoom in on them', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { devices } = require('playwright');
+    const ctx = await browser.newContext(devices['iPhone 13']);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await fakeClaude(page, [], []);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'bumps.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 2);
+    await page.tap('.tg-ai-fab');
+    await page.waitForSelector('.tg-ai-setup:not([hidden])');
+    const size = (sel) => page.$eval(sel, (el) => parseFloat(getComputedStyle(el).fontSize));
+    for (const sel of ['.tg-ai-key', '.tg-ai-provider', '.tg-ai-modelname', '.tg-ai-input']) {
+      assert.ok(await size(sel) >= 16, sel + ' is ' + await size(sel) + 'px');
+    }
+    await page.tap('.tg-ai-key');
+    assert.equal(await page.evaluate(() => document.activeElement.className), 'tg-ai-key');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('on a laptop the assistant keeps its smaller field text', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.click('.tg-ai-fab');
+    await page.waitForSelector('.tg-ai-setup:not([hidden])');
+    assert.equal(await page.$eval('.tg-ai-key', (el) => getComputedStyle(el).fontSize), '13.5px');
+  } finally {
+    await browser.close();
+  }
+});

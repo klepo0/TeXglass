@@ -4232,6 +4232,11 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
 .tg-ai-setup label[hidden] { display: none; }
 .tg-ai-setup .tg-ai-check { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; }
 .tg-ai-setup :is(select, input:not([type="checkbox"])) { font: inherit; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); }
+/* iOS zooms the whole page into a field whose text is under 16px when it gets focus
+   (the key, provider, model and message fields), and the reader stays zoomed in. */
+@media (any-pointer: coarse) {
+  .tg-ai-setup :is(select, input:not([type="checkbox"])), .tg-ai-input { font-size: 16px; }
+}
 .tg-ai-setup-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .tg-ai-setup-foot button[hidden] { display: none; }
 /* Enlarged (the head's enlarge button): on a wide window a full-height column at the
