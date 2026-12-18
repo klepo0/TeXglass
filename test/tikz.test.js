@@ -732,3 +732,29 @@ test('pgfplots: error bars and stacked bars fall back instead of drawing mislead
   const unstacked = Tikz._.pgfplotsToTikz('\\begin{axis}[stack plots=false]\\addplot[red] coordinates {(1,1) (2,2)};\\end{axis}');
   assert.equal(unstacked.partial, false);
 });
+
+test('pgfplots: only active error-bar directions hide ordinary plots', () => {
+  const points = String.raw`\addplot[red] coordinates {(0,1) (1,2)};`;
+  const fixtures = [
+    String.raw`\begin{axis}[error bars/y dir=none]${points}\end{axis}`,
+    String.raw`\begin{axis}\addplot[red,error bars/.cd,y dir=none] coordinates {(0,1) (1,2)};\end{axis}`,
+    String.raw`\pgfplotsset{error bars/error bar style={red}}\begin{axis}[x dir=reverse]${points}\end{axis}`,
+  ];
+  for (const src of fixtures) {
+    const { html } = plain(String.raw`\begin{document}\begin{tikzpicture}${src}\end{tikzpicture}\end{document}`);
+    assert.match(html, /data-tikz=/);
+    assert.doesNotMatch(html, /tikz-fallback/);
+  }
+  const enabled = String.raw`\begin{axis}\addplot[red,/pgfplots/error bars/.cd,y dir=both,y fixed=.25] coordinates {(0,1) (1,2)};\end{axis}`;
+  assert.equal(Tikz._.pgfplotsToTikz(enabled).omit, true);
+});
+
+test('pgfplots: qualified stacked-bar keys fall back to source', () => {
+  for (const key of ['/pgfplots/ybar stacked', '/pgfplots/xbar stacked=minus']) {
+    const src = String.raw`\begin{document}\begin{tikzpicture}\begin{axis}[${key}]\addplot[red] coordinates {(1,2) (2,3)};\addplot[blue] coordinates {(1,3) (2,4)};\end{axis}\end{tikzpicture}\end{document}`;
+    const { html } = plain(src);
+    assert.match(html, /tikz-fallback/, key);
+    assert.match(html, /<summary>Source<\/summary>/, key);
+    assert.doesNotMatch(html, /data-tikz=/, key);
+  }
+});
