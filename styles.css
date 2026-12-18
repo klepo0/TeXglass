@@ -543,6 +543,8 @@ body {
 .features-presets .presets-custom { margin: 6px 0 2px; }
 .features-presets .presets-custom[hidden] { display: none; }
 .features-advanced { margin: 4px 0 8px; }
+.features-notice { margin: 0 20px 8px; padding: 6px 10px; border-radius: 6px; background: var(--accent-soft); font-size: 12.5px; }
+.features-notice[hidden] { display: none; }
 .features-advanced > summary { padding: 8px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); cursor: pointer; }
 .features-advanced > summary:hover { color: var(--ink); }
 .features-advanced-intro { margin: 0 0 4px; }
@@ -893,8 +895,9 @@ body.toc-right .toc-pane > .toc-pane-head { margin: -20px -16px 8px -10px; paddi
   font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase;
   padding: 3px 5px; white-space: nowrap; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); cursor: pointer;
 }
-/* four tabs (with Pins): a little tighter, so they still fit one row at the default width */
-.side-tabs:has(> button:nth-child(4):not([hidden])) button { padding: 3px 3px; letter-spacing: 0.01em; font-size: 11.5px; }
+/* four tabs (with Pins): a little tighter, so they still fit one row at the default width,
+   also in wider UI fonts such as DejaVu Sans (Linux) */
+.side-tabs:has(> button:nth-child(4):not([hidden])) button { padding: 3px 2px; letter-spacing: 0; font-size: 11px; }
 .side-tabs button:hover { color: var(--ink); }
 .side-tabs button[aria-selected="true"] { color: var(--accent); background: var(--accent-soft); }
 .toc-list[hidden], .side-insight[hidden], .side-pins[hidden] { display: none; }
@@ -4259,6 +4262,11 @@ body.tg-ai-open .tg-note-dock { visibility: hidden; }
 .tg-ai-setup label[hidden] { display: none; }
 .tg-ai-setup .tg-ai-check { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; }
 .tg-ai-setup :is(select, input:not([type="checkbox"])) { font: inherit; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); }
+/* iOS zooms the whole page into a field whose text is under 16px when it gets focus
+   (the key, provider, model and message fields), and the reader stays zoomed in. */
+@media (any-pointer: coarse) {
+  .tg-ai-setup :is(select, input:not([type="checkbox"])), .tg-ai-input { font-size: 16px; }
+}
 .tg-ai-setup-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .tg-ai-setup-foot button[hidden] { display: none; }
 /* Enlarged (the head's enlarge button): on a wide window a full-height column at the

@@ -12,6 +12,9 @@
  *   const panel = TeXglassFeatures.panel({
  *     get: () => prefs,                                  // the current values
  *     set: (id, on) => { ... },                          // the reader changed one
+ *     saved: () => prefs,                                // optional: the values as kept, when get() shows others for now
+ *     notice: () => 'text',                              // optional: a line under the intro ('' for none)
+ *     presets: true,                                     // optional: Reader / Student / Author / Everything on top
  *     ids: [...],                                        // optional: only these (default: all)
  *     web: false,                                        // optional: leave out the web-only ones (VS Code)
  *     footer: element,                                   // optional: added under the list
@@ -214,6 +217,7 @@
     let html = '<div class="features-head"><h2 id="features-title">Settings</h2>' +
       '<button type="button" class="features-close" aria-label="Close">×</button></div>' +
       `<p class="features-intro">${presets ? 'Start from a preset, then switch' : 'Switch'} TeXglass’s reading aids on or off. Choices are kept for every paper.</p>` +
+      '<p class="features-notice" role="note" hidden></p>' +
       '<div class="features-list">';
     if (presets) html += PRESETS_HTML;
     const row = (f) => `<label class="feature" data-feature="${f.id}"><input type="checkbox" data-id="${f.id}">` +
@@ -244,7 +248,12 @@
     function refresh() {
       if (clearing) clearing.refresh();
       if (contrast) contrast.refresh();
-      const prefs = o.get() || {};
+      // the switches as kept, not as shown for now (the tour paper shows everything)
+      const prefs = (o.saved ? o.saved() : o.get()) || {};
+      const note = dialog.querySelector('.features-notice');
+      const notice = o.notice ? o.notice() : '';
+      note.textContent = notice || '';
+      note.hidden = !notice;
       if (presets) {
         const now = presetOf(prefs);
         dialog.querySelectorAll('input[name="tg-preset"]').forEach((r) => { r.checked = r.value === now; });
@@ -261,9 +270,10 @@
     dialog.addEventListener('change', (e) => {
       const pick = e.target.closest('input[name="tg-preset"]');
       if (pick) {
+        // every switch the preset names is written, also those already showing its value
+        // (they may only show it for now, as on the tour paper), so the choice is kept whole
         const want = presetValues(pick.value);
-        const prefs = o.get() || {};
-        for (const f of ids) if (f.id in want && !!prefs[f.id] !== want[f.id]) o.set(f.id, want[f.id]);
+        for (const f of ids) if (f.id in want) o.set(f.id, want[f.id]);
         refresh();
         return;
       }

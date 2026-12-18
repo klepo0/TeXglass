@@ -153,11 +153,16 @@
   // the preset a switch the reader never changed follows (null: everything on);
   // the tour paper shows everything while it is open, since it walks through it all
   let touring = false;
-  const featureBase = () => {
+  let openingTour = false; // loadTour is opening the bundled tour (load reads and clears it)
+  /** The preset this browser started from (null: none, everything on as before presets). */
+  const storedBase = () => {
     const b = rawStore.get(FIRST_VIEW_KEY);
-    return !touring && Features && Features.presetValues(b) ? b : null;
+    return Features && Features.presetValues(b) ? b : null;
   };
+  const featureBase = () => (touring ? null : storedBase());
   const readFeatures = () => (Features ? Features.read(store, featureBase()) : {});
+  /** The switches as kept, without the tour's temporary everything (what Settings shows). */
+  const savedFeatures = () => (Features ? Features.read(store, storedBase()) : {});
   let features = readFeatures();
   const featureOn = (id) => !Features || Features.on(features, id);
   if (margin) {
@@ -919,7 +924,10 @@
   const noteDraftKey = () => paper && JSON.stringify([paper.key, opened.gh?.links?.view, opened.gh?.ref, NotesSync.hash(doc)]);
 
   function load(text, name, images, gh, arxiv) {
-    if ((name === 'tour.tex') !== touring) setTouring(name === 'tour.tex');
+    // the bundled tour, as loadTour opened it (not any file that happens to be named tour.tex)
+    const tour = openingTour;
+    openingTour = false;
+    if (tour !== touring) setTouring(tour);
     // Save a note still waiting for the pen's pause against the old paper,
     // before changing its key, privacy state, or rendered passages.
     margin?.finishHandwriting?.();
@@ -5579,6 +5587,10 @@
   const contrast = Contrast ? Contrast.attach({ doc: document, level: Contrast.read(store) }) : null;
   const settingsPanel = Features ? Features.panel({
     get: () => features,
+    saved: savedFeatures,
+    notice: () => (touring && storedBase()
+      ? 'The tour paper shows every reading aid you have not switched off, for now. Below are your own settings, used on every other paper.'
+      : ''),
     presets: true,
     // a switch (the AI assistant), or Turn everything back on, changes what its accounts row offers
     set: (id, on) => { setFeature(id, on); accounts?.render(); },
@@ -5711,7 +5723,7 @@
     if (!Coach) return null;
     setMenu(false);
     store.set('texglass:coach', 'seen');
-    const onTour = fileName.textContent === 'tour.tex';
+    const onTour = touring;
     return Coach.start({
       steps: coachSteps(),
       finish: onTour ? null : { label: 'Try it on a paper', action: () => { loadTour(); } },
@@ -7629,7 +7641,7 @@
     fileHandle = null;
     return fetch('examples/tour.tex')
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.statusText))))
-      .then((text) => load(text, 'tour.tex'))
+      .then((text) => { openingTour = true; return load(text, 'tour.tex'); })
       .catch(() => {
         showStatus('The tour could not be loaded.', true);
         return loadWelcome();

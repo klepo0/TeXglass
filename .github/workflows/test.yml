@@ -1,0 +1,81 @@
+# Runs the tests on every pull request and every push to main, so a pull
+# request shows a pass or a fail before it is merged. The same tests as the
+# Release workflow's Test step: the converter and viewer (npm test) and the
+# VS Code extension (npm test in vscode/).
+#
+# The viewer's UI tests drive Chromium and WebKit through Playwright. Playwright
+# is not a dependency of the project (the tests skip without it), so it is
+# installed here only, at a fixed version, with its browsers. The tests that
+# need pdflatex skip, since TeX Live is not installed.
+#
+# Pull requests from first-time contributors run this only after the
+# maintainer approves the run in the Actions tab.
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT_VERSION: 1.66.1
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vscode/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix vscode
+
+      - name: Cache the Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: Install Playwright with Chromium and WebKit
+        run: |
+          npm install --no-save "playwright@$PLAYWRIGHT_VERSION"
+          npx playwright install --with-deps chromium webkit
+
+      # The UI tests skip when a browser won't launch, which keeps local runs
+      # simple but could let CI pass without them. Fail here instead.
+      - name: Check Chromium and WebKit launch
+        run: |
+          node -e "
+            const pw = require('playwright');
+            (async () => {
+              for (const name of ['chromium', 'webkit']) {
+                const browser = await pw[name].launch();
+                console.log(name, browser.version());
+                await browser.close();
+              }
+            })().catch((e) => { console.error(e); process.exit(1); });
+          "
+
+      - name: Test the converter and viewer
+        run: npm test
+
+      - name: Test the VS Code extension
+        run: npm test --prefix vscode

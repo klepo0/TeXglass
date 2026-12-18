@@ -105,6 +105,8 @@ test('Show only these: what a pin rests on, folded; a handout to print or read a
     assert.match(summary, /notation/);
     await ctx.locator('summary').click();
     assert.equal(await ctx.evaluate((d) => d.open), true);
+    // the body is filled on the details' toggle event, which fires after open is set
+    await ctx.locator('.pick-ctx-def .theorem').nth(1).waitFor();
     assert.equal(await ctx.locator('.pick-ctx-def .theorem').count(), 2);
     assert.equal(await ctx.locator('.pick-ctx-def [id]').count(), 0, 'copies carry no ids');
     assert.match(await ctx.locator('.pick-ctx-syms').innerText(), /probability measure/);

@@ -141,14 +141,42 @@ test('a new browser starts calm, and presets bring the tools out', { skip: !chro
     assert.equal(await tab(tour, 'notation').isHidden(), false);
     assert.equal(await tour.isVisible('#pins'), true);
     // and calm again on another paper
-    await tour.evaluate((doc) => {
-      localStorage.setItem('texglass:last', doc);
-      localStorage.setItem('texglass:last-name', 'gadgets.tex');
-    }, DOC);
-    await tour.goto('http://texglass.test/index.html');
+    await tour.setInputFiles('#file-input', { name: 'gadgets.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
     await tour.waitForFunction(() => document.getElementById('file-name').textContent === 'gadgets.tex');
     assert.equal(await tab(tour, 'deps').isHidden(), true);
     assert.equal(await tour.isVisible('#pins'), false);
+    // a file of the reader's own that happens to be named tour.tex is not the tour
+    await tour.setInputFiles('#file-input', { name: 'tour.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+    await tour.waitForFunction(() => document.getElementById('file-name').textContent === 'tour.tex');
+    await tour.waitForSelector('#preview .theorem');
+    assert.equal(await tab(tour, 'deps').isHidden(), true);
+    assert.equal(await tour.locator('.tg-ai-fab').isVisible(), false);
+
+    // a preset chosen on the tour paper is kept whole for the next paper
+    for (const [name, slides] of [['student', false], ['author', true], ['everything', true]]) {
+      await tour.goto('http://texglass.test/index.html?tour');
+      await tour.waitForFunction(() => document.getElementById('file-name').textContent === 'tour.tex');
+      await tour.waitForSelector('#preview .theorem');
+      await tour.click('#settings');
+      // Settings shows the reader's own choice (not the tour's temporary everything), and says so
+      if (name === 'student') {
+        assert.equal(await tour.locator('.features-dialog input[name="tg-preset"][value="reader"]').isChecked(), true);
+        assert.equal(await tour.isVisible('.features-notice'), true);
+      }
+      await tour.locator(`.features-dialog input[name="tg-preset"][value="${name}"]`).check();
+      await tour.click('.features-done');
+      await tour.setInputFiles('#file-input', { name: 'gadgets.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+      await tour.waitForFunction(() => document.getElementById('file-name').textContent === 'gadgets.tex');
+      await tour.waitForSelector('#preview .theorem');
+      assert.equal(await tab(tour, 'deps').isHidden(), false, name);
+      assert.equal(await tour.locator('.tg-ai-fab').isVisible(), true, name);
+      await tour.click('#more');
+      assert.equal(await tour.isVisible('#outline-open'), slides, name);
+      await tour.keyboard.press('Escape');
+      await tour.click('#settings');
+      assert.equal(await tour.locator(`.features-dialog input[name="tg-preset"][value="${name}"]`).isChecked(), true, name);
+      await tour.click('.features-done');
+    }
 
     assert.deepEqual(errors, []);
   } finally {

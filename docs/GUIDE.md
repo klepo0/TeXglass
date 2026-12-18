@@ -1448,7 +1448,9 @@ assistant and slides stay out of sight until you switch them on. Pins show up
 anyway once something in the paper is pinned (from a preview, for example).
 Browsers that used TeXglass before keep every switch they never changed on,
 as before. The tour paper (**Take the tour**) shows everything you have not
-switched off while it is open, since it walks through it all.
+switched off while it is open, since it walks through it all. Settings still shows
+your own choices there, with a note, and a preset picked on the tour is kept
+for every other paper.
 
 **Presets** at the top of Settings set many switches at once:
 

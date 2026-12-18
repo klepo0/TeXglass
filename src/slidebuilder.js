@@ -1289,7 +1289,12 @@
       else if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); endShow(); }
     });
     win.addEventListener('resize', () => { if (!show.hidden) fitShow(); });
-    doc.addEventListener('fullscreenchange', () => { if (!show.hidden) requestAnimationFrame(fitShow); });
+    doc.addEventListener('fullscreenchange', () => {
+      if (!show.hidden) requestAnimationFrame(fitShow);
+      // ended before full screen came through: leave it again, or the screen stays
+      // full of a hidden presentation and the page under it cannot be clicked
+      else if (doc.fullscreenElement === show && doc.exitFullscreen) doc.exitFullscreen().catch(() => {});
+    });
 
     /** Print the deck, one slide to a landscape page (or save it as a PDF). */
     function printDeck() {
