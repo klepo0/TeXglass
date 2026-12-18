@@ -413,10 +413,12 @@ test('pgfplots tables read from the paper\'s data files are written into the sou
 \begin{tikzpicture}\begin{axis}
 \addplot table[x=k, y=err] {data/run.dat};
 \addplot table {missing.dat};
+% \addplot table {data/run.dat};
 \end{axis}\end{tikzpicture}
 \end{document}`),
     'paper/data/run.dat': enc('k err\n1 0.5\n\n2 0.25\n'),
   });
   assert.match(paper.source, /table\[x=k, y=err\] \{\nk err\n1 0\.5\n2 0\.25\n\}/);
   assert.match(paper.source, /table \{missing\.dat\}/);
+  assert.match(paper.source, /% \\addplot table \{data\/run\.dat\};/);
 });

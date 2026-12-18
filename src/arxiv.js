@@ -355,7 +355,9 @@
   function plotTables(source, raw, base) {
     if (!/\\addplot|\\pgfplotstableread/.test(source)) return source;
     const re = /(\\addplot\+?\s*(?:\[(?:[^\[\]]|\[[^\]]*\])*\])?\s*table\s*(?:\[(?:[^\[\]]|\[[^\]]*\])*\])?\s*|\\pgfplotstableread\s*(?:\[[^\]]*\])?\s*)\{([^{}\n\\]+)\}/g;
-    return source.replace(re, (all, head, name) => {
+    return source.replace(re, (all, head, name, at) => {
+      // not in a comment (% \addplot table {data.dat};)
+      if (/(^|[^\\])(\\\\)*%/.test(source.slice(source.lastIndexOf('\n', at - 1) + 1, at))) return all;
       const path = resolvePath(raw, base, name, ['', '.dat', '.csv', '.txt', '.tsv']);
       if (!path || /\.(tex|sty|cls|bib|bbl|pdf|png|jpe?g|eps)$/i.test(path)) return all;
       const data = raw[path];

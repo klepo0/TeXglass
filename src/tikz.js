@@ -3196,7 +3196,13 @@
   }
 
   function tickLabel(v, log) {
-    if (log) return `$10^{${Math.round(Math.log10(v))}}$`;
+    if (log) {
+      const e = Math.round(Math.log10(v));
+      if (Math.abs(v / Math.pow(10, e) - 1) < 1e-6) return `$10^{${e}}$`;
+      if (v >= 1e-3 && v < 1e5) return `$${Math.round(v * 1e4) / 1e4}$`;
+      const f = Math.floor(Math.log10(v));
+      return `$${Math.round((v / Math.pow(10, f)) * 100) / 100}\\cdot 10^{${f}}$`;
+    }
     const a = Math.abs(v);
     if (a && (a >= 1e5 || a < 1e-3)) {
       const e = Math.floor(Math.log10(a));
@@ -3501,6 +3507,8 @@
         else if (isColor(key)) col = key;
         else if (TIKZ_DRAW_KEYS.test(key)) extra.push(v === null ? key : `${key}=${v}`);
       }
+      // only marks with no marker of its own: pgfplots draws its default dot
+      if (only && mark === 'none' && !/(?:^|,)\s*mark\s*=/.test(p.opts)) mark = '*';
       return { col, mark, extra, fill, only, isBar };
     };
     let plotIndex = 0;
@@ -3697,19 +3705,19 @@ function splitStatements(s) {
         if (d && !d.delims && !d.nargs && typeof d.body === 'string' && /^\s*[-+]?(\d+\.?\d*|\.\d+)\s*$/.test(d.body)) vals[n] = d.body.trim();
       }
     }
-    s = s.replace(/\\(?:def|gdef|edef)\s*\\([A-Za-z]+)\s*\{([^{}]*)\}|\\(?:re)?newcommand\*?\s*\{?\\([A-Za-z]+)\}?\s*\{([^{}]*)\}|\\pgfmathsetmacro\s*\{?\\([A-Za-z]+)\}?\s*\{([^{}]*)\}/g, (all, n1, b1, n2, b2, n3, b3) => {
+    // one pass in source order, so a later \def does not change plots before it
+    const defs = /\\(?:def|gdef|edef)\s*\\([A-Za-z]+)\s*\{([^{}]*)\}|\\(?:re)?newcommand\*?\s*\{?\\([A-Za-z]+)\}?\s*\{([^{}]*)\}|\\pgfmathsetmacro\s*\{?\\([A-Za-z]+)\}?\s*\{([^{}]*)\}|\\([A-Za-z]+)(?![A-Za-z@])(\s?)/g;
+    return s.replace(defs, (all, n1, b1, n2, b2, n3, b3, use, sp) => {
+      if (use) return use in vals ? vals[use] + sp : all;
       const n = n1 || n2 || n3;
       const b = (b1 !== undefined ? b1 : b2 !== undefined ? b2 : b3).trim();
       let v = null;
       if (/^[-+]?(\d+\.?\d*|\.\d+)$/.test(b)) v = b;
       else if (n3) { try { const r = evaluate(b.replace(/\\([A-Za-z]+)/g, (m, k) => (k in vals ? `(${vals[k]})` : m))); if (r && isFinite(r.v)) v = String(r.v); } catch (e) { /* not a number */ } }
-      if (v === null) return all;
+      if (v === null) { delete vals[n]; return all; }
       vals[n] = v;
       return '';
     });
-    const names = Object.keys(vals);
-    if (!names.length) return s;
-    return s.replace(/\\([A-Za-z]+)(?![A-Za-z@])\s?/g, (all, n) => (n in vals ? vals[n] + (/\s$/.test(all) ? ' ' : '') : all));
   }
 
   /**

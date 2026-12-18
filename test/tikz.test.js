@@ -646,3 +646,15 @@ test('pgfplots: plot-level bars, tick labels, row separators, macros and preambl
   assert.match(pre.src, /\\draw\[red\] \(0,0\) -- \(0\.687,0\.6\)/);
   assert.equal(Tikz._.evaluate('1 || 0 && 0').v, 1);
 });
+
+test('pgfplots: scatter plots, log tick values, macros redefined between plots', () => {
+  const conv = (body, opts = '', env = 'axis') => Tikz._.pgfplotsToTikz(`\\begin{${env}}[${opts}]${body}\\end{${env}}`);
+  const dots = conv('\\addplot[only marks] coordinates {(0,0) (1,1)};');
+  assert.equal((dots.src.match(/circle/g) || []).length, 2);
+  assert.doesNotMatch(dots.src, /\(0,0\) -- \(6\.87,6\)/);
+  const log = conv('\\addplot coordinates {(1,1) (100,2)};', 'xmin=1,xmax=100,xtick={2,5,10,20,50}', 'semilogxaxis');
+  for (const l of ['{$2$}', '{$5$}', '{$10^{1}$}', '{$20$}', '{$50$}']) assert.ok(log.src.includes(l), l);
+  const re = Tikz._.pgfplotsToTikz('\\begin{axis}[ymin=0,ymax=10]\\def\\a{1}\\addplot[red] coordinates {(0,0) (1,\\a)};\\def\\a{10}\\addplot[blue] coordinates {(0,0) (1,\\a)};\\end{axis}');
+  assert.match(re.src, /\\draw\[red\] \(0,0\) -- \(6\.87,0\.6\)/);
+  assert.match(re.src, /\\draw\[blue\] \(0,0\) -- \(6\.87,6\)/);
+});
