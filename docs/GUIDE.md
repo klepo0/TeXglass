@@ -179,6 +179,7 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   drawn: line and scatter plots from coordinates, tables (written in the
   paper or in its data files) and formulas, log axes, bar charts, filled
   areas (`\closedcycle`, `fill between`), legends and `groupplot` grids.
+  Charts with error bars or stacked plots show their source instead.
 - **Margin notes**: `\marginpar`, `\marginnote` and `\todo` sit in a margin
   column level with their line (`\todo[inline]` stays in the line).
   - Drag the line between the text and the margin to resize it, or use
@@ -2356,7 +2357,10 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `samples`, `ybar`/`xbar` bars with `symbolic x coords`, `\closedcycle`
   fills with patterns, `fill between`, `\addplot graphics`, and `\draw` or
   `\node` at `axis cs:` points. 3D plots and other heavier options are left
-  out, and the picture says it is drawn only in part. A `\diagbox` table
+  out, and the picture says it is drawn only in part. A picture with error
+  bars or stacked plots (`ybar stacked`, `stack plots`) is not drawn at all
+  and shows its source instead, since dropping the error bars or the
+  stacking would show different data. A `\diagbox` table
   corner is drawn with its diagonal line. An Inkscape PDF+LaTeX figure (`\input{drawing.pdf_tex}`)
   shows its picture, without the labels TeX would set on it.
   Heavier TikZ shows its source.

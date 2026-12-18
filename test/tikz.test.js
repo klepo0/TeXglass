@@ -711,13 +711,16 @@ test('pgfplots: error bars and stacked bars fall back instead of drawing mislead
     "stack": "\\begin{axis}[ybar stacked]\\addplot[red] coordinates {(1,2) (2,3)};\\end{axis}",
     "control": "\\begin{axis}\\addplot[red] coordinates {(1,10) (2,12)};\\end{axis}",
     "asymmetric": "\\begin{axis}\\addplot[red] coordinates {(1,10) [meta] += (0,2) -= (0,1) (2,12) +- (0,3)};\\end{axis}",
-    "inherited": "\\begin{axis}[every axis plot/.append style={error bars/y dir=both,error bars/y fixed=2}]\\addplot[red] coordinates {(1,10) (2,12)};\\end{axis}"
+    "inherited": "\\begin{axis}[every axis plot/.append style={error bars/y dir=both,error bars/y fixed=2}]\\addplot[red] coordinates {(1,10) (2,12)};\\end{axis}",
+    "stackPlots": "\\begin{axis}[stack plots=y]\\addplot[red] coordinates {(1,1) (2,2)} \\closedcycle;\\addplot[blue] coordinates {(1,1) (2,2)} \\closedcycle;\\end{axis}",
+    "mixed": "\\begin{axis}\\addplot[red] coordinates {(1,10) +- (0,2)};\\end{axis}\\node at (3,8) {Label};\\draw (0,0)--(5,5);",
+    "group": "\\begin{groupplot}[group style={group size=2 by 1}]\\nextgroupplot\\addplot[red] coordinates {(1,1) (2,2)};\\nextgroupplot\\addplot[blue,error bars/.cd,y dir=both,y explicit] coordinates {(1,1) +- (0,1)};\\end{groupplot}"
   };
   for (const [name, src] of Object.entries(fixtures)) {
     if (name === 'control') continue;
     const converted = Tikz._.pgfplotsToTikz(src);
     assert.equal(converted.partial, true, name);
-    assert.equal(converted.src.trim(), '', name);
+    assert.equal(converted.omit, true, name);
     const { html } = plain('\\begin{document}\\begin{tikzpicture}' + src + '\\end{tikzpicture}\\end{document}');
     assert.match(html, /tikz-fallback/, name);
     assert.match(html, /<summary>Source<\/summary>/, name);
@@ -726,4 +729,6 @@ test('pgfplots: error bars and stacked bars fall back instead of drawing mislead
   const converted = Tikz._.pgfplotsToTikz(fixtures.control);
   assert.equal(converted.partial, false);
   assert.match(converted.src, /\\draw\[red\]/);
+  const unstacked = Tikz._.pgfplotsToTikz('\\begin{axis}[stack plots=false]\\addplot[red] coordinates {(1,1) (2,2)};\\end{axis}');
+  assert.equal(unstacked.partial, false);
 });
