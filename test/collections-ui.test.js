@@ -168,6 +168,50 @@ test('My library lists each paper’s pin sets and opens one in its paper', { sk
   }
 });
 
+test('an offline copy the browser cannot delete stays shown, and Remove from library says so', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'Alpha.tex', mimeType: 'text/x-tex', buffer: Buffer.from(docOf('Alpha', 'Alpha bound')) });
+    await page.waitForFunction(() => (document.querySelector('#preview .theorem') || {}).textContent?.includes('Alpha bound'));
+    await page.click('#bookmark');
+    await page.check('#bookmark-offline');
+    await page.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'true');
+    // from now on IndexedDB refuses to delete
+    await page.evaluate(() => { IDBObjectStore.prototype.delete = function () { throw new DOMException('refused', 'UnknownError'); }; });
+    const stored = () => page.evaluate(async () => (await (await window.TeXglassLibrary.open()).all()).length);
+
+    // unticking: the box stays ticked, and the reader is told
+    await page.uncheck('#bookmark-offline').catch(() => {}); // Playwright notices the box re-ticked
+    await page.waitForFunction(() => /could not be deleted/.test(document.getElementById('status').textContent));
+    assert.equal(await page.isChecked('#bookmark-offline'), true);
+    assert.equal(await page.getAttribute('#save-offline', 'aria-pressed'), 'true');
+
+    // Remove from library: off the synced list, the copy still shown as here
+    await page.click('#bookmark-remove');
+    await page.waitForFunction(() => /Removed from your synced library, but the offline copy/.test(document.getElementById('status').textContent));
+    assert.equal(await page.getAttribute('#bookmark', 'aria-pressed'), 'false');
+    assert.equal(await page.getAttribute('#save-offline', 'aria-pressed'), 'true');
+    assert.equal(await stored(), 1, 'the copy is still on the device');
+
+    // My library's Remove copy: the row stays, with a warning
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.click('#library-list .library-remove');
+    await page.waitForFunction(() => /could not be deleted/.test(document.getElementById('library-message').textContent));
+    assert.equal(await page.locator('#library-list .library-item').count(), 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('an in-flight Gist reply cannot roll back a collection edit', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }

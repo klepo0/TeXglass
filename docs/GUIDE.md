@@ -1687,7 +1687,9 @@ and **Sets**.
   this device for offline reading** to keep its source, figures and where it
   came from here. The button then reads **In library**; press it again to edit
   the tags, keep or drop the offline copy, **Open My library**, or **Remove
-  from library** (which also deletes the offline copy on this device).
+  from library** (which also deletes the offline copy on this device; if the
+  browser cannot delete it, TeXglass says so and the copy stays listed, so you
+  can try again).
 - **Papers** lists your library and the papers kept offline on this device.
   **All**, **Synced** and **Offline here** switch between them, and the **Tags**
   row shows only the papers with the tag you press (press it again for all).
@@ -1705,8 +1707,10 @@ and **Sets**.
 - **Sets** lists your [sets across
   papers](#sets-across-papers-pins-from-several-papers) and, under **In one
   paper**, the [pin sets](#everything-pinned-in-one-place) of every paper you
-  made sets in on this device. Click a paper's set to open that paper (from its
-  offline copy, else arXiv or GitHub) with the set showing in its **Pins** tab.
+  made sets in on this device. Click a paper's set to open that paper the way
+  **Papers** opens it (a GitHub paper on the branch and file in your library,
+  its offline copy only if it is from the same one) with the set showing in its
+  **Pins** tab.
 - Papers and tags you change in one tab show up in your other tabs at once,
   even without GitHub sync. If the browser cannot save a change (its storage
   is full, say), TeXglass says so instead of showing it as done.

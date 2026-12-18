@@ -773,6 +773,7 @@ img.graphic { max-width: 100%; height: auto; }
 .library-sets { position: relative; flex: 1; min-height: 0; padding: 0 20px 16px 20px; overflow-y: auto; }
 #library-papers:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .library-sets[hidden] { display: none; }
+#library-sets-message:empty { display: none; }
 .library-sets .library-intro { margin: 0 0 8px; }
 .library-sets-head { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
 .library-sets .tg-coll-paper { margin-left: 0; }

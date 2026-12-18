@@ -1117,6 +1117,56 @@ test('refreshing a known public GitHub branch never falls through to the same UR
   } finally { await browser.close(); }
 });
 
+test('My library’s Sets opens a GitHub paper’s set on the synced branch, not an offline copy of another branch', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    const sha = '1'.repeat(40);
+    await page.route('https://raw.githubusercontent.com/**', (route) => {
+      const m = /^\/ada\/notes\/([a-f0-9]{40}|refs\/heads\/draft\/review)\/paper\.tex$/.exec(new URL(route.request().url()).pathname);
+      return m ? route.fulfill({ body: '\\documentclass{article}\\newtheorem{theorem}{Theorem}\\begin{document}\\section{One}The draft branch.\\begin{theorem}\\label{x} Pinned.\\end{theorem}\\end{document}', headers: CORS })
+        : route.fulfill({ status: 404, headers: CORS });
+    });
+    await page.route('https://api.github.com/**', (route) => {
+      const url = new URL(route.request().url());
+      const reply = (data, status = 200) => route.fulfill({ json: data, status, headers: CORS });
+      if (/^\/repos\/ada\/notes\/commits\/(heads%2F)?draft%2Freview$/.test(url.pathname)) return reply({ sha, commit: { tree: { sha: 'tree' } } });
+      if (url.pathname === '/repos/ada/notes/git/ref/heads/draft/review') return reply({ object: { sha } });
+      return reply({}, 404);
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    const key = 'github:ada/notes/paper.tex';
+    // synced: the draft/review branch; on this device: a copy from main, same notes key; one set
+    await page.evaluate(async (key) => {
+      const L = window.TeXglassLibrary;
+      localStorage.setItem('texglass:library', JSON.stringify(L.addEntry(L.emptyList(), { key, title: 'Two branches', gh: 'https://github.com/ada/notes/blob/draft/review/paper.tex', ghRef: 'draft/review', ghPath: 'paper.tex' })));
+      localStorage.setItem('texglass:bookmarks-migrated', '1');
+      localStorage.setItem('texglass:notes:' + key, JSON.stringify({ paper: key, title: 'Two branches', notes: [], deleted: {}, progress: {}, map: { view: { Exam: { p: { 'label:x': 'self' }, t: '2026-12-01T00:00:00Z' } } } }));
+      const db = await L.open();
+      await db.put({ key, title: 'Two branches', name: 'paper.tex', source: '\\documentclass{article}\\begin{document}The main branch.\\end{document}', images: {},
+        gh: { links: { view: 'https://github.com/ada/notes/blob/main/paper.tex' }, ref: 'main', filePath: 'paper.tex', refKind: 'branch' }, saved: new Date().toISOString() });
+    }, key);
+    await page.reload();
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.click('#library-tab-sets');
+    await page.click('#library-sets .library-set-go[data-set="Exam"]');
+    await page.locator('#preview').getByText('The draft branch.').waitFor();
+    assert.doesNotMatch(await page.textContent('#preview'), /The main branch/);
+    await page.waitForSelector('.side-pins .tg-pins-settitle');
+    assert.equal(await page.textContent('.side-pins .tg-pins-settitle'), 'Exam');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('learning a bookmark’s ref kind never overwrites a bookmark another tab retargeted meanwhile', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }

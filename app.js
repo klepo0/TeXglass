@@ -3402,6 +3402,24 @@
   const offlineLabel = (info) => info.ghRef ? (info.ghRefKind === 'tag' ? 'tag ' : '') + info.ghRef : 'unknown branch';
 
   /** Save the open paper offline on this device, or remove its offline copy. The bookmark list is left alone. */
+  /**
+   * Delete a paper's offline copy on this device. true once it is gone; false
+   * (and libraryHere left as it was) when the browser could not delete it.
+   */
+  async function deleteOffline(key) {
+    try {
+      const db = await dbForPaper(key);
+      if (!db) return false;
+      await db.remove(key);
+    } catch (e) {
+      return false;
+    }
+    libraryHere.delete(key);
+    updateLibraryButton();
+    return true;
+  }
+  const NOT_DELETED = 'The offline copy on this device could not be deleted. Try again, or remove it in My library.';
+
   async function saveForOffline() {
     const current = paper;
     const db = current && await dbForPaper(current.key);
@@ -3411,10 +3429,7 @@
     }
     const key = paper.key;
     if (libraryHere.has(key)) {
-      await db.remove(key);
-      libraryHere.delete(key);
-      updateLibraryButton();
-      flashStatus('Removed the offline copy from this device');
+      flashStatus(await deleteOffline(key) ? 'Removed the offline copy from this device' : NOT_DELETED);
       return;
     }
     const rec = savedRecord();
@@ -3730,9 +3745,11 @@
   let libraryKind = 'all'; // all | bookmarks | offline
   let libraryTag = ''; // show only the bookmarks with this tag
   let libraryEditing = ''; // the row whose tags are open for editing
+  /** A line in the tab on show (Papers or Sets). */
   function librarySay(text, warn) {
-    $('library-message').textContent = text;
-    $('library-message').classList.toggle('warn', !!warn);
+    const el = $(libraryView === 'sets' ? 'library-sets-message' : 'library-message');
+    el.textContent = text;
+    el.classList.toggle('warn', !!warn);
   }
   // When each listed paper was last opened here, so the Open dialog lists the recent ones first.
   const LIBRARY_OPENED = 'texglass:library-opened';
@@ -3953,7 +3970,7 @@
     updateLibraryButton();
   }
 
-  /** Open a listed paper: its offline copy, else from arXiv or GitHub. keep: also save it offline. */
+  /** Open a listed paper: its offline copy, else from arXiv or GitHub. keep: also save it offline. true once it is open. */
   async function openFromLibrary(r, keep, chosenCopy) {
     const say = (text, warn) => (libraryDialog.open ? librarySay(text, warn) : flashStatus(text));
     const exact = exactBookmark(r);
@@ -3967,23 +3984,23 @@
       libraryDialog.close();
       if (arxivDialog.open) arxivDialog.close();
       await openSaved(rec);
-      return;
+      return true;
     }
     if (chosenCopy || (!r.arxiv && !r.gh)) {
       if (libraryDialog.open) await renderLibrary();
       say('That offline copy is no longer available on this device.', true);
-      return;
+      return false;
     }
     if (navigator.onLine === false) {
       say(info && exact ? 'The bookmark points to ' + offlineLabel({ ghRef: exact.ref, ghRefKind: exact.refKind }) + ', but the offline copy is from ' + offlineLabel(info) + '.'
         : 'Opening it needs a connection. It stays on your list.', true);
-      return;
+      return false;
     }
     say('Downloading…');
     const ok = r.arxiv ? await importArxiv(r.arxiv) : await importGitHub(r.gh, { exact, private: NotesSync.isPrivateKey?.(r.key) });
     if (!ok || !paper) {
       say('Could not download it. Try again when you are online.', true);
-      return;
+      return false;
     }
     // Opening learned whether its ref is a branch or a tag: keep that with the bookmark.
     // Re-read the bookmark: another tab may have pointed it elsewhere meanwhile,
@@ -3999,13 +4016,13 @@
     libraryDialog.close();
     if (arxivDialog.open) arxivDialog.close();
     if (keep && !libraryHere.has(paper.key)) await saveForOffline();
+    return true;
   }
 
   async function removeOffline(key) {
-    const db = await dbForPaper(key);
-    if (db) await db.remove(key).catch(() => {});
-    libraryHere.delete(key);
+    const gone = await deleteOffline(key);
     await renderLibrary();
+    if (!gone) librarySay(NOT_DELETED, true);
   }
 
   function renderLibraryViews() {
@@ -4016,6 +4033,7 @@
     }
     $('library-papers').hidden = libraryView !== 'papers';
     $('library-sets').hidden = libraryView !== 'sets';
+    $('library-sets-message').hidden = libraryView !== 'sets';
     $('library-foot').hidden = libraryView !== 'papers';
     const n = (Collections ? Collections.names(readCollections()).length : 0) + paperSets().reduce((k, p) => k + p.sets.length, 0);
     $('library-tab-sets').textContent = n ? `Sets (${n})` : 'Sets';
@@ -4046,26 +4064,44 @@
     return out.sort((a, b) => b.t - a.t);
   }
 
-  /** How to get a paper again by its notes key: the open one, its offline copy, the synced list, or arXiv. */
-  function paperSource(key) {
-    if (paper && paper.key === key) return { here: true };
+  /**
+   * A paper by its notes key, as My library's Papers list has it: the synced
+   * entry (with the exact GitHub branch and file), else this device's offline
+   * copy, else its arXiv id. null when there is no way to get it again.
+   */
+  async function libraryRowOf(key) {
     const e = Library ? Library.entries(readLibraryList()).find((x) => x.key === key) : null;
-    const arxiv = e?.arxiv || (key.startsWith('arxiv:') ? key.slice(6) : '');
-    return { saved: libraryHere.has(key), arxiv, gh: e?.gh || '', title: e?.title || '' };
+    if (e) return e;
+    if (libraryHere.has(key)) {
+      const db = await dbForPaper(key);
+      const rec = db && await db.get(key).catch(() => null);
+      if (rec) return listInfo(rec);
+    }
+    return key.startsWith('arxiv:') ? { key, arxiv: key.slice(6) } : null;
   }
+  /** Whether the Sets tab can open this paper (the open one, or one My library can get). */
+  function canOpenPaper(key) {
+    if (paper && paper.key === key) return true;
+    const e = Library ? Library.entries(readLibraryList()).find((x) => x.key === key) : null;
+    return !!(libraryHere.has(key) || key.startsWith('arxiv:') || (e && (e.arxiv || e.gh)));
+  }
+  const libraryTitleOf = (key) => (Library ? Library.entries(readLibraryList()).find((x) => x.key === key)?.title : '') || '';
 
-  /** Open a paper's pin set: the paper first (if another is open), then its set in the Pins tab. */
+  /**
+   * Open a paper's pin set: the paper first (if another is open), the way the
+   * Papers list opens it (exact GitHub branch, matching offline copy), then its
+   * set in the Pins tab.
+   */
   async function openPaperSet(key, name) {
-    libraryDialog.close();
-    const src = paperSource(key);
-    if (!src.here) {
-      let ok = src.saved && await openSavedKey(key);
-      if (!ok && src.arxiv && window.TeXglassArxiv) ok = await importArxiv(src.arxiv);
-      if (!ok && src.gh && window.TeXglassGitHub) ok = await importGitHub(src.gh);
-      if (!ok || !paper || paper.key !== key) { flashStatus('Could not open ' + (src.title || 'that paper')); return; }
+    if (!paper || paper.key !== key) {
+      const row = await libraryRowOf(key);
+      if (!row) { librarySay('Could not open that paper: it is not on arXiv or GitHub, nor kept on this device.', true); renderLibraryViews(); return; }
+      librarySay('');
+      if (!(await openFromLibrary(row)) || !paper || paper.key !== key) { renderLibraryViews(); return; }
       await render();
     }
-    if (!sideView || !pinsPanel || tocToggle.hidden) return;
+    if (libraryDialog.open) libraryDialog.close();
+    if (!sideView || !pinsPanel || tocToggle.hidden) { flashStatus(`Its set “${name}” is under Pin sets in the Pins list`); return; }
     tocWanted = true;
     showToc();
     sideView.show('pins');
@@ -4088,9 +4124,8 @@
     html += '<h3 class="library-sets-head">In one paper</h3>';
     if (!per.length) html += '<p class="tg-sets-empty">None yet. Pin results in a paper, then <strong>Add to set…</strong> in its Pins tab.</p>';
     for (const p of per) {
-      const src = paperSource(p.key);
-      const can = src.here || src.saved || src.arxiv || src.gh;
-      html += `<div class="tg-coll-paper${p.key === here ? ' tg-coll-here' : ''}">${mathText(shownTitle(p.title || src.title) || whereOf({ key: p.key, arxiv: src.arxiv }))}${p.key === here ? ' <span class="tg-sets-now">open</span>' : ''}</div>`;
+      const can = canOpenPaper(p.key);
+      html += `<div class="tg-coll-paper${p.key === here ? ' tg-coll-here' : ''}">${mathText(shownTitle(p.title || libraryTitleOf(p.key)) || whereOf({ key: p.key }))}${p.key === here ? ' <span class="tg-sets-now">open</span>' : ''}</div>`;
       for (const x of p.sets) {
         html += `<div class="tg-coll-row"><button type="button" class="tg-coll-go library-set-go" data-paper="${escapeHtml(p.key)}" data-set="${escapeHtml(x.name)}"${can ? '' : ' disabled title="This paper is not on arXiv or GitHub, nor saved on this device: open it yourself"'}>` +
           `<span class="tg-pins-name">${escapeHtml(x.name)}</span> <span class="tg-coll-meta">${x.size} ${x.size === 1 ? 'item' : 'items'}</span></button></div>`;
@@ -4120,18 +4155,20 @@
       if (!removeBookmark(key)) return;
       hideBookmarkPop();
       bookmarkOpener().focus({ preventScroll: true });
-      if (libraryHere.has(key)) {
-        const db = await dbForPaper(key);
-        if (db) await db.remove(key).catch(() => {});
-        libraryHere.delete(key);
-        updateLibraryButton();
+      if (libraryHere.has(key) && !(await deleteOffline(key))) {
+        // off the synced list, but the copy is still here: say so, so it can be tried again
+        flashStatus('Removed from your synced library, but the offline copy on this device could not be deleted. Try again in My library.');
+        return;
       }
       flashStatus('Removed from My library');
     });
     $('bookmark-offline').addEventListener('change', async (e) => {
       const want = e.target.checked;
-      if (paper && want !== libraryHere.has(paper.key)) await saveForOffline();
-      updatePopOffline();
+      try {
+        if (paper && want !== libraryHere.has(paper.key)) await saveForOffline();
+      } finally {
+        updatePopOffline(); // the box shows what is really on the device
+      }
     });
     $('bookmark-library').addEventListener('click', () => { hideBookmarkPop(); showLibrary(); });
     $('bookmark-done').addEventListener('click', () => {
