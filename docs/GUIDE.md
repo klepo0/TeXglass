@@ -54,7 +54,7 @@ The first time you open TeXglass (the web viewer, the browser extension's
 viewer, or a VS Code preview), a few cards point out where things are: **Open**,
 the side panel (Contents, Map, Pins, Notation), **Navigate**, what you can do in
 the text (previews, pins, What does this use?, Step through, notes), the **pin**
-with Read pinned items, **Share**, **Bookmark**, **Save offline** and **Back**, and **Settings**
+with Read pinned items, **Share**, **Add to library** and **Back**, and **Settings**
 and the **…** menu. Cards only name what is switched on: on a
 [calm first screen](#settings-switching-features-on-or-off) the side panel card
 names Contents and points to Settings for the rest. On a phone the cards sit at the bottom of the screen (or the
@@ -401,7 +401,7 @@ toolbar or a swipe in from the edge).
   your note under it. Tap a row to go there; its **…** menu holds the rest:
   **Add note** (or **Edit note**), **Add to set…**, **Move up** / **Move down**,
   **Unpin**, and which sets it is in. Under the list: **Read pinned items**,
-  **Add all to…** (to a pin set or a collection) and **Clear all** (with
+  **Add all to…** (to a pin set or a set across papers) and **Clear all** (with
   nothing pinned, the tab says how to pin and **Pin results…** lets you tick
   results and equations in the text). With more than six pins, **Search pins**
   finds them by number, words or note; **Add these to…** then sends only the
@@ -420,11 +420,12 @@ toolbar or a swipe in from the edge).
   While [What does this use?](#understanding-the-logic), a search by use or a
   shared view is on, the tab follows it: **Showing** lists what is on screen,
   with its name ("Theorem 2.1 with what it uses"); **×** takes one out of the
-  view. **Add all to…** sends the listed pins to a pin set or collection.
-  Choose an existing destination or create one under **Pin sets** or
-  **Collections**. **Done** shows your own pins again.
+  view. **Add all to…** sends the listed pins to a pin set or a set across
+  papers. Choose an existing destination or create one under **Sets in this
+  paper** or **Sets across papers**. **Done** shows your own pins again.
   The **pin** in the toolbar opens this tab. On the **Pin sets** page,
-  **Across papers** holds your [collections](#collections-pins-from-several-papers). Not in the
+  **Sets across papers** adds the pins here to a
+  [set across papers](#sets-across-papers-pins-from-several-papers). Not in the
   exported reader page.
 - **Notation**: an index of the paper's macros and defined symbols, with
   their meaning in words where the text gives one and a link to the first use.
@@ -583,28 +584,31 @@ and opens the side panel as a drawer on the Pins tab.
 item to a named set without copying it: a pin in two sets is one pin, with one
 note. Recent sets appear first, and **New set…** starts a set from that item.
 
-### Collections: pins from several papers
+### Sets across papers: pins from several papers
 
-A collection gathers results from several papers in one list, for a talk or a
-literature review ("Mixing times": Theorem 2 of one paper, Lemma 4.1 of
-another). It lives under **Across papers** on the **Pin sets** page of the side panel's
-**Pins** tab (web viewer and browser extension):
+A set across papers gathers results from several papers in one list, for a talk
+or a literature review ("Mixing times": Theorem 2 of one paper, Lemma 4.1 of
+another). You add to one from a paper's **Pins** tab, and find them all in
+[My library](#my-library-papers-and-sets) under **Sets** (web viewer and browser
+extension):
 
-- Pin things in a paper, then **+ Add the N pins here to a collection…**, type
-  a name (or pick one you have) and **Add**. Results, equations, figures and
-  proofs go in, with their pin notes; symbols and text passages stay out.
-  Open the next paper and do the same with the same name.
-- To collect a subset, type in **Search pins** in **My pins**, open **Add these
-  to…**, and pick a destination under **Collections**. **New collection…**
-  starts one from them.
-- Click a collection to open it: its items are grouped by paper, the open paper
-  marked "open". Click an item to go to it, in this paper or in its own (from
-  your [saved copy](#web-viewer) if you have one, else from
-  arXiv or GitHub; a paper from your computer that is not saved can't be opened
-  from here). **×** by an item takes it out; **×** by a collection deletes it.
-  The pins in the papers stay either way.
-- Collections follow you to your other devices with
-  [notes sync](#your-own-highlights-and-notes), like the saved-papers list.
+- Pin things in a paper, then, on the **Pin sets** page of the **Pins** tab,
+  **+ Add the N pins here to a set across papers…**, type a name (or pick one
+  you have) and **Add**. Results, equations, figures and proofs go in, with
+  their pin notes; symbols and text passages stay out. Open the next paper and
+  do the same with the same name.
+- To add a subset, type in **Search pins** in **My pins**, open **Add these
+  to…**, and pick a destination under **Sets across papers**. **New set across
+  papers…** starts one from them.
+- Under **Sets across papers** the Pins tab names your sets and has **Open in
+  My library**. There, click a set to open it: its items are grouped by paper,
+  the open paper marked "open". Click an item to go to it, in this paper or in
+  its own (from your offline copy if you have one, else from arXiv or GitHub;
+  a paper from your computer that is not kept offline can't be opened from
+  here). **×** by an item takes it out; **×** by a set deletes it. The pins in
+  the papers stay either way.
+- Sets across papers follow you to your other devices with
+  [notes sync](#your-own-highlights-and-notes), like the papers in your library.
 
 All pins are one kind of thing: a symbol pinned in the **Notation** tab is in the
 same list, the same sets and the same order as a pinned lemma, and unpinning it
@@ -1006,7 +1010,7 @@ Overleaf panel).
   wherever you sign in. **You sign in once, and from then on it is
   automatic**: it syncs on opening a paper, a few seconds after an edit, and
   when you come back to the tab. There is no button you need to press. In the
-  web viewer and the browser extension, your bookmarks and collections go
+  web viewer and the browser extension, your library and sets across papers go
   there too, and your slide decks if you tick **Also sync my slide decks**.
   - VS Code: run **TeXglass: Sync Highlights and Notes with GitHub** once; it
     uses VS Code's GitHub sign-in. While a preview is open, the status bar
@@ -1023,7 +1027,7 @@ Overleaf panel).
     last synced …*, a **Sync now** link (only to pull in another device's
     change at once) and **Sign out**.
 - **End-to-end encryption** (optional): TeXglass encrypts the new synced
-  copy of your notes, bookmarks and opted-in slide decks before upload.
+  copy of your notes, library and opted-in slide decks before upload.
   A Gist token alone does not decrypt it, but someone with write access can
   still change or delete the Gist. Encryption does not protect an unlocked
   device or earlier plaintext copies. Choose a long, unique passphrase (at least 8
@@ -1083,7 +1087,7 @@ Overleaf panel).
   same way a deleted note does, and cannot be undone, so export first to keep a
   copy. **Clear all** also clears papers kept only in your GitHub gist; when you
   are signed in to GitHub and it cannot be reached, it clears nothing. Your
-  bookmarks, offline papers and your settings stay. VS Code: the same in the preview's
+  library, offline papers and your settings stay. VS Code: the same in the preview's
   Settings panel, or **TeXglass: Clear Notes in This Paper…** and **Clear All
   TeXglass Notes…** (which clear everything); a `paper.texglass.json` next to a
   .tex file that is not open is emptied when you next open it.
@@ -1505,7 +1509,7 @@ its own; each row is a token or key you gave it, with its state and buttons:
 | AI assistant | Each provider with a key, and whether it is remembered or for this session only | **Set up…** opens the assistant's provider and key form (while the assistant is on); **Forget key** forgets them all |
 
 **Sign out of everything…** asks once, then forgets every token and key in
-this browser. Your notes, bookmarks, saved papers and settings stay, and
+this browser. Your notes, your library (papers and offline copies) and settings stay, and
 nothing is deleted on GitHub or at your AI provider. Signing in still happens
 in each feature's own form, which says what the token may do. VS Code uses its
 own accounts (**Accounts** in the Activity Bar) and SecretStorage instead.
@@ -1542,7 +1546,7 @@ monitor. A laptop plugged into a big monitor, or a tablet and a phone that
 share a browser, each come back the way you left them there. The screen
 counts, not the window, so resizing or rotating changes nothing. The first
 time you open the viewer on a new kind of screen it starts from the settings
-you used last. Notes, bookmarks, saved papers and sign-ins are shared by every
+you used last. Notes, your library and sign-ins are shared by every
 screen.
 
 **Opening a document**
@@ -1610,7 +1614,7 @@ screen.
     script on the site could still get it. Use this only on your own device
     with a read-only token. Clearing the site's data forgets it.
     Private papers keep the reading tools: highlight, take notes, pin,
-    **Bookmark** and **Save offline**. Notes and bookmarks stay on the device
+    and **Add to library** (with an offline copy). Notes and library entries stay on the device
     unless your GitHub sync is [encrypted](#your-own-highlights-and-notes).
     Other devices still need their own repository access. The source and figures never sync. There's no automatic restore, Share
     link, or askAI for private papers;
@@ -1669,37 +1673,41 @@ screen.
   passes it on unchanged. If the paper has changed so much that nothing in the
   view is found, the whole paper opens.
 
-**Bookmarks and saving papers for offline reading**
+#### My library: papers and sets
 
-Bookmarking a paper and saving it offline are two separate buttons; a paper
-can be bookmarked, saved offline, both or neither.
+**My library…** (in the **…** menu, and in the **Open** dialog) is the one
+place for the papers you keep and the sets you make. It has two tabs, **Papers**
+and **Sets**.
 
-- **Bookmark** (the ribbon in the toolbar; on a phone, at the top of the **…**
-  menu) puts the open paper on your list. A small card opens under it where you
-  can **add tags** (type one and press <kbd>Enter</kbd> or a comma; tags you used
-  before are suggested; × or <kbd>Backspace</kbd> in an empty box takes one off).
-  Press the filled ribbon again to edit the tags or **Remove bookmark**; the card
-  also has **Also save offline**.
-- **Save offline** (the arrow into a tray, next to it) keeps the open paper on
-  this device: its source, figures and where it came from. Once saved it shows a
-  tick and reads **Saved offline**; press it again to delete the offline copy.
-  Saving offline does not bookmark the paper, and removing a bookmark keeps the
-  offline copy.
-- **My library…** in the **…** menu lists both: your bookmarks and the papers
-  saved offline on this device. **All**, **Bookmarked** and **Offline here**
-  switch between them, and the **Tags** row shows only the papers with the tag
-  you press (press it again for all). Each paper shows its tags; **Add tags** or
-  **Edit tags** changes them right there, and pressing a tag filters by it. The
-  ribbon on each row bookmarks it or removes the bookmark; **Remove copy** deletes
-  an offline copy; **Save offline** downloads a bookmarked paper from arXiv or
-  GitHub and keeps it here. Tap a paper to open it: from its offline copy (with
-  or without a connection), else from arXiv or GitHub. A GitHub bookmark
+- **Add to library** (the ribbon in the toolbar; on a phone, at the top of the
+  **…** menu) puts the open paper in your library, which syncs with your notes.
+  A small card opens under it where you can **add tags** (type one and press
+  <kbd>Enter</kbd> or a comma; tags you used before are suggested; × or
+  <kbd>Backspace</kbd> in an empty box takes one off), and tick **Keep a copy on
+  this device for offline reading** to keep its source, figures and where it
+  came from here. The button then reads **In library**; press it again to edit
+  the tags, keep or drop the offline copy, **Open My library**, or **Remove
+  from library** (which also deletes the offline copy on this device).
+- **Papers** lists your library and the papers kept offline on this device.
+  **All**, **Synced** and **Offline here** switch between them, and the **Tags**
+  row shows only the papers with the tag you press (press it again for all).
+  Each paper shows its tags; **Add tags** or **Edit tags** changes them right
+  there, and pressing a tag filters by it. The ribbon on each row puts the
+  paper on your synced list or takes it off (an offline copy stays); **Remove
+  copy** deletes an offline copy; **Save offline** downloads a paper from arXiv
+  or GitHub and keeps it here. Tap a paper to open it: from its offline copy
+  (with or without a connection), else from arXiv or GitHub. A GitHub paper
   remembers the branch and file you opened, and reopens those. If the offline
   copy here came from another branch, the row reads *offline copy: branch*,
-  tapping it downloads the bookmarked branch, and **Open offline copy
-  (branch)** opens the copy instead. A search box (titles and tags) appears
-  once there are several, and stays while you are searching.
-- Bookmarks and tags you change in one tab show up in your other tabs at once,
+  tapping it downloads the synced branch, and **Open offline copy (branch)**
+  opens the copy instead. A search box (titles and tags) appears once there are
+  several, and stays while you are searching.
+- **Sets** lists your [sets across
+  papers](#sets-across-papers-pins-from-several-papers) and, under **In one
+  paper**, the [pin sets](#everything-pinned-in-one-place) of every paper you
+  made sets in on this device. Click a paper's set to open that paper (from its
+  offline copy, else arXiv or GitHub) with the set showing in its **Pins** tab.
+- Papers and tags you change in one tab show up in your other tabs at once,
   even without GitHub sync. If the browser cannot save a change (its storage
   is full, say), TeXglass says so instead of showing it as done.
 - The **Open** dialog lists your five most recently added or opened papers, with
@@ -1707,14 +1715,16 @@ can be bookmarked, saved offline, both or neither.
   search results; clear the search to bring them back.
 - An arXiv paper you saved offline opens from its saved copy when you are
   offline or arXiv can't be reached, from Open, a `?arxiv=` link or a reload.
-- Signed in under **Sync notes with GitHub…**, your bookmarks and their tags
-  (titles and links, not the papers) travel with your notes, automatically.
-  Removing a bookmark removes it everywhere, including when an older device
+- Signed in under **Sync notes with GitHub…**, your library and its tags
+  (titles and links, not the papers) and your sets travel with your notes,
+  automatically. Removing a paper removes it everywhere, including when an older device
   next syncs. To pull changes immediately or retry a failed sync, open
   **Syncing with GitHub…** and choose **Sync now**. Offline copies stay on
   the device where you saved them.
-- Papers you had saved offline before bookmarks existed are bookmarked for you
-  the first time you open the new version, and keep their offline copies.
+- Papers you had saved offline before the synced list existed were put on it
+  for you, and keep their offline copies. Bookmarks, saved papers and
+  collections from earlier versions are all still here: bookmarks are the
+  papers in your library and collections are your sets across papers.
 - Works for any open document (arXiv, GitHub, AI preprints, your own files).
   The browser is asked to keep offline copies even when space runs low.
 
@@ -1737,7 +1747,7 @@ can be bookmarked, saved offline, both or neither.
 
 **The … menu**, in groups:
 
-- **Papers**: **AI preprints…**, **My library…** (bookmarks and offline papers, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
+- **Papers**: **AI preprints…**, **My library…** (your papers and sets, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
 - **Save**: save changes to the source (<kbd>Ctrl+S</kbd>).
 - **Present & export**: open **Slides…** (the slide builder, with **Slides
   and tools for authors** on in Settings), print the full paper or save
@@ -2016,7 +2026,7 @@ works offline:
 - click a formula to copy its LaTeX; light and dark.
 
 Cited papers' titles and abstracts show when the page is online. Your own
-highlights and notes, bookmarks, cited-theorem previews and the hypothesis
+highlights and notes, My library, cited-theorem previews and the hypothesis
 checker stay in the viewer. The page remembers only the side panel's choices,
 in the browser that opens it.
 
@@ -2077,13 +2087,12 @@ again to get your pen back, or hold it with a finger while the Pencil rubs out
 pad](#scratch-pad-work-it-out-beside-the-paper)). On a phone it opens from the
 **…** menu as a sheet over the lower part of the screen.
 
-**Papers to read offline.** Before a trip, open each paper and tap **Save
-offline** at the top of the **…** menu (**Bookmark**, just above it, puts a
-paper on your synced list instead, with tags). The **Open** dialog (**Open** in the
+**Papers to read offline.** Before a trip, open each paper, tap **Add to
+library** at the top of the **…** menu and tick **Keep a copy on this device
+for offline reading** in its card. The **Open** dialog (**Open** in the
 toolbar) lists the recent ones and **My library…** in the **…** menu lists
 them all; **Offline here** shows only the ones that open with no connection,
-figures included (see [Bookmarks and saving papers for offline
-reading](#web-viewer)).
+figures included (see [My library](#my-library-papers-and-sets)).
 
 **Your own .tex files.** **Open** in the toolbar, then **a .tex file**,
 opens the Files app straight away (no Photo Library or camera first). On an iPhone or iPad every file there can be picked, since
@@ -2109,7 +2118,7 @@ sections. **Find** opens Navigate (Find, Go to, and Uses), and **Pins**
 opens your pins and Pin sets.
 
 **Settings**, the theme, and **Share** are at the top of **…**. Preview/Edit,
-zoom, **Hide proofs**, **Bookmark**, **Save offline**, **Edit on GitHub**,
+zoom, **Hide proofs**, **Add to library**, **Edit on GitHub**,
 and **Handwritten notes** are there too. The controls move back on a wider
 screen. Keyboard shortcuts still work.
 
@@ -2173,7 +2182,8 @@ text still works as usual.
 - The VS Code extension and the command line work fully offline. The web
   viewer works offline after the first visit. New arXiv and GitHub imports,
   online citation lookups and AI preprints need a connection. Before you
-  travel, use **Save offline** for each paper and open it from **My library**
+  travel, keep an offline copy of each paper (**Add to library**, then **Keep a
+  copy on this device**) and open it from **My library**
   on the same device. If an arXiv import fails or the connection stalls,
   TeXglass can fall back to that paper's saved copy. Earlier citation lookups
   and cited theorems may also be available from cache.

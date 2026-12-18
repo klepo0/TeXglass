@@ -3474,7 +3474,7 @@
         else if (onResult) onResult(message);
       };
       const destinations = [{
-        kind: 'set', title: 'Pin sets', newLabel: 'New set…', nameLabel: 'Set name',
+        kind: 'set', title: 'Sets in this paper', newLabel: 'New set…', nameLabel: 'Set name',
         names: recentPinSets,
         save(name, create) {
           if (create) return createSetWithPins(name, entries(), allWorkingPins) ? `Added to “${name}”` : '';
@@ -3484,9 +3484,9 @@
         },
       }];
       if (collection) destinations.push({
-        kind: 'collection', title: 'Collections', newLabel: 'New collection…', nameLabel: 'Collection name',
+        kind: 'collection', title: 'Sets across papers', newLabel: 'New set across papers…', nameLabel: 'Name of the set across papers',
         names: collection.names,
-        save: (name) => collection.add(name) ? `Added to collection “${name}”` : 'These pins are no longer available',
+        save: (name) => collection.add(name) ? `Added to “${name}” (across papers)` : 'These pins are no longer available',
       });
       const choices = new Map();
       let creating = null;

@@ -765,6 +765,20 @@ img.graphic { max-width: 100%; height: auto; }
 .library-foot { margin: 0; padding: 8px 20px 14px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--muted); }
 .library-foot:empty { display: none; }
 /* bookmarks: All / Bookmarked / Offline here, tags (app.js renderLibrary, renderTagEditor) */
+/* My library: Papers | Sets */
+.library-views { display: flex; gap: 4px; margin: 0 20px 10px; border-bottom: 1px solid var(--rule); }
+.library-views button { font: inherit; font-size: 14px; padding: 6px 12px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); cursor: pointer; }
+.library-views button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.library-views button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.library-sets { position: relative; flex: 1; min-height: 0; padding: 0 20px 16px 20px; overflow-y: auto; }
+#library-papers:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.library-sets[hidden] { display: none; }
+.library-sets .library-intro { margin: 0 0 8px; }
+.library-sets-head { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
+.library-sets .tg-coll-paper { margin-left: 0; }
+.library-sets .tg-coll-row { margin-left: 12px; }
+.bookmark-pop-offline { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; cursor: pointer; }
+.bookmark-pop-offline input { margin: 0; }
 .library-kinds { display: flex; gap: 0; margin: 0 20px 8px; }
 .library-kinds[hidden], .library-tagbar[hidden] { display: none; }
 .library-kinds button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--muted); cursor: pointer; }

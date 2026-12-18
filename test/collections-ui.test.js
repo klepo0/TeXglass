@@ -1,8 +1,9 @@
 'use strict';
-// Collections in the Pins tab (src/pins.js, app.js): pins from one paper added
-// to a collection, then from a second paper; the collection lists both papers,
-// and a click on an item in the other paper opens that paper (its saved copy)
-// at the item. Skipped where Playwright and a browser are not installed.
+// Sets across papers (collections, src/pins.js, app.js): pins from one paper
+// added to a set across papers in the Pins tab, then from a second paper; My
+// library's Sets tab lists both papers, with each paper's own pin sets, and a
+// click on an item in the other paper opens that paper (its saved copy) at the
+// item. Skipped where Playwright and a browser are not installed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -46,48 +47,121 @@ test('a collection gathers pins from two papers and opens either', { skip: !chro
     };
     const P = '.side-pins ';
 
-    // the first paper: saved for offline, its theorem pinned and put in "Talk"
+    const L = '#library-sets ';
+    const library = async () => {
+      await page.click(P + '[data-coll-act="library"]');
+      await page.waitForSelector('#library-dialog[open] #library-sets:not([hidden])');
+    };
+
+    // the first paper: kept offline, its theorem pinned and put in "Talk"
     await open('Alpha', 'Alpha bound');
-    await page.click('#save-offline');
+    await page.click('#bookmark');
+    await page.check('#bookmark-offline');
     await page.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'true');
+    await page.click('#bookmark-done');
     await page.click('[data-side-tab="pins"]');
-    await page.click(P + '.tg-pins-top [data-pins-page="sets"]'); // collections sit with the pin sets
-    assert.match(await page.textContent(P + '.tg-coll-part'), /A collection gathers pins/);
+    await page.click(P + '.tg-pins-top [data-pins-page="sets"]'); // sets across papers sit with the pin sets
+    assert.match(await page.textContent(P + '.tg-coll-part'), /A set across papers gathers pins/);
     await pinMain();
     await page.click(P + '[data-coll-act="add"]');
     await page.fill(P + '.tg-coll-name', 'Talk');
     await page.keyboard.press('Enter');
-    assert.match(await page.textContent(P + 'details[data-coll="Talk"] summary'), /1 from 1 paper/);
+    assert.match(await page.textContent(P + '.tg-coll-part'), /One set across papers: “Talk”/);
 
-    // the second paper: the same, into the same collection
+    // the second paper: the same, into the same set
     await open('Bravo', 'Bravo estimate');
     await page.click('[data-side-tab="pins"]');
-    await page.click(P + '.tg-pins-top [data-pins-page="sets"]'); // collections sit with the pin sets
+    await page.click(P + '.tg-pins-top [data-pins-page="sets"]');
     await pinMain();
     await page.click(P + '[data-coll-act="add"]');
-    assert.equal(await page.inputValue(P + '.tg-coll-name'), 'Talk', 'the collection there is offered');
+    assert.equal(await page.inputValue(P + '.tg-coll-name'), 'Talk', 'the set there is offered');
     await page.keyboard.press('Enter');
-    assert.match(await page.textContent(P + 'details[data-coll="Talk"] summary'), /2 from 2 papers/);
-    assert.deepEqual(await page.$$eval(P + '.tg-coll-paper', (d) => d.map((x) => x.textContent.trim())), ['Alpha', 'Bravo open']);
+
+    // My library lists it under Sets, with both papers
+    await library();
+    assert.equal(await page.getAttribute('#library-tab-sets', 'aria-selected'), 'true');
+    assert.match(await page.textContent(L + 'details[data-coll="Talk"] summary'), /2 from 2 papers/);
+    if (!(await page.$eval(L + 'details[data-coll="Talk"]', (d) => d.open))) await page.click(L + 'details[data-coll="Talk"] summary .tg-sets-name');
+    assert.deepEqual(await page.$$eval(L + 'details .tg-coll-paper', (d) => d.map((x) => x.textContent.trim())), ['Alpha', 'Bravo open']);
 
     // a click on the first paper's theorem opens that paper (saved copy) there
-    await page.click(P + '.tg-coll-row:has-text("Theorem 1 (Alpha bound)") .tg-coll-go');
+    await page.click(L + '.tg-coll-row:has-text("Theorem 1 (Alpha bound)") .tg-coll-go');
     await page.waitForFunction(() => (document.querySelector('#preview .theorem') || {}).textContent?.includes('Alpha bound'));
+    assert.equal(await page.$eval('#library-dialog', (d) => d.open), false, 'the library closed');
     await page.waitForTimeout(800);
     const top = await page.$eval('#preview .theorem[data-label="main"]', (el) => el.getBoundingClientRect().top);
     assert.ok(top > 0 && top < 700, 'at the theorem: ' + top);
 
-    // × takes one out; the collection's × deletes it
+    // × takes one out; the set's × deletes it
     await page.click('[data-side-tab="pins"]');
-    await page.click(P + '.tg-pins-top [data-pins-page="sets"]'); // collections sit with the pin sets
-    if (!(await page.$eval(P + 'details[data-coll="Talk"]', (d) => d.open))) await page.click(P + 'details[data-coll="Talk"] summary .tg-sets-name');
-    await page.click(P + '.tg-coll-row:has-text("Bravo estimate") [data-coll-x]');
-    assert.match(await page.textContent(P + 'details[data-coll="Talk"] summary'), /1 from 1 paper/);
-    await page.click(P + '[data-coll-del="Talk"]');
-    assert.equal(await page.locator(P + 'details[data-coll]').count(), 0);
+    await page.click(P + '.tg-pins-top [data-pins-page="sets"]');
+    await library();
+    if (!(await page.$eval(L + 'details[data-coll="Talk"]', (d) => d.open))) await page.click(L + 'details[data-coll="Talk"] summary .tg-sets-name');
+    await page.click(L + '.tg-coll-row:has-text("Bravo estimate") [data-coll-x]');
+    assert.match(await page.textContent(L + 'details[data-coll="Talk"] summary'), /1 from 1 paper/);
+    await page.click(L + '[data-coll-del="Talk"]');
+    assert.equal(await page.locator(L + 'details[data-coll]').count(), 0);
+    await page.click('#library-close');
     // kept for the next visit
     const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('texglass:collections')).notes.length);
     assert.equal(kept, 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('My library lists each paper’s pin sets and opens one in its paper', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    const open = async (title, name) => {
+      await page.setInputFiles('#file-input', { name: title + '.tex', mimeType: 'text/x-tex', buffer: Buffer.from(docOf(title, name)) });
+      await page.waitForFunction((n) => (document.querySelector('#preview .theorem') || {}).textContent?.includes(n), name);
+    };
+    // Alpha: in the library with an offline copy, its theorem in the pin set "Exam"
+    await open('Alpha', 'Alpha bound');
+    await page.click('#bookmark');
+    assert.equal(await page.getAttribute('#bookmark', 'aria-label'), 'In library');
+    await page.check('#bookmark-offline');
+    await page.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'true');
+    await page.click('#bookmark-done');
+    await page.hover('#preview .theorem[data-label="main"]');
+    await page.evaluate(() => document.querySelector('#preview .theorem[data-label="main"] .tg-pin-btn').click());
+    const select = page.locator('.tg-pin-toast').getByLabel('Add to set…');
+    await select.focus();
+    await select.selectOption({ label: 'New set…' });
+    const input = select.locator('xpath=ancestor::*[contains(@class,"tg-set-choice")]').getByLabel('Set name');
+    await input.fill('Exam');
+    await input.press('Enter');
+    await page.keyboard.press('Escape');
+
+    // Bravo open; My library → Sets lists Alpha's "Exam"
+    await open('Bravo', 'Bravo estimate');
+    await page.click('#more');
+    await page.click('#library-open');
+    await page.click('#library-tab-sets');
+    assert.match(await page.textContent('#library-tab-sets'), /Sets \(1\)/);
+    assert.equal(await page.isVisible('#library-list'), false, 'the papers are on the other tab');
+    const go = page.locator('#library-sets .library-set-go[data-set="Exam"]');
+    assert.match(await go.textContent(), /Exam\s+1 item/);
+    await go.click();
+    await page.waitForFunction(() => (document.querySelector('#preview .theorem') || {}).textContent?.includes('Alpha bound'));
+    await page.waitForSelector('.side-pins .tg-pins-settitle');
+    assert.equal(await page.textContent('.side-pins .tg-pins-settitle'), 'Exam');
+
+    // Remove from library: off the list, and the offline copy goes too
+    await page.click('#bookmark');
+    await page.click('#bookmark-remove');
+    await page.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'false');
+    assert.equal(await page.getAttribute('#bookmark', 'aria-label'), 'Add to library');
+    assert.equal(await page.isVisible('#save-offline'), false, 'one library button in the toolbar');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

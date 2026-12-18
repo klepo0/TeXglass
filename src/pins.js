@@ -1003,32 +1003,22 @@
     return { open, close, toggle, refresh, isOpen: () => !menu.hidden, menu };
   }
 
-  // --- collections: pins from several papers in one list (src/collections.js) ---
+  // --- sets across papers (collections): pins from several papers in one list ---
+  // (src/collections.js). The reader sees them as "sets across papers": the Pins
+  // tab adds the pins of the open paper to one, and My library lists them all.
 
   /**
-   * The Pins tab's "Across papers" part. c: { names, items(name) , here (the open
-   * paper's key or null), adding (the name box is open), count (pins here that can
-   * go in), open (the names of the collections shown open) }.
+   * The sets across papers, each a fold with its items by paper. c: { names,
+   * items(name), here (the open paper's key or null), open (the names of the sets
+   * shown open), saved(paperKey) (an offline copy is on this device) }.
    */
-  function collectionsHtml(c) {
-    let html = '<div class="tg-sets-title">Across papers</div>';
-    if (c.adding) {
-      html += '<form class="tg-coll-add" data-coll-form>' +
-        `<input class="tg-coll-name" type="text" list="tg-coll-names" maxlength="80" placeholder="Collection, e.g. Talk at the seminar" aria-label="Add the pins to this collection" value="${esc(c.adding === true ? (c.names[0] ? c.names[0].name : '') : c.adding)}">` +
-        `<datalist id="tg-coll-names">${c.names.map((x) => `<option value="${esc(x.name)}">`).join('')}</datalist>` +
-        '<button type="submit">Add</button><button type="button" data-coll-act="cancel">Cancel</button></form>';
-    } else if (c.count) {
-      html += `<button type="button" class="tg-sets-starter tg-coll-addbtn" data-coll-act="add" title="Put the results, equations, figures and proofs pinned in this paper (with their notes) in a collection that gathers pins from several papers: for a talk or a literature review">+ Add the ${c.count} ${c.count === 1 ? 'pin' : 'pins'} here to a collection…</button>`;
-    }
-    if (!c.names.length) {
-      return html + '<p class="tg-sets-empty">A collection gathers pins from several papers in one list, for a talk or a literature review. Pin things in a paper, add them to a collection, then do the same in the next paper.</p>';
-    }
-    html += '<div class="tg-coll-list">';
+  function collectionsListHtml(c) {
+    let html = '<div class="tg-coll-list">';
     for (const x of c.names) {
       const items = c.items(x.name);
       html += `<details class="tg-coll" data-coll="${esc(x.name)}"${c.open.has(x.name) ? ' open' : ''}><summary>` +
         `<span class="tg-sets-name">${esc(x.name)}</span><span class="tg-coll-meta">${x.size} from ${x.papers} ${x.papers === 1 ? 'paper' : 'papers'}</span>` +
-        `<button type="button" class="tg-sets-del" data-coll-del="${esc(x.name)}" title="Delete this collection (the pins in the papers stay)" aria-label="${esc('Delete the collection ' + x.name)}">&times;</button></summary>`;
+        `<button type="button" class="tg-sets-del" data-coll-del="${esc(x.name)}" title="Delete this set (the pins in the papers stay)" aria-label="${esc('Delete the set ' + x.name)}">&times;</button></summary>`;
       let paperKey = null;
       for (const it of items) {
         if (it.paper !== paperKey) {
@@ -1038,11 +1028,75 @@
         const can = it.paper === c.here || it.arxiv || it.gh || c.saved(it.paper);
         html += `<div class="tg-coll-row"><button type="button" class="tg-coll-go" data-coll-go="${esc(it.id)}"${can ? '' : ' disabled title="This paper is not on arXiv or GitHub, nor saved on this device: open it yourself"'}>` +
           `<span class="tg-pins-name">${esc(it.name || it.key)}</span>${it.note ? ` <span class="tg-pins-note">(${esc(it.note)})</span>` : ''}</button>` +
-          `<button type="button" class="tg-sets-del" data-coll-x="${esc(it.id)}" title="Take it out of this collection" aria-label="${esc('Take ' + (it.name || it.key) + ' out of ' + x.name)}">&times;</button></div>`;
+          `<button type="button" class="tg-sets-del" data-coll-x="${esc(it.id)}" title="Take it out of this set" aria-label="${esc('Take ' + (it.name || it.key) + ' out of ' + x.name)}">&times;</button></div>`;
       }
       html += '</details>';
     }
     return html + '</div>';
+  }
+
+  /**
+   * Make a box drawn with collectionsListHtml work: fold state kept in o.open (a
+   * Set of names), × takes an item out or deletes a set, a click on an item opens
+   * it. o: { C ({ read(), write(list), open(item) }), Coll (TeXglassCollections),
+   * open, refresh() (draw again), onOpen() (before an item opens) }.
+   */
+  function bindCollections(el, o) {
+    el.addEventListener('toggle', (e) => {
+      const d = e.target.closest && e.target.closest('details[data-coll]');
+      if (!d) return;
+      if (d.open) o.open.add(d.dataset.coll); else o.open.delete(d.dataset.coll);
+    }, true);
+    el.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-coll-del]');
+      if (del) {
+        e.preventDefault(); // not the details' toggle
+        o.C.write(o.Coll.removeCollection(o.C.read(), del.dataset.collDel));
+        o.refresh();
+        return;
+      }
+      const x = e.target.closest('[data-coll-x]');
+      if (x) {
+        o.C.write(o.Coll.remove(o.C.read(), [x.dataset.collX]));
+        o.refresh();
+        return;
+      }
+      const go = e.target.closest('[data-coll-go]');
+      if (go) {
+        const it = o.Coll.byId(o.C.read(), go.dataset.collGo);
+        if (it) {
+          if (o.onOpen) o.onOpen();
+          o.C.open(it);
+        }
+      }
+    });
+  }
+
+  /**
+   * The Pins tab's "Sets across papers" part: add the pins here to one; the sets
+   * themselves are listed in My library (c.library opens it), or here when the
+   * host has no library. c: { names, adding (the name box is open), count (pins
+   * here that can go in), library (bool), and collectionsListHtml's fields }.
+   */
+  function collectionsHtml(c) {
+    let html = '<div class="tg-sets-title">Sets across papers</div>';
+    if (c.adding) {
+      html += '<form class="tg-coll-add" data-coll-form>' +
+        `<input class="tg-coll-name" type="text" list="tg-coll-names" maxlength="80" placeholder="Set, e.g. Talk at the seminar" aria-label="Add the pins to this set across papers" value="${esc(c.adding === true ? (c.names[0] ? c.names[0].name : '') : c.adding)}">` +
+        `<datalist id="tg-coll-names">${c.names.map((x) => `<option value="${esc(x.name)}">`).join('')}</datalist>` +
+        '<button type="submit">Add</button><button type="button" data-coll-act="cancel">Cancel</button></form>';
+    } else if (c.count) {
+      html += `<button type="button" class="tg-sets-starter tg-coll-addbtn" data-coll-act="add" title="Put the results, equations, figures and proofs pinned in this paper (with their notes) in a set that gathers pins from several papers: for a talk or a literature review">+ Add the ${c.count} ${c.count === 1 ? 'pin' : 'pins'} here to a set across papers…</button>`;
+    }
+    if (!c.names.length) {
+      return html + '<p class="tg-sets-empty">A set across papers gathers pins from several papers in one list, for a talk or a literature review. Pin things in a paper, add them to a set across papers, then do the same in the next paper.</p>';
+    }
+    if (c.library) {
+      const n = c.names.length;
+      return html + `<p class="tg-sets-empty tg-coll-summary">${n === 1 ? `One set across papers: “${esc(c.names[0].name)}”.` : `${n} sets across papers.`} ` +
+        '<button type="button" class="link-button tg-coll-library" data-coll-act="library" title="See, open and tidy your sets across papers, with the sets of every paper and your saved papers">Open in My library</button></p>';
+    }
+    return html + collectionsListHtml(c);
   }
 
   /**
@@ -1070,7 +1124,8 @@
     });
 
     // collections (opts.collections: { read(), write(list), here() (the open paper:
-    // { paper, title, arxiv, gh } or null), saved(paperKey), open(item) }), with
+    // { paper, title, arxiv, gh } or null), saved(paperKey), open(item), library()
+    // (opens My library, which lists the sets; without it they are listed here) }), with
     // TeXglassCollections for the list's workings
     const C = opts.collections;
     const Coll = C && (doc.defaultView || {}).TeXglassCollections;
@@ -1112,7 +1167,7 @@
       if (!count && adding) adding = false;
       collEl.innerHTML = collectionsHtml({
         names: Coll.names(cur), items: (n) => Coll.items(cur, n), here: here && here.paper,
-        adding, count, open: openColl, saved: (k) => !!(C.saved && C.saved(k)),
+        adding, count, open: openColl, saved: (k) => !!(C.saved && C.saved(k)), library: !!C.library,
       });
       if (adding) {
         const input = collEl.querySelector('.tg-coll-name');
@@ -1120,11 +1175,7 @@
       }
     }
     if (C && Coll) {
-      collEl.addEventListener('toggle', (e) => {
-        const d = e.target.closest && e.target.closest('details[data-coll]');
-        if (!d) return;
-        if (d.open) openColl.add(d.dataset.coll); else openColl.delete(d.dataset.coll);
-      }, true);
+      bindCollections(collEl, { C, Coll, open: openColl, refresh: fillColl, onOpen: opts.onJump });
       collEl.addEventListener('submit', (e) => {
         e.preventDefault();
         const input = collEl.querySelector('.tg-coll-name');
@@ -1135,29 +1186,10 @@
       });
       collEl.addEventListener('click', (e) => {
         const act = e.target.closest('[data-coll-act]');
-        if (act) { adding = act.dataset.collAct === 'add'; fillColl(); return; }
-        const del = e.target.closest('[data-coll-del]');
-        if (del) {
-          e.preventDefault(); // not the details' toggle
-          C.write(Coll.removeCollection(C.read(), del.dataset.collDel));
-          fillColl();
-          return;
-        }
-        const x = e.target.closest('[data-coll-x]');
-        if (x) {
-          C.write(Coll.remove(C.read(), [x.dataset.collX]));
-          fillColl();
-          return;
-        }
-        const go = e.target.closest('[data-coll-go]');
-        if (go) {
-          const id = go.dataset.collGo;
-          const it = Coll.byId(C.read(), id);
-          if (it) {
-            if (opts.onJump) opts.onJump();
-            C.open(it);
-          }
-        }
+        if (!act) return;
+        if (act.dataset.collAct === 'library') { if (C.library) C.library(); return; }
+        adding = act.dataset.collAct === 'add';
+        fillColl();
       });
     }
 
@@ -1319,5 +1351,5 @@
     else if (a === 'away') picker.takeAway(el);
   }
 
-  return { attach, panel, tabOpener, listHtml, readSet, sheet, shareFields, sharedSheet, viewOf, viewAct, ICON };
+  return { attach, panel, tabOpener, listHtml, collectionsListHtml, bindCollections, readSet, sheet, shareFields, sharedSheet, viewOf, viewAct, ICON };
 });

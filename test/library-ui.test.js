@@ -1,9 +1,9 @@
 'use strict';
-// Bookmarks and offline copies in the web viewer (app.js + src/library.js):
-// "Save offline" keeps an arXiv paper with its figures on the device, it opens
-// from "My library…" and when arXiv can't be reached; "Bookmark" (separate)
-// puts it on a list, with tags, that follows the reader to another device
-// through the notes gist. arXiv and
+// My library in the web viewer (app.js + src/library.js): "Add to library"
+// puts a paper on a list, with tags, that follows the reader to another device
+// through the notes gist; its card's "Keep a copy on this device" keeps an
+// arXiv paper with its figures here, which opens from "My library…" and when
+// arXiv can't be reached. arXiv and
 // api.github.com are played by fakes. Skipped where Playwright is not installed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -101,7 +101,8 @@ test('saving papers for offline reading, opening them offline, and the list on a
     await page.waitForFunction(() => /Kept offline/.test(document.getElementById('preview').textContent));
     await figureShown(page);
 
-    // On a phone the pin has the toolbar's place; Bookmark and Save offline are at the top of the … menu.
+    // On a phone the pin has the toolbar's place; Add to library is at the top of the … menu,
+    // and Save offline is in its card (no toolbar button of its own).
     assert.equal(await page.isVisible('#save-offline'), false);
     assert.equal(await page.isVisible('#bookmark'), false);
     assert.equal(await page.isVisible('.toolbar > #pins'), true);
@@ -113,25 +114,22 @@ test('saving papers for offline reading, opening them offline, and the list on a
     assert.equal(await page.getAttribute('#save-offline', 'aria-pressed'), 'false');
     await page.screenshot({ path: process.env.LIBRARY_BAR_SHOT || path.join(require('os').tmpdir(), 'library-bar.png') });
     await page.click('#more');
-    assert.equal(await page.isVisible('#more-compact #save-offline .tb-label'), true, 'with its name in the menu');
-    assert.equal(await page.isVisible('#more-compact #bookmark .tb-label'), true, 'Bookmark too');
-    await page.click('#save-offline');
-    await page.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'true');
-    assert.match(await page.textContent('#status'), /Saved for offline reading \(\d+ B\)/);
-    assert.equal(await page.getAttribute('#save-offline', 'aria-label'), 'Saved offline');
-    assert.equal(await page.locator('#library-save').count(), 0);
-    // saving offline is not bookmarking
-    assert.equal(await page.getAttribute('#bookmark', 'aria-pressed'), 'false');
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('texglass:library') || '{"notes":[]}').notes.length), 0);
+    assert.equal(await page.isVisible('#more-compact #save-offline'), false, 'no Save offline in the menu');
+    assert.equal(await page.textContent('#more-compact #bookmark .tb-label'), 'Add to library');
 
-    // Bookmark it, with two tags typed in its card.
-    await page.click('#more');
+    // Add to library, with two tags typed in its card, and a copy kept offline.
     await page.click('#bookmark');
     await page.waitForSelector('#bookmark-pop:not([hidden]) .tag-input');
     assert.equal(await page.getAttribute('#bookmark', 'aria-pressed'), 'true');
-    const pop = await page.evaluate(() => { const r = document.getElementById('bookmark-pop').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, w: innerWidth }; });
-    assert.ok(pop.left >= 0 && pop.right <= pop.w && pop.top > 0, 'the card fits on the phone: ' + JSON.stringify(pop));
-    assert.equal(await page.textContent('#bookmark-offline'), 'Saved offline on this device');
+    assert.match(await page.textContent('#status'), /Added to My library/);
+    const pop = await page.evaluate(() => { const r = document.getElementById('bookmark-pop').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, w: innerWidth, bottom: r.bottom, h: innerHeight }; });
+    assert.ok(pop.left >= 0 && pop.right <= pop.w && pop.top > 0 && pop.bottom <= pop.h, 'the card fits on the phone: ' + JSON.stringify(pop));
+    assert.equal(await page.isChecked('#bookmark-offline'), false);
+    await page.check('#bookmark-offline');
+    await page.waitForFunction(() => document.getElementById('save-offline').getAttribute('aria-pressed') === 'true');
+    assert.match(await page.textContent('#status'), /Saved for offline reading \(\d+ B\)/);
+    assert.equal(await page.isChecked('#bookmark-offline'), true);
+    assert.equal(await page.locator('#library-save').count(), 0);
     await page.fill('#bookmark-tags .tag-input', 'to read');
     await page.press('#bookmark-tags .tag-input', 'Enter');
     await page.fill('#bookmark-tags .tag-input', 'heat');
@@ -161,7 +159,7 @@ test('saving papers for offline reading, opening them offline, and the list on a
     assert.match(await page.textContent('#library-list .arxiv-result-meta'), /arXiv:2401\.00001 · offline, \d+ B · bookmarked/);
     assert.deepEqual(await page.$$eval('#library-list .library-tags .tag-chip', (els) => els.map((e) => e.textContent)), ['to read', 'heat']);
     assert.deepEqual(await page.$$eval('#library-tagbar .tag-filter', (els) => els.map((e) => e.textContent)), ['heat1', 'to read1']);
-    assert.match(await page.textContent('#library-foot'), /1 bookmarked · 1 saved offline on this device/);
+    assert.match(await page.textContent('#library-foot'), /1 in your synced library · 1 kept offline on this device/);
     await page.screenshot({ path: process.env.LIBRARY_SHOT || path.join(require('os').tmpdir(), 'library.png') });
     await page.click('#library-close');
     // Another paper is opened; then, with no connection, the saved one opens from the Open dialog.
@@ -257,6 +255,7 @@ test('saving papers for offline reading, opening them offline, and the list on a
     await p2.click('#bookmark');
     await p2.click('#bookmark-remove');
     assert.equal(await p2.getAttribute('#bookmark', 'aria-pressed'), 'false');
+    assert.match(await p2.textContent('#status'), /Removed from My library/);
   } finally {
     await browser.close();
   }
