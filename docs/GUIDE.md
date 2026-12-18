@@ -163,8 +163,10 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   section heading or a folded proof. **Hide proofs** (the toolbar button with
   two arrows meeting at a line) folds or unfolds every proof at once; its
   tooltip says which it will do. Folds are remembered.
-- **Diagrams** are drawn, including `tikz-cd`, `xymatrix`, grids with labelled
-  arrows from `diagrams.sty`, TikZ pictures (with shadings and snake, zigzag or
+- **Diagrams** are drawn, including `tikz-cd`, `xymatrix`, xy-pic pictures
+  (`\xy … \endxy`), grids with labelled arrows from `diagrams.sty`,
+  `pb-diagram` and `diagxy` squares and triangles, tables whose cells hold
+  diagrams, TikZ pictures (with shadings and snake, zigzag or
   coil decorations) and LaTeX's own `picture` environment, also with
   coordinates in `cm`, `mm` or `\linewidth` (`\put(2cm,1cm){…}`). A picture
   whose sizes TeXglass can't read says so under it and in the render
@@ -2330,7 +2332,15 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   are drawn with pdf.js, which loads only when needed.
 - **Diagrams**: `tikzcd` and `\xymatrix` (bends, shifts, 2-cells, arrow
   styles, spacing such as `@R+=15pt` or `\xymatrixrowsep`), labelled-arrow grids from Paul Taylor's `diagrams.sty` and
-  `tikzpicture`s, including `\clip`, hatching patterns, braces,
+  `tikzpicture`s. xy-pic's own pictures (`\xy … \endxy` or `\begin{xy}`)
+  are drawn from their positions `(x,y)` and `"name"`, objects `*{…}`,
+  lines `**\dir{-}`, `**\dir{--}`, `**\dir{.}`, curves `**\crv{…}` and arrows
+  `\ar@{->}` / `\ar@{~>}`; other xy-pic commands show the picture's source.
+  `pb-diagram` grids (`\node[2]{A} \arrow{se,t}{f}`) and `diagxy`'s
+  `\square`, `\ptriangle`, `\qtriangle`, `\btriangle`, `\dtriangle`,
+  `\Atriangle`, `\Vtriangle` and their `pair` forms become commutative
+  diagrams. An `array` whose cells hold diagrams is drawn as a grid, with its
+  `|` column rules and `\hline`s. TikZ pictures are drawn with `\clip`, hatching patterns, braces,
   pictures inside nodes, macros that hold paths, and `\resizebox` to the
   column width (pictures wider than the column shrink to fit). Tree symbols
   declared with `\DeclareSymbol` (as in regularity structures papers) are

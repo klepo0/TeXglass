@@ -166,7 +166,7 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ### Read
 
 - **Rendered like the paper**: KaTeX math, numbered theorems, equations and sections, BibTeX, biblatex and amsrefs bibliographies.
-- **Diagrams drawn**: `tikz-cd`, `xymatrix`, `diagrams.sty` grids and TikZ pictures.
+- **Diagrams drawn**: `tikz-cd`, `xymatrix`, xy-pic, `diagrams.sty`, `pb-diagram` and `diagxy` diagrams, and TikZ pictures.
 - **More LaTeX rendered directly**: many `\halign` macros, acronym commands,
   named complexity classes and `mhchem` formulas. See [supported LaTeX](docs/GUIDE.md#what-latex-it-understands) for details.
 - **Hover previews** of references, footnotes, citations (with the cited paper's abstract) and cited theorems; rest on a number in the reference list to see every place that cites it, and click one to go there.
