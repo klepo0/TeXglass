@@ -75,6 +75,11 @@ test('Settings lists every sign-in in one place, and signs out of each or all', 
     await aiSwitch.check();
     assert.doesNotMatch(await rowState(page, 'ai'), /switched off/);
     assert.equal(await section.locator('[data-account="ai"] [data-act="open"]').isVisible(), true);
+    // … and Turn everything back on too
+    await aiSwitch.uncheck();
+    await page.click('.features-reset');
+    assert.doesNotMatch(await rowState(page, 'ai'), /switched off/);
+    assert.equal(await section.locator('[data-account="ai"] [data-act="open"]').isVisible(), true);
 
     // Connect… leads to the private-repository form; connect there
     await section.locator('[data-account="github"] [data-act="open"]').click();

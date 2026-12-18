@@ -5390,7 +5390,8 @@
   const contrast = Contrast ? Contrast.attach({ doc: document, level: Contrast.read(store) }) : null;
   const settingsPanel = Features ? Features.panel({
     get: () => features,
-    set: setFeature,
+    // a switch (the AI assistant), or Turn everything back on, changes what its accounts row offers
+    set: (id, on) => { setFeature(id, on); accounts?.render(); },
     contrast: contrast ? {
       levels: Contrast.LEVELS,
       get: () => contrast.get(),
@@ -5411,8 +5412,6 @@
   }) : null;
   // Sign-ins and keys, then About TeXglass, last in the list so that they scroll with it on a phone
   const accounts = settingsPanel ? accountsSection() : null;
-  // a switch above (the AI assistant) changes what its row offers
-  settingsPanel?.element.addEventListener('change', (e) => { if (e.target.closest('input[data-id]')) accounts.render(); });
   if (settingsPanel) settingsPanel.element.querySelector('.features-list').append(accounts.element, aboutSection());
   if ($('settings')) {
     if (settingsPanel) $('settings').addEventListener('click', () => openSettings());
