@@ -2797,16 +2797,18 @@ test('dashboard round: a command that leads back to itself through another keeps
 
 test('diagbox: a table corner with a diagonal, in text and in arrays', () => {
   const { html } = strictKatex(docOf(String.raw`\usepackage{diagbox}`, String.raw`\begin{tabular}{c|cc}\diagbox{$n$}{$g$} & 0 & 1\\ 1 & a & b\end{tabular}
-$\begin{array}{c|c}\hbox{\diagbox{$s_2$}{$s_1$}} & 0\end{array}$`));
+$\begin{array}{c|c}\hbox{\diagbox{$s_2$}{$s_1$}} & 0\end{array}$ $\diagbox{LL}{MID}{UR}$`));
   assert.deepEqual(katexErrors(html), []);
   assert.doesNotMatch(html, /cc0000/);
   assert.match(html, /class="diagbox"><span class="diagbox-ur">/);
   assert.match(html, /╲/);
+  for (const w of ['LL', 'MID', 'UR']) assert.match(html.replace(/<annotation[^]*?<\/annotation>/g, ''), new RegExp(`>${w}<`));
 });
 
 test('includegraphics with both width and height stretches to that box unless keepaspectratio', () => {
   const img = (o) => TeXglass.render(`\\documentclass{article}\\begin{document}\\includegraphics[${o}]{a.png}\\end{document}`, { resolveImage: (f) => 'x/' + f }).html.match(/<img[^>]*>/)[0];
   assert.match(img('width=6cm,height=3cm'), /style="width:17\.072em;height:8\.536em"/);
   assert.match(img('height=3cm,width=6cm,keepaspectratio'), /style="height:8\.536em"/);
+  assert.match(img('width=6cm,height=3cm,keepaspectratio=false'), /style="width:17\.072em;height:8\.536em"/);
   assert.match(img('width=6cm'), /style="width:17\.072em"/);
 });

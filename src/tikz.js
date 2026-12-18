@@ -3245,7 +3245,9 @@
     for (const o of splitTop(text || '', ',')) {
       if (!o.trim()) continue;
       const [k, v] = keyVal(o);
-      if ((k === 'style' || k === 'every axis plot/.append style' || k === 'every axis plot post/.append style') && v) out.push(...pgfOpts(v));
+      if (k === 'style' && v) out.push(...pgfOpts(v));
+      // every axis plot/.append style={…}: options for each plot, kept as one entry
+      else if (/^every axis plot( post)?\/\.(append )?style$/.test(k) && v) out.push(['every axis plot', unbrace(v)]);
       else out.push([k, v]);
     }
     return out;
@@ -3257,7 +3259,10 @@
    */
   function axisTikz(env, optText, body, ox, oy, tables, styles) {
     const o = Object.create(null);
-    for (const [k, v] of pgfOpts([styles, optText].filter(Boolean).join(','))) o[k] = v === null ? true : v;
+    for (const [k, v] of pgfOpts([styles, optText].filter(Boolean).join(','))) {
+      if (k === 'every axis plot') o[k] = o[k] ? `${o[k]},${v}` : v;
+      else o[k] = v === null ? true : v;
+    }
     let partial = false;
     const len = (v, dflt) => { if (v === undefined || v === true) return dflt; try { const r = evaluate(v); return r.unit ? r.v : r.v * 0.03515; } catch (e) { return dflt; } };
     const W = Math.max(2, len(o.width, 8.47) - (o['scale only axis'] ? 0 : 1.6));
@@ -3302,18 +3307,25 @@
         continue;
       }
       if (m[1] === 'closedcycle') { if (plots.length) plots[plots.length - 1].closed = true; re.lastIndex = last = i; continue; }
+      if (m[0] === '\\pgfplotsextra') {
+        const j = skipWs(body, i);
+        partial = true;
+        re.lastIndex = last = body[j] === '{' ? matchGroup(body, j) : i;
+        continue;
+      }
       // \addplot[+][options] source ;
       const end = statementEnd(body, i);
       let s = body.slice(i, end).trim();
       re.lastIndex = last = end + 1;
-      if (m[1] === 'addplot3' || m[0] === '\\pgfplotsextra') { partial = true; continue; }
+      if (m[1] === 'addplot3') { partial = true; continue; }
       let opts = '';
       if (s[0] === '[') { const e = matchGroup(s, 0); opts = s.slice(1, e - 1); s = s.slice(e).trim(); }
       if (/\\closedcycle\s*$/.test(s)) s = s.replace(/\\closedcycle\s*$/, '').trim();
       const closed = /\\closedcycle/.test(body.slice(i, end));
       const po = Object.create(null);
       for (const [k, v] of pgfOpts(opts)) po[k] = v === null ? true : v;
-      const plot = { plus: m[1] === 'addplot+', po, opts, pts: [], closed, forget: po['forget plot'] !== undefined, labels: [] };
+      const plot = { plus: m[1] === 'addplot+', po, opts, pts: [], closed, forget: po['forget plot'] !== undefined, labels: [], breaks: new Set() };
+      const jump = /^jump$/.test(String(po['unbounded coords'] || o['unbounded coords'] || ''));
       let pts = null;
       const coordsM = /^coordinates\s*\{/.exec(s);
       const tableM = /^table\s*(\[[^\]]*(?:\[[^\]]*\][^\]]*)*\])?\s*/.exec(s);
@@ -3327,6 +3339,7 @@
           const x = xOf(a);
           const y = symbolic && o['symbolic y coords'] ? NaN : pgfNum(b);
           if (isFinite(x) && isFinite(y)) pts.push([x, y]);
+          else if (jump && pts.length) plot.breaks.add(pts.length);
         }
       } else if (tableM) {
         const topts = tableM[1] ? tableM[1].slice(1, -1) : '';
@@ -3387,14 +3400,24 @@
         const variable = (po.variable || o.variable || 'x').replace(/^\\/, '');
         const at = (t, v) => evaluate(t.replace(new RegExp(`\\\\?(?<![A-Za-z_])${variable}(?![A-Za-z0-9_])`, 'g'), `(${v})`)).v;
         pts = [];
+        // an undefined sample (sqrt(x) for x < 0) leaves a gap in the curve, as in pgfplots
+        let gap = false;
+        let failed = 0;
         for (let k = 0; k < n; k++) {
           const v = dom[0] + ((dom[1] - dom[0]) * k) / (n - 1);
+          let x = NaN;
+          let y = NaN;
           try {
-            const x = exprs[0] === null ? v : at(exprs[0], v);
-            const y = at(exprs[1], v);
-            if (isFinite(x) && isFinite(y)) pts.push([x, y]);
-          } catch (e) { partial = true; break; }
+            x = exprs[0] === null ? v : at(exprs[0], v);
+            y = at(exprs[1], v);
+          } catch (e) { failed++; }
+          if (isFinite(x) && isFinite(y)) {
+            if (gap && pts.length) plot.breaks.add(pts.length);
+            pts.push([x, y]);
+            gap = false;
+          } else gap = true;
         }
+        if (failed === n) partial = true;
       }
       plot.pts = pts || [];
       plots.push(plot);
@@ -3499,7 +3522,8 @@
       }
       let only = false;
       let noDraw = false;
-      for (const [key, v] of pgfOpts(p.opts)) {
+      const plotOpts = [o['every axis plot'], p.opts].filter(Boolean).join(',');
+      for (const [key, v] of pgfOpts(plotOpts)) {
         if (key === 'draw' && v === 'none') noDraw = true;
         else if (key === 'color' || key === 'draw') { if (v && v !== 'none') col = v; }
         else if (key === 'fill') fill = v || col;
@@ -3510,7 +3534,7 @@
         else if (TIKZ_DRAW_KEYS.test(key)) extra.push(v === null ? key : `${key}=${v}`);
       }
       // only marks with no marker of its own: pgfplots draws its default dot
-      if (only && mark === 'none' && !/(?:^|,)\s*mark\s*=/.test(p.opts)) mark = '*';
+      if (only && mark === 'none' && !/(?:^|,)\s*mark\s*=/.test(plotOpts)) mark = '*';
       return { col, mark, extra, fill, only, isBar, noDraw };
     };
     let plotIndex = 0;
@@ -3520,7 +3544,15 @@
     for (const p of plots) {
       const st = styleOf(p, plotIndex);
       plotIndex++;
-      const pts = p.pts.filter((q) => (!xlog || q[0] > 0) && (!ylog || q[1] > 0)).map((q) => [X(q[0]), Y(q[1])]);
+      const kept = [];
+      p.pts.forEach((q, i) => { if ((!xlog || q[0] > 0) && (!ylog || q[1] > 0)) kept.push([[X(q[0]), Y(q[1])], i]); });
+      const pts = kept.map((k) => k[0]);
+      // the line's pieces between gaps (undefined samples, unbounded coords=jump)
+      const pieces = [[]];
+      for (const [q, i] of kept) {
+        if (p.breaks && p.breaks.has(i) && pieces[pieces.length - 1].length) pieces.push([]);
+        pieces[pieces.length - 1].push(q);
+      }
       if (!p.forget) shown.push(st);
       if (p.graphics) {
         const [a, b, c, d] = p.graphics.at;
@@ -3549,7 +3581,7 @@
           const box = dir === 'x'
             ? `(${r3(base)},${r3(q[1] + off - barW / 2)}) rectangle (${r3(q[0])},${r3(q[1] + off + barW / 2)})`
             : `(${r3(q[0] + off - barW / 2)},${r3(base)}) rectangle (${r3(q[0] + off + barW / 2)},${r3(q[1])})`;
-          out.push(`\\filldraw[draw=${st.col},fill=${st.fill || st.col}${st.extra.length ? ',' + st.extra.join(',') : ''}] ${box};`);
+          out.push(`\\filldraw[draw=${st.noDraw ? 'none' : st.col},fill=${st.fill || st.col}${st.extra.length ? ',' + st.extra.join(',') : ''}] ${box};`);
         }
         continue;
       }
@@ -3564,7 +3596,11 @@
         out.push(`\\${hatched ? 'draw' : 'filldraw'}[${fillOpts}] (${r3(pts[0][0])},${r3(base)}) -- ${path.join(' -- ')} -- (${r3(pts[pts.length - 1][0])},${r3(base)}) -- cycle;`);
       } else if (!st.only && !st.noDraw) {
         // draw=none: a helper path (for fill between), not drawn
-        if (pts.length > 1) out.push(`\\draw[${[st.col].concat(extra).join(',')}] ${smooth ? `plot[smooth] coordinates {${path.join(' ')}}` : path.join(' -- ')};`);
+        for (const piece of pieces) {
+          if (piece.length < 2) continue;
+          const pp = piece.map((q) => `(${r3(q[0])},${r3(q[1])})`);
+          out.push(`\\draw[${[st.col].concat(extra).join(',')}] ${smooth ? `plot[smooth] coordinates {${pp.join(' ')}}` : pp.join(' -- ')};`);
+        }
       }
       // marks are not cut at the box's edge (pgfplots draws them after the clip)
       if (st.mark !== 'none') for (const q of pts) if (q[0] > -0.01 && q[0] < W + 0.01 && q[1] > -0.01 && q[1] < H + 0.01) marks.push(markTikz(st.mark, q[0], q[1], st.col));

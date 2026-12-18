@@ -668,3 +668,19 @@ test('pgfplots: draw=none helper paths and \\pgfplotsset in source order', () =>
   assert.match(order.src, /\\draw\[red\] \(0,0\) -- \(6\.87,6\)/);
   assert.match(order.src, /\\draw\[blue\] \(0,0\) -- \(6\.87,0\.6\)/);
 });
+
+test('pgfplots: gaps in curves, \\pgfplotsextra, every axis plot styles, unfilled outlines', () => {
+  const conv = (body, opts = '') => Tikz._.pgfplotsToTikz(`\\begin{axis}[${opts}]${body}\\end{axis}`);
+  const root = conv('\\addplot[red,domain=-1:1,samples=5] {sqrt(x)};');
+  assert.equal(root.partial, false);
+  assert.match(root.src, /\\draw\[red\] \(0,0\) -- \([\d.]+,[\d.]+\) -- \(6\.87,6\)/);
+  const jump = conv('\\addplot[red,unbounded coords=jump] coordinates {(0,0) (1,1) (2,nan) (3,1) (4,0)};');
+  assert.equal((jump.src.match(/\\draw\[red\]/g) || []).length, 2);
+  const extra = conv('\\pgfplotsextra{\\draw (0,0);}\\addplot[red] coordinates {(0,0) (1,1)};');
+  assert.match(extra.src, /\\draw\[red\]/);
+  const every = conv('\\addplot coordinates {(0,0) (1,1)};', 'every axis plot/.append style={no marks,thick}');
+  assert.match(every.src, /\\draw\[blue,thick\]/);
+  assert.doesNotMatch(every.src, /circle/);
+  const cc = conv('\\addplot[draw=none,fill=blue] coordinates {(0,0) (1,1)} \\closedcycle;');
+  assert.match(cc.src, /\\filldraw\[draw=none,fill=blue\]/);
+});

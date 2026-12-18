@@ -409,7 +409,11 @@
     const main = opts.main && texFiles[opts.main] != null ? opts.main : pickMain(candidates);
     if (!main) throw new Error('No .tex file found.');
     const starts = {};
-    const source = plotTables(flatten(main, texFiles, { starts }), raw, main.includes('/') ? main.slice(0, main.lastIndexOf('/')) : '');
+    // data files written into each file first, so starts[] describes the final source
+    const dir = main.includes('/') ? main.slice(0, main.lastIndexOf('/')) : '';
+    const withTables = {};
+    for (const n of Object.keys(texFiles)) withTables[n] = typeof texFiles[n] === 'string' ? plotTables(texFiles[n], raw, dir) : texFiles[n];
+    const source = flatten(main, withTables, { starts });
     return { name: main.split('/').pop(), source, images, main, files: Object.keys(raw), starts };
   }
 

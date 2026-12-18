@@ -466,8 +466,8 @@
         // pictures in nodes: their size does not follow the node's font, they go
         // under the drawing, and the layout runs again once they have loaded
         for (const img of e.querySelectorAll('img')) {
-          const sz = /^(width|height):([\d.]+)em$/.exec((img.getAttribute('style') || '').trim().replace(/;$/, ''));
-          if (sz) img.style[sz[1]] = `${f2(parseFloat(sz[2]) * em)}px`;
+          // width and height in em (either or both) become pixels of the picture
+          for (const sz of (img.getAttribute('style') || '').matchAll(/(?:^|;)\s*(width|height):\s*([\d.]+)em\b/g)) img.style[sz[1]] = `${f2(parseFloat(sz[2]) * em)}px`;
           e.classList.add('tikz-under');
           // also when the picture is swapped later (a PDF figure drawn by pdf.js)
           if (!img.tgRelayout) {

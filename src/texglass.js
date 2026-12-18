@@ -1622,10 +1622,12 @@
   // labels as scripts on either side of a diagonal
   MATH_MACROS['\\diagbox'] = (ctx) => {
     optBracket(ctx);
+    // two parts: lower left, upper right; three: lower left, middle, upper right
     const parts = [group(ctx), group(ctx)];
-    if (peekText(ctx) === '{') parts.splice(1, 0, group(ctx));
+    if (peekText(ctx) === '{') parts.push(group(ctx));
     const box = (t) => `\\text{${t}}`;
-    const tex = `{}_{${box(parts[0])}}\\!\\diagdown\\!{}^{${box(parts[parts.length - 1])}}`;
+    const mid = parts.length === 3 ? `${box(parts[1])}\\!\\diagdown\\!` : '';
+    const tex = `{}_{${box(parts[0])}}\\!\\diagdown\\!${mid}{}^{${box(parts[parts.length - 1])}}`;
     return ctx.mode === 'text' ? `$${tex}$` : tex;
   };
   // \mathchardef\nn=12854 in a formula (a box trick's own name for a symbol): the
@@ -4974,7 +4976,7 @@
           const em = (m) => Math.round((parseFloat(m[1]) * { cm: 28.4528, mm: 2.84528, in: 72.27, pt: 1, bp: 1.00375, em: 10 }[m[2]]) / 10 * 1000) / 1000;
           const sizeOf = (k) => o && new RegExp(`(?:^|,)\\s*${k}\\s*=\\s*([\\d.]+)\\s*(cm|mm|in|pt|bp|em)\\s*(?:,|$)`).exec(o.content);
           // both width and height, without keepaspectratio: stretched to that box, as LaTeX does
-          const both = !pct && !/keepaspectratio/.test(o ? o.content : '') && !!sizeOf('width') && !!sizeOf('height');
+          const both = !pct && !/(?:^|,)\s*keepaspectratio\s*(?:=\s*true\s*)?(?:,|$)/.test(o ? o.content : '') && !!sizeOf('width') && !!sizeOf('height');
           const style = pct ? ` style="width:${pct}%"` : both ? ` style="width:${em(sizeOf('width'))}em;height:${em(sizeOf('height'))}em"` : absEm ? ` style="${abs[1]}:${absEm}em"` : '';
           const html = resolved
             ? `<img class="graphic" src="${escapeHtml(resolved)}" alt="${escapeHtml(a.content)}"${style}>`
