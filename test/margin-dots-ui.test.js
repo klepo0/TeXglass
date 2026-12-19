@@ -40,6 +40,7 @@ test('folded margin: a dot beside each noted line, and a click opens the margin 
     await page.setContent(`<style>${fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8')}</style>` +
       `<main class="panes"><section class="pane" id="pane" style="height:700px;overflow:auto;position:relative"><article id="preview" class="document">${r.blocks.join('\n')}</article></section></main>`);
     await page.addScriptTag({ path: path.join(ROOT, 'src/scroll.js') });
+    await page.addScriptTag({ path: path.join(ROOT, 'src/popover.js') });
     await page.addScriptTag({ path: path.join(ROOT, 'src/margin.js') });
     await page.evaluate(() => {
       window.folds = [];
@@ -92,13 +93,86 @@ test('folded margin: a dot beside each noted line, and a click opens the margin 
     assert.equal(await page.locator('.tg-mdot:visible').count(), 0);
     await page.evaluate(() => window.margin.setCollapsed(true));
 
+    // Hovering a dot pops its note up beside it, without opening the margin.
+    await dots.nth(0).hover();
+    const pop = page.locator('.tg-mdot-pop');
+    await pop.waitFor({ state: 'visible' });
+    assert.match(await pop.textContent(), /Margin note\s*Note one\./);
+    assert.equal(await page.evaluate(() => window.margin.collapsed()), true);
+    assert.equal(await page.locator('.tg-mdot-pop.tg-sheet').count(), 0);
+    const near = await page.evaluate(() => {
+      const d = document.querySelectorAll('.tg-mdot')[0].getBoundingClientRect();
+      const p = document.querySelector('.tg-mdot-pop .ref-popover-body').getBoundingClientRect();
+      return Math.min(Math.abs(p.top - d.bottom), Math.abs(d.top - p.bottom));
+    });
+    assert.ok(near < 20, 'the popup sits by its dot: ' + near);
+    // A shared dot shows every note on its line; the pointer can move into the popup.
+    await dots.nth(1).hover();
+    await page.waitForFunction(() => /Todo two/.test(document.querySelector('.tg-mdot-pop').textContent));
+    assert.match(await pop.textContent(), /Same line\./);
+    await pop.locator('.ref-popover-body').hover();
+    await page.waitForTimeout(300);
+    assert.equal(await pop.isVisible(), true, 'still open with the pointer in it');
+    await page.mouse.move(5, 5);
+    await pop.waitFor({ state: 'hidden' });
+    // The reader's own note, with its highlight colour.
+    await dots.nth(2).hover();
+    await page.waitForFunction(() => /My own note/.test(document.querySelector('.tg-mdot-pop').textContent));
+    assert.match(await pop.textContent(), /Your note/);
+
     // Clicking the reader's dot opens the margin and lights up that card.
     await dots.nth(2).click();
+    await pop.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => window.margin.collapsed()), false);
     assert.deepEqual(await page.evaluate(() => window.folds), [false]);
     const lit = await page.locator('.tg-mcard-pulse').textContent();
     assert.match(lit, /My own note/);
     assert.equal(await page.locator('.tg-mdot:visible').count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('phone: a tap on a note dot shows the note in a sheet at the bottom', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const r = TeXglass.render(DOC, { sourceMap: true });
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>${fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8')}</style>` +
+      `<main class="panes"><section class="pane" id="pane" style="height:700px;overflow:auto;position:relative"><article id="preview" class="document">${r.blocks.join('\n')}</article></section></main>`);
+    await page.addScriptTag({ path: path.join(ROOT, 'src/scroll.js') });
+    await page.addScriptTag({ path: path.join(ROOT, 'src/popover.js') });
+    await page.addScriptTag({ path: path.join(ROOT, 'src/margin.js') });
+    await page.evaluate(() => {
+      window.margin = TeXglassMargin.attach({
+        pane: document.getElementById('pane'),
+        doc: document.getElementById('preview'),
+        study: true,
+        files: () => ['paper.tex'],
+        blocks: () => [],
+      });
+      window.margin.setOverlay(true);
+      window.margin.setAnnotations([{ id: 'mine1', note: 'My own note.', anchor: { quote: 'reader target sentence', prefix: 'Here is the ', suffix: '.' } }]);
+    });
+    assert.equal(await page.evaluate(() => TeXglassPopover.sheet(window)), true);
+    const dots = page.locator('.tg-mdot');
+    await dots.first().waitFor({ state: 'visible' });
+    await page.waitForTimeout(200); // the dots are placed again once the page has settled
+    await dots.nth(2).tap();
+    const sheet = page.locator('.tg-mdot-pop.tg-sheet');
+    await sheet.waitFor({ state: 'visible' });
+    assert.match(await sheet.textContent(), /My own note/);
+    assert.equal(await page.evaluate(() => window.margin.collapsed()), true, 'the drawer stays closed');
+    await page.waitForTimeout(300); // it slides up
+    const box = await sheet.boundingBox();
+    assert.ok(Math.abs(box.y + box.height - 700) < 2 && box.width >= 388, 'a sheet across the bottom: ' + JSON.stringify(box));
+    // "Show in margin" opens the drawer on that note.
+    await sheet.getByRole('button', { name: 'Show in margin' }).tap();
+    await sheet.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.margin.collapsed()), false);
+    assert.match(await page.locator('.tg-mcard-pulse').textContent(), /My own note/);
   } finally {
     await browser.close();
   }

@@ -1156,6 +1156,7 @@
         ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tg-margin-count">' + n + '</span>'
         : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       dots.replaceChildren();
+      if (dotPopFor && !dotPop.hidden && !dotPop.classList.contains('tg-sheet')) hideDotPop();
       if (collapsed) {
         // A strip at the right of the text, for the button and a dot per noted line.
         const cs = win.getComputedStyle(doc);
@@ -1222,15 +1223,27 @@
       if (!b) return;
       e.preventDefault();
       e.stopPropagation();
-      const c = cards[Number(b.dataset.card)];
+      // On a touch screen a tap shows the note in a sheet at the bottom first;
+      // its "Show in margin" button opens the margin as a click does elsewhere.
+      if (dotSheet()) {
+        if (dotPopFor !== b || dotPop.hidden) showDotPop(b, true);
+        return;
+      }
+      openFromDot(cards[Number(b.dataset.card)], e.detail === 0);
+    });
+    /** Open the margin on a dot's note and light it up (keyboard: focus its Edit button). */
+    function openFromDot(card, viaKeyboard) {
+      hideDotPop();
+      // the cards may have been made again since (an edit, a sync): find it by its note
+      const c = card && (cards.includes(card) ? card : cards.find((x) => (card.src ? x.src === card.src : x.id && x.id === card.id)));
       showNoteMode('passage');
       setCollapsed(false, true);
       if (!c) return;
       const t = c.src ? { key: c.src, mnote: c.src } : { key: c.id, note: list.find((a) => a.id === c.id) };
       current = { key: t.key, scroll: pane.scrollTop };
       pulse(t);
-      if (e.detail === 0) c.el.querySelector('.tg-mcard-edit')?.focus({ preventScroll: true });
-    });
+      if (viaKeyboard) c.el.querySelector('.tg-mcard-edit')?.focus({ preventScroll: true });
+    }
 
     const kindOf = (c) => (c.src ? (c.src.classList.contains('mnote-todo') ? 'todo' : 'par') : 'mine');
     const DOT_KIND = { par: 'margin note', todo: 'todo note', mine: 'note of yours' };
@@ -1254,6 +1267,7 @@
         b.type = 'button';
         b.className = 'tg-mdot tg-mdot-' + kindOf(first.c);
         b.dataset.card = String(first.i);
+        b.dataset.cards = g.map((w) => w.i).join(',');
         if (first.c.id) b.dataset.note = first.c.id;
         const c = first.c.el.style.getPropertyValue('--note-c');
         if (c) b.style.setProperty('--note-c', c);
@@ -1261,11 +1275,138 @@
         b.style.top = first.y + 'px';
         const text = (first.c.el.querySelector('.tg-mcard-body') || first.c.el).textContent.trim().replace(/\s+/g, ' ');
         const what = g.length > 1 ? g.length + ' notes' : DOT_KIND[kindOf(first.c)];
-        b.title = 'Show the margin: ' + what + (text ? ' (“' + (text.length > 60 ? text.slice(0, 59) + '…' : text) + '”)' : '');
-        b.setAttribute('aria-label', b.title);
+        const label = 'Show the margin: ' + what + (text ? ' (“' + (text.length > 60 ? text.slice(0, 59) + '…' : text) + '”)' : '');
+        // where the note itself pops up on hover, a tooltip would only cover it
+        if (!popoverApi()) b.title = label;
+        b.setAttribute('aria-label', label);
         dots.appendChild(b);
       }
     }
+
+    // --- the note of a dot, without opening the margin ---------------------------------
+    //
+    // Hovering a dot (mouse, trackpad) pops its note up beside it; on a touch
+    // screen a tap shows it in a sheet at the bottom of the window. Both use
+    // src/popover.js where the host loads it; a click (or "Show in margin" in
+    // the sheet) still opens the margin on the note.
+
+    const popoverApi = () => (win.TeXglassPopover && typeof win.TeXglassPopover.place === 'function' ? win.TeXglassPopover : null);
+    const dotSheet = () => !!(popoverApi() && popoverApi().sheet && popoverApi().sheet(win));
+    const dotPop = page.createElement('div');
+    dotPop.className = 'ref-popover tg-mdot-pop';
+    dotPop.hidden = true;
+    dotPop.setAttribute('role', 'dialog');
+    dotPop.setAttribute('aria-label', 'Note');
+    const dotPopBody = page.createElement('div');
+    dotPopBody.className = 'ref-popover-body';
+    dotPop.appendChild(dotPopBody);
+    let dotPopFor = null;
+    let dotHide = 0;
+    const KIND_LABEL = { par: 'Margin note', todo: 'Todo', mine: 'Your note' };
+
+    function hideDotPop() {
+      win.clearTimeout(dotHide);
+      dotHide = 0;
+      dotPopFor = null;
+      if (!dotPop.hidden) dotPop.hidden = true;
+    }
+    function hideDotPopSoon() {
+      win.clearTimeout(dotHide);
+      dotHide = win.setTimeout(hideDotPop, 200);
+    }
+    dotPop.addEventListener('tg-sheet-close', () => { dotPopFor = null; });
+
+    /** One note of a dot, as it reads in its card (without the card's buttons). */
+    function dotNote(c) {
+      const kind = kindOf(c);
+      const box = page.createElement('div');
+      box.className = 'tg-mdot-note tg-mdot-note-' + kind;
+      const color = c.el.style.getPropertyValue('--note-c');
+      if (color) box.style.setProperty('--note-c', color);
+      const head = page.createElement('div');
+      head.className = 'tg-mdot-note-kind';
+      head.textContent = KIND_LABEL[kind];
+      const body = page.createElement('div');
+      body.className = 'tg-mdot-note-body';
+      const src = c.src ? c.el : c.el.querySelector('.tg-mcard-body');
+      body.innerHTML = src ? src.innerHTML : '';
+      box.append(head, body);
+      return box;
+    }
+
+    function showDotPop(b, asSheet) {
+      const api = popoverApi();
+      if (!api) return;
+      const group = (b.dataset.cards || b.dataset.card || '').split(',').map(Number).map((i) => cards[i]).filter(Boolean);
+      if (!group.length) return;
+      win.clearTimeout(dotHide);
+      dotHide = 0;
+      const parts = [];
+      if (asSheet) {
+        const head = page.createElement('div');
+        head.className = 'tg-sheet-head';
+        const go = page.createElement('button');
+        go.type = 'button';
+        go.className = 'tg-sheet-go';
+        go.textContent = 'Show in margin';
+        go.addEventListener('click', (e) => {
+          e.preventDefault();
+          openFromDot(group[0], false);
+        });
+        head.appendChild(go);
+        parts.push(head);
+      }
+      for (const c of group) parts.push(dotNote(c));
+      dotPopBody.replaceChildren(...parts);
+      dotPopBody.scrollTop = 0;
+      if (dotPop.parentNode !== page.body) page.body.appendChild(dotPop);
+      // in the paper's own type, at its zoom, as the note reads in the margin
+      const docStyle = win.getComputedStyle(doc);
+      dotPop.style.fontFamily = docStyle.fontFamily;
+      dotPop.style.fontSize = 'calc(16px * ' + ((parseFloat(docStyle.fontSize) || 18) / 18) + ')';
+      dotPop.style.width = Math.min(380, win.innerWidth - 32) + 'px';
+      dotPop.hidden = false;
+      dotPopFor = b;
+      fitBoards(dotPopBody, boardRO);
+      api.place(dotPop, b, { sheet: !!asSheet });
+    }
+
+    dots.addEventListener('mouseover', (e) => {
+      if (dotSheet()) return; // a tap shows it there (above)
+      const b = e.target.closest && e.target.closest('.tg-mdot');
+      if (!b) return;
+      if (dotPopFor === b && !dotPop.hidden) {
+        win.clearTimeout(dotHide);
+        return;
+      }
+      showDotPop(b, false);
+    });
+    dots.addEventListener('mouseout', (e) => {
+      if (dotSheet() || dotPop.hidden) return;
+      const b = e.target.closest && e.target.closest('.tg-mdot');
+      if (!b || b.contains(e.relatedTarget) || dotPop.contains(e.relatedTarget)) return;
+      hideDotPopSoon();
+    });
+    dots.addEventListener('focusin', (e) => {
+      const b = e.target.closest && e.target.closest('.tg-mdot');
+      if (b && !dotSheet() && b.matches(':focus-visible')) showDotPop(b, false);
+    });
+    dots.addEventListener('focusout', () => { if (!dotSheet()) hideDotPopSoon(); });
+    dotPop.addEventListener('mouseenter', () => win.clearTimeout(dotHide));
+    dotPop.addEventListener('mouseleave', (e) => {
+      if (dotPop.classList.contains('tg-sheet') || (dotPopFor && dotPopFor.contains(e.relatedTarget))) return;
+      hideDotPopSoon();
+    });
+    // a link in a note (to a result, an equation) goes there, as it does in the margin
+    dotPop.addEventListener('click', (e) => {
+      if (e.target.closest && e.target.closest('a[href^="#"]')) hideDotPop();
+    });
+    page.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !dotPop.hidden && !dotPop.classList.contains('tg-sheet')) hideDotPop();
+    });
+    pane.addEventListener('scroll', () => {
+      if (!dotPop.hidden && !dotPop.classList.contains('tg-sheet')) hideDotPop();
+    }, { passive: true });
 
     const ro = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(layoutSoon) : null;
     if (ro) {
