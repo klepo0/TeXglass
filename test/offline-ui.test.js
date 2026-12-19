@@ -172,3 +172,83 @@ for (const [mode, what] of [['silent', 'the network stops answering'], ['stall',
     }
   });
 }
+
+// The page is kept once, under its address without the query (?tour, ?arxiv=…).
+// Kept once per query, an old copy stayed under ?tour and was served offline in
+// place of the current page, with the current app.js: a blank page under an old
+// toolbar (an iPhone that had not opened ?tour since an update).
+test('the page is kept under its address without the query, and old copies kept with a query go', async () => {
+  const { pageKey } = require('../sw.js');
+  assert.equal(pageKey('https://x.io/TeXglass/?arxiv=2106.10340#s2'), 'https://x.io/TeXglass/');
+  assert.equal(pageKey('https://x.io/TeXglass/index.html?tour'), 'https://x.io/TeXglass/index.html');
+
+  const store = new Map();
+  const cache = {
+    put: async (key, res) => { store.set(typeof key === 'string' ? key : key.url, res); },
+    keys: async () => [...store.keys()].map((url) => ({ url })),
+    delete: async (r) => store.delete(r.url),
+  };
+  const saved = global.caches;
+  global.caches = { open: async () => cache };
+  const answer = (text) => ({ ok: true, type: 'basic', text, clone() { return this; } }); // as a same-site fetch gives
+  delete require.cache[require.resolve('../sw.js')];
+  try {
+    const { keep, dropOldPages } = require('../sw.js');
+    keep({ mode: 'navigate', url: 'https://x.io/TeXglass/?tour' }, answer('page'));
+    keep({ mode: 'no-cors', url: 'https://x.io/TeXglass/app.js?v=2' }, answer('app'));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual([...store.keys()].sort(), ['https://x.io/TeXglass/', 'https://x.io/TeXglass/app.js?v=2']);
+
+    store.set('https://x.io/TeXglass/?arxiv=2106.10340', answer('old page'));
+    store.set('https://x.io/TeXglass/index.html?tour', answer('old page'));
+    await dropOldPages();
+    assert.deepEqual([...store.keys()].sort(), ['https://x.io/TeXglass/', 'https://x.io/TeXglass/app.js?v=2'], 'only page copies with a query go');
+  } finally {
+    global.caches = saved;
+    delete require.cache[require.resolve('../sw.js')];
+  }
+});
+
+test('offline after an update, the current page opens, not an old copy kept under ?tour', { skip: !playwright && 'Playwright is not installed', timeout: 120000 }, async () => {
+  let old = true; // serve an "old" index.html until the site is updated
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'index.html';
+    const file = path.join(ROOT, p);
+    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    let body = fs.readFileSync(file);
+    if (p === 'index.html') body = Buffer.from(String(body).replace('<body>', `<body data-version="${old ? 'old' : 'new'}">`));
+    res.end(body);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://localhost:${server.address().port}/`;
+  const browser = await playwright.chromium.launch();
+  try {
+    const ctx = await browser.newContext({ ...playwright.devices['iPhone 13'] });
+    const page = await ctx.newPage();
+    await page.goto(base);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    const { PRECACHE } = require('../sw.js');
+    await page.waitForFunction(async (n) => (await (await caches.open('texglass-v1')).keys()).length >= n, PRECACHE.length, { timeout: 30000 });
+    await page.goto(base + '?tour');
+    await page.waitForSelector('#preview .katex', { timeout: 30000 });
+
+    old = false; // the site is updated; the reader opens it online once
+    await page.goto(base);
+    await page.waitForSelector('#preview .katex', { timeout: 30000 });
+    assert.equal(await page.evaluate(() => document.body.dataset.version), 'new');
+
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.waitForSelector('#preview .katex', { timeout: 20000 });
+    assert.equal(await page.evaluate(() => document.body.dataset.version), 'new', 'the current page, not the copy kept under ?tour');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await browser.close();
+  }
+});
