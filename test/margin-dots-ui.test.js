@@ -173,6 +173,31 @@ test('phone: a tap on a note dot shows the note in a sheet at the bottom', { ski
     await sheet.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => window.margin.collapsed()), false);
     assert.match(await page.locator('.tg-mcard-pulse').textContent(), /My own note/);
+
+    // The sheet follows its notes: a synced edit shows in it, and it closes
+    // when they are gone (another paper opened, the note deleted elsewhere).
+    await page.evaluate(() => window.margin.setCollapsed(true));
+    await page.waitForTimeout(200);
+    await dots.nth(2).tap();
+    await sheet.waitFor({ state: 'visible' });
+    await page.evaluate(() => window.margin.setAnnotations([{ id: 'mine1', note: 'Edited on my laptop.', anchor: { quote: 'reader target sentence', prefix: 'Here is the ', suffix: '.' } }]));
+    assert.match(await sheet.textContent(), /Edited on my laptop/);
+    assert.doesNotMatch(await sheet.textContent(), /My own note/);
+    await page.evaluate(() => window.margin.setAnnotations([]));
+    assert.equal(await sheet.isVisible(), false, 'its note was deleted');
+
+    await page.waitForTimeout(200);
+    await dots.nth(1).tap(); // the author's notes (the first dot sits under the margin's buttons)
+    await sheet.waitFor({ state: 'visible' });
+    assert.match(await sheet.textContent(), /Todo two/);
+    // another paper, as the viewer opens one: new document, notes view reset, its notes
+    await page.evaluate(() => {
+      document.getElementById('preview').innerHTML = '<p>Another paper with no notes at all.</p>';
+      window.margin.resetNoteView();
+      window.margin.setAnnotations([]);
+      window.margin.refresh();
+    });
+    assert.equal(await sheet.isVisible(), false, 'closed for the new paper');
   } finally {
     await browser.close();
   }

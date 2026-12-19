@@ -1097,6 +1097,7 @@
         old.deleteContents();
       }
       cards = texCards().concat(readerCards());
+      refreshDotPop();
       const keep = [grip, rail, dots].concat(inkLive ? [inkLive.svg] : []);
       for (const el of Array.from(layer.children)) if (!keep.includes(el)) el.remove();
       for (const el of keep) if (el.parentNode !== layer) layer.appendChild(el);
@@ -1232,10 +1233,11 @@
       openFromDot(cards[Number(b.dataset.card)], e.detail === 0);
     });
     /** Open the margin on a dot's note and light it up (keyboard: focus its Edit button). */
+    /** The card of the same note in the current cards (they are made again on an edit, a sync, a new paper). */
+    const sameCard = (card) => card && (cards.includes(card) ? card : cards.find((x) => (card.src ? x.src === card.src : !!x.id && x.id === card.id)));
     function openFromDot(card, viaKeyboard) {
       hideDotPop();
-      // the cards may have been made again since (an edit, a sync): find it by its note
-      const c = card && (cards.includes(card) ? card : cards.find((x) => (card.src ? x.src === card.src : x.id && x.id === card.id)));
+      const c = sameCard(card);
       showNoteMode('passage');
       setCollapsed(false, true);
       if (!c) return;
@@ -1301,6 +1303,7 @@
     dotPopBody.className = 'ref-popover-body';
     dotPop.appendChild(dotPopBody);
     let dotPopFor = null;
+    let dotPopGroup = []; // the cards shown
     let dotHide = 0;
     const KIND_LABEL = { par: 'Margin note', todo: 'Todo', mine: 'Your note' };
 
@@ -1308,13 +1311,27 @@
       win.clearTimeout(dotHide);
       dotHide = 0;
       dotPopFor = null;
+      dotPopGroup = [];
       if (!dotPop.hidden) dotPop.hidden = true;
+    }
+    /**
+     * The notes were made again (new paper, notes synced or edited): show what
+     * the open popup or sheet showed as it is now, or close it when its notes are gone.
+     */
+    function refreshDotPop() {
+      if (dotPop.hidden || !dotPopGroup.length) return;
+      const group = dotPopGroup.map(sameCard).filter(Boolean);
+      if (!group.length || !dotPop.isConnected) {
+        hideDotPop();
+        return;
+      }
+      fillDotPop(group, dotPop.classList.contains('tg-sheet'));
     }
     function hideDotPopSoon() {
       win.clearTimeout(dotHide);
       dotHide = win.setTimeout(hideDotPop, 200);
     }
-    dotPop.addEventListener('tg-sheet-close', () => { dotPopFor = null; });
+    dotPop.addEventListener('tg-sheet-close', () => { dotPopFor = null; dotPopGroup = []; });
 
     /** One note of a dot, as it reads in its card (without the card's buttons). */
     function dotNote(c) {
@@ -1341,6 +1358,22 @@
       if (!group.length) return;
       win.clearTimeout(dotHide);
       dotHide = 0;
+      fillDotPop(group, asSheet);
+      if (dotPop.parentNode !== page.body) page.body.appendChild(dotPop);
+      // in the paper's own type, at its zoom, as the note reads in the margin
+      const docStyle = win.getComputedStyle(doc);
+      dotPop.style.fontFamily = docStyle.fontFamily;
+      dotPop.style.fontSize = 'calc(16px * ' + ((parseFloat(docStyle.fontSize) || 18) / 18) + ')';
+      dotPop.style.width = Math.min(380, win.innerWidth - 32) + 'px';
+      dotPop.hidden = false;
+      dotPopFor = b;
+      dotPopBody.scrollTop = 0;
+      fitBoards(dotPopBody, boardRO);
+      api.place(dotPop, b, { sheet: !!asSheet });
+    }
+
+    function fillDotPop(group, asSheet) {
+      dotPopGroup = group;
       const parts = [];
       if (asSheet) {
         const head = page.createElement('div');
@@ -1351,24 +1384,16 @@
         go.textContent = 'Show in margin';
         go.addEventListener('click', (e) => {
           e.preventDefault();
-          openFromDot(group[0], false);
+          openFromDot(dotPopGroup[0], false);
         });
         head.appendChild(go);
         parts.push(head);
       }
       for (const c of group) parts.push(dotNote(c));
+      const keep = dotPopBody.scrollTop;
       dotPopBody.replaceChildren(...parts);
-      dotPopBody.scrollTop = 0;
-      if (dotPop.parentNode !== page.body) page.body.appendChild(dotPop);
-      // in the paper's own type, at its zoom, as the note reads in the margin
-      const docStyle = win.getComputedStyle(doc);
-      dotPop.style.fontFamily = docStyle.fontFamily;
-      dotPop.style.fontSize = 'calc(16px * ' + ((parseFloat(docStyle.fontSize) || 18) / 18) + ')';
-      dotPop.style.width = Math.min(380, win.innerWidth - 32) + 'px';
-      dotPop.hidden = false;
-      dotPopFor = b;
-      fitBoards(dotPopBody, boardRO);
-      api.place(dotPop, b, { sheet: !!asSheet });
+      dotPopBody.scrollTop = keep;
+      if (!dotPop.hidden) fitBoards(dotPopBody, boardRO);
     }
 
     dots.addEventListener('mouseover', (e) => {
@@ -2927,7 +2952,10 @@
         incoming = null;
       },
       // A new paper should not inherit another paper's search or margin view.
-      resetNoteView: () => showNoteMode('passage'),
+      resetNoteView: () => {
+        hideDotPop();
+        showNoteMode('passage');
+      },
       finishHandwriting() {
         finishPen();
         commitInk();
