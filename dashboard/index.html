@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TeXglass render dashboard</title>
-<meta name="description" content="Every night TeXglass renders a fixed set of arXiv papers and lists what broke.">
+<meta name="description" content="TeXglass renders fixed sets of arXiv papers, every night or every week, and lists what broke.">
 <style>
 :root {
   --bg: #fbfaf7; --paper: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --rule: #e4e1da;
@@ -112,10 +112,11 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
 <main>
   <h1>Render dashboard</h1>
   <nav class="controls sets" id="sets" aria-label="Paper set">
-    <a href="./" data-set="1">Set 1 · 195 papers, first in March</a>
+    <a href="./" data-set="1">Set 1 · 195 papers, first in March (weekly)</a>
     <a href="./?set=2" data-set="2">Set 2 · 195 papers, TikZ and macros</a>
     <a href="./?set=3" data-set="3">Set 3 · 195 papers, tables and algorithms</a>
     <a href="./?set=4" data-set="4">Set 4 · 195 papers, recent maths</a>
+    <a href="./?set=5" data-set="5">Set 5 · 176 papers, 1995–2003</a>
   </nav>
   <p class="muted" id="when">Loading the last run…</p>
   <p id="error" hidden></p>
@@ -151,13 +152,14 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
     </table>
   </div>
   <footer>
-    Every night a GitHub Actions job opens each paper in the TeXglass web viewer in headless Chromium, the same way
+    Every night (every Sunday for set 1, which has rendered cleanly for weeks) a GitHub Actions job opens each paper in the TeXglass web viewer in headless Chromium, the same way
     <span class="mono">?arxiv=&lt;id&gt;</span> does, and records maths KaTeX could not render, figures that did not show, diagrams and
     TikZ that were not drawn, commands the viewer does not know, and papers that never finished. The list of papers is fixed
     (set 1: <a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers.json">papers.json</a>, set 2:
     <a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers-2.json">papers-2.json</a>, set 3:
     <a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers-3.json">papers-3.json</a>, set 4:
-    <a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers-4.json">papers-4.json</a>), so runs compare like with like.
+    <a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers-4.json">papers-4.json</a>, set 5:
+    <a href="https://github.com/klepo0/TeXglass/blob/main/dashboard/papers-5.json">papers-5.json</a>), so runs compare like with like.
   </footer>
 </main>
 <script>

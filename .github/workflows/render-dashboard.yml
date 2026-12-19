@@ -1,9 +1,12 @@
-# Render dashboard: every night, open four fixed sets of about 200 arXiv papers
-# each (dashboard/papers.json, papers-2.json, papers-3.json and papers-4.json) in
-# the web viewer in headless Chromium and record what broke. Results go to the
-# render-dashboard branch as results.json and results-<n>.json, which the page at
-# /dashboard/ on GitHub Pages reads (?set=2, ?set=3 or ?set=4 for the other sets). Free: GitHub-hosted runner,
-# GITHUB_TOKEN only, no secrets.
+# Render dashboard: open five fixed sets of about 200 arXiv papers each
+# (dashboard/papers.json and papers-2.json to papers-5.json) in the web viewer in
+# headless Chromium and record what broke. Sets 2 to 5 run every night; set 1,
+# which has rendered cleanly for weeks, runs once a week (on Sundays, or the next
+# night if Sunday's run was missed, unless it already ran since that Sunday) and
+# whenever the workflow is run by hand.
+# Results go to the render-dashboard branch as results.json and results-<n>.json,
+# which the page at /dashboard/ on GitHub Pages reads (?set=2 … ?set=5 for the
+# other sets). Free: GitHub-hosted runner, GITHUB_TOKEN only, no secrets.
 #
 # Paper sources are kept in the Actions cache, so each paper is downloaded from
 # arXiv only once (politely, 3 s apart); the cache is saved again only when a
@@ -55,10 +58,25 @@ jobs:
             git show FETCH_HEAD:results-2.json > "$RUNNER_TEMP/prev-2.json" || true
             git show FETCH_HEAD:results-3.json > "$RUNNER_TEMP/prev-3.json" || true
             git show FETCH_HEAD:results-4.json > "$RUNNER_TEMP/prev-4.json" || true
+            git show FETCH_HEAD:results-5.json > "$RUNNER_TEMP/prev-5.json" || true
           fi
+
+      # Set 1 is weekly: it runs when run by hand, or when its last results are
+      # from before the most recent Sunday 00:00 UTC (so on Sunday, or the first
+      # night after a missed Sunday; a run already made since Sunday counts).
+      - name: Is set 1 due?
+        id: weekly
+        run: |
+          due=true
+          if [ '${{ github.event_name }}' = schedule ] && [ -f "$RUNNER_TEMP/prev.json" ]; then
+            due=$(node -e 'let d; try { d = require(process.argv[1]).date } catch (e) {} console.log(require("./dashboard/report.js").weeklyDue(d))' "$RUNNER_TEMP/prev.json")
+          fi
+          echo "due=$due" >> "$GITHUB_OUTPUT"
+          echo "Set 1 due: $due"
 
       - name: Render set 1
         id: run
+        if: ${{ steps.weekly.outputs.due == 'true' }}
         run: node dashboard/run.js --out "$RUNNER_TEMP/out" --prev "$RUNNER_TEMP/prev.json"
 
       - name: Render set 2
@@ -76,8 +94,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: node dashboard/run.js --set 4 --out "$RUNNER_TEMP/out-4" --prev "$RUNNER_TEMP/prev-4.json"
 
+      - name: Render set 5
+        id: run5
+        if: ${{ !cancelled() }}
+        run: node dashboard/run.js --set 5 --out "$RUNNER_TEMP/out-5" --prev "$RUNNER_TEMP/prev-5.json"
+
       - name: Save paper sources
-        if: always() && (steps.run.outputs.downloaded != '0' || steps.run2.outputs.downloaded != '0' || steps.run3.outputs.downloaded != '0' || steps.run4.outputs.downloaded != '0')
+        # A skipped set has no output, which counts as 0 here.
+        if: always() && (steps.run.outputs.downloaded > 0 || steps.run2.outputs.downloaded > 0 || steps.run3.outputs.downloaded > 0 || steps.run4.outputs.downloaded > 0 || steps.run5.outputs.downloaded > 0)
         uses: actions/cache/save@v4
         with:
           path: .dashboard-cache
@@ -98,14 +122,15 @@ jobs:
             git -C "$dir" rm -rf --quiet .
           fi
           files=README.md
-          for n in '' -2 -3 -4; do
+          # A set that did not run this night keeps its last results.json.
+          for n in '' -2 -3 -4 -5; do
             if [ -f "$RUNNER_TEMP/out$n/results.json" ]; then
               cp "$RUNNER_TEMP/out$n/results.json" "$dir/results$n.json"
               files="$files results$n.json"
             fi
           done
           printf '%s\n' '# Render dashboard results' '' \
-            'Written every night by .github/workflows/render-dashboard.yml on main.' \
+            'Written by .github/workflows/render-dashboard.yml on main: sets 2 to 5 every night, set 1 weekly.' \
             'See https://klepo0.github.io/TeXglass/dashboard/' > "$dir/README.md"
           git -C "$dir" add $files
           git -C "$dir" commit --quiet -m "Render dashboard run $(date -u +%Y-%m-%d)"

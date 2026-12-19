@@ -8,6 +8,7 @@
  *   node dashboard/pick-corpus.js --set 2 > dashboard/papers-2.json # set 2
  *   node dashboard/pick-corpus.js --set 3 > dashboard/papers-3.json # set 3
  *   node dashboard/pick-corpus.js --set 4 > dashboard/papers-4.json # set 4
+ *   node dashboard/pick-corpus.js --set 5 > dashboard/papers-5.json # set 5
  *
  * Set 1: for each arXiv category and year, the first paper submitted in March
  * that has a LaTeX source, plus papers that rendered badly when someone opened
@@ -24,6 +25,10 @@
  * neighbours mathematicians read, and of the first few with a LaTeX source the
  * one that brings the most style files of its own (.sty, .cls) and defines the
  * most macros, so the set leans towards papers as authors write them today.
+ * Set 5 goes back to arXiv's early years (1995 to 2003) and takes of the first
+ * few with a TeX source the one written most the old way: plain TeX or LaTeX
+ * 2.09, macro packages such as harvmac, phyzzx or amstex, EPS figures and many
+ * macros of its own.
  * Papers already in an earlier set are skipped.
  *
  * Asks arXiv's API and source server politely: one request every 3 seconds.
@@ -105,6 +110,25 @@ const SETS = {
     },
     known: [],
   },
+  5: {
+    // arXiv's early years. Before 1998 maths had only a few archives (alg-geom,
+    // dg-ga, funct-an, q-alg), so some maths slots stay empty in 1995 and 1997.
+    month: '11',
+    years: [1995, 1997, 1999, 2001, 2003],
+    candidates: 6,
+    tries: 3,
+    take: 'hardest',
+    score: 'old',
+    categories: {
+      maths: ['math.AG', 'math.DG', 'math.FA', 'math.QA', 'math.CO', 'math.NT', 'math.PR', 'math.AP', 'math.GT',
+        'math.RT', 'math.OA', 'math.DS', 'math.LO', 'math-ph'],
+      physics: ['hep-th', 'hep-ph', 'hep-lat', 'hep-ex', 'gr-qc', 'nucl-th', 'quant-ph', 'astro-ph',
+        'cond-mat.stat-mech', 'cond-mat.str-el', 'cond-mat.mes-hall', 'cond-mat.soft', 'cond-mat.supr-con',
+        'cond-mat.dis-nn', 'nlin.SI', 'nlin.CD', 'nlin.PS', 'nlin.AO', 'physics.flu-dyn', 'physics.optics'],
+      cs: ['cs.CL', 'cs.LO', 'cs.AI', 'cs.CC', 'cs.DS'],
+    },
+    known: [],
+  },
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -132,10 +156,13 @@ async function candidates(cat, year, month, max) {
  * diagrams and the macros it defines; score 'tables' counts tables, algorithms,
  * code listings and macros instead, and gives beamer slides nothing; score
  * 'style' counts the paper's own .sty and .cls files and its macros (those
- * files' macros included, since the import inlines them), beamer gets nothing.
+ * files' macros included, since the import inlines them), beamer gets nothing;
+ * score 'old' favours papers written the old way: plain TeX or LaTeX 2.09
+ * (\documentstyle), macro packages read with \input (harvmac, phyzzx, amstex,
+ * epsf, …), EPS figures and macros of its own.
  */
 async function difficulty(id, src, kind) {
-  const none = { tikz: 0, diagrams: 0, macros: 0, tables: 0, algorithms: 0, styles: 0, score: 0 };
+  const none = { tikz: 0, diagrams: 0, macros: 0, tables: 0, algorithms: 0, styles: 0, format: '', inputs: 0, eps: 0, score: 0 };
   try {
     const bytes = fs.readFileSync(src.file);
     const paper = await Arxiv.importPaper(id, { fetch: async () => new Response(bytes, { headers: { 'content-type': src.type || 'application/gzip' } }) });
@@ -151,6 +178,13 @@ async function difficulty(id, src, kind) {
       if (beamer) return none;
       const styles = (paper.files || []).filter((f) => /\.(sty|cls)$/i.test(f)).length;
       return { tikz, diagrams, macros, styles, score: 25 * Math.min(styles, 4) + Math.min(macros, 300) / 2 };
+    }
+    if (kind === 'old') {
+      const format = /\\documentclass\b/.test(tex) ? 'latex' : /\\documentstyle\b/.test(tex) ? 'latex209' : 'plain';
+      const inputs = count(/\\input\s*\{?\s*(?:harvmac|phyzzx|amstex|amsppt|epsf|psfig|tables|lanlmac|mssymb|amssym\.def|amssym\.tex|macros?|jnl|reforder|eqnorder|revtex|aipproc|epsfig)\b/gi);
+      const eps = count(/\\(?:epsfbox|epsffile|epsfig|psfig|psfigure|special\s*\{\s*psfile)\b|\.e?ps\s*\}/gi);
+      const old = format === 'latex' ? 0 : 40;
+      return { tikz, diagrams, macros, format, inputs, eps, score: old + 10 * Math.min(inputs, 4) + 2 * Math.min(eps, 20) + Math.min(macros, 300) / 3 };
     }
     if (kind === 'tables') {
       if (beamer) return none;
@@ -195,6 +229,7 @@ async function main() {
           const d = await difficulty(c.id, src, set.score);
           if (set.score === 'tables') Object.assign(entry, { tables: d.tables, algorithms: d.algorithms, macros: d.macros });
           else if (set.score === 'style') Object.assign(entry, { month, styles: d.styles, macros: d.macros });
+          else if (set.score === 'old') Object.assign(entry, { format: d.format, inputs: d.inputs, eps: d.eps, macros: d.macros });
           else Object.assign(entry, { tikz: d.tikz, diagrams: d.diagrams, macros: d.macros });
           if (!best || d.score > best.score) best = Object.assign(entry, { score: d.score });
           if (++looked >= set.tries) break;
@@ -203,7 +238,7 @@ async function main() {
         delete best.score;
         papers.push(best);
         have.add(best.id);
-        const counts = Object.entries(best).filter(([k]) => ['tikz', 'diagrams', 'tables', 'algorithms', 'styles', 'macros'].includes(k));
+        const counts = Object.entries(best).filter(([k]) => ['format', 'tikz', 'diagrams', 'tables', 'algorithms', 'styles', 'inputs', 'eps', 'macros'].includes(k));
         log(`${cat} ${year}-${month}: ${best.id} ${best.title}${counts.length ? ` (${counts.map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}`);
       }
     }

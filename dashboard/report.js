@@ -234,4 +234,18 @@ function build(raws, corpus, prev, info) {
   return { date, commit: info.commit || '', set: info.set || 1, papers, summary, changes: changed, top, groups, slowest, history };
 }
 
-module.exports = { classify, mathErrorKey, figureKind, yearOf, yearBucket, breakdown, byType, badness, tally, packageTally, changes, build, SLOW_MS };
+/**
+ * Whether a weekly set is due: its last results (an ISO date, or nothing) are
+ * from before the start of the most recent Sunday (00:00 UTC). So it runs on
+ * Sunday, and on the first night after a missed Sunday, whenever the last run
+ * was; a run already made since Sunday (by hand, say) counts for the week.
+ */
+function weeklyDue(last, now) {
+  const t = Date.parse(last || '');
+  if (!t) return true;
+  const d = new Date(now || Date.now());
+  const sunday = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - d.getUTCDay());
+  return t < sunday;
+}
+
+module.exports = { weeklyDue, classify, mathErrorKey, figureKind, yearOf, yearBucket, breakdown, byType, badness, tally, packageTally, changes, build, SLOW_MS };

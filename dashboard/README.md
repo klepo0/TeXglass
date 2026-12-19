@@ -1,9 +1,9 @@
 # Render dashboard
 
-Every night `.github/workflows/render-dashboard.yml` opens each paper in four
+`.github/workflows/render-dashboard.yml` opens each paper in five
 fixed sets, [papers.json](papers.json) (set 1), [papers-2.json](papers-2.json)
-(set 2), [papers-3.json](papers-3.json) (set 3) and [papers-4.json](papers-4.json)
-(set 4), in the web viewer (`index.html?arxiv=<id>`, the same
+(set 2), [papers-3.json](papers-3.json) (set 3), [papers-4.json](papers-4.json)
+(set 4) and [papers-5.json](papers-5.json) (set 5), in the web viewer (`index.html?arxiv=<id>`, the same
 import path people use) in headless Chromium and records:
 
 - maths KaTeX could not render (undefined macros, parse errors),
@@ -12,10 +12,17 @@ import path people use) in headless Chromium and records:
 - text commands the converter does not know (listed, but they do not make a paper fail),
 - papers that never finished rendering (2 minutes) or took longer than 20 seconds.
 
+Sets 2 to 5 run every night. Set 1 has rendered cleanly for weeks, so it runs
+once a week: on a scheduled night it runs when its last results are from before
+the most recent Sunday 00:00 UTC, so on Sundays, or the next night if Sunday's run
+was missed (a run already made since that Sunday counts for the week). It always
+runs when the workflow is started by hand (Actions → Render
+dashboard → Run workflow). On other nights its last results stay on the page.
+
 The results go to the `render-dashboard` branch as `results.json` (set 1) and
-`results-<n>.json` (sets 2, 3 and 4), and
+`results-<n>.json` (sets 2 to 5), and
 [the dashboard page](https://klepo0.github.io/TeXglass/dashboard/) reads them
-from there (`?set=2`, `?set=3` or `?set=4`, or the buttons at the top, for the other sets). Use the tested commit in each set to match a report to the code it ran.
+from there (`?set=2` to `?set=5`, or the buttons at the top, for the other sets). Use the tested commit in each set to match a report to the code it ran.
 Each set keeps its own history: the clean-render rate and median load time over time, newly broken
 and newly fixed papers since the last run, how many papers have each kind of
 failure, the macros, commands, figure types and packages affecting the most
@@ -93,6 +100,18 @@ brings the most .sty and .cls files of its own and defines the most macros
 (those files' macros included); beamer slides are never taken. Each entry
 records its month and those counts (`styles`, `macros`).
 `node dashboard/pick-corpus.js --set 4 > dashboard/papers-4.json` rebuilds it.
+
+Set 5, `papers-5.json` (176 papers, picked 2026-12-19), goes back to arXiv's early years and
+repeats none of sets 1 to 4: November 1995, 1997, 1999, 2001 and 2003, in 14
+maths categories (with the old archives such as alg-geom, dg-ga and funct-an
+that now map to them), 20 in physics and 5 in computer science. For each it
+looks at the first three papers with a TeX source and takes the one written
+most the old way: plain TeX or LaTeX 2.09 (`\documentstyle`) over LaTeX 2e,
+macro packages read with `\input` (harvmac, phyzzx, amstex, epsf, …), EPS
+figures and macros of its own. Early years have fewer papers, so some maths
+slots stay empty. Each entry records those counts (`format`, `inputs`, `eps`,
+`macros`). `node dashboard/pick-corpus.js --set 5 > dashboard/papers-5.json`
+rebuilds it.
 
 A new set goes in `papers-<n>.json`, with its own entry in `pick-corpus.js`, a
 `--set <n>` step in the workflow and a button on the page.
