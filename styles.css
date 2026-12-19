@@ -1734,6 +1734,8 @@ body.text-resizing #preview { transition: none; }
 .diagram-fraction { display: inline-grid; text-align: center; vertical-align: middle; }
 .diagram-fraction > span { padding: 0.2em 0.25em; }
 .diagram-fraction > span + span { border-top: 1px solid currentColor; }
+.diagram-grid { display: inline-grid; vertical-align: middle; align-items: center; }
+.diagram-grid > .diagram-cell { padding: 0.3em 0.5em; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
 .diagram-tag { flex: 1 0 0; min-width: max-content; padding-left: 1em; text-align: right; }
 .tikz-wrap { display: inline-block; position: relative; vertical-align: middle; text-align: left; isolation: isolate; transform-origin: 0 0; }
 .tikz-svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -1743,6 +1745,7 @@ body.text-resizing #preview { transition: none; }
 .tikz-node img.graphic { max-width: none; }
 .tg-math-figure img.graphic { max-width: none; vertical-align: baseline; }
 .tikz-note { display: block; font-size: 0.75em; color: var(--muted); margin-top: 0.3em; }
+.tex-undecided { color: var(--muted); }
 .tikz-fallback { text-align: left; display: inline-block; max-width: 100%; }
 .tikz-fallback pre { font-size: 0.8em; max-height: 16em; overflow: auto; margin: 0.4em 0 0; }
 

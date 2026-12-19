@@ -1079,10 +1079,11 @@
       }
       if (c === '-') { i++; return -power(); }
       if (c === '+') { i++; return power(); }
-      const num = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(s.slice(i));
+      // a bare '.' is TeX's 0 (.-.2ex is -0.2ex)
+      const num = /^(\d+\.?\d*|\.\d+|\.(?![\d.]))(e[+-]?\d+)?/i.exec(s.slice(i));
       if (num) {
         i += num[0].length;
-        let v = parseFloat(num[0]);
+        let v = num[1] === '.' ? 0 : parseFloat(num[0]);
         ws();
         const u = /^(pt|cm|mm|in|em|ex|bp|pc|sp)(?![a-z])/.exec(s.slice(i));
         if (u) { i += u[0].length; v = (v * PT[u[1]]) * CM_PER_PT; hadUnit = true; }
@@ -2922,6 +2923,264 @@
    * 2020 (\put(2cm,-1mm){…}, \begin{picture}(0.8\linewidth,3cm)). Those it
    * cannot read are listed in `unread`, if given, and taken as plain numbers.
    */
+  /**
+   * The xy-pic kernel (\xy … \endxy, \begin{xy} … \end{xy}) as TikZ: positions
+   * (x,y) in the base set by 0;<a,b>:<c,d>:: (1mm by default), "name" and
+   * sums, objects *{…} and *+{…} saved with ="name", connections **\dir{…},
+   * **@{…} and **\crv{…} from the previous position, ?(t) places on the last
+   * connection, and \ar@{…} arrows. Returns TikZ source, or null for anything
+   * else, so the formula falls back to its source rather than draw it wrong.
+   */
+  function xyToTikz(body) {
+    const src = body.replace(/(^|[^\\])%.*$/gm, '$1');
+    const PTS = { pt: 1, mm: 2.84528, cm: 28.4528, em: 10, ex: 4.3, bp: 1.00375, in: 72.27 };
+    const dim = (t) => {
+      const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(pt|mm|cm|em|ex|bp|in)\s*$/.exec(t);
+      return m ? parseFloat(m[1]) * PTS[m[2]] : null;
+    };
+    let X = [PTS.mm, 0];
+    let Y = [0, PTS.mm];
+    let k = 0;
+    const setup = /^\s*(?:0|\(0,0\))\s*;\s*<([^,<>]+),([^<>]+)>\s*:\s*<([^,<>]+),([^<>]+)>\s*::?/.exec(src);
+    if (setup) {
+      const v = setup.slice(1).map(dim);
+      if (v.some((x) => x === null)) return null;
+      X = [v[0], v[1]];
+      Y = [v[2], v[3]];
+      k = setup[0].length;
+    }
+    const names = Object.create(null); // "name" -> { pt, node }
+    const out = [];
+    let nodes = 0;
+    let c = { pt: [0, 0], node: null };
+    let p = c;
+    let last = null; // the last connection, for ?(t)
+    const fail = () => { throw new Error('xy'); };
+    const ws = () => { k = skipWs(src, k); };
+    const num = (t) => { const v = Number(t.trim()); if (!isFinite(v) || t.trim() === '') fail(); return v; };
+    const fmt = (pt) => `(${round(pt[0])}pt,${round(pt[1])}pt)`;
+    const ref = (q) => (q.node ? `(${q.node})` : fmt(q.pt));
+    const group = () => { if (src[k] !== '{') fail(); const e = matchGroup(src, k); const g = src.slice(k + 1, e - 1); k = e; return g; };
+    // A position: (x,y), "name", or a sum of them: "A"+(0,-3)-(1,0)
+    const position = () => {
+      ws();
+      let q = null;
+      for (let first = true; ; first = false) {
+        ws();
+        let sign = 1;
+        if (!first) {
+          if (src[k] === '+') sign = 1; else if (src[k] === '-') sign = -1; else break;
+          k++;
+          ws();
+        }
+        let v;
+        if (src[k] === '(') {
+          const e = matchGroup(src, k);
+          const parts = src.slice(k + 1, e - 1).split(',');
+          if (parts.length !== 2) fail();
+          const [x, y] = parts.map(num);
+          v = { pt: [x * X[0] + y * Y[0], x * X[1] + y * Y[1]], node: null };
+          k = e;
+        } else if (src[k] === '"') {
+          const e = src.indexOf('"', k + 1);
+          if (e < 0) fail();
+          v = names[src.slice(k + 1, e)];
+          if (!v) fail();
+          k = e + 1;
+        } else if (first && /^0(?![\d.])/.test(src.slice(k))) {
+          v = { pt: [0, 0], node: null };
+          k++;
+        } else if (first) return null;
+        else fail();
+        q = first ? v : { pt: [q.pt[0] + sign * v.pt[0], q.pt[1] + sign * v.pt[1]], node: null };
+      }
+      return q;
+    };
+    // @{->} or \dir{--}: TikZ options of a connection
+    const style = (spec, arrows) => {
+      const t = spec.replace(/\s+/g, '');
+      if (!/^<?[-=.~]*>?$/.test(t) && t !== '') fail();
+      const tail = t.startsWith('<');
+      const head = t.endsWith('>');
+      const line = t.replace(/^</, '').replace(/>$/, '');
+      const o = [];
+      if (arrows) o.push(tail && head ? '<->' : head ? '->' : tail ? '<-' : '-');
+      if (line === '') { if (!head && !tail) o.push('draw=none'); }
+      else if (/^--+$/.test(line)) o.push('dashed');
+      else if (/^\.+$/.test(line)) o.push('dotted');
+      else if (/^~+$/.test(line)) o.push('decorate', 'decoration={snake,amplitude=.3mm,segment length=2mm}');
+      else if (/^=+$/.test(line)) o.push('double');
+      else if (line !== '-') fail();
+      return o;
+    };
+    // an object dropped at q: *{text}, *+{text}, *+<2pt>{text}, *!LD{text}, *[F-]{text},
+    // *\txt{text}, *\dir{*}; a modifier this cannot draw fails, so the source is shown
+    const FRAMES = { F: ['draw'], 'F-': ['draw'], 'F.': ['draw', 'dotted'], 'F--': ['draw', 'dashed'], Fo: ['draw', 'circle'], 'F-o': ['draw', 'circle'], o: ['circle'], '': [] };
+    const SIDES = { L: 'west', R: 'east', U: 'north', D: 'south', C: 'center', LU: 'north west', UL: 'north west', LD: 'south west', DL: 'south west', RU: 'north east', UR: 'north east', RD: 'south east', DR: 'south east' };
+    const object = (q) => {
+      let margin = 1;
+      const opts = [];
+      let anchor = null;
+      for (;;) {
+        ws();
+        if (src[k] === '+' || src[k] === '-') {
+          const sign = src[k] === '+' ? 1 : -1;
+          k++;
+          if (src[k] === '<') {
+            const e = src.indexOf('>', k);
+            const d = e < 0 ? null : dim(src.slice(k + 1, e));
+            if (d === null) fail();
+            margin += sign * d / 2;
+            k = e + 1;
+          } else margin += sign * 3;
+          margin = Math.max(0, margin);
+        } else if (src[k] === '!') {
+          k++;
+          const m = /^[LRUDC]+/.exec(src.slice(k));
+          if (!m || !SIDES[m[0]]) fail();
+          anchor = SIDES[m[0]];
+          k += m[0].length;
+        } else if (src[k] === '[') {
+          const e = matchGroup(src, k);
+          const mod = src.slice(k + 1, e - 1).replace(/\s+/g, '');
+          if (!Object.hasOwn(FRAMES, mod)) fail();
+          opts.push(...FRAMES[mod]);
+          k = e;
+        } else break;
+      }
+      ws();
+      let text;
+      if (src.startsWith('\\txt', k)) { k += 4; ws(); text = `\\text{${group()}}`; }
+      else if (src.startsWith('\\dir', k)) {
+        k += 4;
+        ws();
+        const d = group().trim();
+        if (d === '*' && !opts.length) out.push(`\\fill ${fmt(q.pt)} circle (1pt);`);
+        else if (d === 'o' && !opts.length) out.push(`\\draw ${fmt(q.pt)} circle (2pt);`);
+        else if (d !== '' || opts.length) fail();
+        return { pt: q.pt, node: null };
+      } else if (src[k] === '{') text = group();
+      else fail();
+      if (!text.trim() && !opts.includes('draw')) return { pt: q.pt, node: null };
+      const name = `xy${nodes++}`;
+      const all = [`inner sep=${round(margin)}pt`, ...opts, ...(anchor && anchor !== 'center' ? [`anchor=${anchor}`] : [])];
+      out.push(`\\node[${all.join(',')}] (${name}) at ${fmt(q.pt)} {$${text}$};`);
+      // a guess at the node's half size in pt, for wavy lines (which cannot end at a node's border)
+      const chars = text.replace(/\\(?:frac|text|mathrm|mathbf|mathcal|scriptstyle)(?![A-Za-z])/g, '').replace(/\\[A-Za-z]+/g, 'x').replace(/[{}^_\s]/g, '').length;
+      const half = [Math.min(60, chars * 2.6 + margin + 1), (/\\frac/.test(text) ? 9 : 5) + margin];
+      // a node placed by a side (!L) has its centre half a size away
+      const shift = anchor ? [/west/.test(anchor) ? half[0] : /east/.test(anchor) ? -half[0] : 0, /south/.test(anchor) ? half[1] : /north/.test(anchor) ? -half[1] : 0] : [0, 0];
+      return { pt: [q.pt[0] + shift[0], q.pt[1] + shift[1]], node: name, half };
+    };
+    // the point where the line from a to b leaves a's box (a guess: see object)
+    const border = (a, b) => {
+      if (!a.half) return a.pt;
+      const dx = b.pt[0] - a.pt[0];
+      const dy = b.pt[1] - a.pt[1];
+      const t = Math.min(dx ? a.half[0] / Math.abs(dx) : Infinity, dy ? a.half[1] / Math.abs(dy) : Infinity);
+      return t >= 1 ? a.pt : [a.pt[0] + t * dx, a.pt[1] + t * dy];
+    };
+    const ends = (a, b, opts) => (opts.includes('decorate') ? [fmt(border(a, b)), fmt(border(b, a))] : [ref(a), ref(b)]);
+    const connect = (from, to, opts, controls) => {
+      const via = controls.length ? ` .. controls ${controls.map(fmt).join(' and ')} .. ` : ' -- ';
+      const [a, b] = ends(from, to, opts);
+      out.push(`\\draw[${opts.join(',')}] ${a}${via}${b};`);
+      last = { from: from.pt, to: to.pt };
+    };
+    const stack = [];
+    try {
+      const first = position();
+      if (first) c = first;
+      for (let guard = 0; guard < 5000; guard++) {
+        ws();
+        if (k >= src.length) break;
+        const ch = src[k];
+        if (ch === '*' && src[k + 1] === '*') {
+          k += 2;
+          ws();
+          let opts;
+          let controls = [];
+          if (src[k] === '@') { k++; ws(); opts = style(group(), false); }
+          else if (src.startsWith('\\dir', k)) { k += 4; ws(); opts = style(group(), false); }
+          else if (src.startsWith('\\crv', k)) {
+            k += 4; ws();
+            if (src[k] === '~') { k++; while (/[A-Za-z]/.test(src[k])) k++; ws(); }
+            controls = group().split('&').map((part) => xyToTikzPos(part, X, Y, names) || fail());
+            opts = [];
+          } else fail();
+          connect(p, c, opts, controls);
+        } else if (ch === '*') { k++; c = object(c); }
+        else if (ch === '=' && src[k + 1] === '"') {
+          k++;
+          const e = src.indexOf('"', k + 1);
+          if (e < 0) fail();
+          names[src.slice(k + 1, e)] = c;
+          k = e + 1;
+        } else if (ch === ';') { k++; p = c; const q = position(); if (q) c = q; }
+        else if (ch === ',') { k++; const q = position(); if (q) c = q; }
+        else if (ch === '{') { stack.push([c, p]); k++; const q = position(); if (q) { p = c; c = q; } }
+        else if (ch === '}') { if (!stack.length) fail(); [c, p] = stack.pop(); k++; }
+        else if (ch === '?') {
+          k++;
+          let t = 0.5;
+          if (src[k] === '(') { const e = matchGroup(src, k); t = num(src.slice(k + 1, e - 1)); k = e; }
+          else if (src[k] === '<') { t = 0; k++; } else if (src[k] === '>') { t = 1; k++; }
+          if (!last) fail();
+          c = { pt: [last.from[0] + t * (last.to[0] - last.from[0]), last.from[1] + t * (last.to[1] - last.from[1])], node: null };
+        } else if (src.startsWith('\\ar', k) && !/[A-Za-z]/.test(src[k + 3] || '')) {
+          k += 3;
+          ws();
+          let opts = ['->'];
+          if (src[k] === '@') {
+            k++; ws();
+            if (src[k] === '{') opts = style(group(), true); else fail();
+          }
+          const labels = [];
+          for (;;) {
+            ws();
+            if (src[k] === '^' || src[k] === '_') { const side = src[k] === '^' ? 'above' : 'below'; k++; ws(); labels.push([side, group()]); }
+            else break;
+          }
+          ws();
+          if (src[k] === ',') k++;
+          const target = position();
+          if (!target) fail();
+          const labelled = labels.map(([side, t]) => `node[midway,${side},sloped=false] {$${t}$}`).join(' ');
+          const [a, b] = ends(c, target, opts);
+          out.push(`\\draw[${opts.join(',')}] ${a} -- ${labelled ? labelled + ' ' : ''}${b};`);
+        } else if (src.startsWith('\\POS', k)) k += 4;
+        else fail();
+      }
+    } catch (e) {
+      return null;
+    }
+    if (!out.length) return null;
+    return out.join('\n');
+  }
+
+  /** One xy-pic position (x,y) / "name" / sums, read alone (for \crv{…} control points). */
+  function xyToTikzPos(text, X, Y, names) {
+    let pt = null;
+    const re = /\s*([+-]?)\s*(?:\(([^(),]+),([^(),]+)\)|"([^"]*)")/gy;
+    let m;
+    let at = 0;
+    while ((m = re.exec(text))) {
+      at = re.lastIndex;
+      let v;
+      if (m[4] !== undefined) { const n = names[m[4]]; if (!n) return null; v = n.pt; }
+      else {
+        const x = Number(m[2]); const y = Number(m[3]);
+        if (!isFinite(x) || !isFinite(y)) return null;
+        v = [x * X[0] + y * Y[0], x * X[1] + y * Y[1]];
+      }
+      const sign = m[1] === '-' ? -1 : 1;
+      if (pt === null) { if (m[1] === '-') return null; pt = v.slice(); }
+      else { if (!m[1]) return null; pt[0] += sign * v[0]; pt[1] += sign * v[1]; }
+    }
+    if (pt === null || text.slice(at).trim()) return null;
+    return pt;
+  }
+
   function pictureToTikz(body, unit, unread) {
     let u = unit > 0 ? unit : 1;
     const out = [];
@@ -3960,6 +4219,7 @@ function splitStatements(s) {
     },
     tikzpicture,
     pictureToTikz,
+    xyToTikz,
     picLength,
     _: { pgfplotsToTikz, evaluate, expandList, matchGroup, skipWs, splitTop, keyVal, unbrace, toEm, color, isColor, arrowSpec, applyArrowStyle, esc, round, POS },
   };

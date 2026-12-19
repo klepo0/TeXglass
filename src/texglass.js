@@ -161,7 +161,7 @@
         (_, a, kind) => `${a}{${kind === 'truncate' ? Math.trunc(+value) : value}}`);
   }
 
-  const DIAGRAM_RE = /\\begin\s*\{(tikzcd|tikzpicture|diagram|picture)\}|\\xymatrix(?![A-Za-z])/;
+  const DIAGRAM_RE = /\\begin\s*\{(tikzcd|tikzpicture|diagram|picture|xy)\}|\\xymatrix(?![A-Za-z])|\\xy(?![A-Za-z])/;
 
   /**
    * A \left or \right whose partner is on the other side of a diagram
@@ -176,7 +176,7 @@
       if (m[1] === 'left') stack.push(m.index);
       else if (stack.length) { pairs.add(stack.pop()); pairs.add(m.index); }
     }
-    if (!stack.length && pairs.size === [...t.matchAll(re)].length) return t;
+    if (!stack.length && pairs.size === [...t.matchAll(re)].length) return middles(t);
     let out = '';
     let last = 0;
     for (const m of t.matchAll(re)) {
@@ -184,13 +184,26 @@
       out += t.slice(last, m.index) + (m[2] === '.' ? '' : `\\Bigg${m[1] === 'left' ? 'l' : 'r'}${m[2]}`);
       last = m.index + m[0].length;
     }
-    return out + t.slice(last);
+    return middles(out + t.slice(last));
+  }
+
+  /** A \middle whose \left is on the other side of a diagram: a big relation on its own. */
+  function middles(t) {
+    if (!/\\middle(?![A-Za-z])/.test(t)) return t;
+    let depth = 0;
+    return t.replace(/(?<!\\)\\(left|right|middle)(?![A-Za-z@])/g, (m, w) => {
+      if (w === 'left') depth++;
+      else if (w === 'right') depth = Math.max(0, depth - 1);
+      else if (!depth) return '\\Biggm';
+      return m;
+    });
   }
 
   /** Where the diagram starting at match m of DIAGRAM_RE in s ends. */
   function diagramEnd(s, m) {
     const at = m.index + m[0].length;
     if (m[1]) return findEnvEnd(s, at, m[1]).end;
+    if (m[0] === '\\xy') { const e = xyEnd(s, at); return e < 0 ? s.length : e + '\\endxy'.length; }
     const open = s.indexOf('{', at);
     if (open < 0) return s.length;
     let depth = 0;
@@ -200,6 +213,14 @@
       else if (s[k] === '}' && --depth === 0) return k + 1;
     }
     return s.length;
+  }
+
+  /** Where the \\endxy that closes an \\xy starting at i is (-1: none). */
+  function xyEnd(s, i) {
+    const re = /\\endxy(?![A-Za-z])/g;
+    re.lastIndex = i;
+    const m = re.exec(s);
+    return m ? m.index : -1;
   }
 
   /**
@@ -239,6 +260,8 @@
       let body = tex.slice(m.index + m[0].length, e.contentEnd);
       if (!DIAGRAM_RE.test(body)) continue;
       if (m[1] === 'array') body = body.replace(/^\s*\{[^}]*\}/, '');
+      // a table (columns or rules) is drawn as a grid by mathWithDiagrams
+      if (/^(?:array|matrix)$/.test(name) && isDiagramGrid(body)) continue;
       // row breaks outside the diagrams become spaces
       let out = '';
       let rest = body;
@@ -252,6 +275,123 @@
       re.lastIndex = m.index;
     }
     return tex;
+  }
+
+  /** An array or matrix body with columns or rules around its diagrams: kept as a grid. */
+  function isDiagramGrid(body) {
+    const rows = splitTop(body, rowSep);
+    return /\\[hc]line(?![A-Za-z])/.test(body) || rows.some((r) => splitTop(r, cellSep).length > 1);
+  }
+
+  /**
+   * Whether a label on side a(bove), b(elow), l(eft) or r(ight) of an arrow
+   * going dx columns right and dy rows down is where tikzcd puts it: on the
+   * left of the arrow's way (else it needs a ').
+   */
+  /**
+   * pb-diagram arrow parts (`..` dotted, `=` double, `!` invisible shaft; `-` no head,
+   * `<>` both heads, `A` two heads, `'` `` ` `` half heads; tails `V` `J` `L` `T`; the label
+   * at part 1, 2 or 3 of 4) as tikzcd keys, with the label's position (`label`, a digit or
+   * ''); null for parts tikzcd cannot draw (the squiggle tail `S`, anything unknown).
+   */
+  function pbArrowParts(parts) {
+    const keys = [];
+    keys.label = '';
+    const MAP = { '..': 'dotted', '--': 'dashed', '=': 'Rightarrow', '!': 'phantom', '-': 'dash', '<>': '<->', A: 'two heads', "'": 'harpoon', '`': "harpoon'", V: 'tail', J: 'hook', L: "hook'", T: 'maps to' };
+    for (let i = 0; i < parts.length;) {
+      if (/[1-3]/.test(parts[i])) { keys.label = parts[i++]; continue; }
+      const two = parts.slice(i, i + 2);
+      const tok = MAP[two] && two.length === 2 ? two : MAP[parts[i]] ? parts[i] : null;
+      if (!tok) return null;
+      keys.push(MAP[tok]);
+      i += tok.length;
+    }
+    return keys;
+  }
+
+  function cdLabelLeft(side, dx, dy) {
+    // the left of the way, on screen (rows grow downwards), is (dy, -dx)
+    if (side === 'l') return dy ? dy < 0 : true;
+    if (side === 'r') return dy ? dy > 0 : true;
+    if (side === 'a') return dx ? dx > 0 : true;
+    if (side === 'b') return dx ? dx < 0 : true;
+    return true;
+  }
+
+  // diagxy's shapes: where each object sits (row, column) and the arrows between them
+  // (from, to, the side of the label: a above, b below, l left, r right)
+  const DIAGXY = {
+    square: { at: [[0, 0], [0, 1], [1, 0], [1, 1]], arrows: [[0, 1, 'a'], [0, 2, 'l'], [1, 3, 'r'], [2, 3, 'b']] },
+    ptriangle: { at: [[0, 0], [0, 1], [1, 0]], arrows: [[0, 1, 'a'], [0, 2, 'l'], [1, 2, 'r']] },
+    qtriangle: { at: [[0, 0], [0, 1], [1, 1]], arrows: [[0, 1, 'a'], [0, 2, 'l'], [1, 2, 'r']] },
+    btriangle: { at: [[0, 0], [1, 0], [1, 1]], arrows: [[0, 1, 'l'], [0, 2, 'r'], [1, 2, 'b']] },
+    dtriangle: { at: [[0, 1], [1, 0], [1, 1]], arrows: [[0, 1, 'l'], [0, 2, 'r'], [1, 2, 'b']] },
+    Atriangle: { at: [[0, 1], [1, 0], [1, 2]], arrows: [[0, 1, 'l'], [0, 2, 'r'], [1, 2, 'b']] },
+    Vtriangle: { at: [[0, 0], [0, 2], [1, 1]], arrows: [[0, 1, 'a'], [0, 2, 'l'], [1, 2, 'r']] },
+    Atrianglepair: { at: [[0, 1], [1, 0], [1, 1], [1, 2]], arrows: [[0, 1, 'l'], [0, 2, 'r'], [0, 3, 'r'], [1, 2, 'b'], [2, 3, 'b']] },
+    Vtrianglepair: { at: [[0, 0], [0, 1], [0, 2], [1, 1]], arrows: [[0, 1, 'a'], [1, 2, 'a'], [0, 3, 'l'], [1, 3, 'r'], [2, 3, 'r']] },
+  };
+
+  /**
+   * diagxy's \square[A`B`C`D;f`g`h`k] and triangles (\qtriangle[A`B`C;f`g`h]
+   * …) as tikzcd, with their (x,y), |labels|, /arrows/ and <sizes> options
+   * read: the label sides and arrow kinds kept, positions and sizes left to
+   * the grid.
+   */
+  function diagxyShapes(tex) {
+    if (!/\\(?:square|[pqbdAV]triangle|[AV]trianglepair)\s*[[(|/<]/.test(tex)) return tex;
+    const re = /\\(square|[pqbdAV]triangle|[AV]trianglepair)(?![A-Za-z@])/g;
+    let out = '';
+    let last = 0;
+    for (let m; (m = re.exec(tex)); ) {
+      const shape = DIAGXY[m[1]];
+      let j = skipWhite(tex, m.index + m[0].length);
+      let sides = null;
+      let kinds = null;
+      // (x,y) |alrb| /->`->`->/ <dx,dy> in any order before [objects;labels]
+      for (let guard = 0; guard < 6; guard++) {
+        const c = tex[j];
+        const close = { '(': ')', '|': '|', '/': '/', '<': '>' }[c];
+        if (!close) break;
+        const e = tex.indexOf(close, j + 1);
+        if (e < 0) break;
+        if (c === '|') sides = tex.slice(j + 1, e).trim();
+        if (c === '/') kinds = splitTop(tex.slice(j + 1, e), (t, k) => (t[k] === '`' ? 1 : 0));
+        j = skipWhite(tex, e + 1);
+      }
+      if (tex[j] !== '[') continue;
+      const o = readOpt(tex, j);
+      if (!o) continue;
+      const [objs, labs] = splitTop(o.content, (t, k) => (t[k] === ';' ? 1 : 0));
+      const objects = splitTop(objs, (t, k) => (t[k] === '`' ? 1 : 0)).map((x) => x.trim());
+      const labels = labs === undefined ? [] : splitTop(labs, (t, k) => (t[k] === '`' ? 1 : 0)).map((x) => x.trim());
+      if (objects.length !== shape.at.length) continue;
+      const rows = Math.max(...shape.at.map((p) => p[0])) + 1;
+      const cols = Math.max(...shape.at.map((p) => p[1])) + 1;
+      const cells = Array.from({ length: rows }, () => Array(cols).fill(''));
+      shape.at.forEach(([r, c], k) => { cells[r][c] = `{${objects[k]}}`; });
+      // an arrow kind or label side tikzcd can't draw leaves the shape as written
+      const KINDS = { '': 'phantom', '{}': 'phantom', '->': null, '=': 'equal', '>->': 'tail', '->>': 'two heads', '<-': '<-', '-->': 'dashed', '.>': 'dotted', '-': 'dash' };
+      let ok = true;
+      shape.arrows.forEach(([from, to, side], k) => {
+        const [r0, c0] = shape.at[from];
+        const [r1, c1] = shape.at[to];
+        const dir = (c1 > c0 ? 'r'.repeat(c1 - c0) : 'l'.repeat(c0 - c1)) + (r1 > r0 ? 'd'.repeat(r1 - r0) : 'u'.repeat(r0 - r1));
+        const keys = [dir];
+        const kind = (kinds && kinds[k] !== undefined ? kinds[k] : '->').replace(/\s+/g, '').replace(/^@\{(.*)\}$/, '$1');
+        if (!Object.hasOwn(KINDS, kind)) ok = false;
+        else if (KINDS[kind]) keys.push(KINDS[kind]);
+        const where = sides && sides[k] ? sides[k] : side;
+        if (!/^[albr]$/.test(where)) ok = false;
+        if (labels[k]) keys.push(`"{${labels[k]}}"${cdLabelLeft(where, c1 - c0, r1 - r0) ? '' : "'"}`);
+        cells[r0][c0] += ` \\arrow[${keys.join(', ')}]`;
+      });
+      if (!ok) continue;
+      out += tex.slice(last, m.index) + `\\begin{tikzcd}${cells.map((r) => r.join(' & ')).join(' \\\\ ')}\\end{tikzcd}`;
+      last = o.end;
+      re.lastIndex = o.end;
+    }
+    return out + tex.slice(last);
   }
 
   /** Element id for a \hypertarget name. */
@@ -870,6 +1010,9 @@
     '\\vspace': (ctx) => { optStar(ctx); ctx.consumeArgs(1); return ''; },
     // \cline and \hhline draw partial rules, which KaTeX arrays cannot draw.
     '\\cline': (ctx) => { ctx.consumeArgs(1); return ''; },
+    '\\hyperref': (ctx) => { optBracket(ctx); return group(ctx); },
+    // a colour defined inside a formula (GeoGebra's pictures): the paper's colours are read from its source
+    '\\definecolor': (ctx) => { optBracket(ctx); ctx.consumeArgs(3); return ''; },
     '\\hhline': (ctx) => { ctx.consumeArgs(1); return ''; },
     '\\CancelColor': '\\color{black}',
     // a \label that reaches KaTeX through a user macro: drop it
@@ -2308,6 +2451,48 @@
     });
   }
 
+  /**
+   * expl3's look-ahead test at the end of a macro body (\newcommand\eg{e.g\peek_meaning:NTF .{}{.}}),
+   * like \@ifnextchar: { at, kind, remove, spaces, test, branches }, or null
+   * when more of the body follows. A control sequence as the test is kept and
+   * never matched.
+   */
+  function peekTail(body) {
+    const m = /\\peek_(meaning|charcode|catcode)(_remove)?(_ignore_spaces)?:N(TF|T|F)(?![A-Za-z@_:])/.exec(body);
+    if (!m) return null;
+    let j = skipWhite(body, m.index + m[0].length);
+    // a control sequence as the test (\peek_meaning:NTF \relax) is kept, never matched
+    const cs = /^\\(?:[A-Za-z@_:]+|.)/.exec(body.slice(j));
+    const test = cs ? cs[0] : body[j];
+    if (!test || /^[{}%#]/.test(test)) return null;
+    j += test.length;
+    const branches = { T: '', F: '' };
+    for (const k of m[4]) {
+      const g = readArg(body, j);
+      if (g.end === j) return null;
+      branches[k] = g.content;
+      j = g.end;
+    }
+    if (body.slice(j).trim()) return null;
+    return { at: m.index, kind: m[1], remove: !!m[2], spaces: !!m[3], test, branches };
+  }
+
+  /**
+   * Whether the character next meets a peek test: the same character for
+   * meaning/charcode, a letter for a letter's catcode and an other character
+   * for an other character's; null when it can't be told here.
+   */
+  function peekMatch(p, next) {
+    if (p.test.length > 1) return null;
+    if (next === undefined) return false; // end of the text: no character follows
+    if (next === '\\' || next === '{' || next === '}') return false; // a control sequence or a brace
+    if (p.kind !== 'catcode') return next === p.test;
+    const cat = (c) => (/[A-Za-z]/.test(c) ? 'letter' : /[\s$&#^_%~]/.test(c) ? 'special' : 'other');
+    const want = cat(p.test);
+    if (want === 'special') return null;
+    return cat(next) === want;
+  }
+
   const NO_VALUE = '-NoValue-';
   /**
    * An xparse command's body with its arguments put in and its \IfBooleanTF,
@@ -3246,6 +3431,7 @@
       this.depth = 0;
       this.expanding = new Map(); // macro name -> how many of its expansions are open
       this.nesting = 0; // macro expansions open, all macros together
+      this.peekAfter = []; // where the text goes on after each open macro expansion (expl3 peeks)
       this.expansions = 0;
       this.listDepth = 0;
       this.listDefaults = new Map();
@@ -4261,6 +4447,7 @@
      * detection. KaTeX would otherwise meet the environment during expansion,
      * too late for mathWithDiagrams to draw it. */
     expandDiagramMacros(tex) {
+      tex = diagxyShapes(tex);
       for (let guard = 0; guard < 50; guard++) {
         const re = /\\([A-Za-z@]+)/g;
         let m;
@@ -4272,6 +4459,11 @@
         } while (!mac || mac.delims || !this.hasDiagramMacro(m[1], 0));
         if (!m) break;
         let j = m.index + m[0].length;
+        if (mac.xparse) {
+          const read = readXparseArgs(mac.xparse, tex, j);
+          tex = tex.slice(0, m.index) + xparseBody(mac.body, read.args) + tex.slice(read.end);
+          continue;
+        }
         const args = [];
         for (let k = 0; k < mac.nargs; k++) {
           if (k === 0 && mac.def !== null) {
@@ -5203,7 +5395,13 @@
         }
         case 'DeclareMathOperator': {
           const s = readStar(src, i);
-          const nm = readArg(src, s.end);
+          let nm = readArg(src, s.end);
+          // \expandafter\DeclareMathOperator\csname Hom\endcsname{Hom}: a name built from text
+          if (nm && nm.content === '\\csname') {
+            const e = src.indexOf('\\endcsname', nm.end);
+            const cs = e >= 0 && src.slice(nm.end, e).trim();
+            if (cs && /^[A-Za-z@]+$/.test(cs)) nm = { content: '\\' + cs, end: e + '\\endcsname'.length };
+          }
           const body = readArg(src, nm.end);
           this.macros[nm.content.trim().replace(/^\\/, '')] = {
             nargs: 0, def: null, body: `\\operatorname${s.star ? '*' : ''}{${body.content}}`,
@@ -5628,25 +5826,39 @@
       let valid = true;
       const active = new Set();
       const macros = this.macros;
+      // \newcommand{\figdir}{figs/} and \newcommand{\si}[1]{#1} in names: \figdir\si{plot}
       function expand(src) {
         let depth = 0;
-        const result = src.replace(/\\([A-Za-z@]+)[ \t\r\n]*|\\([\s\S])|[{}]/g, (token, cmd, symbol) => {
-          if (token === '{') { depth++; return ''; }
-          if (token === '}') { if (--depth < 0) valid = false; return ''; }
-          if (symbol && /[_#%&\x24{} ]/.test(symbol)) return symbol;
+        let out = '';
+        const re = /\\([A-Za-z@]+)[ \t\r\n]*|\\([\s\S])|[{}]/g;
+        let last = 0;
+        for (let t; valid && (t = re.exec(src)); ) {
+          out += src.slice(last, t.index);
+          last = re.lastIndex;
+          const [token, cmd, symbol] = t;
+          if (token === '{') { depth++; continue; }
+          if (token === '}') { if (--depth < 0) valid = false; continue; }
+          if (symbol && /[_#%&\x24{} ]/.test(symbol)) { out += symbol; continue; }
           const m = cmd && Object.hasOwn(macros, cmd) && macros[cmd];
-          if (!valid || !m || m.nargs !== 0 || m.delims || m.body.length > 4096 || active.has(cmd) || budget <= 0) {
+          if (!m || m.nargs > 9 || m.def !== null && m.def !== undefined || m.delims || m.xparse || m.body.length > 4096 || active.has(cmd) || budget <= 0) {
             valid = false;
-            return token;
+            break;
           }
+          const args = [];
+          for (let k = 0; k < m.nargs; k++) {
+            const g = readArg(src, last);
+            args.push(g.content);
+            last = g.end;
+          }
+          re.lastIndex = last;
           budget--;
           active.add(cmd);
-          const part = expand(m.body);
+          out += expand(putArgs(m.body, args));
           active.delete(cmd);
-          return part;
-        });
+        }
+        out += src.slice(last);
         if (depth !== 0) valid = false;
-        return result;
+        return out;
       }
       const expanded = expand(name);
       return valid ? expanded : name;
@@ -5676,10 +5888,10 @@
       return call.end + list[0].length;
     }
 
-    expandMacro(m, src, i, inline, name) {
+    expandMacro(m, src, i, inline, name, nameEnd = i) {
       if (m.xparse) {
         const read = readXparseArgs(m.xparse, src, i);
-        return this.expandMacro({ nargs: 0, def: null, body: xparseBody(m.body, read.args) }, src, read.end, inline, name);
+        return this.expandMacro({ nargs: 0, def: null, body: xparseBody(m.body, read.args) }, src, read.end, inline, name, i);
       }
       const args = [];
       let j = i;
@@ -5731,15 +5943,58 @@
       this.expanding.set(key, open + 1);
       this.nesting++;
       try {
-        const body = putArgs(m.body, args);
-        // Math-only macros (\R -> \mathbb{R}) are sometimes used in text; TeX
-        // would complain, we just render them as math.
-        if (this.isMathBody(body, 0)) return { html: this.inlineMath(body), end: j };
-        return { html: this.flow(body, true), end: j };
+        let body = putArgs(m.body, args);
+        // TeX skips spaces after a control word that read no arguments
+        const after = { src, end: j, skip: j === nameEnd && /^[A-Za-z@]/.test(name || '') };
+        // a chosen branch may end with another peek: \peek_meaning:NTF .{…}{\peek_catcode:NTF a{…}{…}}
+        for (let peek, guard = 0; guard < 8 && (peek = peekTail(body)); guard++) {
+          const r = this.resolvePeek(peek, after);
+          if (!r) break;
+          body = body.slice(0, peek.at) + r.branch;
+          j = after.end = r.end;
+        }
+        // one that can't be decided (a control-sequence test, or text out of reach) is shown as written
+        const undecided = peekTail(body);
+        if (undecided) {
+          this.warnings.push('An expl3 look-ahead (\\peek_…) could not be decided; it is shown as written.');
+          const code = `<code class="tex-undecided">${escapeHtml(body.slice(undecided.at))}</code>`;
+          return { html: this.flow(body.slice(0, undecided.at), true) + code, end: j };
+        }
+        this.peekAfter.push(after);
+        try {
+          // Math-only macros (\R -> \mathbb{R}) are sometimes used in text; TeX
+          // would complain, we just render them as math.
+          if (this.isMathBody(body, 0)) return { html: this.inlineMath(body), end: j };
+          return { html: this.flow(body, true), end: j };
+        } finally {
+          this.peekAfter.pop();
+        }
       } finally {
         this.expanding.set(key, open);
         this.nesting--;
       }
+    }
+
+    /**
+     * The branch of an expl3 peek that ends a macro body, decided by what
+     * follows the macro in the text: { branch, end } (end moved past a removed
+     * token), or null when that can't be told. A macro at the very end of
+     * another macro's body looks at what follows the outer one.
+     */
+    resolvePeek(p, after) {
+      let ctx = after;
+      let k = ctx.end;
+      for (let level = this.peekAfter.length; ; ) {
+        if (ctx.skip || p.spaces) k = skipWhite(ctx.src, k);
+        if (k < ctx.src.length || !level) break;
+        if (p.remove) return null; // can't take a token out of the outer text
+        ctx = this.peekAfter[--level];
+        k = ctx.end;
+      }
+      const yes = peekMatch(p, ctx.src[k]);
+      if (yes === null) return null;
+      const end = yes && p.remove && ctx === after ? k + 1 : after.end;
+      return { branch: p.branches[yes ? 'T' : 'F'], end };
     }
 
     /**
@@ -5752,7 +6007,12 @@
       // a macro that defines others (\expandafter\newcommand\csname c#1\endcsname{\mathcal{#1}}) draws nothing
       if (/\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|[gex]?def|DeclareMathOperator)(?![A-Za-z@])/.test(body)) return false;
       // keys of labels, references and citations are names, not maths (sec:related_work)
-      body = body.replace(/\\(?:label|[cC]?ref|eqref|autoref|pageref|cite[a-zA-Z]*|nocite|includegraphics|input|include)\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\}/g, '');
+      // (twice: \hyperref[key]{Figure~\ref*{key}} holds a reference)
+      for (let k = 0; k < 2; k++) body = body.replace(/\\(?:label|[cC]?ref|eqref|autoref|pageref|hyperref|cite[a-zA-Z]*|nocite|includegraphics|input|include)\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\}/g, '');
+      // a label key passed on to another macro (\figref{x} as \HLink{Figure}{fig:x}) is a name too
+      body = body.replace(/\{[A-Za-z]{2,}:[A-Za-z0-9_:.\-]*\}/g, '{}');
+      // expl3 names (\peek_meaning:NTF) are code, not subscripts
+      body = body.replace(/\\[A-Za-z@]+(?:_[A-Za-z@]+)+:[A-Za-z]*/g, '');
       if (MATH_ONLY.test(body)) return true;
       if (depth > 8) return false;
       // Each macro is looked into once: package code (an author's own copy of
@@ -6654,7 +6914,7 @@
       }
       const piece = (t) => {
         // boxes and settings left open in front of a diagram (\vcenter{\hbox{\setlength{\unitlength}{1pt}…)
-        t = balanceMath(t).replace(/(?:\\(?:vcenter|[hv]box|mbox|fbox|raisebox\s*\{[^{}]*\}|setlength\s*\{[^{}]*\}\s*\{[^{}]*\})\s*)+$/, '').replace(/\\(?=[\n\r\t])/g, '\\ ').replace(/^\s+/, '').replace(/(?<!\\)\s+$/, '');
+        t = balanceMath(t).replace(/(?:\\(?:vcenter|[hv]box|mbox|fbox|raisebox\s*\{[^{}]*\}|scalebox\s*\{[^{}]*\}(?:\s*\[[^\]]*\])?|resizebox\*?\s*\{[^{}]*\}\s*\{[^{}]*\}|setlength\s*\{[^{}]*\}\s*\{[^{}]*\})\s*)+$/, '').replace(/\\(?=[\n\r\t])/g, '\\ ').replace(/^\s+/, '').replace(/(?<!\\)\s+$/, '');
         t = loneDelimiters(t);
         if (t.trim()) out.push(`<span class="diagram-math">${this.renderMath(`\\displaystyle ${t}`, false)}</span>`);
       };
@@ -6674,6 +6934,28 @@
           fraction = { at: f.index, numerator, denominator };
           break;
         }
+        // A table with diagrams in its cells (an array with rules between
+        // pictures): each cell drawn on its own, in a grid.
+        let grid = null;
+        for (const g of rest.matchAll(/\\begin\s*\{(array|matrix)\}/g)) {
+          if (g.index >= m.index) break;
+          const e = findEnvEnd(rest, g.index + g[0].length, g[1]);
+          if (m.index >= e.contentEnd) continue;
+          let body = rest.slice(g.index + g[0].length, e.contentEnd);
+          let spec = '';
+          if (g[1] === 'array') {
+            const at = skipWhite(body, 0);
+            if (body[at] === '{') { const s = readGroup(body, at); spec = s.content; body = body.slice(s.end); }
+          }
+          if (isDiagramGrid(body)) grid = { at: g.index, end: e.end, spec, body };
+          break;
+        }
+        if (grid && (!fraction || grid.at < fraction.at)) {
+          piece(rest.slice(0, grid.at));
+          out.push(this.diagramGrid(grid.spec, grid.body));
+          rest = rest.slice(grid.end);
+          continue;
+        }
         if (fraction) {
           piece(rest.slice(0, fraction.at));
           const top = this.mathWithDiagrams(fraction.numerator.content);
@@ -6687,7 +6969,9 @@
           const at = m.index + m[0].length;
           const e = findEnvEnd(rest, at, m[1]);
           const body = rest.slice(at, e.contentEnd);
-          if (m[1] === 'diagram') out.push(this.taylorDiagram(body));
+          if (m[1] === 'diagram' && /\\node\s*(?:\[\s*\d+\s*\]\s*)?\{/.test(body)) out.push(this.pbDiagram(body));
+          else if (m[1] === 'diagram') out.push(this.taylorDiagram(body));
+          else if (m[1] === 'xy') out.push(this.xyPicture(body));
           else if (m[1] === 'picture') {
             // \setlength{\unitlength}{…} just before it, in the same formula, sets its unit
             const units = [...rest.slice(0, m.index).matchAll(/\\setlength\s*\{?\s*\\unitlength\s*\}?\s*\{([^{}]*)\}/g)];
@@ -6695,6 +6979,11 @@
           }
           else out.push(m[1] === 'tikzcd' ? T.tikzcd(body, math) : this.tikzpicture(body));
           rest = rest.slice(e.end);
+        } else if (m[0] === '\\xy') {
+          const at = m.index + m[0].length;
+          const e = xyEnd(rest, at);
+          out.push(this.xyPicture(rest.slice(at, e < 0 ? rest.length : e)));
+          rest = e < 0 ? '' : rest.slice(e + '\\endxy'.length);
         } else {
           const r = T.xymatrix(rest.slice(m.index + m[0].length), math);
           if (!r) { piece(rest.slice(m.index, m.index + m[0].length)); rest = rest.slice(m.index + m[0].length); continue; }
@@ -6704,6 +6993,123 @@
       }
       piece(rest);
       return out.join('');
+    }
+
+    /**
+     * An array or matrix whose cells hold diagrams: an HTML grid, each cell
+     * drawn by mathWithDiagrams, with the column rules of the array's spec
+     * and its \hline rules.
+     */
+    diagramGrid(spec, body) {
+      const cols = [];
+      let bar = false;
+      for (const c of spec.replace(/@\{[^{}]*\}|[<>!]\{[^{}]*\}|[pmb]\{[^{}]*\}/g, 'l')) {
+        if (c === '|') { if (cols.length) cols[cols.length - 1].right = true; else bar = true; }
+        else if (/[lcr]/.test(c)) cols.push({ align: c, left: bar, right: false }), bar = false;
+      }
+      const rows = splitTop(body, rowSep);
+      if (rows.length > 1 && !rows[rows.length - 1].replace(/\\(?:hline|cline\s*\{[^{}]*\})/g, '').trim()) {
+        if (/\\hline/.test(rows[rows.length - 1])) rows.lineBelow = true;
+        rows.pop();
+      }
+      const align = { l: 'left', c: 'center', r: 'right' };
+      let html = '';
+      let lineAbove = false;
+      rows.forEach((row, r) => {
+        // \hline at the start of a row draws a rule above it
+        row = row.replace(/^(\s*\\(?:hline|cline\s*\{[^{}]*\}))+/, (h) => { if (/hline/.test(h)) lineAbove = true; return ''; });
+        const cells = splitTop(row, cellSep);
+        cells.forEach((cell, k) => {
+          const col = cols[k] || { align: 'c' };
+          // $…$ around a cell's picture ($\begin{tikzcd}…\end{tikzcd}$) is a mistake TeX forgives
+          const t = cell.trim().replace(/^\$([\s\S]*)\$$/, '$1');
+          const style = [`grid-area:${r + 1}/${k + 1}`, `text-align:${align[col.align] || 'center'}`];
+          if (col.left && k === 0) style.push('border-left:1px solid currentColor');
+          if (col.right) style.push('border-right:1px solid currentColor');
+          if (lineAbove) style.push('border-top:1px solid currentColor');
+          if (r === rows.length - 1 && rows.lineBelow) style.push('border-bottom:1px solid currentColor');
+          html += `<span class="diagram-cell" style="${style.join(';')}">${t ? this.mathWithDiagrams(t) : ''}</span>`;
+        });
+        lineAbove = false;
+      });
+      return `<span class="diagram-grid">${html}</span>`;
+    }
+
+    /**
+     * pb-diagram's diagram (\\node[n]{X} \\arrow[k]{se,t,..}{label}, rows split
+     * by \\\\), drawn as the tikzcd diagram it describes: \\node[n] is n columns
+     * after the last node of its row, an arrow's direction letters (e, w, n, s,
+     * repeated, times k) say where it goes, t/b/l/r on which side its label is,
+     * and .. -- - its line.
+     */
+    pbDiagram(body) {
+      const T = tikz();
+      const fallback = () => withSource('<span class="graphic-placeholder">[commutative diagram]</span>', 'diagram', body);
+      if (!T) return fallback();
+      const src = body.replace(/(^|[^\\])%.*$/gm, '$1').replace(/\\setlength\s*\{?\s*\\dg[A-Z]+\s*\}?\s*\{[^{}]*\}/g, '');
+      const grid = [];
+      let width = 0;
+      for (const [r, row] of splitTop(src, rowSep).entries()) {
+        const cells = grid[r] = [];
+        let col = -1;
+        let at = null;
+        for (let j = 0; j < row.length;) {
+          j = skipWhite(row, j);
+          if (j >= row.length) break;
+          const cmd = /^\\(node|arrow)(?![A-Za-z@])/.exec(row.slice(j));
+          if (!cmd) return fallback();
+          j += cmd[0].length;
+          const o = readOpt(row, skipWhite(row, j));
+          if (o) j = o.end;
+          const times = o ? parseInt(o.content, 10) : 1;
+          if (!(times >= 1 && times <= 9)) return fallback();
+          const a = readArg(row, j);
+          j = a.end;
+          if (cmd[1] === 'node') {
+            col += times;
+            at = cells[col] = { obj: a.content.trim(), arrows: [] };
+            width = Math.max(width, col + 1);
+            continue;
+          }
+          if (!at) return fallback();
+          const fields = a.content.split(',').map((x) => x.trim());
+          const dir = fields[0];
+          if (!/^[ewns]+$/.test(dir || '') || fields.length > 3) return fallback();
+          // {ne,..}: no label side, just the arrow parts; t1/b3: label near the start/end
+          const lab = /^([1-3]?)(tb|lr|[tblr])([1-3]?)$/.exec(fields[1] || '');
+          const parts = lab ? fields[2] || '' : fields[1] || '';
+          if (!lab && fields.length > 2) return fallback();
+          const style = pbArrowParts(parts);
+          if (!style) return fallback();
+          const labels = [];
+          if (lab) {
+            for (const s of lab[2]) { const l = readArg(row, j); labels.push([s, l.content]); j = l.end; }
+          }
+          let dx = 0;
+          let dy = 0;
+          for (const c of dir) { if (c === 'e') dx++; else if (c === 'w') dx--; else if (c === 's') dy++; else dy--; }
+          const keys = ['r'.repeat(Math.max(0, dx) * times) + 'l'.repeat(Math.max(0, -dx) * times) + 'd'.repeat(Math.max(0, dy) * times) + 'u'.repeat(Math.max(0, -dy) * times), ...style];
+          const digit = (lab && (lab[1] || lab[3])) || style.label;
+          if (digit && /\\dgARROWPARTS/.test(body)) return fallback();
+          const near = { 1: '{near start}', 3: '{near end}' }[digit] || '';
+          for (const [s, l] of labels) {
+            if (l.trim()) keys.push(`"{${l}}"${cdLabelLeft({ t: 'a', b: 'b', l: 'l', r: 'r' }[s], dx, dy) ? '' : "'"}${near}`);
+          }
+          at.arrows.push(`\\arrow[${keys.join(', ')}]`);
+        }
+      }
+      if (!width) return fallback();
+      const cd = grid.map((cells) => Array.from({ length: width }, (_, k) => (cells[k] ? `${cells[k].obj} ${cells[k].arrows.join(' ')}` : '')).join(' & ')).join(' \\\\\n');
+      return T.tikzcd(cd, (t, display) => this.renderMath(t, display));
+    }
+
+    /** An xy-pic picture (\\xy … \\endxy): drawn through TikZ, else its source. */
+    xyPicture(body) {
+      const T = tikz();
+      const pic = T && T.xyToTikz && T.xyToTikz(body);
+      const html = pic && this.tikzpicture(pic);
+      if (html && !/tikz-fallback|tikz-note/.test(html)) return html;
+      return withSource('<span class="graphic-placeholder">[xy-pic picture]</span>', 'diagram', body);
     }
 
     taylorDiagram(body) {
@@ -6850,6 +7256,8 @@
         row = row.replace(/\\(nonumber|notag)\b/g, '');
       }
       row = this.expandTagMacros(row);
+      // counters stepped in the row (\refstepcounter{subeqn}\tag{\thesubeqn}): stepped here, as TeX would
+      row = row.replace(/\\(?:ref)?stepcounter\s*\{([A-Za-z@]+)\}/g, (_, c) => { this.step(c); return ''; });
       let tag = '';
       let num = '';
       const t = /\\tag(\*?)\s*(?=\{)/.exec(row);
@@ -6858,7 +7266,12 @@
         const g = readGroup(row, t.index + t[0].length);
         row = row.slice(0, t.index) + row.slice(g.end);
         num = g.content;
-        tag = `\\tag${t[1]}{${g.content}}`;
+        // a counter's value: \tag{\thesubeqn}, \tag{\arabic{n}}
+        if (/^\s*(?:\\the[A-Za-z@]+|\\(?:arabic|alph|Alph|roman|Roman)\s*\{[A-Za-z@]+\})(?:\s*(?:\\the[A-Za-z@]+|\\(?:arabic|alph|Alph|roman|Roman)\s*\{[A-Za-z@]+\}|[-.,:()a-zA-Z0-9]))*\s*$/.test(num) &&
+            [...num.matchAll(/\\the([A-Za-z@]+)|\{([A-Za-z@]+)\}/g)].every((x) => this.counters[x[1] || x[2]])) {
+          num = stripTags(this.flow(num, true)).trim();
+        }
+        tag = `\\tag${t[1]}{${num}}`;
       } else if (numbered) {
         this.step('equation');
         num = this.fmt('equation');
