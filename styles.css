@@ -2550,6 +2550,19 @@ body.tg-margin-resizing { cursor: col-resize; user-select: none; }
   .tg-mdot { width: 24px; left: -14px; height: max(1.2em, 24px); }
   .tg-mdot::before { left: 8px; top: calc(50% - 4px); }
 }
+/* A dot's note popped up on hover, or in a sheet on a touch screen (src/margin.js). */
+.tg-mdot-pop .ref-popover-body { font-size: 0.92em; line-height: 1.45; }
+.tg-mdot-note {
+  padding: 0.1em 0 0.1em 0.6em;
+  border-left: 3px solid var(--note-c, var(--accent));
+  overflow-wrap: break-word;
+}
+.tg-mdot-note-par { border-left-color: var(--rule); }
+.tg-mdot-note + .tg-mdot-note { margin-top: 0.7em; }
+.tg-mdot-note-kind { font: 11px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--muted); letter-spacing: 0.02em; }
+.tg-mdot-note-body .tg-ink { max-height: 40vh; }
+.tg-mdot-note-body > p:first-child { margin-top: 0; }
+.tg-mdot-note-body > p:last-child { margin-bottom: 0; }
 .tg-mcard {
   position: absolute;
   left: 0;

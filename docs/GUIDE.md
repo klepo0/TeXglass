@@ -192,8 +192,12 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   - Fold the margin away with the small arrow on that line, or by dragging it
     all the way right. Each line with a note then gets a small dot at the right
     edge of the text (orange for a todo, the highlight colour for your own
-    notes; a ringed dot means several notes on that line). Click a dot to open
-    the margin with that note lit up.
+    notes; a ringed dot means several notes on that line). Rest the pointer on
+    a dot to read its notes in a popup without opening the margin, and click
+    it to open the margin with that note lit up. On a phone or tablet a tap
+    on a dot shows its notes in a sheet at the bottom; **Show in margin** there
+    opens the margin on them. This works the same in the web viewer, the
+    browser extension and the VS Code preview.
   - The arrows under the margin, or <kbd>N</kbd> and <kbd>Shift+N</kbd>, jump
     from note to note. The button below them narrows the jumps to margin
     notes, todo notes or your own notes. The fold arrow and these buttons stay
@@ -2136,8 +2140,9 @@ on a computer does not apply on a phone):
 
 - Swipe in from the left edge to open the side panel (from the right edge if you
   moved it to the right). **Contents** in the toolbar opens it too, and the **×** at its top, a tap outside it, or a swipe back closes it.
-- Swipe in from the right edge to open the margin. Its small arrow button, or a
-  tap on a note's dot at the right edge of the text, opens it too.
+- Swipe in from the right edge to open the margin. Its small arrow button opens
+  it too. A tap on a note's dot at the right edge of the text shows that note in
+  a sheet at the bottom, with **Show in margin** to open the margin on it.
 - Swipe a drawer back toward its edge, tap outside it, or press <kbd>Esc</kbd>
   to close it. Choosing a section in Contents closes the side panel.
 

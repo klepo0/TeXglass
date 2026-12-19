@@ -100,7 +100,11 @@ test('phone: write, reopen, and edit one anchored math note without creating a p
     assert.ok(Math.abs((await jumpTop()) - before) < 50, 'editing did not take the reader to another part of the paper');
 
     const dot = page.locator('.tg-mdot-mine');
-    if (await dot.isVisible()) await dot.tap();
+    if (await dot.isVisible()) {
+      // the dot shows the note in a sheet; "Show in margin" opens the margin on it
+      await dot.tap();
+      await page.getByRole('button', { name: 'Show in margin', exact: true }).tap();
+    }
     const edit = page.getByRole('button', { name: 'Edit note', exact: true });
     await page.locator('.tg-mcard-user .katex').waitFor({ state: 'attached' });
     await edit.tap();
@@ -167,7 +171,12 @@ for (const width of [1200, 390]) {
       assert.equal(await page.evaluate(() => window.TeXglassViewer.notes()[0].color), 'yellow', 'a resumed highlight note keeps its highlight');
 
       // An edit resumes as an edit, and explicit Cancel still discards it.
-      if (width < 500) await page.locator('.tg-mdot-mine').tap();
+      if (width < 500) {
+        // a tap on the note's dot shows it in a sheet; "Show in margin" opens the margin on it
+        await page.locator('.tg-mdot-mine').tap();
+        await page.locator('.tg-mdot-pop.tg-sheet').getByText('Draft that belongs only to the first paper').waitFor();
+        await page.getByRole('button', { name: 'Show in margin', exact: true }).tap();
+      }
       await page.getByRole('button', { name: 'Edit note', exact: true }).click();
       await input.fill('Unsaved revision');
       await other();
