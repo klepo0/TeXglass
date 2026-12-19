@@ -116,6 +116,7 @@ test('each set of papers is its own file, and no paper is in two sets', () => {
   assert.equal(path.basename(corpusFile(2)), 'papers-2.json');
   assert.equal(path.basename(corpusFile(3)), 'papers-3.json');
   assert.equal(path.basename(corpusFile(4)), 'papers-4.json');
+  assert.equal(path.basename(corpusFile(5)), 'papers-5.json');
   const seen = new Map();
   for (const n of Object.keys(SETS).map(Number)) {
     const papers = JSON.parse(fs.readFileSync(corpusFile(n), 'utf8'));
@@ -130,6 +131,7 @@ test('each set of papers is its own file, and no paper is in two sets', () => {
   for (const n of Object.keys(SETS)) assert.ok(page.includes(`data-set="${n}"`), `the page has a button for set ${n}`);
   const flow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-dashboard.yml'), 'utf8');
   for (const n of Object.keys(SETS).filter((k) => k !== '1')) assert.ok(flow.includes(`--set ${n}`), `the workflow renders set ${n}`);
+  assert.match(flow, /- name: Render set 1\n\s+id: run\n\s+if: \$\{\{ steps\.weekly\.outputs\.due == 'true' \}\}/, 'set 1 runs only when it is due (weekly)');
 });
 
 // A paper's source as arXiv sends it: a gzipped tar of main.tex.
@@ -193,6 +195,26 @@ test('set 4 picks papers by their own .sty/.cls files and macros, and skips slid
   const slides = await difficulty('9901.00005', write('f.tgz', { 'main.tex': '\\documentclass{beamer}\n' + body }), 'style');
   assert.equal(slides.score, 0, 'beamer slides are not picked');
   for (const [year] of SETS[4].periods) assert.ok(year >= 2025, 'set 4 is recent papers only');
+});
+
+test('set 5 picks papers written the old way: plain TeX, LaTeX 2.09, macro packages, EPS', async () => {
+  const { difficulty, SETS } = require('../dashboard/pick-corpus.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pick-'));
+  const write = (name, tex) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, tarGz({ 'main.tex': tex }));
+    return { file, type: 'application/gzip' };
+  };
+  const plain = await difficulty('9901.00006', write('g.tgz', '\\input harvmac\n\\input epsf\n\\def\\R{{\\bf R}}\n$\\R$ \\epsfbox{fig1.eps}\n% \\input phyzzx\n\\bye\n'), 'old');
+  assert.equal(plain.format, 'plain');
+  assert.equal(plain.inputs, 2, 'harvmac and epsf, not the commented phyzzx');
+  assert.equal(plain.eps, 2, '\\epsfbox and the .eps file name');
+  const latex209 = await difficulty('9901.00007', write('h.tgz', '\\documentstyle[12pt]{article}\n\\begin{document}\n$x$\n\\end{document}\n'), 'old');
+  assert.equal(latex209.format, 'latex209');
+  const latex = await difficulty('9901.00008', write('i.tgz', '\\documentclass{article}\n\\begin{document}\n$x$\n\\end{document}\n'), 'old');
+  assert.equal(latex.format, 'latex');
+  assert.ok(plain.score > latex209.score && latex209.score > latex.score, 'older formats rank higher');
+  for (const y of SETS[5].years) assert.ok(y >= 1995 && y <= 2005, 'set 5 is older papers only');
 });
 
 test('a run in the browser notices maths, figures and diagrams the viewer could not show', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
