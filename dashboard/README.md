@@ -13,8 +13,10 @@ import path people use) in headless Chromium and records:
 - papers that never finished rendering (2 minutes) or took longer than 20 seconds.
 
 Sets 2 to 5 run every night. Set 1 has rendered cleanly for weeks, so it runs
-once a week, on Sundays (UTC); if Sunday's run is missed it runs the next night,
-and it always runs when the workflow is started by hand (Actions → Render
+once a week: on a scheduled night it runs when its last results are from before
+the most recent Sunday 00:00 UTC, so on Sundays, or the next night if Sunday's run
+was missed (a run already made since that Sunday counts for the week). It always
+runs when the workflow is started by hand (Actions → Render
 dashboard → Run workflow). On other nights its last results stay on the page.
 
 The results go to the `render-dashboard` branch as `results.json` (set 1) and

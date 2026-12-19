@@ -2,7 +2,8 @@
 # (dashboard/papers.json and papers-2.json to papers-5.json) in the web viewer in
 # headless Chromium and record what broke. Sets 2 to 5 run every night; set 1,
 # which has rendered cleanly for weeks, runs once a week (on Sundays, or the next
-# night if Sunday's run was missed) and whenever the workflow is run by hand.
+# night if Sunday's run was missed, unless it already ran since that Sunday) and
+# whenever the workflow is run by hand.
 # Results go to the render-dashboard branch as results.json and results-<n>.json,
 # which the page at /dashboard/ on GitHub Pages reads (?set=2 … ?set=5 for the
 # other sets). Free: GitHub-hosted runner, GITHUB_TOKEN only, no secrets.
@@ -60,15 +61,15 @@ jobs:
             git show FETCH_HEAD:results-5.json > "$RUNNER_TEMP/prev-5.json" || true
           fi
 
-      # Set 1 is weekly: on Sundays (UTC), when run by hand, or when its last
-      # results are over a week old (a missed Sunday, or none yet).
+      # Set 1 is weekly: it runs when run by hand, or when its last results are
+      # from before the most recent Sunday 00:00 UTC (so on Sunday, or the first
+      # night after a missed Sunday; a run already made since Sunday counts).
       - name: Is set 1 due?
         id: weekly
         run: |
           due=true
-          if [ '${{ github.event_name }}' = schedule ] && [ "$(date -u +%u)" != 7 ] && [ -f "$RUNNER_TEMP/prev.json" ]; then
-            last=$(node -e 'try { console.log(Date.parse(require(process.argv[1]).date) || 0) } catch (e) { console.log(0) }' "$RUNNER_TEMP/prev.json")
-            if [ $(( $(date +%s) * 1000 - last )) -lt $(( 7 * 86400000 + 43200000 )) ]; then due=false; fi
+          if [ '${{ github.event_name }}' = schedule ] && [ -f "$RUNNER_TEMP/prev.json" ]; then
+            due=$(node -e 'let d; try { d = require(process.argv[1]).date } catch (e) {} console.log(require("./dashboard/report.js").weeklyDue(d))' "$RUNNER_TEMP/prev.json")
           fi
           echo "due=$due" >> "$GITHUB_OUTPUT"
           echo "Set 1 due: $due"

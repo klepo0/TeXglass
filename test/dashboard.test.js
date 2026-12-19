@@ -197,6 +197,18 @@ test('set 4 picks papers by their own .sty/.cls files and macros, and skips slid
   for (const [year] of SETS[4].periods) assert.ok(year >= 2025, 'set 4 is recent papers only');
 });
 
+test('set 1 is due weekly: on Sunday or the first night after a missed Sunday', () => {
+  const { weeklyDue } = require('../dashboard/report.js');
+  // 2026-12-20 is a Sunday.
+  assert.equal(weeklyDue('2026-12-13T19:00:00Z', '2026-12-20T18:30:00Z'), true, 'Sunday after last Sunday\'s run');
+  assert.equal(weeklyDue('2026-12-20T18:30:00Z', '2026-12-21T18:00:00Z'), false, 'Monday after Sunday\'s run');
+  assert.equal(weeklyDue('2026-12-13T19:00:00Z', '2026-12-21T18:00:00Z'), true, 'Monday after a missed Sunday');
+  assert.equal(weeklyDue('2026-12-18T10:00:00Z', '2026-12-21T18:00:00Z'), true, 'Friday manual run, missed Sunday: Monday catches up');
+  assert.equal(weeklyDue('2026-12-20T02:00:00Z', '2026-12-20T18:00:00Z'), false, 'already ran by hand this Sunday');
+  assert.equal(weeklyDue('2026-12-15T10:00:00Z', '2026-12-19T18:00:00Z'), false, 'Saturday, ran since last Sunday');
+  assert.equal(weeklyDue(undefined, '2026-12-19T18:00:00Z'), true, 'no results yet');
+});
+
 test('set 5 picks papers written the old way: plain TeX, LaTeX 2.09, macro packages, EPS', async () => {
   const { difficulty, SETS } = require('../dashboard/pick-corpus.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pick-'));
