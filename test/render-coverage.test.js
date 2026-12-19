@@ -100,7 +100,7 @@ const cdArrows = (html) => {
 
 test('pb-diagram arrow parts keep their heads, tails and invisible shafts', () => {
   const html = render(String.raw`\[\begin{diagram}
-\node{A} \arrow{e,t,<>}{f} \node{B} \arrow{e,!} \node{C} \arrow{e,b1,J}{i} \node{D} \\
+\node{A} \arrow{e,t,<>}{f} \node{B} \arrow{e,!} \node{C} \arrow{e,b,1J}{i} \node{D} \\
 \node{E} \arrow{e,=} \node{F} \arrow{e,A} \node{G} \arrow{e,tb,T}{u}{v} \node{H}
 \end{diagram}\]`, '\\usepackage{pb-diagram}');
   clean(html);
@@ -112,7 +112,7 @@ test('pb-diagram arrow parts keep their heads, tails and invisible shafts', () =
   assert.equal(a[3].dbl, 1);
   assert.equal(a[4].head, '2h');
   assert.equal(a[5].tail, 'bar');
-  assert.equal(a[2].L[0].p, 0.25); // b1: near the start
+  assert.equal(a[2].L[0].p, 0.25); // 1: the label near the start
   assert.equal(a[5].L.length, 2); // tb: a label on each side
   assert.notEqual(a[5].L[0].s, a[5].L[1].s);
 });

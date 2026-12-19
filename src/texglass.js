@@ -290,13 +290,16 @@
    */
   /**
    * pb-diagram arrow parts (`..` dotted, `=` double, `!` invisible shaft; `-` no head,
-   * `<>` both heads, `A` two heads, `'` `` ` `` half heads; tails `V` `J` `L` `T`) as tikzcd
-   * keys; null for parts tikzcd cannot draw (the squiggle tail `S`, anything unknown).
+   * `<>` both heads, `A` two heads, `'` `` ` `` half heads; tails `V` `J` `L` `T`; the label
+   * at part 1, 2 or 3 of 4) as tikzcd keys, with the label's position (`label`, a digit or
+   * ''); null for parts tikzcd cannot draw (the squiggle tail `S`, anything unknown).
    */
   function pbArrowParts(parts) {
     const keys = [];
+    keys.label = '';
     const MAP = { '..': 'dotted', '--': 'dashed', '=': 'Rightarrow', '!': 'phantom', '-': 'dash', '<>': '<->', A: 'two heads', "'": 'harpoon', '`': "harpoon'", V: 'tail', J: 'hook', L: "hook'", T: 'maps to' };
     for (let i = 0; i < parts.length;) {
+      if (/[1-3]/.test(parts[i])) { keys.label = parts[i++]; continue; }
       const two = parts.slice(i, i + 2);
       const tok = MAP[two] && two.length === 2 ? two : MAP[parts[i]] ? parts[i] : null;
       if (!tok) return null;
@@ -7086,7 +7089,7 @@
           let dy = 0;
           for (const c of dir) { if (c === 'e') dx++; else if (c === 'w') dx--; else if (c === 's') dy++; else dy--; }
           const keys = ['r'.repeat(Math.max(0, dx) * times) + 'l'.repeat(Math.max(0, -dx) * times) + 'd'.repeat(Math.max(0, dy) * times) + 'u'.repeat(Math.max(0, -dy) * times), ...style];
-          const digit = lab && (lab[1] || lab[3]);
+          const digit = (lab && (lab[1] || lab[3])) || style.label;
           if (digit && /\\dgARROWPARTS/.test(body)) return fallback();
           const near = { 1: '{near start}', 3: '{near end}' }[digit] || '';
           for (const [s, l] of labels) {
