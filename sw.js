@@ -52,7 +52,7 @@ const PRECACHE = [
     'margin', 'mcp-link', 'mentions', 'pick', 'pins', 'outline', 'slidebuilder', 'scratchpad', 'screenprefs', 'notes-sync', 'params', 'pdf', 'popover', 'progress', 'reader', 'steps', 'render-worker', 'scroll', 'share', 'stats', 'texfallback', 'texglass', 'textwidth', 'tikz', 'touch', 'widemath', 'zoom'].map((f) => `src/${f}.js`),
 ];
 
-if (typeof module === 'object' && module.exports) module.exports = { CACHE, PRECACHE, NETWORK_WAIT, networkFirst };
+if (typeof module === 'object' && module.exports) module.exports = { CACHE, PRECACHE, NETWORK_WAIT, networkFirst, keep, pageKey, dropOldPages };
 
 if (typeof self !== 'undefined' && self.registration) {
   self.addEventListener('install', (event) => {
@@ -63,6 +63,7 @@ if (typeof self !== 'undefined' && self.registration) {
     event.waitUntil(
       caches.keys()
         .then((keys) => Promise.all(keys.filter((k) => k.startsWith('texglass-') && k !== CACHE).map((k) => caches.delete(k))))
+        .then(dropOldPages)
         .then(() => self.clients.claim())
     );
   });
@@ -101,7 +102,7 @@ const RETRY_STATUS = (status) => status === 408 || status === 425 || status === 
 
 function networkFirst(req, wait = NETWORK_WAIT) {
   const navigate = req.mode === 'navigate';
-  const cached = () => caches.match(req, { ignoreSearch: navigate })
+  const cached = () => caches.match(navigate ? pageKey(req.url) : req)
     .then((hit) => hit || (navigate ? caches.match('index.html') : undefined))
     .catch(() => undefined);
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -141,7 +142,32 @@ function networkFirst(req, wait = NETWORK_WAIT) {
 function keep(req, res) {
   if (res && res.ok && res.type === 'basic') {
     const copy = res.clone();
-    caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {}); // a cut-off body is not kept
+    const key = req.mode === 'navigate' ? pageKey(req.url) : req;
+    caches.open(CACHE).then((c) => c.put(key, copy)).catch(() => {}); // a cut-off body is not kept
   }
   return res;
+}
+
+/**
+ * The page is the same file whatever follows the "?" (?arxiv=…, ?tour, ?gh=…:
+ * app.js reads those from the address), so it is kept once, under its address
+ * without them. Kept once per query, an old copy stayed under ?tour or
+ * ?arxiv=… and, matched ignoring the query, could be served offline in place
+ * of the current page: an old index.html with the new app.js, which stopped on
+ * a button the old page did not have and left a blank page under the toolbar.
+ */
+function pageKey(url) {
+  const u = new URL(url);
+  u.search = '';
+  u.hash = '';
+  return u.href;
+}
+
+/** Copies of the page kept by earlier versions under addresses with a query: removed. */
+function dropOldPages() {
+  return caches.open(CACHE)
+    .then((c) => c.keys().then((reqs) => Promise.all(reqs
+      .filter((r) => new URL(r.url).search && /(^|\/)(index\.html)?$/.test(new URL(r.url).pathname))
+      .map((r) => c.delete(r)))))
+    .catch(() => {});
 }
