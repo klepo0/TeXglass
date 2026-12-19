@@ -288,6 +288,24 @@
    * going dx columns right and dy rows down is where tikzcd puts it: on the
    * left of the arrow's way (else it needs a ').
    */
+  /**
+   * pb-diagram arrow parts (`..` dotted, `=` double, `!` invisible shaft; `-` no head,
+   * `<>` both heads, `A` two heads, `'` `` ` `` half heads; tails `V` `J` `L` `T`) as tikzcd
+   * keys; null for parts tikzcd cannot draw (the squiggle tail `S`, anything unknown).
+   */
+  function pbArrowParts(parts) {
+    const keys = [];
+    const MAP = { '..': 'dotted', '--': 'dashed', '=': 'Rightarrow', '!': 'phantom', '-': 'dash', '<>': '<->', A: 'two heads', "'": 'harpoon', '`': "harpoon'", V: 'tail', J: 'hook', L: "hook'", T: 'maps to' };
+    for (let i = 0; i < parts.length;) {
+      const two = parts.slice(i, i + 2);
+      const tok = MAP[two] && two.length === 2 ? two : MAP[parts[i]] ? parts[i] : null;
+      if (!tok) return null;
+      keys.push(MAP[tok]);
+      i += tok.length;
+    }
+    return keys;
+  }
+
   function cdLabelLeft(side, dx, dy) {
     // the left of the way, on screen (rows grow downwards), is (dy, -dx)
     if (side === 'l') return dy ? dy < 0 : true;
@@ -349,24 +367,23 @@
       const cols = Math.max(...shape.at.map((p) => p[1])) + 1;
       const cells = Array.from({ length: rows }, () => Array(cols).fill(''));
       shape.at.forEach(([r, c], k) => { cells[r][c] = `{${objects[k]}}`; });
+      // an arrow kind or label side tikzcd can't draw leaves the shape as written
+      const KINDS = { '': 'phantom', '{}': 'phantom', '->': null, '=': 'equal', '>->': 'tail', '->>': 'two heads', '<-': '<-', '-->': 'dashed', '.>': 'dotted', '-': 'dash' };
+      let ok = true;
       shape.arrows.forEach(([from, to, side], k) => {
         const [r0, c0] = shape.at[from];
         const [r1, c1] = shape.at[to];
         const dir = (c1 > c0 ? 'r'.repeat(c1 - c0) : 'l'.repeat(c0 - c1)) + (r1 > r0 ? 'd'.repeat(r1 - r0) : 'u'.repeat(r0 - r1));
         const keys = [dir];
         const kind = (kinds && kinds[k] !== undefined ? kinds[k] : '->').replace(/\s+/g, '').replace(/^@\{(.*)\}$/, '$1');
-        if (kind === '' || kind === '{}') keys.push('phantom');
-        else if (kind === '=') keys.push('equal');
-        else if (/^>->$/.test(kind)) keys.push('tail');
-        else if (/^->>$/.test(kind)) keys.push('two heads');
-        else if (/^<-$/.test(kind)) keys.push('<-');
-        else if (/^-->$/.test(kind)) keys.push('dashed');
-        else if (/^\.>$/.test(kind)) keys.push('dotted');
-        else if (/^-$/.test(kind)) keys.push('dash');
+        if (!Object.hasOwn(KINDS, kind)) ok = false;
+        else if (KINDS[kind]) keys.push(KINDS[kind]);
         const where = sides && sides[k] ? sides[k] : side;
+        if (!/^[albr]$/.test(where)) ok = false;
         if (labels[k]) keys.push(`"{${labels[k]}}"${cdLabelLeft(where, c1 - c0, r1 - r0) ? '' : "'"}`);
         cells[r0][c0] += ` \\arrow[${keys.join(', ')}]`;
       });
+      if (!ok) continue;
       out += tex.slice(last, m.index) + `\\begin{tikzcd}${cells.map((r) => r.join(' & ')).join(' \\\\ ')}\\end{tikzcd}`;
       last = o.end;
       re.lastIndex = o.end;
@@ -2432,29 +2449,45 @@
   }
 
   /**
-   * expl3's look-ahead tests (\peek_meaning:NTF . {…}{…}, used like
-   * \@ifnextchar, as in \newcommand\eg{e.g\peek_meaning:NTF .{}{.}}): the next
-   * token is not known here, so the usual case in running text: a word
-   * follows, not a full stop.
+   * expl3's look-ahead test at the end of a macro body (\newcommand\eg{e.g\peek_meaning:NTF .{}{.}}),
+   * like \@ifnextchar: { at, kind, remove, spaces, test, branches }, or null
+   * when more of the body follows. A control sequence as the test is kept and
+   * never matched.
    */
-  function explPeeks(body) {
-    const re = /\\peek_(?:meaning|charcode|catcode)(?:_remove)?(?:_ignore_spaces)?:N(TF|T|F)(?![A-Za-z@_:])/;
-    for (let guard = 0; guard < 20; guard++) {
-      const m = re.exec(body);
-      if (!m) break;
-      let j = skipWhite(body, m.index + m[0].length);
-      // a letter test (\peek_catcode:NTF a) is met by the word that follows
-      const pick = /[A-Za-z]/.test(body[j]) && !/[A-Za-z]/.test(body[j + 1] || '') ? 'T' : 'F';
-      j = body[j] === '\\' ? j + 1 + (/^[A-Za-z@_:]+/.exec(body.slice(j + 1)) || [' '])[0].length : body[j] === '{' ? readGroup(body, j).end : j + 1;
-      let kept = '';
-      for (const k of m[1]) {
-        const g = readArg(body, j);
-        if (k === pick) kept = g.content;
-        j = g.end;
-      }
-      body = body.slice(0, m.index) + kept + body.slice(j);
+  function peekTail(body) {
+    const m = /\\peek_(meaning|charcode|catcode)(_remove)?(_ignore_spaces)?:N(TF|T|F)(?![A-Za-z@_:])/.exec(body);
+    if (!m) return null;
+    let j = skipWhite(body, m.index + m[0].length);
+    // a control sequence as the test (\peek_meaning:NTF \relax) is kept, never matched
+    const cs = /^\\(?:[A-Za-z@_:]+|.)/.exec(body.slice(j));
+    const test = cs ? cs[0] : body[j];
+    if (!test || /^[{}%#]/.test(test)) return null;
+    j += test.length;
+    const branches = { T: '', F: '' };
+    for (const k of m[4]) {
+      const g = readArg(body, j);
+      if (g.end === j) return null;
+      branches[k] = g.content;
+      j = g.end;
     }
-    return body;
+    if (body.slice(j).trim()) return null;
+    return { at: m.index, kind: m[1], remove: !!m[2], spaces: !!m[3], test, branches };
+  }
+
+  /**
+   * Whether the character next meets a peek test: the same character for
+   * meaning/charcode, a letter for a letter's catcode and an other character
+   * for an other character's; null when it can't be told here.
+   */
+  function peekMatch(p, next) {
+    if (p.test.length > 1) return null;
+    if (next === undefined) return false; // end of the text: no character follows
+    if (next === '\\' || next === '{' || next === '}') return false; // a control sequence or a brace
+    if (p.kind !== 'catcode') return next === p.test;
+    const cat = (c) => (/[A-Za-z]/.test(c) ? 'letter' : /[\s$&#^_%~]/.test(c) ? 'special' : 'other');
+    const want = cat(p.test);
+    if (want === 'special') return null;
+    return cat(next) === want;
   }
 
   const NO_VALUE = '-NoValue-';
@@ -3395,6 +3428,7 @@
       this.depth = 0;
       this.expanding = new Map(); // macro name -> how many of its expansions are open
       this.nesting = 0; // macro expansions open, all macros together
+      this.peekAfter = []; // where the text goes on after each open macro expansion (expl3 peeks)
       this.expansions = 0;
       this.listDepth = 0;
       this.listDefaults = new Map();
@@ -5231,7 +5265,7 @@
             this.macros[key] = { nargs: 0, def: null, body: body.content, xparse };
             this._katexMacros = null;
           } else if (name !== 'providecommand' || !this.macros[key]) {
-            this.macros[key] = { nargs: implicitNargs ?? (nargs ? parseInt(nargs.content, 10) || 0 : 0), def: def ? def.content : null, body: explPeeks(body.content) };
+            this.macros[key] = { nargs: implicitNargs ?? (nargs ? parseInt(nargs.content, 10) || 0 : 0), def: def ? def.content : null, body: body.content };
             this._katexMacros = null;
           }
           return res('', body.end);
@@ -5851,10 +5885,10 @@
       return call.end + list[0].length;
     }
 
-    expandMacro(m, src, i, inline, name) {
+    expandMacro(m, src, i, inline, name, nameEnd = i) {
       if (m.xparse) {
         const read = readXparseArgs(m.xparse, src, i);
-        return this.expandMacro({ nargs: 0, def: null, body: xparseBody(m.body, read.args) }, src, read.end, inline, name);
+        return this.expandMacro({ nargs: 0, def: null, body: xparseBody(m.body, read.args) }, src, read.end, inline, name, i);
       }
       const args = [];
       let j = i;
@@ -5906,15 +5940,58 @@
       this.expanding.set(key, open + 1);
       this.nesting++;
       try {
-        const body = putArgs(m.body, args);
-        // Math-only macros (\R -> \mathbb{R}) are sometimes used in text; TeX
-        // would complain, we just render them as math.
-        if (this.isMathBody(body, 0)) return { html: this.inlineMath(body), end: j };
-        return { html: this.flow(body, true), end: j };
+        let body = putArgs(m.body, args);
+        // TeX skips spaces after a control word that read no arguments
+        const after = { src, end: j, skip: j === nameEnd && /^[A-Za-z@]/.test(name || '') };
+        // a chosen branch may end with another peek: \peek_meaning:NTF .{…}{\peek_catcode:NTF a{…}{…}}
+        for (let peek, guard = 0; guard < 8 && (peek = peekTail(body)); guard++) {
+          const r = this.resolvePeek(peek, after);
+          if (!r) break;
+          body = body.slice(0, peek.at) + r.branch;
+          j = after.end = r.end;
+        }
+        // one that can't be decided (a control-sequence test, or text out of reach) is shown as written
+        const undecided = peekTail(body);
+        if (undecided) {
+          this.warnings.push('An expl3 look-ahead (\\peek_…) could not be decided; it is shown as written.');
+          const code = `<code class="tex-undecided">${escapeHtml(body.slice(undecided.at))}</code>`;
+          return { html: this.flow(body.slice(0, undecided.at), true) + code, end: j };
+        }
+        this.peekAfter.push(after);
+        try {
+          // Math-only macros (\R -> \mathbb{R}) are sometimes used in text; TeX
+          // would complain, we just render them as math.
+          if (this.isMathBody(body, 0)) return { html: this.inlineMath(body), end: j };
+          return { html: this.flow(body, true), end: j };
+        } finally {
+          this.peekAfter.pop();
+        }
       } finally {
         this.expanding.set(key, open);
         this.nesting--;
       }
+    }
+
+    /**
+     * The branch of an expl3 peek that ends a macro body, decided by what
+     * follows the macro in the text: { branch, end } (end moved past a removed
+     * token), or null when that can't be told. A macro at the very end of
+     * another macro's body looks at what follows the outer one.
+     */
+    resolvePeek(p, after) {
+      let ctx = after;
+      let k = ctx.end;
+      for (let level = this.peekAfter.length; ; ) {
+        if (ctx.skip || p.spaces) k = skipWhite(ctx.src, k);
+        if (k < ctx.src.length || !level) break;
+        if (p.remove) return null; // can't take a token out of the outer text
+        ctx = this.peekAfter[--level];
+        k = ctx.end;
+      }
+      const yes = peekMatch(p, ctx.src[k]);
+      if (yes === null) return null;
+      const end = yes && p.remove && ctx === after ? k + 1 : after.end;
+      return { branch: p.branches[yes ? 'T' : 'F'], end };
     }
 
     /**
@@ -5931,6 +6008,8 @@
       for (let k = 0; k < 2; k++) body = body.replace(/\\(?:label|[cC]?ref|eqref|autoref|pageref|hyperref|cite[a-zA-Z]*|nocite|includegraphics|input|include)\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\}/g, '');
       // a label key passed on to another macro (\figref{x} as \HLink{Figure}{fig:x}) is a name too
       body = body.replace(/\{[A-Za-z]{2,}:[A-Za-z0-9_:.\-]*\}/g, '{}');
+      // expl3 names (\peek_meaning:NTF) are code, not subscripts
+      body = body.replace(/\\[A-Za-z@]+(?:_[A-Za-z@]+)+:[A-Za-z]*/g, '');
       if (MATH_ONLY.test(body)) return true;
       if (depth > 8) return false;
       // Each macro is looked into once: package code (an author's own copy of
@@ -6992,22 +7071,27 @@
           if (!at) return fallback();
           const fields = a.content.split(',').map((x) => x.trim());
           const dir = fields[0];
-          // {ne,..}: no label side, just the line
-          const side = /^[tblr]$/.test(fields[1] || '') ? fields[1] : null;
-          const line = side ? fields[2] : fields[1];
-          if (!/^[ewns]+$/.test(dir || '')) return fallback();
-          let label = null;
-          if (side && /^[tblr]$/.test(side)) { const l = readArg(row, j); label = l.content; j = l.end; }
+          if (!/^[ewns]+$/.test(dir || '') || fields.length > 3) return fallback();
+          // {ne,..}: no label side, just the arrow parts; t1/b3: label near the start/end
+          const lab = /^([1-3]?)(tb|lr|[tblr])([1-3]?)$/.exec(fields[1] || '');
+          const parts = lab ? fields[2] || '' : fields[1] || '';
+          if (!lab && fields.length > 2) return fallback();
+          const style = pbArrowParts(parts);
+          if (!style) return fallback();
+          const labels = [];
+          if (lab) {
+            for (const s of lab[2]) { const l = readArg(row, j); labels.push([s, l.content]); j = l.end; }
+          }
           let dx = 0;
           let dy = 0;
           for (const c of dir) { if (c === 'e') dx++; else if (c === 'w') dx--; else if (c === 's') dy++; else dy--; }
-          const keys = ['r'.repeat(Math.max(0, dx) * times) + 'l'.repeat(Math.max(0, -dx) * times) + 'd'.repeat(Math.max(0, dy) * times) + 'u'.repeat(Math.max(0, -dy) * times)];
-          if (line === '..') keys.push('dotted');
-          else if (line === '--') keys.push('dashed');
-          else if (line === '-') keys.push('dash');
-          else if (line === 'J') keys.push('hook');
-          else if (line === 'A') keys.push('two heads');
-          if (label !== null) keys.push(`"{${label}}"${cdLabelLeft({ t: 'a', b: 'b', l: 'l', r: 'r' }[side], dx, dy) ? '' : "'"}`);
+          const keys = ['r'.repeat(Math.max(0, dx) * times) + 'l'.repeat(Math.max(0, -dx) * times) + 'd'.repeat(Math.max(0, dy) * times) + 'u'.repeat(Math.max(0, -dy) * times), ...style];
+          const digit = lab && (lab[1] || lab[3]);
+          if (digit && /\\dgARROWPARTS/.test(body)) return fallback();
+          const near = { 1: '{near start}', 3: '{near end}' }[digit] || '';
+          for (const [s, l] of labels) {
+            if (l.trim()) keys.push(`"{${l}}"${cdLabelLeft({ t: 'a', b: 'b', l: 'l', r: 'r' }[s], dx, dy) ? '' : "'"}${near}`);
+          }
           at.arrows.push(`\\arrow[${keys.join(', ')}]`);
         }
       }

@@ -66,6 +66,19 @@ test('xy-pic it cannot read falls back to its source', () => {
   assert.match(html, /xy-pic picture/);
 });
 
+test('xy-pic frames, sides and dots are kept; modifiers it cannot draw fall back', () => {
+  const T = require('../src/tikz.js');
+  assert.match(T.xyToTikz(String.raw`(0,0)*[F-]{A};(10,0)*{B}`), /\\node\[inner sep=1pt,draw\] \(xy0\)[^\n]*\{\$A\$\};\n\\node\[inner sep=1pt\] \(xy1\)/);
+  assert.match(T.xyToTikz(String.raw`(0,0)*+[o][F.]{A}`), /\\node\[inner sep=4pt,circle,draw,dotted\]/);
+  assert.match(T.xyToTikz(String.raw`(0,0)*!L{A}`), /anchor=west/);
+  assert.match(T.xyToTikz(String.raw`(0,0)*\dir{*}`), /\\fill \(0pt,0pt\) circle/);
+  for (const bad of [String.raw`(0,0)*[F=]{A}`, String.raw`(0,0)*[Fsomething]{A}`, String.raw`(0,0)*!<2pt,0pt>{A}`, String.raw`(0,0)*\dir{x}`]) assert.equal(T.xyToTikz(bad), null, bad);
+  const html = render(String.raw`\[\xy (0,0)*[F-]{A};(10,0)*{B} **\dir{-} \endxy\]`, '\\usepackage[all]{xy}');
+  clean(html);
+  assert.match(html, /tg-diagram tg-tikz/);
+  assert.match(render(String.raw`\[\xy (0,0)*[Fx]{A} \endxy\]`, '\\usepackage[all]{xy}'), /xy-pic picture/);
+});
+
 test('pb-diagram diagrams are drawn as commutative diagrams', () => {
   const html = render(String.raw`\begin{equation}
 \begin{diagram}
@@ -77,6 +90,44 @@ test('pb-diagram diagrams are drawn as commutative diagrams', () => {
   assert.match(html, /tg-cd/);
   assert.match(html, /grid-template-columns:repeat\(2,auto\)/);
   assert.doesNotMatch(html, /commutative diagram\]/);
+});
+
+const cdArrows = (html) => {
+  const m = /data-cd="([^"]*)"/.exec(html);
+  assert.ok(m, 'a tikzcd diagram');
+  return JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')).arrows;
+};
+
+test('pb-diagram arrow parts keep their heads, tails and invisible shafts', () => {
+  const html = render(String.raw`\[\begin{diagram}
+\node{A} \arrow{e,t,<>}{f} \node{B} \arrow{e,!} \node{C} \arrow{e,b1,J}{i} \node{D} \\
+\node{E} \arrow{e,=} \node{F} \arrow{e,A} \node{G} \arrow{e,tb,T}{u}{v} \node{H}
+\end{diagram}\]`, '\\usepackage{pb-diagram}');
+  clean(html);
+  const a = cdArrows(html);
+  assert.equal(a.length, 6);
+  assert.deepEqual([a[0].head, a[0].tail], ['to', 'to']);
+  assert.equal(a[1].ph, 1);
+  assert.equal(a[2].tail, 'hook');
+  assert.equal(a[3].dbl, 1);
+  assert.equal(a[4].head, '2h');
+  assert.equal(a[5].tail, 'bar');
+  assert.equal(a[2].L[0].p, 0.25); // b1: near the start
+  assert.equal(a[5].L.length, 2); // tb: a label on each side
+  assert.notEqual(a[5].L[0].s, a[5].L[1].s);
+});
+
+test('pb-diagram arrows it cannot draw fall back to the source', () => {
+  const html = render(String.raw`\[\begin{diagram}
+\node{A} \arrow{e,t,S}{f} \node{B}
+\end{diagram}\]`, '\\usepackage{pb-diagram}');
+  assert.doesNotMatch(html, /data-cd=/);
+  assert.match(html, /commutative diagram\]/);
+});
+
+test('diagxy arrows of an unknown kind leave the shape as written', () => {
+  const html = render('\\[\\square/~>`->`->`->/[A`B`C`D;f`g`h`k]\\]', '\\usepackage{diagxy}');
+  assert.doesNotMatch(html, /tg-cd/);
 });
 
 test('diagxy squares and triangles become commutative diagrams; \\square alone stays a symbol', () => {
@@ -131,15 +182,27 @@ See \eqref{a} and \eqref{b}.`, String.raw`\usepackage{amsmath}
   assert.match(html, />\(1\.1b\)</);
 });
 
-test('expl3 look-ahead tests in a macro body do not turn it into maths', () => {
-  const html = render(String.raw`Words, \eg more words.`, String.raw`\usepackage{expl3}
+test('expl3 look-ahead tests are decided by what follows the macro', () => {
+  const html = render(String.raw`Words, \eg more words. A list, \eg. Then \testpeek. and \testpeek next.`, String.raw`\usepackage{expl3}
 \ExplSyntaxOn
 \newcommand\abbrev[1]{\peek_meaning:NTF . {#1\@}{\peek_catcode:NTF a {#1.\@ }{#1.\@}}}
+\newcommand\testpeek{\peek_meaning:NTF . {YES}{NO}}
 \ExplSyntaxOff
 \def\eg{\abbrev{e.g}}`);
   clean(html);
-  assert.match(html, /e\.g\./);
+  assert.match(html, /Words, e\.g\. ?more words/);
+  assert.match(html, /A list, e\.g\. Then/);
+  assert.doesNotMatch(html, /e\.g\.\./);
+  assert.match(html, /Then YES\. and NO ?next/);
   assert.doesNotMatch(html, /class="math/);
+});
+
+test('expl3 peeks that cannot be decided are left as they are', () => {
+  const html = render(String.raw`A \maybe\relax{} B`, String.raw`\usepackage{expl3}
+\ExplSyntaxOn
+\newcommand\maybe{\peek_meaning:NTF \relax {YES}{NO}}
+\ExplSyntaxOff`);
+  assert.match(html, /<code class="tex-undecided">\\peek_meaning:NTF \\relax \{YES\}\{NO\}<\/code>/);
 });
 
 test('a \\middle whose \\left is across a diagram', () => {

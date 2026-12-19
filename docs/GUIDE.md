@@ -2333,13 +2333,20 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
 - **Diagrams**: `tikzcd` and `\xymatrix` (bends, shifts, 2-cells, arrow
   styles, spacing such as `@R+=15pt` or `\xymatrixrowsep`), labelled-arrow grids from Paul Taylor's `diagrams.sty` and
   `tikzpicture`s. xy-pic's own pictures (`\xy … \endxy` or `\begin{xy}`)
-  are drawn from their positions `(x,y)` and `"name"`, objects `*{…}`,
-  lines `**\dir{-}`, `**\dir{--}`, `**\dir{.}`, curves `**\crv{…}` and arrows
-  `\ar@{->}` / `\ar@{~>}`; other xy-pic commands show the picture's source.
-  `pb-diagram` grids (`\node[2]{A} \arrow{se,t}{f}`) and `diagxy`'s
+  are drawn from their positions `(x,y)` and `"name"`, objects `*{…}` (with
+  frames `*[F-]{…}`, `[F.]`, `[F--]`, circles `[o]`, margins `*+{…}`, sides
+  `*!L{…}` and dots `*\dir{*}`), lines `**\dir{-}`, `**\dir{--}`,
+  `**\dir{.}`, curves `**\crv{…}` and arrows `\ar@{->}` / `\ar@{~>}`; other
+  xy-pic commands and modifiers show the picture's source.
+  `pb-diagram` grids (`\node[2]{A} \arrow{se,t}{f}`, with dotted `..`,
+  double `=`, invisible `!`, headless `-`, two-way `<>`, `A`, hook `J`/`L`,
+  tail `V`, maps-to `T` and half-head arrows) and `diagxy`'s
   `\square`, `\ptriangle`, `\qtriangle`, `\btriangle`, `\dtriangle`,
   `\Atriangle`, `\Vtriangle` and their `pair` forms become commutative
-  diagrams. An `array` whose cells hold diagrams is drawn as a grid, with its
+  diagrams; arrows they can't draw (such as pb-diagram's squiggly tail `S`)
+  show the diagram's source instead. expl3 look-ahead tests at the end of a
+  macro (`\peek_meaning:NTF . {…}{…}`) are decided by the character that
+  follows the macro; ones that can't be decided are shown as written. An `array` whose cells hold diagrams is drawn as a grid, with its
   `|` column rules and `\hline`s. TikZ pictures are drawn with `\clip`, hatching patterns, braces,
   pictures inside nodes, macros that hold paths, and `\resizebox` to the
   column width (pictures wider than the column shrink to fit). Tree symbols

@@ -3013,26 +3013,64 @@
       else if (line !== '-') fail();
       return o;
     };
-    // an object dropped at q: *{text}, *+{text}, *!LD{text}, *\txt{text}, *\dir{…}
+    // an object dropped at q: *{text}, *+{text}, *+<2pt>{text}, *!LD{text}, *[F-]{text},
+    // *\txt{text}, *\dir{*}; a modifier this cannot draw fails, so the source is shown
+    const FRAMES = { F: ['draw'], 'F-': ['draw'], 'F.': ['draw', 'dotted'], 'F--': ['draw', 'dashed'], Fo: ['draw', 'circle'], 'F-o': ['draw', 'circle'], o: ['circle'], '': [] };
+    const SIDES = { L: 'west', R: 'east', U: 'north', D: 'south', C: 'center', LU: 'north west', UL: 'north west', LD: 'south west', DL: 'south west', RU: 'north east', UR: 'north east', RD: 'south east', DR: 'south east' };
     const object = (q) => {
       let margin = 1;
+      const opts = [];
+      let anchor = null;
       for (;;) {
         ws();
-        if (src[k] === '+') { margin += 3; k++; } else if (src[k] === '!') { k++; while (/[LRUDC]/.test(src[k])) k++; } else if (src[k] === '[') { k = matchGroup(src, k); } else break;
+        if (src[k] === '+' || src[k] === '-') {
+          const sign = src[k] === '+' ? 1 : -1;
+          k++;
+          if (src[k] === '<') {
+            const e = src.indexOf('>', k);
+            const d = e < 0 ? null : dim(src.slice(k + 1, e));
+            if (d === null) fail();
+            margin += sign * d / 2;
+            k = e + 1;
+          } else margin += sign * 3;
+          margin = Math.max(0, margin);
+        } else if (src[k] === '!') {
+          k++;
+          const m = /^[LRUDC]+/.exec(src.slice(k));
+          if (!m || !SIDES[m[0]]) fail();
+          anchor = SIDES[m[0]];
+          k += m[0].length;
+        } else if (src[k] === '[') {
+          const e = matchGroup(src, k);
+          const mod = src.slice(k + 1, e - 1).replace(/\s+/g, '');
+          if (!Object.hasOwn(FRAMES, mod)) fail();
+          opts.push(...FRAMES[mod]);
+          k = e;
+        } else break;
       }
       ws();
       let text;
       if (src.startsWith('\\txt', k)) { k += 4; ws(); text = `\\text{${group()}}`; }
-      else if (src.startsWith('\\dir', k)) { k += 4; ws(); group(); return q; }
-      else if (src[k] === '{') text = group();
+      else if (src.startsWith('\\dir', k)) {
+        k += 4;
+        ws();
+        const d = group().trim();
+        if (d === '*' && !opts.length) out.push(`\\fill ${fmt(q.pt)} circle (1pt);`);
+        else if (d === 'o' && !opts.length) out.push(`\\draw ${fmt(q.pt)} circle (2pt);`);
+        else if (d !== '' || opts.length) fail();
+        return { pt: q.pt, node: null };
+      } else if (src[k] === '{') text = group();
       else fail();
-      if (!text.trim()) return { pt: q.pt, node: null };
+      if (!text.trim() && !opts.includes('draw')) return { pt: q.pt, node: null };
       const name = `xy${nodes++}`;
-      out.push(`\\node[inner sep=${margin}pt] (${name}) at ${fmt(q.pt)} {$${text}$};`);
+      const all = [`inner sep=${round(margin)}pt`, ...opts, ...(anchor && anchor !== 'center' ? [`anchor=${anchor}`] : [])];
+      out.push(`\\node[${all.join(',')}] (${name}) at ${fmt(q.pt)} {$${text}$};`);
       // a guess at the node's half size in pt, for wavy lines (which cannot end at a node's border)
       const chars = text.replace(/\\(?:frac|text|mathrm|mathbf|mathcal|scriptstyle)(?![A-Za-z])/g, '').replace(/\\[A-Za-z]+/g, 'x').replace(/[{}^_\s]/g, '').length;
       const half = [Math.min(60, chars * 2.6 + margin + 1), (/\\frac/.test(text) ? 9 : 5) + margin];
-      return { pt: q.pt, node: name, half };
+      // a node placed by a side (!L) has its centre half a size away
+      const shift = anchor ? [/west/.test(anchor) ? half[0] : /east/.test(anchor) ? -half[0] : 0, /south/.test(anchor) ? half[1] : /north/.test(anchor) ? -half[1] : 0] : [0, 0];
+      return { pt: [q.pt[0] + shift[0], q.pt[1] + shift[1]], node: name, half };
     };
     // the point where the line from a to b leaves a's box (a guess: see object)
     const border = (a, b) => {
