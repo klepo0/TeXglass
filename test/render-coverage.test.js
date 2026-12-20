@@ -247,6 +247,7 @@ test('an AMS-TeX paper reads as LaTeX: top matter, heads, statements, proofs, li
 \topmatter
 \title A made-up title\endtitle
 \author A. Writer\endauthor
+\thanks Supported by a made-up grant.\endthanks
 \abstract We look at $\R$.\endabstract
 \endtopmatter
 \document
@@ -268,6 +269,8 @@ and $\sum\Sb i<j\\ i\ne k\endSb a_{ij} = \pmatrix 1&2\\3&4\endpmatrix$.
 \enddocument`);
   clean(html);
   assert.match(html, /<h1 class="doc-title">A made-up title<\/h1>/);
+  // no date (amsppt prints none unless given); the thanks note sits by the names
+  assert.doesNotMatch(html, /doc-date/);
   // the abstract under the title, as amsppt sets it
   assert.ok(html.indexOf('doc-title') < html.indexOf('class="abstract"'));
   assert.match(html, /<h2[^>]*>1\. Start<\/h2>/);
@@ -285,6 +288,7 @@ and $\sum\Sb i<j\\ i\ne k\endSb a_{ij} = \pmatrix 1&2\\3&4\endpmatrix$.
   assert.match(html, /<li[^>]*>[\s\S]*\(b\)[\s\S]*second/);
   assert.match(html, /On things/);
   assert.match(html, /<strong>3<\/strong>|<b>3<\/b>/);
+  assert.match(html, /class="authors"[\s\S]*made-up grant/);
   assert.doesNotMatch(html, /\\endref|\\endRefs|\\head|amsppt/);
 });
 

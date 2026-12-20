@@ -7499,8 +7499,18 @@
       edit(/\\(define|redefine|predefine)(?![A-Za-z@])/g, (_, w) => (w === 'predefine' ? '\\let' : '\\def'));
       // set-up switches with nothing to show
       edit(/\\(?:NoBlackBoxes|TagsOnRight|TagsOnLeft|TagsAsMath|TagsAsText|NoRunningHeads|nologo|CenteredTagsOnSplits|TopOrBottomTagsOnSplits|LimitsOnSums|NoLimitsOnSums|LimitsOnInts|NoLimitsOnInts|LimitsOnNames|NoLimitsOnNames|UseAMSsymbols|loadbold|loadmsam|loadmsbm|loadeufm|loadeurm|loadeusm|loadeufb|loadeurb|loadeusb|loadeuex|loadbold|BlackBoxes|refstyle\s*\{?\s*[A-C]\s*\}?|widestnumber\s*\\[A-Za-z]+\s*\{[^{}]*\}|keyformat\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?:left|right)headtext\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?:left|right)headtext(?=\s)[^\n]*?\\endheadtext|(?:page(?:width|height)|[hv]correction)\s*\{[^{}]*\})(?![A-Za-z@])/g, () => '');
+      // the page's head and foot lines (\footline={\hss\tenrm\folio\hss}) are not drawn
+      edit(/\\(?:foot|head)line\s*=?\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, () => '');
+      // \thanks … \endthanks in the top matter is an unmarked note on the first page: as LaTeX's
+      // \thanks on the first author, so its mark sits by the names
+      const thanks = [];
+      if (/\\endauthor(?![A-Za-z@])/.test(s.text)) {
+        edit(/\\thanks(?![A-Za-z@])\s*((?:(?!\\thanks(?![A-Za-z@]))[\s\S])*?)\\endthanks(?![A-Za-z@])/g, (_, body) => { thanks.push(body.trim()); return ''; });
+      }
+      edit(/\\author(?![A-Za-z@])\s*((?:(?!\\author(?![A-Za-z@]))[\s\S])*?)\\endauthor(?![A-Za-z@])/g,
+        (_, body) => `\\author{${body.trim()}${thanks.splice(0).map((t) => `\\thanks{${t}}`).join('')}}`);
       // the top matter: \title … \endtitle and the like, as LaTeX's one-argument commands
-      edit(/\\(title|author|address|curraddr|email|urladdr|affil|thanks|date|keywords|subjclass|dedicatory|translator)(?![A-Za-z@])\s*((?:(?!\\\1(?![A-Za-z@]))[\s\S])*?)\\end\1(?![A-Za-z@])/g,
+      edit(/\\(title|address|curraddr|email|urladdr|affil|thanks|date|keywords|subjclass|dedicatory|translator)(?![A-Za-z@])\s*((?:(?!\\\1(?![A-Za-z@]))[\s\S])*?)\\end\1(?![A-Za-z@])/g,
         (_, w, body) => `\\${w}{${body.trim()}}`);
       edit(/\\abstract(?![A-Za-z@])\s*(?:\{\s*(?:\\[A-Za-z]+\s*)*(?:abstract|ABSTRACT|Abstract)\.?\s*\}\s*)?([\s\S]*?)\\endabstract(?![A-Za-z@])/g,
         (_, body) => `\\begin{abstract}${body}\\end{abstract}`);
@@ -7508,7 +7518,9 @@
       const doc = /\\document(?![A-Za-z@])/.exec(s.text);
       if (top && !documentMark(s.text, 'begin')) {
         // the body starts at the top matter; \endtopmatter makes the title
-        edit(/\\topmatter(?![A-Za-z@])/g, (m, at) => (at === top.index ? '\\begin{document}' : ''));
+        // amsppt prints no date unless the paper gives one
+        const date = /\\date(?![A-Za-z@])/.test(s.text) ? '' : '\\date{}';
+        edit(/\\topmatter(?![A-Za-z@])/g, (m, at) => (at === top.index ? '\\begin{document}' + date : ''));
         edit(/\\endtopmatter(?![A-Za-z@])/g, () => '\\maketitle');
         edit(/\\document(?![A-Za-z@])/g, () => '');
       } else if (doc && !documentMark(s.text, 'begin')) {
