@@ -709,6 +709,18 @@
   }
 
   /** KaTeX macros for commands from common packages that KaTeX lacks. */
+  // Plain TeX fonts loaded by name (\font\germ=eufm10): the switch each stands for
+  const PLAIN_FONTS = {
+    cmr: '\\rm', cmdunh: '\\rm', cmu: '\\rm', cmfib: '\\rm', cmbx: '\\bf', cmb: '\\bf', cmssbx: '\\bf', cmbxsl: '\\bf', cmbxti: '\\bf',
+    cmsl: '\\it', cmti: '\\it', cmmi: '\\it', cmssi: '\\sf', cmss: '\\sf', cmssdc: '\\sf', cmtt: '\\tt', cmsltt: '\\tt', cmcsc: '',
+    cmmib: '\\bf', cmbsy: '\\bf', cmsy: '\\cal', msbm: '\\Bbb', msym: '\\Bbb', bbold: '\\Bbb', eufm: '\\frak',
+    eufb: '\\frak', eusm: '\\cal', eusb: '\\cal', rsfs: '\\mathscr',
+  };
+  // KaTeX has its maths alphabets in maths only: in a text box (\mbox{\msbm C}) the switch is left out
+  for (const [font, sw] of Object.entries(PLAIN_FONTS)) {
+    if (/^\\(?:Bbb|frak|cal|mathscr)$/.test(sw)) PLAIN_FONTS[font] = `\\texglassMathOnly{${sw}}`;
+  }
+
   const MATH_MACROS = {
     '\\hdots': '\\ldots',
     '\\boxbar': '\\mathbin{\\text{◫}}',
@@ -983,6 +995,34 @@
     '\\EuScript': '\\mathcal{#1}',
     // AMS-TeX's \Cal takes one argument, like \bold and \Bbb.
     '\\Cal': '{\\mathcal{#1}}',
+    // what draws only in maths (a maths alphabet from \font\tenmsb=msbm10, inside \mbox too)
+    // (a switch with nothing after it in its group, as {\germ}, is left out too)
+    '\\texglassMathOnly': (ctx) => {
+      const body = group(ctx);
+      const next = ctx.future().text;
+      return ctx.mode === 'math' && next !== '}' && next !== 'EOF' && next !== '&' ? body : '';
+    },
+    // yfrak's Fraktur in text, used in formulas
+    '\\textfrak': '\\mathfrak{#1}',
+    '\\textswab': '\\mathfrak{#1}',
+    '\\textgoth': '\\mathfrak{#1}',
+    // more of AMS-TeX: style switches, fonts, fractions with delimiters
+    '\\dsize': '\\displaystyle',
+    '\\tsize': '\\textstyle',
+    '\\ssize': '\\scriptstyle',
+    '\\sssize': '\\scriptscriptstyle',
+    '\\roman': '\\mathrm{#1}',
+    '\\italic': '\\mathit{#1}',
+    '\\slanted': '\\mathit{#1}',
+    '\\boldkey': '\\boldsymbol{#1}',
+    '\\Bold': '\\mathbf{#1}',
+    '\\hdots': '\\ldots',
+    '\\fracwithdelims': '\\genfrac{#1}{#2}{}{}{#3}{#4}',
+    '\\thickfrac': '\\genfrac{}{}{1pt}{}{#1}{#2}',
+    '\\thickfracwithdelims': '\\genfrac{#1}{#2}{1pt}{}{#3}{#4}',
+    '\\spreadlines': (ctx) => { group(ctx); return ''; },
+    '\\spreadmatrixlines': (ctx) => { group(ctx); return ''; },
+
     // allrunes: KaTeX has no runic font family. Keep medieval-runic text
     // readable, and draw the two calendar bind-runes as their Unicode
     // symbols (U+16EF RUNIC TVIMADUR SYMBOL, U+16F0 RUNIC BELGTHOR SYMBOL).
@@ -3112,6 +3152,34 @@
 
   const NICE_FENCES = { '': ['', ''], p: ['\\left(', '\\right)'], b: ['\\left[', '\\right]'], v: ['\\left|', '\\right|'], V: ['\\left\\|', '\\right\\|'], B: ['\\left\\{', '\\right\\}'] };
 
+  /** Plain TeX's \cases{…}: a second column with $…$ in it is text there (KaTeX reads both columns as maths). */
+  function plainCasesText(tex) {
+    const re = /\\cases(?![A-Za-z@])\s*(?=\{)/g;
+    let out = '';
+    let last = 0;
+    for (let m; (m = re.exec(tex));) {
+      const g = readGroup(tex, m.index + m[0].length);
+      const rows = splitTop(g.content, (t, k) => commandSep('cr')(t, k) || rowSep(t, k));
+      const seps = [];
+      // the separators between rows, kept as written
+      let at = 0;
+      for (const row of rows.slice(0, -1)) {
+        at += row.length;
+        const len = commandSep('cr')(g.content, at) || rowSep(g.content, at);
+        seps.push(g.content.slice(at, at + len));
+        at += len;
+      }
+      const body = rows.map((row, n) => {
+        const cells = splitTop(row, cellSep);
+        if (cells.length === 2 && /\$/.test(cells[1])) cells[1] = `\\text{${cells[1].replace(/^\s+|\s+$/g, '')}}`;
+        return cells.join('&') + (seps[n] || '');
+      }).join('');
+      out += tex.slice(last, m.index) + `\\cases{${body}}`;
+      last = re.lastIndex = g.end;
+    }
+    return out + tex.slice(last);
+  }
+
   function plainTexMath(tex, display) {
     tex = mathColors(fencedSmallMatrices(tex));
     // ytableau's environment, drawn by the \texglassYtableau macro (see katexMacros)
@@ -3146,6 +3214,20 @@
       .replace(/\\lhook\s*\\joinrel\s*\\xrightarrow(?![A-Za-z@])/g, '\\xhookrightarrow')
       .replace(/\\rhook\s*\\joinrel\s*\\relbar/g, '\\hookrightarrow');
     tex = tex.replace(/(?<!\\)\\[hm]box\s*\{\s*\\eufm(?![A-Za-z@])\s*([^{}]*)\}/g, '\\mathfrak{$1}');
+    // a maths alphabet as the whole of a text box (\mbox{\Bbb R}): KaTeX has those in maths only
+    tex = tex.replace(/(?<!\\)\\(?:[hm]box|text)\s*\{\s*\\(Bbb|mathbb|frak|mathfrak|Cal|mathcal|cal|mathscr|boldsymbol)(?![A-Za-z@])\s*(\{[^{}]*\}|[^{}]*)\}/g, '\\$1{$2}');
+    // plain TeX's \cases{… & if $x>0$\cr …}: its second column is text, so one with $…$ in it stays text
+    if (/\\cases\s*\{[^]*\$/.test(tex)) tex = plainCasesText(tex);
+    // old LaTeX amstex.sty's stacked limits, \sum\begin{Sb} i<j \\ j\ne k \end{Sb}
+    tex = tex.replace(/\\begin\s*\{(Sb|Sp)\}([\s\S]*?)\\end\s*\{\1\}/g, (_, w, body) => `${w === 'Sb' ? '_' : '^'}{\\substack{${body.trim()}}}`);
+    // a plain TeX font family set for the formula (\textfont1=\teneufm \scriptfont1=\seveneufm): left out
+    tex = tex.replace(/\\(?:text|script|scriptscript)font\s*\d+\s*=?\s*\\[A-Za-z@]+/g, '');
+    // \mathaccent"7016 x: the accent by its place in the font
+    tex = tex.replace(/\\mathaccent\s*(?:"([0-9A-Fa-f]+)|'([0-7]+)|(\d+))\s*/g, (all, hex, oct, dec) => {
+      const code = parseInt(hex || oct || dec, hex ? 16 : oct ? 8 : 10) & 0xff;
+      const accent = { 0x12: 'grave', 0x13: 'acute', 0x14: 'check', 0x15: 'breve', 0x16: 'bar', 0x17: 'mathring', 0x5e: 'hat', 0x5f: 'dot', 0x7e: 'tilde', 0x7f: 'ddot', 0x7d: 'H' }[code];
+      return accent ? `\\${accent} ` : all;
+    });
     // TeX accepts a decimal comma in dimensions; KaTeX expects a decimal point.
     tex = tex.replace(/(\\(?:mskip|mkern|[hv]skip|hspace|kern)\s*(?:\{\s*)?[+-]?\d+),(\d+\s*(?:mu|pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex))/g, '$1.$2');
     // "true" dimensions (\hskip .5truein) ignore \magnification, which KaTeX does not have
@@ -4042,6 +4124,10 @@
           return this.inlineTikzMarker((options != null ? '[' + options + ']' : '') + raw) || fallback;
         };
         if (!this.macros.tikz) m['\\tikz'] = m['\\texglassInlineTikz'];
+        // \newif\ifold's setters (\oldtrue, \oldfalse) in a formula, as from \def\new{\oldfalse}: they draw nothing
+        for (const flag of this.flags.keys()) {
+          for (const v of ['true', 'false']) if (!m['\\' + flag.slice(2) + v]) m['\\' + flag.slice(2) + v] = '';
+        }
         this._katexMacros = m;
       }
       // KaTeX only writes to the macros object for global definitions, so the
@@ -5493,9 +5579,10 @@
         }
         case 'font': {
           // Plain TeX font declarations used as text selectors in math boxes.
-          const font = /^\\([A-Za-z@]+)\s*=\s*(cmss|wncy[rbi])(\d+)(?![A-Za-z0-9])(?:\s+(?:at\s*[\d.]+\s*pt|scaled\s*(?:\\magstep\s*)?\d+))?/.exec(src.slice(i));
-          if (!font) break;
-          this.macros[font[1]] = { nargs: 0, def: null, body: font[2] === 'cmss' ? '\\sf' : '\\texglassCyr' };
+          const font = /^\\([A-Za-z@]+)\s*=\s*([a-z]+?)(\d+)(?![A-Za-z0-9])(?:\s*(?:at\s*[\d.]+\s*(?:pt|truept)|scaled\s*(?:\\magstep\s*h?\d*|\d+)))?/.exec(src.slice(i));
+          const body = font && (/^wncy[rbi]$/.test(font[2]) ? '\\texglassCyr' : PLAIN_FONTS[font[2]]);
+          if (body == null || this.macros[font[1]] && !this.macros[font[1]].plainFont) break;
+          this.macros[font[1]] = { nargs: 0, def: null, body, plainFont: true };
           this._katexMacros = null;
           return res('', i + font[0].length);
         }
@@ -6193,13 +6280,22 @@
       if (this.enumLists.has(name)) return this.list(name, body);
       if ((name === 'equ' || name === 'equs') && !this.envs[name]) return this.mhequ(name, body);
 
-      if (name === 'proof') {
+      // AMS-TeX's \proclaim{Theorem 2.1} … \endproclaim and friends (see amsTex): the title as written
+      if (name === 'texglassproclaim') {
+        const style = readArg(body, 0);
+        const title = readArg(body, style.end);
+        return this.theorem('theorem', { title: title.content, counter: null, style: style.content.trim() }, body.slice(title.end));
+      }
+      if (name === 'proof' || name === 'texglassdemo') {
+        const demo = name === 'texglassdemo' ? readArg(body, 0) : null;
+        if (demo) body = `[${demo.content}]` + body.slice(demo.end);
         const o = readOpt(body, 0);
         const head = o ? this.flow(o.content, true) : 'Proof';
         const content = this.flow(o ? body.slice(o.end) : body, false);
         const hasQed = /class="qed"/.test(content);
         let html = attachHead(`<span class="proof-head">${head}.</span> `, content);
-        if (!hasQed) {
+        // an AMS-TeX \demo ends where the author put \qed, if anywhere
+        if (!hasQed && !demo) {
           const qed = '<span class="qed">∎</span>';
           html = html.endsWith('</p>') ? html.slice(0, -4) + qed + '</p>' : html + `<p class="qed-line">${qed}</p>`;
         }
@@ -7296,6 +7392,314 @@
   }
 
   /**
+   * Replace every match of `re` (global) in text by what fn(match) returns:
+   * null to keep the match, a string, or a list of parts. A part is a string of
+   * new text, a [from, to] span of `text` kept as it is (with its own source
+   * offsets), or { text, map } carried from elsewhere. `map` (source offsets,
+   * as from stripCommentsMap) is kept in step: new text before the first kept
+   * span maps to the start of the match, new text after it to the match's last
+   * character (so a block keeps the match's whole range), and new text between
+   * spans to the end of the span before it. The match has `indices` (flag d).
+   */
+  function editMapped(text, map, re, fn) {
+    if (!re.flags.includes('d')) re = new RegExp(re.source, re.flags + 'd');
+    const out = [];
+    const outMap = map ? [] : null;
+    let last = 0;
+    for (const m of text.matchAll(re)) {
+      const r = fn(m);
+      if (r == null) continue;
+      const parts = (typeof r === 'string' ? [r] : r).filter((x) => x !== '');
+      const str = parts.map((x) => (typeof x === 'string' ? x : Array.isArray(x) ? text.slice(x[0], x[1]) : x.text)).join('');
+      if (str === m[0]) continue;
+      const end = m.index + m[0].length;
+      out.push(text.slice(last, m.index), str);
+      if (outMap) {
+        for (let k = last; k < m.index; k++) outMap.push(map[k]);
+        const kept = parts.some((x) => typeof x !== 'string');
+        const startAt = map[m.index] ?? map[map.length - 1] ?? 0;
+        const endAt = map[Math.max(m.index, end - 1)] ?? startAt;
+        let seen = false;
+        let prev = startAt;
+        parts.forEach((x, n) => {
+          if (typeof x === 'string') {
+            const after = seen && !parts.slice(n + 1).some((y) => typeof y !== 'string');
+            for (let k = 0; k < x.length; k++) {
+              outMap.push(!kept ? (n === parts.length - 1 && k === x.length - 1 ? endAt : startAt) : after ? endAt : seen ? prev : startAt);
+            }
+          } else if (Array.isArray(x)) {
+            for (let k = x[0]; k < x[1]; k++) outMap.push(map[k]);
+            if (x[1] > x[0]) prev = map[x[1] - 1];
+            seen = true;
+          } else {
+            for (let k = 0; k < x.text.length; k++) outMap.push(x.map ? x.map[k] : startAt);
+            if (x.map && x.map.length) prev = x.map[x.map.length - 1];
+            seen = true;
+          }
+        });
+      }
+      last = end;
+    }
+    if (!out.length) return { text, map };
+    out.push(text.slice(last));
+    if (outMap) for (let k = last; k < text.length; k++) outMap.push(map[k]);
+    return { text: out.join(''), map: outMap };
+  }
+
+  /** A capture group's span with the spaces around it left out, as a part for editMapped. */
+  function trimmedSpan(m, group) {
+    let [from, to] = m.indices[group] || [m.index, m.index];
+    const t = m.input;
+    while (from < to && /\s/.test(t[from])) from++;
+    while (to > from && /\s/.test(t[to - 1])) to--;
+    return [from, to];
+  }
+
+  /**
+   * Literal code (verbatim environments, \verb, \lstinline) in a text, as
+   * [from, to] spans, so source rewrites leave it as written.
+   */
+  function literalSpans(text) {
+    const verbatim = new Set(VERBATIM_ENVS);
+    const spans = [];
+    const re = /\\(?:begin\s*\{([^{}]+)\}|(verb|lstinline)(?![A-Za-z@])\*?|newtcblisting(?![A-Za-z@])\s*(?:\[[^\]]*\]\s*)?\{([\w*-]+)\})/g;
+    for (let m; (m = re.exec(text));) {
+      if (m[3]) { verbatim.add(m[3]); continue; }
+      if (m[1] && verbatim.has(m[1].trim())) {
+        const closing = '\\end{' + m[1].trim() + '}';
+        const at = text.indexOf(closing, re.lastIndex);
+        const end = at < 0 ? text.length : at + closing.length;
+        spans.push([m.index, end]);
+        re.lastIndex = end;
+      } else if (m[2]) {
+        const opt = m[2] === 'lstinline' ? readOpt(text, skipWhite(text, re.lastIndex)) : null;
+        const end = inlineCode(text, opt ? opt.end : re.lastIndex, m[2] === 'lstinline').end;
+        spans.push([m.index, end]);
+        re.lastIndex = Math.max(end, re.lastIndex);
+      }
+    }
+    return spans;
+  }
+
+  /** Whether a source is written in AMS-TeX (\input amstex, \documentstyle{amsppt}, \proclaim … \endproclaim). */
+  function isAmsTex(text) {
+    return /\\input\s*\{?\s*amstex(?![A-Za-z@])|\\documentstyle\s*(?:\[[^\]]*\])?\s*\{\s*amsppt\s*\}|\\end(?:topmatter|proclaim|demo)(?![A-Za-z@])/.test(text);
+  }
+
+  // AMS-TeX's \name … \endname displays, written as amsmath environments
+  // (the display form is used when the whole $$ … $$ is one of them).
+  const AMSTEX_DISPLAYS = { align: 'align*', gather: 'gather*', multline: 'multline*', alignat: 'alignat*' };
+  const AMSTEX_INNER = {
+    align: 'aligned', gather: 'gathered', alignat: 'alignedat', aligned: 'aligned', gathered: 'gathered', alignedat: 'alignedat',
+    split: 'split', multline: 'gathered', cases: 'cases', matrix: 'matrix', pmatrix: 'pmatrix', bmatrix: 'bmatrix',
+    vmatrix: 'vmatrix', Vmatrix: 'Vmatrix', smallmatrix: 'smallmatrix',
+  };
+  // \proclaim{Theorem 1} … \endproclaim and its friends in amsppt: the style of the statement
+  const AMSTEX_STATEMENTS = { proclaim: 'plain', definition: 'definition', remark: 'remark', example: 'remark' };
+  // Fields of an AMS-TeX reference (\ref \no 3 \by A. Author \paper Title \jour … \endref), as text
+  const AMSTEX_REF_FIELDS = {
+    by: (t) => `${t}, `, bysame: () => '\\rule[0.25em]{3em}{0.4pt}, ', paper: (t) => `\\emph{${t}}, `, book: (t) => `\\emph{${t}}, `,
+    inbook: (t) => `in: ${t}, `, jour: (t) => `${t} `, vol: (t) => `\\textbf{${t}} `, yr: (t) => `(${t}), `, issue: (t) => `no. ${t}, `,
+    pages: (t) => `${t}, `, page: (t) => `p. ${t}, `, publ: (t) => `${t}, `, publaddr: (t) => `${t}, `, eds: (t) => `${t} (eds.), `,
+    ed: (t) => `${t} (ed.), `, procinfo: (t) => `${t}, `, finalinfo: (t) => `${t}, `, toappear: () => 'to appear, ', lang: (t) => `(${t}) `,
+    transl: (t) => `${t}, `, moreref: () => '; ', paperinfo: (t) => `${t}, `, bookinfo: (t) => `${t}, `, miscnote: (t) => `${t}, `,
+    lang_: () => '', yrtext: (t) => `${t}, `, x: () => '', manyby: (t) => `${t}, `,
+  };
+
+  /** One AMS-TeX reference (the text between \ref and \endref) as a \bibitem. */
+  function amsTexRef(body) {
+    let key = '';
+    const parts = [];
+    const fields = /\\([A-Za-z]+)(?![A-Za-z])/g;
+    // fields start at their command and run to the next field command
+    const starts = [];
+    for (const m of body.matchAll(fields)) {
+      if (m[1] === 'no' || m[1] === 'key' || AMSTEX_REF_FIELDS[m[1]]) {
+        // only a field when not inside braces
+        let depth = 0;
+        for (let k = 0; k < m.index; k++) {
+          if (body[k] === '\\') { k++; continue; }
+          if (body[k] === '{') depth++; else if (body[k] === '}') depth--;
+        }
+        if (depth === 0) starts.push(m);
+      }
+    }
+    for (const [n, m] of starts.entries()) {
+      const end = n + 1 < starts.length ? starts[n + 1].index : body.length;
+      const value = body.slice(m.index + m[0].length, end).trim().replace(/^\{([\s\S]*)\}$/, (all, inner) => readGroup(all, 0).end === all.length ? inner : all).trim();
+      if (m[1] === 'no' || m[1] === 'key') key = key || value;
+      else parts.push(AMSTEX_REF_FIELDS[m[1]](value));
+    }
+    const text = parts.join('').replace(/,\s*$/, '.');
+    const k = key.replace(/[{}\s]/g, '');
+    return `\\bibitem[${key}]{${k}} ${text}\n`;
+  }
+
+  /**
+   * An AMS-TeX paper (\input amstex, \documentstyle{amsppt}) written out as the
+   * LaTeX it stands for, so the rest of the converter reads it: \define as \def,
+   * the top matter, \head … \endhead sections, \proclaim … \endproclaim
+   * statements, \demo proofs, \roster lists, the \Refs list, and AMS-TeX's
+   * displays (\align … \endalign, \cases … \endcases, \pmatrix …, \Sb … \endSb)
+   * and unbraced \tag 2.1. The displays are written out in any paper, since
+   * their \endname closers say what they are.
+   */
+  function amsTex(text, map) {
+    let s = { text, map };
+    const edit = (re, fn) => { s = editMapped(s.text, s.map, re, fn); };
+    // literal code is set aside first (each piece as one placeholder) and put back at the end
+    const literals = [];
+    if (!/[\u0000\u0001]/.test(text)) {
+      const out = [];
+      const outMap = map ? [] : null;
+      let last = 0;
+      for (const [from, to] of literalSpans(text)) {
+        const mark = `\u0000${literals.length}\u0001`;
+        literals.push({ text: text.slice(from, to), map: map && map.slice(from, to) });
+        out.push(text.slice(last, from), mark);
+        if (outMap) {
+          for (let k = last; k < from; k++) outMap.push(map[k]);
+          for (let k = 0; k < mark.length; k++) outMap.push(map[k < mark.length - 1 ? from : to - 1]);
+        }
+        last = to;
+      }
+      if (literals.length) {
+        out.push(text.slice(last));
+        if (outMap) for (let k = last; k < text.length; k++) outMap.push(map[k]);
+        s = { text: out.join(''), map: outMap };
+      }
+    }
+    const has = (name) => new RegExp(String.raw`\\end${name}(?![A-Za-z@])`).test(s.text);
+    // \name … \endname, innermost first, so nested ones are written out too
+    const pairs = (name, fn) => {
+      if (!has(name)) return;
+      const re = new RegExp(String.raw`\\${name}(?![A-Za-z@])((?:(?!\\${name}(?![A-Za-z@]))[\s\S])*?)\\end${name}(?![A-Za-z@])`, 'g');
+      for (let pass = 0; pass < 8 && re.test(s.text); pass++) { re.lastIndex = 0; edit(re, fn); re.lastIndex = 0; }
+    };
+    // a group's span, after an optional {title} at its start: [titleSpan|null, restSpan]
+    const titled = (m, g) => {
+      const [from, to] = m.indices[g];
+      let at = from;
+      while (at < to && /\s/.test(m.input[at])) at++;
+      if (m.input[at] !== '{') return [null, [from, to]];
+      const tEnd = readGroup(m.input, at).end;
+      return [[at + 1, tEnd - 1], [tEnd, to]];
+    };
+    const amstex = isAmsTex(s.text);
+    if (amstex) {
+      // a copy of amsppt.sty pasted into the paper: the converter reads AMS-TeX itself
+      edit(/\\def\\filename\{amsppt\.sty\}[\s\S]*?\n[ \t]*\\endinput[ \t]*(?=\n)/g, () => '');
+      edit(/\\input\s*\{?\s*amstex(?:\.tex)?\s*\}?/g, () => '');
+      edit(/\\documentstyle\s*(?:\[[^\]]*\])?\s*\{\s*amsppt\s*\}/g, () => '\\documentclass{amsart}');
+      if (!/\\documentclass/.test(s.text)) {
+        const prefix = '\\documentclass{amsart}\n';
+        s = { text: prefix + s.text, map: s.map && Array(prefix.length).fill(s.map[0] ?? 0).concat(s.map) };
+      }
+      edit(/\\(define|redefine|predefine)(?![A-Za-z@])/g, (m) => (m[1] === 'predefine' ? '\\let' : '\\def'));
+      // set-up switches with nothing to show
+      edit(/\\(?:NoBlackBoxes|TagsOnRight|TagsOnLeft|TagsAsMath|TagsAsText|NoRunningHeads|nologo|CenteredTagsOnSplits|TopOrBottomTagsOnSplits|LimitsOnSums|NoLimitsOnSums|LimitsOnInts|NoLimitsOnInts|LimitsOnNames|NoLimitsOnNames|UseAMSsymbols|loadbold|loadmsam|loadmsbm|loadeufm|loadeurm|loadeusm|loadeufb|loadeurb|loadeusb|loadeuex|BlackBoxes|refstyle\s*\{?\s*[A-C]\s*\}?|widestnumber\s*\\[A-Za-z]+\s*\{[^{}]*\}|keyformat\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?:left|right)headtext\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?:left|right)headtext(?=\s)[^\n]*?\\endheadtext|(?:page(?:width|height)|[hv]correction)\s*\{[^{}]*\})(?![A-Za-z@])/g, () => '');
+      // the page's head and foot lines (\footline={\hss\tenrm\folio\hss}) are not drawn
+      edit(/\\(?:foot|head)line\s*=?\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, () => '');
+      // \thanks … \endthanks in the top matter is an unmarked note on the first page: as LaTeX's
+      // \thanks on the first author, so its mark sits by the names
+      const thanks = [];
+      if (/\\endauthor(?![A-Za-z@])/.test(s.text)) {
+        edit(/\\thanks(?![A-Za-z@])\s*((?:(?!\\thanks(?![A-Za-z@]))[\s\S])*?)\\endthanks(?![A-Za-z@])/g, (m) => {
+          const [from, to] = trimmedSpan(m, 1);
+          thanks.push({ text: s.text.slice(from, to), map: s.map && s.map.slice(from, to) });
+          return [''];
+        });
+      }
+      edit(/\\author(?![A-Za-z@])\s*((?:(?!\\author(?![A-Za-z@]))[\s\S])*?)\\endauthor(?![A-Za-z@])/g,
+        (m) => ['\\author{', trimmedSpan(m, 1), ...thanks.splice(0).flatMap((t) => ['\\thanks{', t, '}']), '}']);
+      // the rest of the top matter: \title … \endtitle and the like, as LaTeX's one-argument commands
+      edit(/\\(title|address|curraddr|email|urladdr|affil|thanks|date|keywords|subjclass|dedicatory|translator)(?![A-Za-z@])\s*((?:(?!\\\1(?![A-Za-z@]))[\s\S])*?)\\end\1(?![A-Za-z@])/g,
+        (m) => [`\\${m[1]}{`, trimmedSpan(m, 2), '}']);
+      edit(/\\abstract(?![A-Za-z@])\s*(?:\{\s*(?:\\[A-Za-z]+\s*)*(?:abstract|ABSTRACT|Abstract)\.?\s*\}\s*)?([\s\S]*?)\\endabstract(?![A-Za-z@])/g,
+        (m) => ['\\begin{abstract}', m.indices[1], '\\end{abstract}']);
+      const top = /\\topmatter(?![A-Za-z@])/.exec(s.text);
+      const doc = /\\document(?![A-Za-z@])/.exec(s.text);
+      if (top && !documentMark(s.text, 'begin')) {
+        // the body starts at the top matter; \endtopmatter makes the title.
+        // amsppt prints no date unless the paper gives one
+        const date = /\\date(?![A-Za-z@])/.test(s.text) ? '' : '\\date{}';
+        edit(/\\topmatter(?![A-Za-z@])/g, (m) => (m.index === top.index ? '\\begin{document}' + date : ''));
+        edit(/\\endtopmatter(?![A-Za-z@])/g, () => '\\maketitle');
+        edit(/\\document(?![A-Za-z@])/g, () => '');
+      } else if (doc && !documentMark(s.text, 'begin')) {
+        edit(/\\document(?![A-Za-z@])/g, (m) => (m.index === doc.index ? '\\begin{document}' : ''));
+      }
+      edit(/\\enddocument(?![A-Za-z@])/g, () => '\\end{document}');
+      // section heads, with the numbers the author typed
+      edit(/\\(specialhead|head|subhead|subsubhead)(?![A-Za-z@])\s*([\s\S]*?)\\end\1(?![A-Za-z@])/g, (m) => {
+        const cmd = { specialhead: 'section', head: 'section', subhead: 'subsection', subsubhead: 'subsubsection' }[m[1]];
+        return [`\\${cmd}*{`, trimmedSpan(m, 2), '}'];
+      });
+      // statements and proofs
+      for (const [w, style] of Object.entries(AMSTEX_STATEMENTS)) {
+        pairs(w, (m) => {
+          const [title, rest] = titled(m, 1);
+          const name = { proclaim: 'Theorem', definition: 'Definition', remark: 'Remark', example: 'Example' }[w];
+          return [`\\begin{texglassproclaim}{${style}}{`, title || name, '}', rest, '\\end{texglassproclaim}'];
+        });
+      }
+      pairs('demo', (m) => {
+        const [title, rest] = titled(m, 1);
+        return ['\\begin{texglassdemo}{', title || 'Proof', '}', rest, '\\end{texglassdemo}'];
+      });
+      pairs('pf', (m) => ['\\begin{texglassdemo}{Proof}', m.indices[1], '\\end{texglassdemo}']);
+      // \roster \item … \endroster: items numbered (1), (2), …, or \item"(a)" with its own label
+      if (has('roster')) {
+        edit(/\\(?:item|itemitem)\s*"([^"\n]*)"/g, (m) => ['\\item[', m.indices[1], ']']);
+        edit(/\\itemitem(?![A-Za-z@])/g, () => '\\item');
+      }
+      pairs('roster', (m) => ['\\begin{enumerate}[label=(\\arabic*)]', m.indices[1], '\\end{enumerate}']);
+      // the list of references: each \ref … \endref keeps its own place in the source
+      if (/\\endRefs(?![A-Za-z@])/.test(s.text)) {
+        edit(/\\Refs(?![A-Za-z@])([\s\S]*?)\\endRefs(?![A-Za-z@])/g, (m) => {
+          const [from] = m.indices[1];
+          const parts = ['\\begin{thebibliography}{99}\n'];
+          for (const r of m[1].matchAll(/\\ref(?![A-Za-z@])([\s\S]*?)\\endref(?![A-Za-z@])/g)) {
+            const a = from + r.index;
+            const b = a + r[0].length;
+            const item = amsTexRef(r[1]);
+            parts.push({ text: item, map: s.map && Array.from(item, (c, k) => (k === item.length - 1 ? s.map[b - 1] : s.map[a])) });
+          }
+          parts.push('\\end{thebibliography}');
+          return parts;
+        });
+      }
+      // \tag 2.1 without braces, up to the end of its line in the display
+      edit(/\\tag(?![A-Za-z@])[ \t]*(?![ \t{])((?:[^\\$&\n{}\u0000]|\\[A-Za-z@]+|\{[^{}]*\})+?)[ \t]*(?=\\\\|\\cr(?![A-Za-z@])|\\end|\$|\n|&)/g,
+        (m) => ['\\tag{', trimmedSpan(m, 1), '}']);
+      edit(/\\flushpar(?![A-Za-z@])/g, () => '\\noindent ');
+    }
+    // whole displays: $$\align … \endalign$$ as align* (numbered rows keep their \tag)
+    for (const [w, env] of Object.entries(AMSTEX_DISPLAYS)) {
+      if (!has(w)) continue;
+      // \alignat3 or \alignat{3}: the number of column pairs
+      const count = w === 'alignat' ? String.raw`(\s*\{\s*\d+\s*\}|\s*\d+)` : '()';
+      edit(new RegExp(String.raw`\$\$\s*\\${w}(?![A-Za-z@])${count}((?:(?!\\${w}(?![A-Za-z@]))[\s\S])*?)\\end${w}(?![A-Za-z@])\s*\$\$`, 'g'),
+        (m) => [`\\begin{${env}}${w === 'alignat' ? `{${m[1] ? m[1].replace(/[\s{}]/g, '') : '1'}}` : ''}`, m.indices[2], `\\end{${env}}`]);
+    }
+    // the rest are inside a formula
+    for (const [w, env] of Object.entries(AMSTEX_INNER)) {
+      pairs(w, (m) => {
+        if (env !== 'alignedat') return [`\\begin{${env}}`, m.indices[1], `\\end{${env}}`];
+        const n = /^\s*\{?\s*(\d+)\s*\}?/.exec(m[1]);
+        const [from, to] = m.indices[1];
+        return [`\\begin{alignedat}{${n ? n[1] : '1'}}`, [from + (n ? n[0].length : 0), to], '\\end{alignedat}'];
+      });
+    }
+    // \sum\Sb i<j \\ i\ne k\endSb: stacked limits
+    pairs('Sb', (m) => ['_{\\substack{', trimmedSpan(m, 1), '}}']);
+    pairs('Sp', (m) => ['^{\\substack{', trimmedSpan(m, 1), '}}']);
+    // the literal code back in its place
+    if (literals.length) edit(/\u0000(\d+)\u0001/g, (m) => [literals[+m[1]]]);
+    return s;
+  }
+
+  /**
    * Where \begin{document} (or \end{document}) is: { at, length }, or null.
    * Some papers hide it behind a macro of their own, as in
    * \newcommand{\bd}{\begin{document}} … \bd, so the first use of such a macro counts too.
@@ -7896,7 +8300,8 @@
    */
   function render(source, options) {
     options = options || {};
-    const bare = stripCommentsMap(String(source).replace(/\r\n?/g, '\n'));
+    const comments = stripCommentsMap(String(source).replace(/\r\n?/g, '\n'));
+    const bare = amsTex(comments.text, comments.map);
     const stripped = expandEnvShorthands(bare.text, bare.map);
     const src = stripped.text;
     const first = new Renderer(options, null);
@@ -7954,7 +8359,8 @@
    */
   function renderLive(source, piece, values, options) {
     const opts = Object.assign({}, options || {}, { params: values || {} });
-    const bare = stripCommentsMap(String(source).replace(/\r\n?/g, '\n'));
+    const comments = stripCommentsMap(String(source).replace(/\r\n?/g, '\n'));
+    const bare = amsTex(comments.text, comments.map);
     const src = expandEnvShorthands(bare.text, bare.map).text;
     const r = new Renderer(opts, { labels: Object.create(null), toc: [], cites: Object.create(null) });
     r.liveOnly = true;

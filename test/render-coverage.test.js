@@ -225,3 +225,150 @@ test('\\definecolor inside a formula draws nothing', () => {
   const html = render(String.raw`\[\definecolor{qq}{rgb}{0.5,0.5,0.5} x\]`, '\\usepackage{xcolor}');
   clean(html);
 });
+
+// Older papers (render dashboard set 5): AMS-TeX, plain TeX fonts and displays.
+const renderDoc = (src) => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    return TeXglass.render(src, {
+      renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+    }).html;
+  } finally {
+    console.warn = warn;
+  }
+};
+
+test('an AMS-TeX paper reads as LaTeX: top matter, heads, statements, proofs, lists and references', () => {
+  const html = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+\define\R{{\Bbb R}}
+\redefine\e{\varepsilon}
+\topmatter
+\title A made-up title\endtitle
+\author A. Writer\endauthor
+\thanks Supported by a made-up grant.\endthanks
+\abstract We look at $\R$.\endabstract
+\endtopmatter
+\document
+\head 1. Start\endhead
+\proclaim{Theorem 1.1} Let $x\in\R$ and $\e>0$. Then
+$$\align a &= b \tag 1.1\\ c &= \cases 1 & x>0\\ 0 & \text{else}\endcases \tag 1.2\endalign$$
+and $\sum\Sb i<j\\ i\ne k\endSb a_{ij} = \pmatrix 1&2\\3&4\endpmatrix$.
+\endproclaim
+\demo{Proof} See \cite{2}.\enddemo
+\definition{Definition 1.2} A word.\enddefinition
+\roster
+\item first
+\item"(b)" second
+\endroster
+\Refs
+\ref\no 1 \by A. Bee \paper On things \jour J. Things \vol 3 \yr 1990 \pages 1--10\endref
+\ref\no 2 \bysame \book A book \publ Press \yr 1991\endref
+\endRefs
+\enddocument`);
+  clean(html);
+  assert.match(html, /<h1 class="doc-title">A made-up title<\/h1>/);
+  // no date (amsppt prints none unless given); the thanks note sits by the names
+  assert.doesNotMatch(html, /doc-date/);
+  // the abstract under the title, as amsppt sets it
+  assert.ok(html.indexOf('doc-title') < html.indexOf('class="abstract"'));
+  assert.match(html, /<h2[^>]*>1\. Start<\/h2>/);
+  assert.match(html, /class="theorem thm-plain[^"]*"[^>]*><p><span class="thm-head"><span class="thm-name">Theorem 1\.1<\/span>/);
+  assert.match(html, /thm-definition[\s\S]*Definition 1\.2/);
+  // the author's numbers, \tag 1.1 braced
+  assert.match(html, /\\tag\{1\.1\}/);
+  assert.match(html, /\\begin\{align\*\}/);
+  assert.match(html, /\\begin\{cases\}/);
+  assert.match(html, /\\substack\{i&lt;j\\\\ i\\ne k\}/);
+  assert.match(html, /\\begin\{pmatrix\}/);
+  assert.match(html, /<span class="proof-head">Proof\.<\/span>/);
+  // an AMS-TeX proof ends where the author says: no ∎ added
+  assert.doesNotMatch(html, /class="qed"/);
+  assert.match(html, /<li[^>]*>[\s\S]*\(b\)[\s\S]*second/);
+  assert.match(html, /On things/);
+  assert.match(html, /<strong>3<\/strong>|<b>3<\/b>/);
+  assert.match(html, /class="authors"[\s\S]*made-up grant/);
+  assert.doesNotMatch(html, /\\endref|\\endRefs|\\head|amsppt/);
+});
+
+test('a copy of amsppt.sty pasted into an AMS-TeX paper is left out', () => {
+  const html = renderDoc(String.raw`\input amstex
+\def\filename{amsppt.sty}
+\def\fileversion{2.1c}
+\def\topmatter{\loadextrafonts@ \let\topmatter\relax}
+\endinput
+\documentstyle{amsppt}
+\document
+Text with $x^2$.
+\enddocument`);
+  clean(html);
+  assert.match(html, /Text with/);
+  assert.doesNotMatch(html, /loadextrafonts|fileversion/);
+});
+
+test('AMS-TeX displays in a LaTeX paper', () => {
+  const html = render(String.raw`$$\gather a=b\\ c=d\endgather$$
+$$x = \alignat 2 a&=b &\quad c&=d\endalignat$$
+\[\bigcap\begin{Sb} j=1 \\ j\ne i\end{Sb}^n A_j = {\dsize\sum} \roman{d} x + \fracwithdelims(){a}{b} + \boldkey x\]`);
+  clean(html);
+  assert.match(html, /\\begin\{gather\*\}/);
+  assert.match(html, /\\begin\{alignedat\}\{2\}/);
+});
+
+test('plain TeX fonts loaded with \\font draw in their alphabets, also inside a text box', () => {
+  const html = render(String.raw`$\germ g + {\tenmsb R} + {\baron C}^N + {\bigbf x}$ and {\bigbf bold} text`,
+    String.raw`\font\germ=eufm10 \font\tenmsb=msbm10 scaled\magstep1 \font\bigbf=cmbx10 at 12pt
+\newcommand{\baron}[1]{\mbox{\tenmsb #1}}`);
+  clean(html);
+  assert.match(html, /mathfrak/);
+  assert.match(html, /mathbb/);
+  assert.match(html, /<strong>bold<\/strong>/);
+});
+
+test('plain TeX: \\cases with $…$ in its text column, \\mathaccent, font families and \\newif setters in formulas', () => {
+  const html = render(String.raw`$$\chi(s) = \cases{1 &if $s\in A$\cr 0 &otherwise.}$$
+$$ {\textfont1=\teneufm\scriptfont1=\seveneufm \gamma} + {\mathaccent"705E x} + \mathaccent20 y + \new z$$
+$\mbox{\Bbb R}^n$`, String.raw`\newif\ifold \oldtrue \def\new{\oldfalse}`);
+  clean(html);
+  assert.match(html, /mtext[\s\S]*otherwise/);
+  // \mathaccent"705E is a hat, 20 (hex 14) a check
+  assert.match(html, /\^/);
+  assert.match(html, /ˇ/);
+});
+
+test('literal code showing AMS-TeX is left as written, and does not make a paper AMS-TeX', () => {
+  const html = renderDoc(String.raw`\documentclass{article}
+\begin{document}
+\begin{verbatim}
+\input amstex
+\define\foo{sample}
+\head Sample\endhead
+$$\align a&=b\endalign$$
+\end{verbatim}
+Inline \verb|\cases x\endcases| and \lstinline{\pmatrix 1\endpmatrix} too.
+\end{document}`);
+  assert.match(html, /\\input amstex\n\\define\\foo\{sample\}\n\\head Sample\\endhead\n\$\$\\align a&amp;=b\\endalign\$\$/);
+  assert.match(html, /<code>\\cases x\\endcases<\/code>/);
+  assert.match(html, /\\pmatrix 1\\endpmatrix/);
+  assert.doesNotMatch(html, /\\section\*|\\def\\foo|begin\{align|begin\{cases\}|begin\{pmatrix\}/);
+});
+
+test('AMS-TeX blocks keep their places in the source (sourceMap)', () => {
+  const src = '\\input amstex\n\\document\nHello world.\n\n\\head 1. Start\\endhead\nMore text.\n\n' +
+    '\\proclaim{Theorem 1} Fine.\\endproclaim\n\n$$\\align a&=b\\tag 1\\endalign$$\n\\enddocument\n';
+  const warn = console.warn;
+  console.warn = () => {};
+  let html;
+  try {
+    html = TeXglass.render(src, {
+      sourceMap: true,
+      renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+    }).html;
+  } finally {
+    console.warn = warn;
+  }
+  const blocks = [...html.matchAll(/data-s="(\d+)" data-e="(\d+)"/g)].map((m) => src.slice(+m[1], +m[2]));
+  assert.deepEqual(blocks, ['Hello world.', '\\head 1. Start\\endhead', 'More text.',
+    '\\proclaim{Theorem 1} Fine.\\endproclaim', '$$\\align a&=b\\tag 1\\endalign$$']);
+});

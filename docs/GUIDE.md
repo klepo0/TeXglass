@@ -2336,8 +2336,10 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\newif`, `\iffalse … \fi` around text) show only the branch TeX would
   take. A paper's own environments (`\newenvironment`) work inside formulas
   too. A paper that redefines a standard symbol with low-level TeX keeps the
-  usual symbol. Plain TeX fonts made with `\font` work for sans serif
-  (`cmss`) and the Washington Cyrillic fonts (`wncyr`, as in
+  usual symbol. Plain TeX fonts made with `\font` work: Computer Modern
+  roman, bold, italic, sans serif and typewriter (`\font\bigbf=cmbx10 at 12pt`),
+  the AMS blackboard, Fraktur and Euler script fonts (`\font\germ=eufm10`
+  then `\germ g`), and the Washington Cyrillic fonts (`wncyr`, as in
   `\font\cyr=wncyr10` and `\text{\cyr SH}` for Ш). The `acronym`
   package's `\ac`, `\acl`, `\acf` and plurals, `complexity`'s classes
   (`\NP`, `\PSPACE`, `\newclass`, `\newfunc`) and `etoolbox` toggles
@@ -2370,6 +2372,19 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   stacked with `\vtop`, and blackboard letters drawn by hand from a letter
   and a rule (shown as `\mathbb`); page sizes and spacing (`\textwidth 16cm`,
   `\vskip 2pt plus 1pt`) are skipped without leaving their sizes in the text.
+  Plain TeX's `\cases{…}` keeps its second column as text when it holds
+  `$…$` (`0 & if $x<0$\cr`), and `\mathaccent"705E` gives its accent.
+- **AMS-TeX**: papers written with `\input amstex` and
+  `\documentstyle{amsppt}` read as LaTeX: `\define` and `\redefine`, the
+  top matter (`\title … \endtitle`, `\author`, `\abstract`, `\thanks`),
+  `\head … \endhead` sections, `\proclaim{Theorem 2.1} … \endproclaim`
+  statements (and `\definition`, `\remark`, `\example`), `\demo{Proof} …
+  \enddemo`, `\roster` lists, the `\Refs … \endRefs` list of references,
+  and unbraced `\tag 2.1`. Its displays work in any paper: `\align …
+  \endalign`, `\gather`, `\multline`, `\alignat`, `\split`, `\cases …
+  \endcases`, `\matrix` and `\pmatrix … \endpmatrix`, `\Sb … \endSb`
+  (stacked limits, also old LaTeX's `\begin{Sb}`), `\dsize`, `\roman`,
+  `\boldkey` and `\fracwithdelims`.
 - **Theorems**: `\newtheorem` in all its forms, `\theoremstyle`, `proof` ∎.
 - **Numbering and references**: sections, `\appendix`, `\numberwithin`,
   enumerate and enumitem labels, figures, tables; `\ref`, `\eqref`, `\cref`
