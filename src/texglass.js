@@ -713,12 +713,12 @@
   const PLAIN_FONTS = {
     cmr: '\\rm', cmdunh: '\\rm', cmu: '\\rm', cmfib: '\\rm', cmbx: '\\bf', cmb: '\\bf', cmssbx: '\\bf', cmbxsl: '\\bf', cmbxti: '\\bf',
     cmsl: '\\it', cmti: '\\it', cmmi: '\\it', cmssi: '\\sf', cmss: '\\sf', cmssdc: '\\sf', cmtt: '\\tt', cmsltt: '\\tt', cmcsc: '',
-    cmmib: '\\boldsymbol', cmbsy: '\\boldsymbol', cmsy: '\\cal', msbm: '\\Bbb', msym: '\\Bbb', bbold: '\\Bbb', eufm: '\\frak',
+    cmmib: '\\bf', cmbsy: '\\bf', cmsy: '\\cal', msbm: '\\Bbb', msym: '\\Bbb', bbold: '\\Bbb', eufm: '\\frak',
     eufb: '\\frak', eusm: '\\cal', eusb: '\\cal', rsfs: '\\mathscr',
   };
   // KaTeX has its maths alphabets in maths only: in a text box (\mbox{\msbm C}) the switch is left out
   for (const [font, sw] of Object.entries(PLAIN_FONTS)) {
-    if (/^\\(?:Bbb|frak|cal|boldsymbol|mathscr)$/.test(sw)) PLAIN_FONTS[font] = `\\texglassMathOnly{${sw}}`;
+    if (/^\\(?:Bbb|frak|cal|mathscr)$/.test(sw)) PLAIN_FONTS[font] = `\\texglassMathOnly{${sw}}`;
   }
 
   const MATH_MACROS = {
@@ -996,10 +996,16 @@
     // AMS-TeX's \Cal takes one argument, like \bold and \Bbb.
     '\\Cal': '{\\mathcal{#1}}',
     // what draws only in maths (a maths alphabet from \font\tenmsb=msbm10, inside \mbox too)
+    // (a switch with nothing after it in its group, as {\germ}, is left out too)
     '\\texglassMathOnly': (ctx) => {
       const body = group(ctx);
-      return ctx.mode === 'math' ? body : '';
+      const next = ctx.future().text;
+      return ctx.mode === 'math' && next !== '}' && next !== 'EOF' && next !== '&' ? body : '';
     },
+    // yfrak's Fraktur in text, used in formulas
+    '\\textfrak': '\\mathfrak{#1}',
+    '\\textswab': '\\mathfrak{#1}',
+    '\\textgoth': '\\mathfrak{#1}',
     // more of AMS-TeX: style switches, fonts, fractions with delimiters
     '\\dsize': '\\displaystyle',
     '\\tsize': '\\textstyle',
