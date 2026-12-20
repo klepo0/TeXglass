@@ -2043,7 +2043,7 @@ pre.verbatim { background: var(--code-bg); padding: 0.8em 1em; border-radius: 6p
   #preview .proof.tg-stepping .tg-step-hidden, .proof.tg-stepping .tg-step-hidden.tg-step-hidden { display: revert !important; }
   .uses-btn, .uses-bar, .rp-marks, .tg-pin-btn { display: none !important; }
   .tg-coach-veil, .tg-coach-spot, .tg-coach-card { display: none !important; } /* the first-run tour */
-  .tg-sp, .tg-sp-resizer, .tg-sp-grab { display: none !important; } /* the scratch pad */
+  .tg-sp, .tg-sp-resizer, .tg-sp-grab, .tg-hf { display: none !important; } /* the scratch pad, the handwriting-font maker */
   .tg-ai-fab, .tg-ai, .tg-ai-resizer { display: none !important; } /* the AI assistant */
   .tg-mcp { display: none !important; } /* AI apps on this computer: its cards */
   .pick-view :is(.pick-sel, .pick-guess) { outline: none !important; }
@@ -4331,4 +4331,51 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
   .tg-ai { left: 0; right: 0; bottom: 0; width: 100%; height: 72dvh; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
   /* enlarged on a phone: the whole screen, under the notch and above the home bar */
   .tg-ai.tg-ai-full { inset: 0; width: 100%; height: auto; border-radius: 0; border: 0; padding-top: env(safe-area-inset-top, 0px); }
+}
+
+/* --- My handwriting font (src/handfont.js): one box per character, over the page ---- */
+.tg-hf {
+  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+.tg-hf button, .tg-hf select, .tg-hf input[type="text"] { font: inherit; color: inherit; }
+.tg-hf button { background: var(--paper); border: 1px solid var(--rule); border-radius: 7px; padding: 5px 11px; cursor: pointer; min-height: 34px; }
+.tg-hf button:disabled { opacity: .45; cursor: default; }
+.tg-hf select, .tg-hf input[type="text"] { background: var(--paper); border: 1px solid var(--rule); border-radius: 7px; padding: 5px 8px; min-height: 34px; box-sizing: border-box; }
+.tg-hf-top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.tg-hf-top h2 { font-size: 17px; margin: 0 auto 0 0; }
+.tg-hf-icon { min-width: 38px; font-size: 18px; line-height: 1; }
+.tg-hf-close { font-size: 22px !important; line-height: 1; min-width: 38px; }
+.tg-hf-help { margin: 8px 16px 0; color: var(--muted); max-width: 70em; }
+.tg-hf-jump { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; }
+.tg-hf-jump button { min-height: 30px; padding: 3px 10px; border-radius: 999px; }
+.tg-hf-scroll { flex: 1 1 auto; overflow-y: auto; padding: 0 16px 16px; overscroll-behavior: contain; }
+.tg-hf-scroll h3 { font-size: 14px; margin: 14px 0 8px; color: var(--muted); font-weight: 600; }
+.tg-hf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.tg-hf-cell { position: relative; }
+.tg-hf-box { display: block; width: 100%; aspect-ratio: 1; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tg-hf-guide { stroke: var(--rule); stroke-width: 4; }
+.tg-hf-guide.tg-hf-xh { stroke-dasharray: 14 14; }
+.tg-hf-guide.tg-hf-base { stroke: var(--muted); opacity: .55; stroke-width: 5; }
+.tg-hf-ghost { font: 1000px/1 system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink); opacity: .08; pointer-events: none; }
+.tg-hf-done .tg-hf-ghost { display: none; }
+.tg-hf-ink path { fill: none; stroke: var(--ink); stroke-width: var(--tg-hf-w, 66); stroke-linecap: round; stroke-linejoin: round; }
+.tg-hf-label { position: absolute; left: 7px; top: 4px; font-size: 12px; color: var(--muted); pointer-events: none; }
+.tg-hf-cell .tg-hf-x { position: absolute; right: 4px; top: 4px; min-height: 0; min-width: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
+.tg-hf-cell .tg-hf-x[hidden] { display: none; }
+.tg-hf-try { padding: 8px 16px 0; border-top: 1px solid var(--rule); }
+.tg-hf-try label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.tg-hf-try input { flex: 1 1 auto; min-width: 0; }
+.tg-hf-sample { margin: 6px 0 0; font-size: 26px; line-height: 1.35; min-height: 1.35em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.tg-hf-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; }
+.tg-hf-count { color: var(--muted); margin-right: auto; }
+.tg-hf-name { display: flex; align-items: center; gap: 6px; }
+.tg-hf-name input { width: 11em; }
+.tg-hf-use { display: flex; align-items: center; gap: 6px; }
+.tg-hf-status { margin: 0; padding: 0 16px 8px; min-height: 1.4em; color: var(--muted); }
+@media (max-width: 640px) {
+  .tg-hf-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+  .tg-hf-help { font-size: 13px; }
+  .tg-hf-sample { font-size: 21px; }
 }

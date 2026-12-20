@@ -1,0 +1,209 @@
+'use strict';
+// My handwriting font (src/handfont.js): each character written once in its
+// own box turns into a .ttf font, to download or to use for the handwritten look.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const H = require('../src/handfont.js');
+
+let chromium = null, devices = {};
+try { ({ chromium, devices } = require('playwright')); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+
+// a tiny reader for the parts of an sfnt the tests look at
+function tables(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = dv.getUint16(4);
+  const out = {};
+  for (let i = 0; i < n; i++) {
+    const at = 12 + i * 16;
+    const tag = String.fromCharCode(...bytes.slice(at, at + 4));
+    out[tag] = { offset: dv.getUint32(at + 8), length: dv.getUint32(at + 12), sum: dv.getUint32(at + 4) };
+  }
+  return { dv, n, out };
+}
+function sum(bytes, from = 0, len = bytes.length - from) {
+  let s = 0;
+  for (let i = 0; i < len; i += 4) {
+    const b = (k) => (i + k < len ? bytes[from + i + k] : 0);
+    s = (s + (((b(0) << 24) | (b(1) << 16) | (b(2) << 8) | b(3)) >>> 0)) >>> 0;
+  }
+  return s;
+}
+function cmap4(bytes, t) {
+  const { dv } = tables(bytes);
+  const base = t.cmap.offset;
+  const sub = base + dv.getUint32(base + 8);
+  const segX2 = dv.getUint16(sub + 6);
+  const ends = sub + 14, starts = ends + segX2 + 2, deltas = starts + segX2;
+  const map = {};
+  for (let i = 0; i < segX2 / 2; i++) {
+    const s = dv.getUint16(starts + 2 * i), e = dv.getUint16(ends + 2 * i), d = dv.getUint16(deltas + 2 * i);
+    if (s === 0xFFFF) continue;
+    for (let c = s; c <= e; c++) map[c] = (c + d) % 65536;
+  }
+  return map;
+}
+
+test('simplify keeps corners and drops jitter', () => {
+  const line = [];
+  for (let x = 0; x <= 100; x += 5) line.push(x, x % 10 ? 1 : 0);
+  assert.deepEqual(H.simplify(line, 3), [0, 0, 100, 0]);
+  assert.deepEqual(H.simplify([0, 0, 50, 50, 100, 0], 3), [0, 0, 50, 50, 100, 0]);
+});
+
+test('outline: capsules wind clockwise and the ink starts after the side bearing', () => {
+  const g = H.outline([[400, 100, 400, 800], [600, 300]], 60);
+  assert.equal(g.contours.length, 2, 'a stroke and a dot');
+  for (const c of g.contours) {
+    let area = 0;
+    for (let i = 0; i < c.length; i++) { const a = c[i], b = c[(i + 1) % c.length]; area += a.x * b.y - b.x * a.y; }
+    assert.ok(area < 0, 'clockwise in y-up units');
+  }
+  const xs = g.contours.flat().filter((q) => q.on).map((q) => q.x);
+  assert.equal(Math.min(...xs), 40);
+  assert.equal(g.advance, 200 + 60 + 80);
+  const ys = g.contours[0].filter((q) => q.on).map((q) => q.y);
+  assert.equal(Math.max(...ys), 700 + 30, 'box y 100 is 700 above the baseline, plus the pen radius');
+  assert.equal(H.outline([], 60), null);
+});
+
+test('buildFont: a well-formed TrueType file with the written characters mapped', () => {
+  const bytes = H.buildFont({ name: 'Test Hand', weight: 'bold', glyphs: { a: [[300, 400, 300, 800], [300, 600, 600, 600]], l: [[500, 100, 500, 800]], '': [], b: [] }, date: 0 });
+  assert.equal(new DataView(bytes.buffer).getUint32(0), 0x00010000);
+  const { n, out, dv } = tables(bytes);
+  assert.equal(n, 10);
+  for (const t of ['OS/2', 'cmap', 'glyf', 'head', 'hhea', 'hmtx', 'loca', 'maxp', 'name', 'post']) assert.ok(out[t], t);
+  for (const [tag, t] of Object.entries(out)) {
+    assert.equal(t.offset % 4, 0, tag + ' aligned');
+    if (tag !== 'head') assert.equal(sum(bytes, t.offset, t.length), t.sum, tag + ' checksum');
+  }
+  assert.equal(sum(bytes), 0xB1B0AFBA, 'whole-file checksum');
+  assert.equal(dv.getUint16(out.maxp.offset + 4), 4, '.notdef, space, a, l');
+  assert.equal(dv.getUint16(out['OS/2'].offset + 4), 700, 'bold weight class');
+  assert.equal(out['OS/2'].length, 96);
+  const map = cmap4(bytes, out);
+  assert.deepEqual(Object.keys(map).map(Number), [32, 97, 108, 160]);
+  assert.equal(map[32], 1);
+  assert.equal(map[160], 1, 'no-break space is a space');
+  assert.equal(map[97], 2);
+  // the name table carries the reader's name
+  const name = bytes.slice(out.name.offset, out.name.offset + out.name.length);
+  const text = String.fromCharCode(...[...name].filter((x, i) => i % 2 === 1 && x));
+  assert.match(text, /Test Hand/);
+  assert.match(text, /TestHand-Bold/);
+});
+
+test('every character has a box', () => {
+  assert.equal(new Set(H.CHARS).size, H.CHARS.length);
+  for (const c of 'azAZ09.,?()') assert.ok(H.CHARS.includes(c), c);
+});
+
+async function serve(page) {
+  await page.route('http://texglass.test/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+    const file = path.join(ROOT, p);
+    if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+  });
+}
+
+test('iPad: write letters with the pen, palm scrolls, use it for the handwritten look, download, kept after reload', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ipad = devices['iPad Pro 11 landscape'] || { viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true };
+    const context = await browser.newContext({ ...ipad, acceptDownloads: true });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+
+    await page.tap('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.waitFor();
+    await panel.locator('.tg-sp-more summary').tap();
+    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    await maker.waitFor();
+    await maker.getByText('0 of ' + H.CHARS.length + ' written').waitFor();
+    assert.ok(await maker.getByRole('button', { name: 'Download font (.ttf)' }).isDisabled());
+
+    const cdp = await context.newCDPSession(page);
+    const pen = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen' });
+    async function write(c, pts) {
+      const box = await maker.locator('.tg-hf-cell[data-char="' + c + '"] .tg-hf-box').boundingBox();
+      const at = ([x, y]) => [box.x + (x / 1000) * box.width, box.y + (y / 1000) * box.height];
+      await pen('mousePressed', ...at(pts[0]));
+      for (const p of pts.slice(1)) await pen('mouseMoved', ...at(p));
+      await pen('mouseReleased', ...at(pts[pts.length - 1]));
+    }
+    await write('l', [[500, 120], [500, 300], [500, 500], [500, 790]]);
+    await write('o', [[500, 330], [380, 420], [360, 600], [440, 780], [560, 780], [640, 600], [600, 400], [500, 330]]);
+    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    assert.equal(await maker.locator('.tg-hf-cell[data-char="l"] .tg-hf-ink path').count(), 1);
+    assert.equal(await maker.locator('.tg-hf-cell.tg-hf-done').count(), 2);
+
+    // once a pen has written, a finger scrolls the boxes and writes nothing
+    const scroller = maker.locator('.tg-hf-scroll');
+    const sb = await maker.locator('.tg-hf-cell[data-char="m"] .tg-hf-box').boundingBox();
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id: id + 3 })) });
+    await touch('touchStart', [[sb.x + 40, sb.y + 60]]);
+    for (let k = 1; k <= 5; k++) await touch('touchMove', [[sb.x + 40, sb.y + 60 - k * 20]]);
+    await touch('touchEnd', []);
+    assert.equal(await maker.locator('.tg-hf-cell[data-char="m"] .tg-hf-ink path').count(), 0, 'the palm wrote nothing');
+    assert.ok(await scroller.evaluate((e) => e.scrollTop) > 0, 'the finger scrolled');
+    await scroller.evaluate((e) => { e.scrollTop = 0; });
+
+    // clear one character, and Undo brings it back
+    await maker.getByRole('button', { name: 'Clear o' }).tap();
+    await maker.getByText('1 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByRole('button', { name: 'Undo' }).tap();
+    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+
+    // the try-it line is written in the new font
+    await page.waitForFunction(() => document.fonts.check('20px "TeXglass My Hand Preview"', 'lo'));
+    assert.match(await maker.locator('.tg-hf-sample').evaluate((e) => e.style.fontFamily), /TeXglass My Hand Preview/);
+
+    // name it and download it: a TrueType file
+    await maker.getByLabel('Name').fill('Pen Test');
+    await maker.getByLabel('Name').press('Enter');
+    await maker.getByLabel('Name').evaluate((e) => e.dispatchEvent(new Event('change')));
+    const [dl] = await Promise.all([page.waitForEvent('download'), maker.getByRole('button', { name: 'Download font (.ttf)' }).tap()]);
+    assert.equal(dl.suggestedFilename(), 'Pen-Test.ttf');
+    const file = fs.readFileSync(await dl.path());
+    assert.equal(file.readUInt32BE(0), 0x00010000);
+    assert.match(file.toString('latin1').replace(/\0/g, ''), /PenTest-Regular/);
+
+    // use it for the handwritten look
+    await maker.getByLabel('Use for the handwritten look').check();
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.ok(await page.evaluate(() => document.fonts.check('20px "TeXglass My Hand"', 'l')));
+    await maker.getByRole('button', { name: 'Close the font maker' }).tap();
+    assert.equal(await maker.count(), 0);
+    await page.tap('#hand-toggle');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'notes');
+    assert.match(await page.locator('#preview').evaluate((e) => getComputedStyle(e).fontFamily), /^"TeXglass My Hand", "Notes Kalam"/);
+
+    // kept on this device: after a reload the look still writes in it, and the boxes are still filled
+    await page.reload();
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine' && document.fonts.check('20px "TeXglass My Hand"', 'l'));
+    await page.tap('#scratch');
+    await panel.locator('.tg-sp-more summary').tap();
+    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
+    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    assert.equal(await maker.getByLabel('Name').inputValue(), 'Pen Test');
+    await maker.getByLabel('Use for the handwritten look').uncheck();
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'kalam');
+    await page.keyboard.press('Escape');
+    assert.equal(await maker.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

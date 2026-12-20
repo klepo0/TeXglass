@@ -5799,6 +5799,9 @@
   }
   handButton.addEventListener('click', () => setHandwritten(rootEl.dataset.look !== 'notes', true));
   setHandwritten(store.get('texglass:look') === 'notes', false);
+  // The reader's own handwriting font (src/handfont.js, made from the scratch pad's ⋯ menu),
+  // when chosen, writes the handwritten look in place of Kalam (data-hand="mine").
+  if (window.TeXglassHandFont) { TeXglassHandFont.useStored(document); TeXglassHandFont.listen(document); }
 
   // --- the AI assistant ------------------------------------------------------------
   // A chat with the reader's own AI account (src/assistant.js) that reads the
