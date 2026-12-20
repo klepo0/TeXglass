@@ -7392,28 +7392,93 @@
   }
 
   /**
-   * Replace every match of `re` (global) in text by fn(...match); fn returns
-   * null to keep a match. `map` (source offsets, as from stripCommentsMap) is
-   * kept in step: written-out text maps to the start of the match it replaced.
+   * Replace every match of `re` (global) in text by what fn(match) returns:
+   * null to keep the match, a string, or a list of parts. A part is a string of
+   * new text, a [from, to] span of `text` kept as it is (with its own source
+   * offsets), or { text, map } carried from elsewhere. `map` (source offsets,
+   * as from stripCommentsMap) is kept in step: new text before the first kept
+   * span maps to the start of the match, new text after it to the match's last
+   * character (so a block keeps the match's whole range), and new text between
+   * spans to the end of the span before it. The match has `indices` (flag d).
    */
   function editMapped(text, map, re, fn) {
+    if (!re.flags.includes('d')) re = new RegExp(re.source, re.flags + 'd');
     const out = [];
     const outMap = map ? [] : null;
     let last = 0;
     for (const m of text.matchAll(re)) {
-      const r = fn(...m, m.index);
-      if (r == null || r === m[0]) continue;
-      out.push(text.slice(last, m.index), r);
+      const r = fn(m);
+      if (r == null) continue;
+      const parts = (typeof r === 'string' ? [r] : r).filter((x) => x !== '');
+      const str = parts.map((x) => (typeof x === 'string' ? x : Array.isArray(x) ? text.slice(x[0], x[1]) : x.text)).join('');
+      if (str === m[0]) continue;
+      const end = m.index + m[0].length;
+      out.push(text.slice(last, m.index), str);
       if (outMap) {
         for (let k = last; k < m.index; k++) outMap.push(map[k]);
-        for (let k = 0; k < r.length; k++) outMap.push(map[m.index]);
+        const kept = parts.some((x) => typeof x !== 'string');
+        const startAt = map[m.index] ?? map[map.length - 1] ?? 0;
+        const endAt = map[Math.max(m.index, end - 1)] ?? startAt;
+        let seen = false;
+        let prev = startAt;
+        parts.forEach((x, n) => {
+          if (typeof x === 'string') {
+            const after = seen && !parts.slice(n + 1).some((y) => typeof y !== 'string');
+            for (let k = 0; k < x.length; k++) {
+              outMap.push(!kept ? (n === parts.length - 1 && k === x.length - 1 ? endAt : startAt) : after ? endAt : seen ? prev : startAt);
+            }
+          } else if (Array.isArray(x)) {
+            for (let k = x[0]; k < x[1]; k++) outMap.push(map[k]);
+            if (x[1] > x[0]) prev = map[x[1] - 1];
+            seen = true;
+          } else {
+            for (let k = 0; k < x.text.length; k++) outMap.push(x.map ? x.map[k] : startAt);
+            if (x.map && x.map.length) prev = x.map[x.map.length - 1];
+            seen = true;
+          }
+        });
       }
-      last = m.index + m[0].length;
+      last = end;
     }
     if (!out.length) return { text, map };
     out.push(text.slice(last));
     if (outMap) for (let k = last; k < text.length; k++) outMap.push(map[k]);
     return { text: out.join(''), map: outMap };
+  }
+
+  /** A capture group's span with the spaces around it left out, as a part for editMapped. */
+  function trimmedSpan(m, group) {
+    let [from, to] = m.indices[group] || [m.index, m.index];
+    const t = m.input;
+    while (from < to && /\s/.test(t[from])) from++;
+    while (to > from && /\s/.test(t[to - 1])) to--;
+    return [from, to];
+  }
+
+  /**
+   * Literal code (verbatim environments, \verb, \lstinline) in a text, as
+   * [from, to] spans, so source rewrites leave it as written.
+   */
+  function literalSpans(text) {
+    const verbatim = new Set(VERBATIM_ENVS);
+    const spans = [];
+    const re = /\\(?:begin\s*\{([^{}]+)\}|(verb|lstinline)(?![A-Za-z@])\*?|newtcblisting(?![A-Za-z@])\s*(?:\[[^\]]*\]\s*)?\{([\w*-]+)\})/g;
+    for (let m; (m = re.exec(text));) {
+      if (m[3]) { verbatim.add(m[3]); continue; }
+      if (m[1] && verbatim.has(m[1].trim())) {
+        const closing = '\\end{' + m[1].trim() + '}';
+        const at = text.indexOf(closing, re.lastIndex);
+        const end = at < 0 ? text.length : at + closing.length;
+        spans.push([m.index, end]);
+        re.lastIndex = end;
+      } else if (m[2]) {
+        const opt = m[2] === 'lstinline' ? readOpt(text, skipWhite(text, re.lastIndex)) : null;
+        const end = inlineCode(text, opt ? opt.end : re.lastIndex, m[2] === 'lstinline').end;
+        spans.push([m.index, end]);
+        re.lastIndex = Math.max(end, re.lastIndex);
+      }
+    }
+    return spans;
   }
 
   /** Whether a source is written in AMS-TeX (\input amstex, \documentstyle{amsppt}, \proclaim … \endproclaim). */
@@ -7482,6 +7547,28 @@
   function amsTex(text, map) {
     let s = { text, map };
     const edit = (re, fn) => { s = editMapped(s.text, s.map, re, fn); };
+    // literal code is set aside first (each piece as one placeholder) and put back at the end
+    const literals = [];
+    if (!/[\u0000\u0001]/.test(text)) {
+      const out = [];
+      const outMap = map ? [] : null;
+      let last = 0;
+      for (const [from, to] of literalSpans(text)) {
+        const mark = `\u0000${literals.length}\u0001`;
+        literals.push({ text: text.slice(from, to), map: map && map.slice(from, to) });
+        out.push(text.slice(last, from), mark);
+        if (outMap) {
+          for (let k = last; k < from; k++) outMap.push(map[k]);
+          for (let k = 0; k < mark.length; k++) outMap.push(map[k < mark.length - 1 ? from : to - 1]);
+        }
+        last = to;
+      }
+      if (literals.length) {
+        out.push(text.slice(last));
+        if (outMap) for (let k = last; k < text.length; k++) outMap.push(map[k]);
+        s = { text: out.join(''), map: outMap };
+      }
+    }
     const has = (name) => new RegExp(String.raw`\\end${name}(?![A-Za-z@])`).test(s.text);
     // \name … \endname, innermost first, so nested ones are written out too
     const pairs = (name, fn) => {
@@ -7489,74 +7576,102 @@
       const re = new RegExp(String.raw`\\${name}(?![A-Za-z@])((?:(?!\\${name}(?![A-Za-z@]))[\s\S])*?)\\end${name}(?![A-Za-z@])`, 'g');
       for (let pass = 0; pass < 8 && re.test(s.text); pass++) { re.lastIndex = 0; edit(re, fn); re.lastIndex = 0; }
     };
+    // a group's span, after an optional {title} at its start: [titleSpan|null, restSpan]
+    const titled = (m, g) => {
+      const [from, to] = m.indices[g];
+      let at = from;
+      while (at < to && /\s/.test(m.input[at])) at++;
+      if (m.input[at] !== '{') return [null, [from, to]];
+      const tEnd = readGroup(m.input, at).end;
+      return [[at + 1, tEnd - 1], [tEnd, to]];
+    };
     const amstex = isAmsTex(s.text);
     if (amstex) {
       // a copy of amsppt.sty pasted into the paper: the converter reads AMS-TeX itself
       edit(/\\def\\filename\{amsppt\.sty\}[\s\S]*?\n[ \t]*\\endinput[ \t]*(?=\n)/g, () => '');
       edit(/\\input\s*\{?\s*amstex(?:\.tex)?\s*\}?/g, () => '');
       edit(/\\documentstyle\s*(?:\[[^\]]*\])?\s*\{\s*amsppt\s*\}/g, () => '\\documentclass{amsart}');
-      if (!/\\documentclass/.test(s.text)) s = { text: '\\documentclass{amsart}\n' + s.text, map: s.map && Array(22).fill(0).concat(s.map) };
-      edit(/\\(define|redefine|predefine)(?![A-Za-z@])/g, (_, w) => (w === 'predefine' ? '\\let' : '\\def'));
+      if (!/\\documentclass/.test(s.text)) {
+        const prefix = '\\documentclass{amsart}\n';
+        s = { text: prefix + s.text, map: s.map && Array(prefix.length).fill(s.map[0] ?? 0).concat(s.map) };
+      }
+      edit(/\\(define|redefine|predefine)(?![A-Za-z@])/g, (m) => (m[1] === 'predefine' ? '\\let' : '\\def'));
       // set-up switches with nothing to show
-      edit(/\\(?:NoBlackBoxes|TagsOnRight|TagsOnLeft|TagsAsMath|TagsAsText|NoRunningHeads|nologo|CenteredTagsOnSplits|TopOrBottomTagsOnSplits|LimitsOnSums|NoLimitsOnSums|LimitsOnInts|NoLimitsOnInts|LimitsOnNames|NoLimitsOnNames|UseAMSsymbols|loadbold|loadmsam|loadmsbm|loadeufm|loadeurm|loadeusm|loadeufb|loadeurb|loadeusb|loadeuex|loadbold|BlackBoxes|refstyle\s*\{?\s*[A-C]\s*\}?|widestnumber\s*\\[A-Za-z]+\s*\{[^{}]*\}|keyformat\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?:left|right)headtext\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?:left|right)headtext(?=\s)[^\n]*?\\endheadtext|(?:page(?:width|height)|[hv]correction)\s*\{[^{}]*\})(?![A-Za-z@])/g, () => '');
+      edit(/\\(?:NoBlackBoxes|TagsOnRight|TagsOnLeft|TagsAsMath|TagsAsText|NoRunningHeads|nologo|CenteredTagsOnSplits|TopOrBottomTagsOnSplits|LimitsOnSums|NoLimitsOnSums|LimitsOnInts|NoLimitsOnInts|LimitsOnNames|NoLimitsOnNames|UseAMSsymbols|loadbold|loadmsam|loadmsbm|loadeufm|loadeurm|loadeusm|loadeufb|loadeurb|loadeusb|loadeuex|BlackBoxes|refstyle\s*\{?\s*[A-C]\s*\}?|widestnumber\s*\\[A-Za-z]+\s*\{[^{}]*\}|keyformat\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?:left|right)headtext\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?:left|right)headtext(?=\s)[^\n]*?\\endheadtext|(?:page(?:width|height)|[hv]correction)\s*\{[^{}]*\})(?![A-Za-z@])/g, () => '');
       // the page's head and foot lines (\footline={\hss\tenrm\folio\hss}) are not drawn
       edit(/\\(?:foot|head)line\s*=?\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, () => '');
       // \thanks … \endthanks in the top matter is an unmarked note on the first page: as LaTeX's
       // \thanks on the first author, so its mark sits by the names
       const thanks = [];
       if (/\\endauthor(?![A-Za-z@])/.test(s.text)) {
-        edit(/\\thanks(?![A-Za-z@])\s*((?:(?!\\thanks(?![A-Za-z@]))[\s\S])*?)\\endthanks(?![A-Za-z@])/g, (_, body) => { thanks.push(body.trim()); return ''; });
+        edit(/\\thanks(?![A-Za-z@])\s*((?:(?!\\thanks(?![A-Za-z@]))[\s\S])*?)\\endthanks(?![A-Za-z@])/g, (m) => {
+          const [from, to] = trimmedSpan(m, 1);
+          thanks.push({ text: s.text.slice(from, to), map: s.map && s.map.slice(from, to) });
+          return [''];
+        });
       }
       edit(/\\author(?![A-Za-z@])\s*((?:(?!\\author(?![A-Za-z@]))[\s\S])*?)\\endauthor(?![A-Za-z@])/g,
-        (_, body) => `\\author{${body.trim()}${thanks.splice(0).map((t) => `\\thanks{${t}}`).join('')}}`);
-      // the top matter: \title … \endtitle and the like, as LaTeX's one-argument commands
+        (m) => ['\\author{', trimmedSpan(m, 1), ...thanks.splice(0).flatMap((t) => ['\\thanks{', t, '}']), '}']);
+      // the rest of the top matter: \title … \endtitle and the like, as LaTeX's one-argument commands
       edit(/\\(title|address|curraddr|email|urladdr|affil|thanks|date|keywords|subjclass|dedicatory|translator)(?![A-Za-z@])\s*((?:(?!\\\1(?![A-Za-z@]))[\s\S])*?)\\end\1(?![A-Za-z@])/g,
-        (_, w, body) => `\\${w}{${body.trim()}}`);
+        (m) => [`\\${m[1]}{`, trimmedSpan(m, 2), '}']);
       edit(/\\abstract(?![A-Za-z@])\s*(?:\{\s*(?:\\[A-Za-z]+\s*)*(?:abstract|ABSTRACT|Abstract)\.?\s*\}\s*)?([\s\S]*?)\\endabstract(?![A-Za-z@])/g,
-        (_, body) => `\\begin{abstract}${body}\\end{abstract}`);
+        (m) => ['\\begin{abstract}', m.indices[1], '\\end{abstract}']);
       const top = /\\topmatter(?![A-Za-z@])/.exec(s.text);
       const doc = /\\document(?![A-Za-z@])/.exec(s.text);
       if (top && !documentMark(s.text, 'begin')) {
-        // the body starts at the top matter; \endtopmatter makes the title
+        // the body starts at the top matter; \endtopmatter makes the title.
         // amsppt prints no date unless the paper gives one
         const date = /\\date(?![A-Za-z@])/.test(s.text) ? '' : '\\date{}';
-        edit(/\\topmatter(?![A-Za-z@])/g, (m, at) => (at === top.index ? '\\begin{document}' + date : ''));
+        edit(/\\topmatter(?![A-Za-z@])/g, (m) => (m.index === top.index ? '\\begin{document}' + date : ''));
         edit(/\\endtopmatter(?![A-Za-z@])/g, () => '\\maketitle');
         edit(/\\document(?![A-Za-z@])/g, () => '');
       } else if (doc && !documentMark(s.text, 'begin')) {
-        edit(/\\document(?![A-Za-z@])/g, (m, at) => (at === doc.index ? '\\begin{document}' : ''));
+        edit(/\\document(?![A-Za-z@])/g, (m) => (m.index === doc.index ? '\\begin{document}' : ''));
       }
       edit(/\\enddocument(?![A-Za-z@])/g, () => '\\end{document}');
       // section heads, with the numbers the author typed
-      edit(/\\(specialhead|head|subhead|subsubhead)(?![A-Za-z@])\s*([\s\S]*?)\\end\1(?![A-Za-z@])/g, (_, w, body) => {
-        const cmd = { specialhead: 'section', head: 'section', subhead: 'subsection', subsubhead: 'subsubsection' }[w];
-        return `\\${cmd}*{${body.trim().replace(/\n/g, ' ')}}`;
+      edit(/\\(specialhead|head|subhead|subsubhead)(?![A-Za-z@])\s*([\s\S]*?)\\end\1(?![A-Za-z@])/g, (m) => {
+        const cmd = { specialhead: 'section', head: 'section', subhead: 'subsection', subsubhead: 'subsubsection' }[m[1]];
+        return [`\\${cmd}*{`, trimmedSpan(m, 2), '}'];
       });
       // statements and proofs
       for (const [w, style] of Object.entries(AMSTEX_STATEMENTS)) {
-        pairs(w, (_, body) => {
-          const t = /^\s*\{/.test(body) ? readGroup(body, body.indexOf('{')) : null;
-          const title = t ? t.content.trim() : { proclaim: 'Theorem', definition: 'Definition', remark: 'Remark', example: 'Example' }[w];
-          return `\\begin{texglassproclaim}{${style}}{${title}}${t ? body.slice(t.end) : body}\\end{texglassproclaim}`;
+        pairs(w, (m) => {
+          const [title, rest] = titled(m, 1);
+          const name = { proclaim: 'Theorem', definition: 'Definition', remark: 'Remark', example: 'Example' }[w];
+          return [`\\begin{texglassproclaim}{${style}}{`, title || name, '}', rest, '\\end{texglassproclaim}'];
         });
       }
-      pairs('demo', (_, body) => {
-        const t = /^\s*\{/.test(body) ? readGroup(body, body.indexOf('{')) : null;
-        return `\\begin{texglassdemo}{${t ? t.content.trim() : 'Proof'}}${t ? body.slice(t.end) : body}\\end{texglassdemo}`;
+      pairs('demo', (m) => {
+        const [title, rest] = titled(m, 1);
+        return ['\\begin{texglassdemo}{', title || 'Proof', '}', rest, '\\end{texglassdemo}'];
       });
-      pairs('pf', (_, body) => `\\begin{texglassdemo}{Proof}${body}\\end{texglassdemo}`);
+      pairs('pf', (m) => ['\\begin{texglassdemo}{Proof}', m.indices[1], '\\end{texglassdemo}']);
       // \roster \item … \endroster: items numbered (1), (2), …, or \item"(a)" with its own label
-      pairs('roster', (_, body) => `\\begin{enumerate}[label=(\\arabic*)]${body.replace(/\\(item|itemitem)\s*"([^"\n]*)"/g, '\\item[$2]').replace(/\\itemitem(?![A-Za-z@])/g, '\\item')}\\end{enumerate}`);
-      // the list of references
+      if (has('roster')) {
+        edit(/\\(?:item|itemitem)\s*"([^"\n]*)"/g, (m) => ['\\item[', m.indices[1], ']']);
+        edit(/\\itemitem(?![A-Za-z@])/g, () => '\\item');
+      }
+      pairs('roster', (m) => ['\\begin{enumerate}[label=(\\arabic*)]', m.indices[1], '\\end{enumerate}']);
+      // the list of references: each \ref … \endref keeps its own place in the source
       if (/\\endRefs(?![A-Za-z@])/.test(s.text)) {
-        edit(/\\Refs(?![A-Za-z@])([\s\S]*?)\\endRefs(?![A-Za-z@])/g, (_, body) => {
-          const items = [...body.matchAll(/\\ref(?![A-Za-z@])([\s\S]*?)\\endref(?![A-Za-z@])/g)].map((m) => amsTexRef(m[1]));
-          return `\\begin{thebibliography}{99}\n${items.join('')}\\end{thebibliography}`;
+        edit(/\\Refs(?![A-Za-z@])([\s\S]*?)\\endRefs(?![A-Za-z@])/g, (m) => {
+          const [from] = m.indices[1];
+          const parts = ['\\begin{thebibliography}{99}\n'];
+          for (const r of m[1].matchAll(/\\ref(?![A-Za-z@])([\s\S]*?)\\endref(?![A-Za-z@])/g)) {
+            const a = from + r.index;
+            const b = a + r[0].length;
+            const item = amsTexRef(r[1]);
+            parts.push({ text: item, map: s.map && Array.from(item, (c, k) => (k === item.length - 1 ? s.map[b - 1] : s.map[a])) });
+          }
+          parts.push('\\end{thebibliography}');
+          return parts;
         });
       }
       // \tag 2.1 without braces, up to the end of its line in the display
-      edit(/\\tag(?![A-Za-z@])[ \t]*(?![ \t{])((?:[^\\$&\n{}]|\\[A-Za-z@]+|\{[^{}]*\})+?)[ \t]*(?=\\\\|\\cr(?![A-Za-z@])|\\end|\$|\n|&)/g, (_, t) => `\\tag{${t.trim()}}`);
-      // AMS-TeX's \text, \roman and the like are in KaTeX or MATH_MACROS; \snug and \flushpar set spacing
+      edit(/\\tag(?![A-Za-z@])[ \t]*(?![ \t{])((?:[^\\$&\n{}\u0000]|\\[A-Za-z@]+|\{[^{}]*\})+?)[ \t]*(?=\\\\|\\cr(?![A-Za-z@])|\\end|\$|\n|&)/g,
+        (m) => ['\\tag{', trimmedSpan(m, 1), '}']);
       edit(/\\flushpar(?![A-Za-z@])/g, () => '\\noindent ');
     }
     // whole displays: $$\align … \endalign$$ as align* (numbered rows keep their \tag)
@@ -7565,19 +7680,22 @@
       // \alignat3 or \alignat{3}: the number of column pairs
       const count = w === 'alignat' ? String.raw`(\s*\{\s*\d+\s*\}|\s*\d+)` : '()';
       edit(new RegExp(String.raw`\$\$\s*\\${w}(?![A-Za-z@])${count}((?:(?!\\${w}(?![A-Za-z@]))[\s\S])*?)\\end${w}(?![A-Za-z@])\s*\$\$`, 'g'),
-        (_, n, body) => `\\begin{${env}}${w === 'alignat' ? `{${n ? n.replace(/[\s{}]/g, '') : '1'}}` : ''}${body}\\end{${env}}`);
+        (m) => [`\\begin{${env}}${w === 'alignat' ? `{${m[1] ? m[1].replace(/[\s{}]/g, '') : '1'}}` : ''}`, m.indices[2], `\\end{${env}}`]);
     }
     // the rest are inside a formula
     for (const [w, env] of Object.entries(AMSTEX_INNER)) {
-      pairs(w, (_, body) => {
-        const n = (env === 'alignedat' && /^\s*\{?\s*(\d+)\s*\}?/.exec(body)) || null;
-        if (env === 'alignedat') return `\\begin{alignedat}{${n ? n[1] : '1'}}${n ? body.slice(n[0].length) : body}\\end{alignedat}`;
-        return `\\begin{${env}}${body}\\end{${env}}`;
+      pairs(w, (m) => {
+        if (env !== 'alignedat') return [`\\begin{${env}}`, m.indices[1], `\\end{${env}}`];
+        const n = /^\s*\{?\s*(\d+)\s*\}?/.exec(m[1]);
+        const [from, to] = m.indices[1];
+        return [`\\begin{alignedat}{${n ? n[1] : '1'}}`, [from + (n ? n[0].length : 0), to], '\\end{alignedat}'];
       });
     }
     // \sum\Sb i<j \\ i\ne k\endSb: stacked limits
-    pairs('Sb', (_, body) => `_{\\substack{${body.trim()}}}`);
-    pairs('Sp', (_, body) => `^{\\substack{${body.trim()}}}`);
+    pairs('Sb', (m) => ['_{\\substack{', trimmedSpan(m, 1), '}}']);
+    pairs('Sp', (m) => ['^{\\substack{', trimmedSpan(m, 1), '}}']);
+    // the literal code back in its place
+    if (literals.length) edit(/\u0000(\d+)\u0001/g, (m) => [literals[+m[1]]]);
     return s;
   }
 

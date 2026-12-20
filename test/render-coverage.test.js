@@ -336,3 +336,39 @@ $\mbox{\Bbb R}^n$`, String.raw`\newif\ifold \oldtrue \def\new{\oldfalse}`);
   assert.match(html, /\^/);
   assert.match(html, /ˇ/);
 });
+
+test('literal code showing AMS-TeX is left as written, and does not make a paper AMS-TeX', () => {
+  const html = renderDoc(String.raw`\documentclass{article}
+\begin{document}
+\begin{verbatim}
+\input amstex
+\define\foo{sample}
+\head Sample\endhead
+$$\align a&=b\endalign$$
+\end{verbatim}
+Inline \verb|\cases x\endcases| and \lstinline{\pmatrix 1\endpmatrix} too.
+\end{document}`);
+  assert.match(html, /\\input amstex\n\\define\\foo\{sample\}\n\\head Sample\\endhead\n\$\$\\align a&amp;=b\\endalign\$\$/);
+  assert.match(html, /<code>\\cases x\\endcases<\/code>/);
+  assert.match(html, /\\pmatrix 1\\endpmatrix/);
+  assert.doesNotMatch(html, /\\section\*|\\def\\foo|begin\{align|begin\{cases\}|begin\{pmatrix\}/);
+});
+
+test('AMS-TeX blocks keep their places in the source (sourceMap)', () => {
+  const src = '\\input amstex\n\\document\nHello world.\n\n\\head 1. Start\\endhead\nMore text.\n\n' +
+    '\\proclaim{Theorem 1} Fine.\\endproclaim\n\n$$\\align a&=b\\tag 1\\endalign$$\n\\enddocument\n';
+  const warn = console.warn;
+  console.warn = () => {};
+  let html;
+  try {
+    html = TeXglass.render(src, {
+      sourceMap: true,
+      renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+    }).html;
+  } finally {
+    console.warn = warn;
+  }
+  const blocks = [...html.matchAll(/data-s="(\d+)" data-e="(\d+)"/g)].map((m) => src.slice(+m[1], +m[2]));
+  assert.deepEqual(blocks, ['Hello world.', '\\head 1. Start\\endhead', 'More text.',
+    '\\proclaim{Theorem 1} Fine.\\endproclaim', '$$\\align a&=b\\tag 1\\endalign$$']);
+});
