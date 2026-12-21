@@ -223,6 +223,12 @@
 }
 :root[data-look="notes"][data-hand-math="on"] .document .katex .mathbf,
 :root[data-look="notes"][data-hand-math="on"] .document .katex .textbf { font-weight: 700; }
+/* Your own handwriting may hold Greek letters and maths symbols (the font maker's
+   optional groups): inline ∑ ∏ ∫ come from it too. Display-size ones, roots and
+   stretchy brackets stay KaTeX's drawn shapes. */
+:root[data-look="notes"][data-hand-math="on"][data-hand="mine"] .document .katex .small-op {
+  font-family: "TeXglass My Hand", KaTeX_Size1;
+}
 :root[data-look="notes"] .document .math-display .tag { color: var(--pencil); }
 /* Handwritten brackets lean out further than KaTeX's: room so they are not clipped. */
 :root[data-look="notes"] .document .math-display { padding: 0.2em 0.35em 0.3em 0.2em; }

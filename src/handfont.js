@@ -44,8 +44,16 @@
     ['Capitals', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'],
     ['Digits', '0123456789'],
     ['Punctuation and symbols', '.,;:!?\'"()[]{}-+=*/\\<>|_~^`@#$%&'],
+    // optional, for formulas: the characters KaTeX writes for \alpha…, \phi/\varphi,
+    // \epsilon/\varepsilon, the capitals unlike Latin ones, and common symbols
+    ['Greek letters', 'αβγδεϵζηθϑικλμνξοπϖρϱσςτυφϕχψωΓΔΘΛΞΠΣΥΦΨΩ', true],
+    ['Maths symbols', '±×÷⋅≤≥≠≈≡∼∈∉⊂⊆∪∩∅∞∂∇∀∃¬→⇒⇔↦∘′⟨⟩∑∏∫', true],
   ];
   const CHARS = GROUPS.map((g) => g[1]).join('');
+  /** The characters every font needs (the optional groups are extra). */
+  const BASIC = GROUPS.filter((g) => !g[2]).map((g) => g[1]).join('');
+  const MATHS = GROUPS[GROUPS.length - 1][1];
+  const AXIS = 250; // the maths axis (where + − = and arrows sit), above the baseline
   const DB = 'texglass-handfont', STORE = 'fonts', SLOT = 'mine';
   const FAMILY = 'TeXglass My Hand'; // the name the viewer uses for it (the download carries the reader's own name)
   const PREVIEW_FAMILY = 'TeXglass My Hand Preview';
@@ -596,7 +604,16 @@
 
   const NS = 'http://www.w3.org/2000/svg';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const charName = (c) => ({ ' ': 'space', '"': 'double quote', '\'': 'apostrophe', '`': 'backtick', '\\': 'backslash', '|': 'vertical bar', '_': 'underscore', '~': 'tilde', '^': 'caret', '-': 'hyphen', '.': 'full stop', ',': 'comma' }[c] || c);
+  const GREEK = 'alpha beta gamma delta epsilon lunate_epsilon zeta eta theta script_theta iota kappa lambda mu nu xi omicron pi variant_pi rho variant_rho sigma final_sigma tau upsilon phi straight_phi chi psi omega'.split(' ');
+  const SYMBOL_NAMES = { '±': 'plus or minus', '×': 'times', '÷': 'divided by', '⋅': 'dot operator', '≤': 'less than or equal', '≥': 'greater than or equal', '≠': 'not equal', '≈': 'approximately equal', '≡': 'identical to', '∼': 'tilde operator', '∈': 'element of', '∉': 'not an element of', '⊂': 'subset of', '⊆': 'subset of or equal', '∪': 'union', '∩': 'intersection', '∅': 'empty set', '∞': 'infinity', '∂': 'partial', '∇': 'nabla', '∀': 'for all', '∃': 'there exists', '¬': 'not', '→': 'right arrow', '⇒': 'implies', '⇔': 'if and only if', '↦': 'maps to', '∘': 'composition', '′': 'prime', '⟨': 'left angle bracket', '⟩': 'right angle bracket', '∑': 'sum', '∏': 'product', '∫': 'integral' };
+  const charName = (c) => {
+    const named = { ' ': 'space', '"': 'double quote', '\'': 'apostrophe', '`': 'backtick', '\\': 'backslash', '|': 'vertical bar', '_': 'underscore', '~': 'tilde', '^': 'caret', '-': 'hyphen', '.': 'full stop', ',': 'comma' }[c] || SYMBOL_NAMES[c];
+    if (named) return named;
+    const g = GROUPS[GROUPS.length - 2][1].indexOf(c);
+    if (g >= 0 && g < GREEK.length) return GREEK[g].replace('_', ' ');
+    if (g >= GREEK.length) return 'capital ' + GREEK['αβγδεϵζηθϑικλμνξοπϖρϱσςτυφϕχψω'.indexOf(c.toLowerCase())];
+    return c;
+  };
   /** The stroke as drawn in its box: smoothed through the midpoints, the same curve the font takes (smooth). */
   const pathD = (p) => {
     if (p.length < 4) return 'M' + p[0] + ' ' + p[1] + 'h0.1';
@@ -636,13 +653,17 @@
         '<label class="tg-hf-weight">Thickness <select data-hf="weight">' + WEIGHTS.map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('') + '</select></label>' +
         '<button type="button" class="tg-hf-close" data-hf="close" aria-label="Close the font maker" title="Close (Esc)">×</button>' +
       '</div>' +
-      '<p class="tg-hf-help">Write each character once in its box, sitting on the baseline: small letters up to the dotted line, capitals and digits up to the top line, tails below. Characters you leave blank are taken from the usual handwriting.</p>' +
+      '<p class="tg-hf-help">Write each character once in its box, sitting on the baseline: small letters up to the dotted line, capitals and digits up to the top line, tails below. Characters you leave blank are taken from the usual handwriting. Greek letters and maths symbols are optional; formulas in the handwritten look use them. In the maths symbols, the dashed middle line is where + and = sit.</p>' +
       '<nav class="tg-hf-jump" aria-label="Jump to">' + GROUPS.map(([name], i) => '<button type="button" data-hf-jump="' + i + '">' + esc(name) + '</button>').join('') + '</nav>' +
       '<div class="tg-hf-scroll">' +
-        GROUPS.map(([name, chars], i) => '<section data-hf-group="' + i + '"><h3>' + esc(name) + '</h3><div class="tg-hf-grid">' +
+        // the optional groups (Greek, maths) are folded until opened, or until they hold writing
+        GROUPS.map(([name, chars, extra], i) => (extra
+          ? '<details class="tg-hf-more" data-hf-group="' + i + '"><summary><h3>' + esc(name) + ' <span class="tg-hf-opt">(optional, for formulas)</span></h3></summary><div class="tg-hf-grid">'
+          : '<section data-hf-group="' + i + '"><h3>' + esc(name) + '</h3><div class="tg-hf-grid">') +
           [...chars].map((c) => '<div class="tg-hf-cell" data-char="' + esc(c) + '">' +
             '<svg class="tg-hf-box" viewBox="0 0 1000 1000" role="img" aria-label="Box for ' + esc(charName(c)) + '">' +
               '<line class="tg-hf-guide" x1="0" x2="1000" y1="' + (ASC - CAP) + '" y2="' + (ASC - CAP) + '"/>' +
+              (MATHS.includes(c) ? '<line class="tg-hf-guide tg-hf-axis" x1="0" x2="1000" y1="' + (ASC - AXIS) + '" y2="' + (ASC - AXIS) + '"/>' : '') +
               '<line class="tg-hf-guide tg-hf-xh" x1="0" x2="1000" y1="' + (ASC - XH) + '" y2="' + (ASC - XH) + '"/>' +
               '<line class="tg-hf-guide tg-hf-base" x1="0" x2="1000" y1="' + ASC + '" y2="' + ASC + '"/>' +
               '<text class="tg-hf-ghost" x="500" y="' + ASC + '" text-anchor="middle">' + esc(c) + '</text>' +
@@ -651,7 +672,7 @@
             '<span class="tg-hf-label">' + esc(c) + '</span>' +
             '<button type="button" class="tg-hf-x" data-hf="clear-one" aria-label="Clear ' + esc(charName(c)) + '" title="Write it again" hidden>×</button>' +
           '</div>').join('') +
-        '</div></section>').join('') +
+        '</div>' + (extra ? '</details>' : '</section>')).join('') +
       '</div>' +
       '<div class="tg-hf-try"><label>Try it <input type="text" data-hf="sample" value="The quick brown fox jumps over the lazy dog. 0123456789" spellcheck="false"></label>' +
         '<p class="tg-hf-sample" aria-live="off"></p></div>' +
@@ -689,6 +710,7 @@
         g.append(p);
       }
       cell.classList.toggle('tg-hf-done', strokes.length > 0);
+      if (strokes.length) { const more = cell.closest('details'); if (more) more.open = true; }
       cell.querySelector('.tg-hf-x').hidden = !strokes.length;
     }
     function setWidth() {
@@ -697,7 +719,8 @@
     }
     function count() {
       const n = written(font);
-      wrap.querySelector('.tg-hf-count').textContent = n + ' of ' + CHARS.length + ' written';
+      const basic = [...BASIC].filter((c) => (font.glyphs[c] || []).length).length;
+      wrap.querySelector('.tg-hf-count').textContent = basic + ' of ' + BASIC.length + ' written' + (n > basic ? ', and ' + (n - basic) + ' Greek and maths' : '');
       wrap.querySelector('[data-hf="download"]').disabled = !n;
     }
     function changed(kind) {
@@ -869,7 +892,12 @@
     wrap.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-hf], [data-hf-jump]');
       if (!b) return;
-      if (b.dataset.hfJump && loaded) { wrap.querySelector('[data-hf-group="' + b.dataset.hfJump + '"]').scrollIntoView({ block: 'start' }); return; }
+      if (b.dataset.hfJump && loaded) {
+        const sec = wrap.querySelector('[data-hf-group="' + b.dataset.hfJump + '"]');
+        if (sec.tagName === 'DETAILS') sec.open = true;
+        sec.scrollIntoView({ block: 'start' });
+        return;
+      }
       const what = b.dataset.hf;
       if (what !== 'close' && !loaded) return;
       if (what === 'close') close();
@@ -979,5 +1007,5 @@
    */
   function connectSync(hooks) { syncHooks = hooks || null; }
 
-  return { open, useStored, listen, announce, buildFont, outline, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, GROUPS, WEIGHTS, FAMILY, KEYS };
+  return { open, useStored, listen, announce, buildFont, outline, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, BASIC, GROUPS, WEIGHTS, FAMILY, KEYS };
 });

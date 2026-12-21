@@ -99,7 +99,17 @@ test('buildFont: a well-formed TrueType file with the written characters mapped'
 
 test('every character has a box', () => {
   assert.equal(new Set(H.CHARS).size, H.CHARS.length);
-  for (const c of 'azAZ09.,?()') assert.ok(H.CHARS.includes(c), c);
+  assert.equal(H.BASIC.length, 94);
+  for (const c of 'azAZ09.,?()') assert.ok(H.BASIC.includes(c), c);
+  // Greek and maths symbols, as KaTeX writes them (\phi is ϕ, \varphi φ, \cdot ⋅, \langle ⟨)
+  for (const c of 'αβπωϕφϵεϑΓΔΣΩ≤≥≠∈∑∫⋅⟨⟩→∞∂') assert.ok(H.CHARS.includes(c) && !H.BASIC.includes(c), c);
+});
+
+test('Greek letters and maths symbols go into the font', () => {
+  const bytes = H.buildFont({ name: 'Greek', glyphs: { 'α': [[300, 400, 600, 800]], '≤': [[300, 500, 700, 600]], '∫': [[600, 50, 400, 990]] } });
+  const { out } = tables(bytes);
+  const map = cmap4(bytes, out);
+  for (const c of 'α≤∫') assert.ok(map[c.charCodeAt(0)] > 1, c);
 });
 
 async function serve(page) {
@@ -131,7 +141,7 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
     const maker = page.getByRole('dialog', { name: 'My handwriting font' });
     await maker.waitFor();
-    await maker.getByText('0 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('0 of ' + H.BASIC.length + ' written').waitFor();
     assert.ok(await maker.getByRole('button', { name: 'Download font (.ttf)' }).isDisabled());
 
     const cdp = await context.newCDPSession(page);
@@ -145,7 +155,7 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     }
     await write('l', [[500, 120], [500, 300], [500, 500], [500, 790]]);
     await write('o', [[500, 330], [380, 420], [360, 600], [440, 780], [560, 780], [640, 600], [600, 400], [500, 330]]);
-    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('2 of ' + H.BASIC.length + ' written').waitFor();
     assert.equal(await maker.locator('.tg-hf-cell[data-char="l"] .tg-hf-ink path').count(), 1);
     assert.equal(await maker.locator('.tg-hf-cell.tg-hf-done').count(), 2);
 
@@ -162,9 +172,9 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
 
     // clear one character, and Undo brings it back
     await maker.getByRole('button', { name: 'Clear o' }).tap();
-    await maker.getByText('1 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('1 of ' + H.BASIC.length + ' written').waitFor();
     await maker.getByRole('button', { name: 'Undo' }).tap();
-    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('2 of ' + H.BASIC.length + ' written').waitFor();
 
     // the try-it line is written in the new font
     await page.waitForFunction(() => /TeXglass My Hand Preview/.test(document.querySelector('.tg-hf-sample').style.fontFamily));
@@ -188,7 +198,7 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     // (that lays the whole paper out again and made the Pencil lag); closing does
     const gen = await page.evaluate(() => document.__tgHandFontGen);
     await write('m', [[350, 790], [350, 400], [450, 340], [500, 420], [500, 790]]);
-    await maker.getByText('3 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('3 of ' + H.BASIC.length + ' written').waitFor();
     await page.waitForTimeout(1200);
     assert.equal(await page.evaluate(() => document.__tgHandFontGen), gen, 'the page font is left alone while writing');
     await maker.getByRole('button', { name: 'Close the font maker' }).tap();
@@ -204,7 +214,7 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     await page.tap('#scratch');
     await panel.locator('.tg-sp-more summary').tap();
     await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
-    await maker.getByText('3 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('3 of ' + H.BASIC.length + ' written').waitFor();
     assert.equal(await maker.getByLabel('Name').inputValue(), 'Pen Test');
     await maker.getByLabel('Use for the handwritten look').uncheck();
     await page.waitForFunction(() => document.documentElement.dataset.hand === 'kalam');
@@ -262,14 +272,14 @@ test('races: nothing is written before the saved writing loads; a slow font load
     assert.equal(await maker.getByLabel('Use for the handwritten look').evaluate((e) => e.closest('[inert]') !== null), true);
 
     await page.evaluate(() => { window.__release = true; });
-    await maker.getByText('1 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('1 of ' + H.BASIC.length + ' written').waitFor();
     assert.equal(await maker.getAttribute('aria-busy'), null);
     assert.equal(await maker.getByLabel('Name').inputValue(), 'Saved hand');
     await page.mouse.move(box.x + 30, box.y + 30);
     await page.mouse.down();
     await page.mouse.move(box.x + 90, box.y + 90, { steps: 5 });
     await page.mouse.up();
-    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('2 of ' + H.BASIC.length + ' written').waitFor();
     // undoing the * character's stroke takes back only that stroke (not a Clear all)
     await maker.locator('.tg-hf-cell[data-char="*"]').scrollIntoViewIfNeeded();
     const sb = await maker.locator('.tg-hf-cell[data-char="*"] .tg-hf-box').boundingBox();
@@ -277,9 +287,9 @@ test('races: nothing is written before the saved writing loads; a slow font load
     await page.mouse.down();
     await page.mouse.move(sb.x + 80, sb.y + 80, { steps: 4 });
     await page.mouse.up();
-    await maker.getByText('3 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('3 of ' + H.BASIC.length + ' written').waitFor();
     await maker.getByRole('button', { name: 'Undo' }).click();
-    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('2 of ' + H.BASIC.length + ' written').waitFor();
     assert.equal(await maker.locator('.tg-hf-cell[data-char="l"] .tg-hf-ink path').count(), 1, 'the other characters stay');
 
     // switch it on with the font load held back, then off before it finishes
@@ -385,6 +395,84 @@ test('Settings: In my own handwriting uses the font, the same choice as the font
     await page.reload();
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
     await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Greek and maths boxes: folded until opened, named, and used by formulas in the handwritten look', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.setInputFiles('#file-input', { name: 'greek.tex', mimeType: 'text/x-tex', buffer: Buffer.from(
+      '\\documentclass{article}\\begin{document}\\section{One}Let $\\alpha \\le \\sum_i x_i$ and $b$.\\end{document}') });
+    await page.waitForFunction(() => document.querySelector('#preview .katex'));
+
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.locator('.tg-sp-more summary').click();
+    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
+    const greek = maker.locator('details[data-hf-group]').first();
+    assert.equal(await greek.evaluate((d) => d.open), false, 'folded at first');
+    assert.equal(await maker.locator('.tg-hf-cell[data-char="α"] .tg-hf-box').isVisible(), false);
+    await maker.getByRole('button', { name: 'Greek letters' }).click();
+    assert.equal(await greek.evaluate((d) => d.open), true, 'the jump opens it');
+    assert.equal(await maker.getByRole('img', { name: 'Box for alpha' }).count(), 1);
+    assert.equal(await maker.getByRole('img', { name: 'Box for capital sigma' }).count(), 1);
+    assert.equal(await maker.locator('.tg-hf-cell[data-char="≤"] .tg-hf-box').getAttribute('aria-label'), 'Box for less than or equal');
+    assert.equal(await maker.locator('.tg-hf-cell[data-char="≤"] .tg-hf-axis').count(), 1, 'maths boxes show the axis');
+    assert.equal(await maker.locator('.tg-hf-cell[data-char="α"] .tg-hf-axis').count(), 0);
+
+    const write = async (c, pts) => {
+      const cell = maker.locator('.tg-hf-cell[data-char="' + c + '"] .tg-hf-box');
+      await cell.scrollIntoViewIfNeeded();
+      const box = await cell.boundingBox();
+      const at = ([x, y]) => [box.x + (x / 1000) * box.width, box.y + (y / 1000) * box.height];
+      await page.mouse.move(...at(pts[0]));
+      await page.mouse.down();
+      for (const p of pts.slice(1)) await page.mouse.move(...at(p), { steps: 3 });
+      await page.mouse.up();
+    };
+    await write('b', [[350, 120], [350, 790], [600, 700], [350, 560]]);
+    await write('α', [[650, 450], [450, 380], [350, 600], [500, 790], [700, 450], [750, 790]]);
+    await maker.getByRole('button', { name: 'Maths symbols' }).click();
+    await write('≤', [[700, 380], [300, 500], [700, 620]]);
+    await write('∑', [[700, 150], [300, 150], [550, 500], [300, 850], [700, 850]]);
+    await maker.getByText('1 of 94 written, and 3 Greek and maths').waitFor();
+    await maker.getByLabel('Use for the handwritten look').check();
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+    await page.click('#hand-toggle');
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine' && document.documentElement.dataset.look === 'notes');
+
+    // the fonts Chrome really drew each character with
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
+    const drawnWith = async (sel) => {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: sel });
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+      return fonts.map((f) => f.familyName);
+    };
+    await page.evaluate(() => {
+      const mark = (pred, id) => { const el = [...document.querySelectorAll('#preview .katex span')].find((s) => s.children.length === 0 && pred(s.textContent)); if (el) el.id = id; };
+      mark((x) => x === 'α', 'tg-t-alpha');
+      mark((x) => x === '≤', 'tg-t-le');
+      mark((x) => x === '∑', 'tg-t-sum');
+      mark((x) => x === 'x', 'tg-t-x');
+    });
+    for (const id of ['alpha', 'le', 'sum']) assert.deepEqual(await drawnWith('#tg-t-' + id), ['TeXglass My Hand'], id);
+    // a letter not written comes from the usual hand
+    assert.ok(!(await drawnWith('#tg-t-x')).includes('TeXglass My Hand'));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
