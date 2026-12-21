@@ -1216,6 +1216,10 @@ and maths ones you wrote.
 - **Fix a character**: **×** in its corner clears it to write again; **Undo**
   (or <kbd>Ctrl+Z</kbd>) takes back the last stroke, clear or **Clear all**.
   Once a pen has written, fingers only scroll the boxes, as on the board.
+- **Boxes** (**Small**, **Medium**, **Large**) sets how big the writing boxes
+  are on screen; this device remembers it. It changes nothing in the font,
+  since each box's writing is scaled to the same size, so pick what is
+  comfortable for your pen: smaller boxes fit more on screen at once.
 - **Thickness** (**Light**, **Regular**, **Bold**) sets how thick the pen
   lines of every letter are; you can change it at any time without writing
   again.
