@@ -334,6 +334,28 @@ test('normal Gist sync leaves unreadable or incomplete remote notes untouched', 
   }
 });
 
+test('a big notes file that GitHub sends truncated is fetched from raw_url without a token header', async () => {
+  // GitHub's API cuts files over 1 MB short and points to raw_url. The raw host
+  // refuses the CORS preflight that an Authorization header needs, so a browser
+  // fails such a fetch outright ("Could not reach GitHub").
+  const gh = fakeGitHub('tok');
+  const key = 'arxiv:1';
+  await S.gist('tok', { fetch: gh.fetch }).sync(key, S.track(S.empty(key), [note('there')]));
+  const g = [...gh.gists.values()][0];
+  const full = g.files['texglass-notes.json'].content;
+  g.files['texglass-notes.json'] = { content: full.slice(0, 10), truncated: true, raw_url: 'https://gist.githubusercontent.com/me/' + g.id + '/raw/abc/texglass-notes.json' };
+  const raw = [];
+  const browser = async (url, init) => {
+    if (!url.startsWith('https://gist.githubusercontent.com/')) return gh.fetch(url, init);
+    raw.push(url);
+    if (init && init.headers && Object.keys(init.headers).length) throw new TypeError('Failed to fetch');
+    return { ok: true, status: 200, text: async () => full };
+  };
+  const out = await S.gist('tok', { fetch: browser }).sync(key, S.track(S.empty(key), [note('here')]));
+  assert.equal(raw.length > 0, true);
+  assert.deepEqual(out.notes.map((x) => x.id).sort(), ['here', 'there']);
+});
+
 test('sync carries the newer deletion time, even when both copies deleted the same note', async () => {
   const gh = fakeGitHub('tok');
   const g = S.gist('tok', { fetch: gh.fetch });
