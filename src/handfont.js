@@ -878,7 +878,11 @@
       nameIn.value = font.name;
       weightIn.value = font.weight;
       setWidth();
-      for (const c of CHARS) if (JSON.stringify(before.glyphs[c] || null) !== JSON.stringify(font.glyphs[c] || null)) drawCell(c);
+      // a pressed letter's shape has the thickness in it, so a new thickness redraws those too
+      const thicker = before.weight !== font.weight;
+      for (const c of CHARS) {
+        if (JSON.stringify(before.glyphs[c] || null) !== JSON.stringify(font.glyphs[c] || null) || (thicker && (font.glyphs[c] || []).some(pressOf))) drawCell(c);
+      }
       count();
       pageStale = true;
       clearTimeout(previewTimer);

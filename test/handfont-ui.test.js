@@ -639,6 +639,12 @@ test('pressure: a pen writes with its pressure in the box; a finger at an even w
     const before = await ink.getAttribute('d');
     await page.locator('[data-hf="weight"]').selectOption('bold');
     assert.notEqual(await ink.getAttribute('d'), before);
+    // a thickness that comes in from another device redraws it too
+    const bold = await ink.getAttribute('d');
+    await page.evaluate(() => TeXglassHandFont.applyRecord(window, { paper: 'handfont', notes: [
+      { id: 'settings', kind: 'handfont', anchor: { name: 'My handwriting', weight: 'light' }, created: '2099-01-01T00:00:00.000Z', updated: '2099-01-01T00:00:00.000Z' }] }));
+    await page.waitForFunction(() => document.querySelector('[data-hf="weight"]').value === 'light');
+    assert.notEqual(await ink.getAttribute('d'), bold, 'redrawn at the synced thickness');
     // kept with its pressure, one per point
     await page.getByRole('button', { name: 'Close the font maker' }).click();
     const kept = await page.evaluate(() => new Promise((res) => {
