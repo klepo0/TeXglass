@@ -362,8 +362,12 @@ toolbar or a swipe in from the edge).
   statement and proof.
   - Solid lines: used in a proof. Dotted: only named in a statement. Dashed:
     suggested by the wording, where a result is named without a link ("Lemma
-    2.3" typed by hand, "the previous lemma"). A link says a result is
-    referred to there, not that the proof needs it.
+    2.3" typed by hand, "Lemmas 2.1–2.4", which names each lemma in between,
+    "the previous lemma"). A link says a result is referred to there, not that
+    the proof needs it.
+  - A proof belongs to the result its heading names ("Proof of Theorem 2",
+    even in an appendix), else to the result just before it. A proof of a cited
+    result ("Proof of [5, Theorem 2.1]") belongs to no result of the paper.
   - A cited equation links to the result it sits in, or whose proof holds it;
     cited works (`\cite`) are leaves.
   - Results are grouped by section; on big maps chains of lemmas that serve one

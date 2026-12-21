@@ -549,12 +549,13 @@
   /** The name a theorem-like block goes by on the page: "Lemma 2.3". */
   function thmName(el) {
     const n = el.querySelector(':scope > .thm-head .thm-name, :scope > p > .thm-head .thm-name, :scope > .thm-head-only .thm-name, .thm-name');
-    return n ? n.textContent.trim() : 'Result';
+    return n ? plainText(n) : 'Result';
   }
 
+  /** A result's note as read on the page: "L2 bound" for [$L^2$ bound]. */
   function thmNote(el) {
     const n = el.querySelector('.thm-note');
-    return n && n.closest('.theorem') === el ? n.textContent.trim().replace(/^\(|\)$/g, '') : '';
+    return n && n.closest('.theorem') === el ? plainText(n).replace(/^\(|\)$/g, '') : '';
   }
 
   const kindOf = (el) => {
@@ -659,9 +660,9 @@
       if (ELSEWHERE.test(text.slice(m.index + m[0].length, m.index + m[0].length + 60))) continue;
       for (const num of m[2].split(/\s*(?:,|and|&|or)\s*/)) {
         const range = /^(.+?)\s*[–-]\s*(.+)$/.exec(num);
-        for (const n of range ? [range[1], range[2]] : [num]) {
+        for (const n of range ? numbersBetween(range[1].trim(), range[2].trim()) : [num]) {
           const node = byNumber.get(n.trim());
-          if (node && kindMatches(word, wordOf(node.name))) out.push({ node, why: `${word} ${n.trim()}` });
+          if (node && kindMatches(word, wordOf(node.name))) out.push({ node, why: `${word} ${(range ? num : n).trim()}` });
         }
       }
     }
@@ -673,6 +674,20 @@
       if (node) out.push({ node, why: m[0].trim() });
     }
     return out;
+  }
+
+  /**
+   * The numbers a range names: "2.1"–"2.4" → 2.1, 2.2, 2.3, 2.4 (when only the last
+   * part counts up, by at most 20), else its two ends.
+   */
+  function numbersBetween(a, b) {
+    const x = /^(.*?)(\d+)$/.exec(a);
+    const y = /^(.*?)(\d+)$/.exec(b);
+    if (!x || !y || x[1] !== y[1]) return [a, b];
+    const from = +x[2];
+    const to = +y[2];
+    if (!(to > from) || to - from > 20) return [a, b];
+    return Array.from({ length: to - from + 1 }, (_, k) => x[1] + (from + k));
   }
 
   /** The text of an element as read on the page (KaTeX's hidden MathML left out). */
@@ -777,9 +792,10 @@
           if (r && byEl.has(r)) { owner = byEl.get(r); break; }
         }
         if (!owner && !head.querySelector('a.ref')) {
-          // "Proof of Theorem 1.3", typed by hand
-          const found = mentionsIn(head.textContent.replace(/\s+/g, ' '), byNumber, () => null);
+          // "Proof of Theorem 1.3", typed by hand; "Proof of [5, Theorem 1.3]" is the cited paper's
+          const found = mentionsIn(wordsOf(head), byNumber, () => null);
           if (found.length) owner = found[0].node;
+          else if (head.querySelector('.cite')) continue; // a proof of a cited result: no result of this paper's
         }
       }
       if (!owner) owner = last;
@@ -898,9 +914,16 @@
       seen.set(k, c);
       return c > 1 ? k + '#' + c : k;
     };
+    // (the name and note as progress.js reads them, formulas' hidden TeX and all, so that keys stay as stored)
+    const raw = (x) => (x ? x.textContent.trim().replace(/\s+/g, ' ') : '');
     for (const n of nodes) {
       const label = n.el.dataset.label;
-      n.key = unique(label ? 'label:' + label : 'name:' + n.name + (!/\d/.test(n.name) && n.note ? ' (' + n.note + ')' : ''));
+      if (label) { n.key = unique('label:' + label); continue; }
+      const nameEl = n.el.querySelector(':scope > .thm-head .thm-name, :scope > p > .thm-head .thm-name, :scope > .thm-head-only .thm-name, .thm-name');
+      const noteEl = n.el.querySelector('.thm-note');
+      const name = nameEl ? raw(nameEl) : 'Result';
+      const note = noteEl && noteEl.closest('.theorem') === n.el ? raw(noteEl).replace(/^\(|\)$/g, '') : '';
+      n.key = unique('name:' + name + (!/\d/.test(name) && note ? ' (' + note + ')' : ''));
     }
     for (const c of cites) c.key = unique('cite:' + (c.id || c.label));
     return { nodes, byEl, cites, sections, byKey: new Map([...nodes, ...cites].map((x) => [x.key, x])) };
@@ -1177,12 +1200,9 @@
       if (thm) return thmName(thm);
       const proof = el.closest('.proof');
       if (proof && graph) {
-        // the result this proof belongs to: the graph's owner is not kept, so name the result before it
-        let owner = null;
-        for (const n of graph.nodes) {
-          if (before(n.el, proof)) owner = n;
-          else break;
-        }
+        // the result this proof belongs to ("Proof of Theorem 2" far from it, too); a proof of a
+        // cited result belongs to none, and is named by its section
+        const owner = graph.nodes.find((n) => n.proofs.includes(proof));
         if (owner) return `Proof of ${owner.name}`;
       }
       let lo = 0;
@@ -1193,7 +1213,7 @@
         if (before(heads[mid], el)) { found = heads[mid]; lo = mid + 1; } else hi = mid - 1;
       }
       if (!found) return el.closest('.abstract') ? 'the abstract' : 'the opening pages';
-      const t = found.textContent.trim().replace(/\s+/g, ' ');
+      const t = plainText(found);
       const num = found.querySelector('.secnum');
       const label = num ? `§${num.textContent.trim()} ${t.slice(num.textContent.trim().length).trim()}` : t;
       return label.length > 48 ? label.slice(0, 46) + '…' : label;
@@ -2039,6 +2059,31 @@
 
     // --- views: the side panel's Map and Notation tabs, and the large dialog --------
 
+    /**
+     * After a map control redrew the map (Hide from map, × on a link, Restore…), keep
+     * the keyboard in the view: on the same control drawn anew, else on Undo. Left on
+     * the page's body, Ctrl+Z and Tab would no longer reach the map.
+     */
+    function keepFocus(view, was) {
+      if (!was) return;
+      const d = view.body.ownerDocument;
+      const lost = () => !was.isConnected && (!d.activeElement || d.activeElement === d.body);
+      const put = () => {
+        if (!lost() || !view.body.isConnected) return;
+        const attr = Array.from(was.attributes).map((a) => a.name).find((n) => n.startsWith('data-'));
+        let to = null;
+        if (attr) {
+          const v = was.getAttribute(attr);
+          const all = Array.from(view.body.querySelectorAll(`[${attr}]`)).filter((x) => !x.disabled && x.getClientRects().length);
+          to = all.find((x) => x.getAttribute(attr) === v) || all[0] || null;
+        }
+        if (!to) to = Array.from(view.body.querySelectorAll('[data-undo]')).find((x) => !x.disabled) || null;
+        if (to) to.focus({ preventScroll: true });
+      };
+      put();
+      setTimeout(put, 0);
+    }
+
     // A view is a place the notation index or the map is drawn in:
     // { body, tab, selected, side, leave() } where leave() runs before a jump.
     const views = new Set();
@@ -2116,7 +2161,8 @@
           readResult(view, read._target);
           return;
         }
-        if (mapClick(view, e)) return;
+        const ctl = e.target.closest('button, a');
+        if (mapClick(view, e)) { keepFocus(view, ctl); return; }
         const fold = e.target.closest('[data-fold]');
         if (fold) {
           e.preventDefault();
@@ -3136,7 +3182,7 @@
           const el = figEls().get(k);
           const cap = el && el.querySelector('.caption');
           const head = cap && cap.querySelector('.caption-head');
-          const note = cap ? cap.textContent.slice(head ? head.textContent.length : 0).replace(/\s+/g, ' ').trim() : '';
+          const note = cap ? plainText(cap).slice(head ? plainText(head).length : 0).trim() : '';
           out.push({ key: k, kind: 'figure', name: k.slice(4), note: note.length > 50 ? note.slice(0, 48) + '…' : note, el: el || null, d });
         } else {
           const n = g.byKey.get(k);
