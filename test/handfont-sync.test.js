@@ -67,6 +67,26 @@ test('whatever a gist holds, the font read from it is safe to build', () => {
   assert.deepEqual(H.fromRecord(null).glyphs, {});
 });
 
+test('a font kept before syncing brings its name and thickness, but loses to a real change', () => {
+  const old = { v: 1, name: 'Tablet handwriting', weight: 'bold', glyphs: { a: [[300, 400, 300, 800]] } }; // as #337 kept it
+  const got = H.fromRecord(H.toRecord(old));
+  assert.equal(got.name, 'Tablet handwriting');
+  assert.equal(got.weight, 'bold');
+  assert.deepEqual(got.glyphs.a, [[300, 400, 300, 800]]);
+  // a device that never set them takes them
+  const fresh = H.mergeFonts({ glyphs: { b: [[1, 2]] }, t: { b: T(1) } }, got);
+  assert.equal(fresh.name, 'Tablet handwriting');
+  assert.equal(fresh.weight, 'bold');
+  // one that set them since syncing keeps its own, whichever way round
+  const edited = { name: 'Laptop hand', weight: 'light', st: T(1), glyphs: {} };
+  for (const m of [H.mergeFonts(edited, got), H.mergeFonts(got, edited)]) {
+    assert.equal(m.name, 'Laptop hand');
+    assert.equal(m.weight, 'light');
+  }
+  // a default font kept before syncing claims nothing
+  assert.equal(H.toRecord({ glyphs: { a: [[1, 2]] } }).notes.some((n) => n.id === 'settings'), false);
+});
+
 function fakeGitHub(token) {
   const gists = new Map();
   let n = 0;
@@ -117,10 +137,24 @@ test('the font goes to a file of its own, which older viewers never read; encryp
   await assert.rejects(S.gist('t', { fetch: pub.fetch }).sync(H.SYNC_KEY, H.toRecord(font), { privateOnly: true, file: S.HANDFONT_FILE, what: 'Your handwriting font syncs' }), /Your handwriting font syncs only to an unlisted GitHub Gist/);
 });
 
+test('a sync turned off while the gist is read writes nothing', async () => {
+  const gh = fakeGitHub('t');
+  const g = S.gist('t', { fetch: gh.fetch });
+  await g.sync(H.SYNC_KEY, H.toRecord({ glyphs: { z: [[1, 2]] }, t: { z: T(1) } }), { file: S.HANDFONT_FILE });
+  const before = JSON.stringify(gh.only().files);
+  let on = true;
+  const held = S.gist('t', { fetch: async (url, init) => { const r = await gh.fetch(url, init); if (!init.method || init.method === 'GET') on = false; return r; } });
+  const r = await held.sync(H.SYNC_KEY, H.toRecord({ glyphs: { q: [[3, 4]] }, t: { q: T(2) } }), { file: S.HANDFONT_FILE, allowed: () => on });
+  assert.equal(r, null, 'no answer to take in');
+  assert.equal(JSON.stringify(gh.only().files), before, 'nothing written');
+});
+
 async function device(browser, gists, on) {
   const context = await browser.newContext({ viewport: { width: 1300, height: 860 } });
-  await context.route('https://api.github.com/**', (route) => {
+  let page = null;
+  await context.route('https://api.github.com/**', async (route) => {
     const req = route.request();
+    if (page && page.gate && req.method() === 'GET') await page.gate(req.url());
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
@@ -145,7 +179,7 @@ async function device(browser, gists, on) {
     if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
     route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
   });
-  const page = await context.newPage();
+  page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.errors = errors;
@@ -153,6 +187,7 @@ async function device(browser, gists, on) {
     if (!localStorage.getItem('texglass:gist-token')) localStorage.setItem('texglass:gist-token', 'tok');
     if (o.on && localStorage.getItem('texglass:sync-handfont') === null) localStorage.setItem('texglass:sync-handfont', o.tag);
   }, { on, tag: 'on:' + S.hash('tok') });
+  page.gate = null; // set to a function (url) => promise to hold the gist's reads
   await page.goto('http://texglass.test/index.html');
   await page.waitForSelector('#preview h1, #preview h2, #preview .section');
   return page;
@@ -235,6 +270,127 @@ test('the handwriting font follows the reader to another device only when they t
     assert.equal(await maker.locator('.tg-hf-cell[data-char="q"] .tg-hf-ink path').count(), 0);
     assert.deepEqual(laptop.errors, []);
     assert.deepEqual(tablet.errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+const idb = (page, value) => page.evaluate((v) => new Promise((res, rej) => {
+  const open = indexedDB.open('texglass-handfont');
+  open.onupgradeneeded = () => open.result.createObjectStore('fonts');
+  open.onsuccess = () => {
+    const t = open.result.transaction('fonts', v === undefined ? 'readonly' : 'readwrite');
+    const req = v === undefined ? t.objectStore('fonts').get('mine') : t.objectStore('fonts').put(v, 'mine');
+    t.oncomplete = () => { open.result.close(); res(v === undefined ? req.result : true); };
+    t.onerror = () => rej(t.error);
+  };
+}), value);
+
+test('a font kept before syncing goes with its name and thickness; Undo after Clear all keeps letters that came in', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const inGist = () => { const g = [...gists.values()][0]; const f = g && g.files['texglass-handfont.json']; return f ? JSON.parse(f.content).papers[H.SYNC_KEY] : null; };
+    const has = (id) => !!(inGist() && inGist().notes.some((n) => n.id === id));
+    const until = async (f, what) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200)); assert.ok(f(), what); };
+    const N = H.CHARS.length;
+
+    // the iPad has a font from before syncing: no times, a name and a thickness
+    const ipad = await device(browser, gists, false);
+    await ipad.waitForFunction(() => localStorage.getItem('texglass:gist-synced'));
+    await idb(ipad, { v: 1, name: 'Tablet handwriting', weight: 'bold', glyphs: { a: [[500, 300, 500, 790]] } });
+    await ipad.evaluate((tag) => { localStorage.setItem('texglass:sync-handfont', tag); document.dispatchEvent(new Event('visibilitychange')); }, 'on:' + S.hash('tok'));
+    await until(() => has('g97'), 'the a reaches the gist');
+
+    const laptop = await device(browser, gists, true);
+    let maker = await openMaker(laptop);
+    await maker.getByText('1 of ' + N + ' written').waitFor();
+    assert.equal(await maker.getByLabel('Name').inputValue(), 'Tablet handwriting');
+    assert.equal(await maker.locator('[data-hf="weight"]').inputValue(), 'bold');
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+
+    // the iPad clears everything with its maker open ...
+    let imaker = await openMaker(ipad);
+    await imaker.getByText('1 of ' + N + ' written').waitFor();
+    await imaker.getByRole('button', { name: 'Clear all' }).click();
+    await imaker.getByRole('button', { name: /^Clear all 1\?/ }).click();
+    await imaker.getByText('0 of ' + N + ' written').waitFor();
+    // ... the laptop writes a b meanwhile, which the iPad takes in ...
+    maker = await openMaker(laptop);
+    await write(laptop, maker, 'b', [[400, 120], [400, 790]]);
+    await maker.getByText('2 of ' + N + ' written').waitFor();
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+    await until(() => has('g98'), 'the b reaches the gist');
+    await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await imaker.getByText('1 of ' + N + ' written').waitFor();
+    // ... and Undo brings the a back without taking the b away
+    await imaker.getByRole('button', { name: 'Undo' }).click();
+    await imaker.getByText('2 of ' + N + ' written').waitFor();
+    await imaker.getByRole('button', { name: 'Close the font maker' }).click();
+    await new Promise((r) => setTimeout(r, 3500));
+    await until(() => has('g97') && has('g98'), 'both letters in the gist');
+    await laptop.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await laptop.waitForTimeout(1500);
+    maker = await openMaker(laptop);
+    await maker.getByText('2 of ' + N + ' written').waitFor();
+    assert.deepEqual(ipad.errors, []);
+    assert.deepEqual(laptop.errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('unticking font sync while the gist is being read: nothing goes up, nothing comes in', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const gists = new Map();
+    const N = H.CHARS.length;
+    // another device's z is in the gist
+    const other = await device(browser, gists, true);
+    let maker = await openMaker(other);
+    await write(other, maker, 'z', [[300, 480], [700, 480], [300, 790], [700, 790]]);
+    await maker.getByText('1 of ' + N + ' written').waitFor();
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+    const inGist = () => JSON.stringify([...gists.values()][0]?.files['texglass-handfont.json'] || null);
+    const t0 = Date.now();
+    while (!/g122/.test(inGist()) && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200));
+    assert.match(inGist(), /g122/);
+    await other.context().close();
+    const before = inGist();
+
+    // this device has a q, font sync off
+    const page = await device(browser, gists, false);
+    await page.waitForFunction(() => localStorage.getItem('texglass:gist-synced'));
+    maker = await openMaker(page);
+    await write(page, maker, 'q', [[500, 300], [500, 790]]);
+    await maker.getByText('1 of ' + N + ' written').waitFor();
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+    // hold the gist read that font sync makes, untick, then let it go
+    await page.evaluate(() => {
+      const hand = window.TeXglassHandFont;
+      const orig = hand.syncRecord;
+      hand.syncRecord = async (w) => { window.__handReading = true; return orig(w); };
+    });
+    let release, held = false;
+    const gate = new Promise((r) => { release = r; });
+    page.gate = async () => { if (await page.evaluate(() => !!window.__handReading)) { held = true; await gate; } };
+    const synced = await page.evaluate(() => localStorage.getItem('texglass:gist-synced'));
+    await page.evaluate((tag) => { localStorage.setItem('texglass:sync-handfont', tag); document.dispatchEvent(new Event('visibilitychange')); }, 'on:' + S.hash('tok'));
+    const t1 = Date.now();
+    while (!held && Date.now() - t1 < 10000) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(held, 'the font sync read the gist');
+    await page.evaluate(() => localStorage.setItem('texglass:sync-handfont', ''));
+    page.gate = null;
+    release();
+    await page.waitForFunction((s) => localStorage.getItem('texglass:gist-synced') !== s, synced);
+    await page.waitForTimeout(1000);
+    assert.equal(inGist(), before, 'the q did not go up');
+    const kept = await idb(page);
+    assert.deepEqual(Object.keys(kept.glyphs), ['q'], 'the z did not come in');
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:handfont-sync-error')), '');
+    assert.deepEqual(page.errors, []);
   } finally {
     await browser.close();
   }

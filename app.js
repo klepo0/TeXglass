@@ -3744,12 +3744,15 @@
         }
         // the handwriting font: one more record in a file of its own, when the reader turned that on
         if (syncHandFontOn()) {
+          // still this account, still ticked: asked again before every write and before taking the answer in
+          const handOn = () => token === gistToken() && syncHandFontOn();
           try {
             const hand = TeXglassHandFont;
-            const mh = await g.sync(hand.SYNC_KEY, await hand.syncRecord(window), { privateOnly: true, file: NotesSync.HANDFONT_FILE, what: 'Your handwriting font syncs' });
+            const rec = await hand.syncRecord(window);
+            const mh = handOn() ? await g.sync(hand.SYNC_KEY, rec, { privateOnly: true, file: NotesSync.HANDFONT_FILE, what: 'Your handwriting font syncs', allowed: handOn }) : null;
             if (token !== gistToken()) return;
             // merged by character into what is kept now, so writing done meanwhile stays (and goes next time)
-            if (mh) await hand.applyRecord(window, mh);
+            if (mh && handOn()) await hand.applyRecord(window, mh, handOn);
             store.set('texglass:handfont-sync-error', '');
           } catch (e) {
             if (token !== gistToken()) return;

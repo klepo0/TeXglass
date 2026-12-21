@@ -406,6 +406,7 @@
   // gone: { char: when cleared }, st: when the name or thickness changed }. The times
   // let two devices' fonts merge character by character (mergeFonts): the later change wins.
   const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', glyphs: {}, t: {}, gone: {}, st: '' });
+  const LEGACY_TIME = '2000-01-01T00:00:00.000Z';
   const isTime = (x) => typeof x === 'string' && !Number.isNaN(Date.parse(x));
   const ms = (x) => (isTime(x) ? Date.parse(x) : 0);
   // strokes as they may be kept: whole-number points inside a generous box, so nothing
@@ -440,6 +441,9 @@
       if (f[k] && typeof f[k] === 'object') for (const [c, when] of Object.entries(f[k])) if (c.length === 1 && isTime(when)) into[c] = when;
     }
     if (isTime(f.st)) out.st = f.st;
+    // a font kept before syncing (no st) whose name or thickness was set: those count
+    // from a fixed old time, so they reach other devices yet lose to any real change
+    else if (out.name !== empty().name || out.weight !== empty().weight) out.st = LEGACY_TIME;
     return out;
   }
   /**
@@ -449,14 +453,16 @@
   function mergeFonts(a, b) {
     a = normalize(a); b = normalize(b);
     const out = empty();
-    const ns = ms(b.st) > ms(a.st) ? b : a;
+    // on a tie, b: what came in (a sync) or what was just done (the maker saving), so
+    // every device ends up with what the gist holds
+    const ns = ms(b.st) >= ms(a.st) ? b : a;
     out.name = ns.name; out.weight = ns.weight; out.st = ns.st;
     const chars = new Set([...Object.keys(a.glyphs), ...Object.keys(a.gone), ...Object.keys(b.glyphs), ...Object.keys(b.gone)]);
     for (const c of chars) {
       // a copy's say on c: when it last wrote or cleared it (a glyph without a time is the oldest)
       const say = (f) => (f.glyphs[c] ? { w: true, t: ms(f.t[c]) } : f.gone[c] ? { w: false, t: ms(f.gone[c]) } : null);
       const x = say(a), y = say(b);
-      const win = !y || (x && x.t >= y.t) ? [a, x] : [b, y];
+      const win = !y || (x && x.t > y.t) ? [a, x] : [b, y];
       const [f, s] = win;
       if (!s) continue;
       if (s.w) { out.glyphs[c] = f.glyphs[c]; if (f.t[c]) out.t[c] = f.t[c]; }
@@ -510,10 +516,12 @@
    * Takes in the font from the gist (a merged record): the later change of each
    * character wins. Returns whether anything here changed.
    */
-  async function applyRecord(win, record) {
+  async function applyRecord(win, record, allowed) {
     let changed = false;
     const theirs = fromRecord(record);
     const value = await storage(win).update((cur) => {
+      // allowed(): sync still on, checked again inside the transaction that writes
+      if (allowed && !allowed()) return cur;
       const merged = mergeFonts(cur, theirs);
       changed = !sameFont(cur, merged);
       return merged;
@@ -611,7 +619,7 @@
     let font = empty();
     let penSeen = ls.get(KEYS.pen) === '1';
     const fingerWrites = ls.get(KEYS.finger) === '1';
-    const history = []; // [char, strokes before], or [ALL, every glyph before] for Clear all
+    const history = []; // [char, strokes before], or [ALL, the glyphs Clear all removed] for Clear all
     const ALL = {}; // no character can be this
     let saveTimer = 0, previewTimer = 0;
     const back = doc.activeElement;
@@ -828,8 +836,15 @@
     function undo() {
       const h = history.pop();
       if (!h) return;
-      if (h[0] === ALL) { font.glyphs = h[1]; for (const c of CHARS) stamp(c); }
-      else {
+      if (h[0] === ALL) {
+        // only the letters Clear all took away, and only where nobody (another device,
+        // another tab) has written that letter since: letters that came in stay
+        for (const [c, strokes] of Object.entries(h[1])) {
+          if ((font.glyphs[c] || []).length) continue;
+          font.glyphs[c] = strokes;
+          stamp(c);
+        }
+      } else {
         if (h[1].length) font.glyphs[h[0]] = h[1];
         else delete font.glyphs[h[0]];
         stamp(h[0]);
@@ -876,9 +891,12 @@
           return;
         }
         b.dataset.confirm = ''; b.textContent = 'Clear all';
-        history.push([ALL, font.glyphs]);
+        const removed = {};
+        for (const c of Object.keys(font.glyphs)) if (font.glyphs[c].length) removed[c] = font.glyphs[c];
+        history.push([ALL, removed]);
         font.glyphs = {};
-        for (const c of CHARS) { stamp(c); drawCell(c); }
+        for (const c of Object.keys(removed)) stamp(c);
+        for (const c of CHARS) drawCell(c);
         changed();
         status('Cleared. Undo brings it back.');
       }
