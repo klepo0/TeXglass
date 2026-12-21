@@ -45,7 +45,21 @@ test('iPad: the scratch pad and the font maker do not zoom the page', { skip: !c
       assert.ok(ta === 'none' || !/auto|pinch-zoom|manipulation/.test(ta), `${sel}: touch-action ${ta} lets Safari zoom the page`);
     }
 
+    // pan-x pan-y stops the pinch, but WebKit drops its double-tap zoom only for none or
+    // manipulation, so every control the reader taps carries one of those.
+    const loose = async (root) => root.locator('button, summary').evaluateAll((els) => els
+      .filter((el) => el.getClientRects().length && !/^(none|manipulation)$/.test(getComputedStyle(el).touchAction))
+      .map((el) => (el.className || el.tagName) + ': ' + getComputedStyle(el).touchAction));
+    assert.deepEqual(await loose(panel), [], 'pad controls Safari can double-tap zoom on');
+    // Both taps of a quick double tap still count: the thickness menu opens and closes again.
+    const thick = panel.locator('.tg-sp-thick');
+    await thick.locator('summary').tap();
+    await thick.locator('summary').tap();
+    assert.equal(await thick.evaluate((d) => d.open), false, 'second tap of a double tap was lost');
+    assert.equal(await page.evaluate(() => visualViewport.scale), 1);
+
     await panel.locator('.tg-sp-more summary').tap();
+    assert.deepEqual(await loose(panel), [], 'menu controls Safari can double-tap zoom on');
     await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
     const maker = page.locator('.tg-hf');
     await maker.waitFor();
@@ -53,6 +67,7 @@ test('iPad: the scratch pad and the font maker do not zoom the page', { skip: !c
     const small = await maker.locator('select, input[type="text"]').evaluateAll((els) =>
       els.filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16).map((el) => el.dataset.hf || el.tagName));
     assert.deepEqual(small, [], 'fields under 16px make iOS zoom in when they get focus');
+    assert.deepEqual(await loose(maker), [], 'font-maker controls Safari can double-tap zoom on');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

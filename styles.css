@@ -4059,8 +4059,12 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 .tg-sp[hidden], .tg-sp-resizer[hidden] { display: none; }
 /* Safari on iPad zooms the whole page on a double tap or a pinch. In the pad and the
    handwriting-font maker a tap is a tap (pen, colour, undo pressed quickly twice), and two
-   fingers scroll; fingers still pan. */
+   fingers scroll; fingers still pan. The pan flags stop the pinch only: WebKit drops its
+   double-tap zoom for none or manipulation, so buttons get none, or manipulation where a
+   scroll may start on them (the ⋯ menu, cards, the font maker's boxes). */
 .tg-sp, .tg-hf { touch-action: pan-x pan-y; }
+.tg-sp :is(button, summary, label), .tg-hf button { touch-action: none; }
+.tg-sp :is(.tg-sp-menu, .tg-sp-scroll) :is(button, summary, label), .tg-hf-scroll button { touch-action: manipulation; }
 .tg-sp-resizer { flex: 0 0 6px; order: 4; cursor: col-resize; background: var(--rule); opacity: .5; touch-action: none; }
 .tg-sp-resizer:hover, .tg-sp-resizer:focus-visible { opacity: 1; background: var(--accent); outline: none; }
 .tg-sp.tg-sp-left { order: -2; border-left: 0; border-right: 1px solid var(--rule); }
