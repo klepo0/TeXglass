@@ -50,6 +50,14 @@ function fakeDoc(p, text, eol) {
   return doc;
 }
 
+let current = null; // the Preview under test, told of every change as VS Code would
+/** Change [from, to) of a document's raw text, as typing in the editor would. */
+function change(d, from, to, text) {
+  d.text = d.text.slice(0, from) + text + d.text.slice(to);
+  d.isDirty = true;
+  if (current) current.edited(d.uri, [{ rangeOffset: from, rangeLength: to - from, text }]);
+}
+
 const vscode = {
   window: { activeTextEditor: null, visibleTextEditors: [], showInformationMessage: (t) => infos.push(t) },
   workspace: {
@@ -60,8 +68,7 @@ const vscode = {
     applyEdit: async (edit) => {
       for (const e of edit.edits) {
         const d = docs.get(e.uri.fsPath);
-        d.text = d.text.slice(0, d.offsetAt(e.range.start)) + e.text + d.text.slice(d.offsetAt(e.range.end));
-        d.isDirty = true;
+        change(d, d.offsetAt(e.range.start), d.offsetAt(e.range.end), e.text);
       }
       return true;
     },
@@ -100,10 +107,14 @@ function makePreview(files, eol = 1) {
     uri: uriOf(MAIN),
     panel: { webview: { postMessage: (m) => sent.push(m) } },
   });
+  p.update = () => {};
+  // a render: the preview now shows the files as they are
   p.reassemble = () => {
     p.project = assemble(MAIN, (f) => (docs.has(f) ? docs.get(f).text : null));
+    p.renderedChanges(p.changeSeq || 0);
     return p.project;
   };
+  current = p;
   p.reassemble();
   return { p, sent, doc: docs.get(MAIN) };
 }
@@ -175,7 +186,8 @@ test('a range across an \\input is refused, and typing over the block in the edi
 
   await p.openInPlace({ ...blockAt(p.project, 'A first paragraph\nover two lines.') });
   const box = sent.find((m) => m.type === 'edit-source');
-  doc.text = doc.text.replace('first paragraph', 'paragraph typed in the editor');
+  const k = doc.text.indexOf('first paragraph');
+  change(doc, k, k + 'first paragraph'.length, 'paragraph typed in the editor');
   p.changeInPlace({ id: box.id, text: 'Something else.' });
   for (let k = 0; k < 5; k++) await settle();
   assert.ok(sent.some((m) => m.type === 'edit-end' && m.id === box.id));
@@ -227,4 +239,58 @@ test('VS Code\'s suggestions are asked for at the box\'s caret in the file', asy
   // an old request (the box moved on) gets nothing
   await p.completeInPlace({ id: box.id, req: 4, text: 'stale', pos: 2 });
   assert.deepEqual(sent.filter((m) => m.type === 'edit-completions')[1].list, []);
+});
+
+test('a block that changed in the editor since the render is refused, not guessed (two equal paragraphs)', async () => {
+  const twin = 'The same words twice.';
+  const text = `\\begin{document}\n${twin}\n\n${twin}\n\nEnd.\n\\end{document}\n`;
+  const { p, sent, doc } = makePreview({ [MAIN]: text });
+  const s = p.project.text.indexOf(twin);
+  // the reader changes the first copy in the editor; the preview still shows the old one
+  change(doc, doc.text.indexOf(twin), doc.text.indexOf(twin) + 3, 'Now');
+  await p.openInPlace({ s, e: s + twin.length });
+  assert.equal(sent.filter((m) => m.type === 'edit-source').length, 0, 'no box on the second copy');
+  assert.equal(infos.length, 1);
+  // or deletes it
+  const { p: p2, sent: sent2, doc: doc2 } = makePreview({ [MAIN]: text });
+  const s2 = p2.project.text.indexOf(twin);
+  change(doc2, doc2.text.indexOf(twin), doc2.text.indexOf(twin) + twin.length + 2, '');
+  await p2.openInPlace({ s: s2, e: s2 + twin.length });
+  assert.equal(sent2.filter((m) => m.type === 'edit-source').length, 0);
+  // the second copy, with the first changed above it, still opens where it is now
+  const { p: p3, sent: sent3, doc: doc3 } = makePreview({ [MAIN]: text });
+  const second = p3.project.text.indexOf(twin, p3.project.text.indexOf(twin) + 1);
+  change(doc3, doc3.text.indexOf(twin), doc3.text.indexOf(twin) + 3, 'A changed');
+  await p3.openInPlace({ s: second, e: second + twin.length });
+  const box = sent3.find((m) => m.type === 'edit-source');
+  assert.equal(box.text, twin);
+  p3.changeInPlace({ id: box.id, text: 'Edited second.' });
+  for (let k = 0; k < 5; k++) await settle();
+  assert.equal(doc3.text, `\\begin{document}\nA changed same words twice.\n\nEdited second.\n\nEnd.\n\\end{document}\n`);
+});
+
+test('a suggestion replaces its whole range, also past the caret', async () => {
+  const { p, sent, doc } = makePreview({ [MAIN]: MAIN_TEXT, [PART]: 'From the part.\n' });
+  await p.openInPlace({ ...blockAt(p.project, 'Second one with $x \\in \\R$.') });
+  const box = sent.find((m) => m.type === 'edit-source');
+  const typed = 'Second one with $x \\in \\R$. See \\cite{eur}.';
+  const caret = typed.indexOf('eur') + 2; // \cite{eu|r}
+  const line = MAIN_TEXT.split('\n').findIndex((l) => l.startsWith('Second one'));
+  const at = (c) => new Position(line, c);
+  completionAnswer = {
+    items: [
+      { label: 'euler1748', range: { inserting: new Range(at(caret - 2), at(caret)), replacing: new Range(at(caret - 2), at(caret + 1)) } },
+      { label: 'outside', range: new Range(new Position(line - 1, 0), at(caret)) }, // reaches out of the box: left out
+      { label: 'eureka' }, // no range: the word around the caret
+    ],
+  };
+  p.changeInPlace({ id: box.id, text: typed });
+  await p.completeInPlace({ id: box.id, req: 9, text: typed, pos: caret });
+  const answer = sent.filter((m) => m.type === 'edit-completions').pop();
+  assert.deepEqual(answer.list.map((it) => [it.name, it.from, it.to]), [
+    ['euler1748', caret - 2, caret + 1],
+    ['eureka', caret - 2, caret + 1],
+  ]);
+  assert.equal(answer.from, caret - 2);
+  void doc;
 });

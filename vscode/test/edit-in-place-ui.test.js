@@ -148,6 +148,19 @@ test('Alt+click opens the block in a box, typing is sent, the box follows render
     await page.locator('.completion:not([hidden]) li', { hasText: 'euler1748' }).waitFor();
     await page.keyboard.press('Enter');
     assert.equal(await box.locator('textarea').inputValue(), now + ' \\cite{euler1748');
+    // with the caret inside a word, the suggestion replaces the provider's whole range: \cite{eu|r} → euler1748
+    await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.setSelectionRange(v.length, v.length); }, now + ' \\cite{eur}');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.keyboard.press('Control+Space');
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete'));
+    const ask2 = (await sent('edit-complete')).pop();
+    assert.equal(ask2.pos, ask2.text.length - 2);
+    await post({ type: 'edit-completions', req: ask2.req, from: ask2.pos - 2, list: [{ name: 'euler1748', label: 'euler1748', body: 'euler1748$0', kind: 'vscode', from: ask2.pos - 2, to: ask2.pos + 1 }] });
+    await page.locator('.completion:not([hidden]) li', { hasText: 'euler1748' }).waitFor();
+    await page.keyboard.press('Enter');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\cite{euler1748}');
     await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.dispatchEvent(new Event('input')); }, now);
 
     // Ctrl+S saves through the extension

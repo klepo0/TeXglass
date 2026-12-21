@@ -488,7 +488,11 @@
       const it = items[k];
       if (!it) return;
       close();
-      insertSnippet(it.body, replaceFrom, textarea.selectionStart);
+      // a suggestion from opts.extra may say exactly what it replaces (VS Code's
+      // replace range, which can run past the caret: \cite{eu|r} → euler)
+      const from = it.from != null ? it.from : replaceFrom;
+      const to = it.to != null ? Math.max(it.to, textarea.selectionStart) : textarea.selectionStart;
+      insertSnippet(it.body, from, to);
     }
 
     function insertSnippet(body, from, to) {

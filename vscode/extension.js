@@ -1337,6 +1337,7 @@ ${INK_FILTERS}
     const seq = this.editSeq || 0; // the edits this render includes (see followEditor)
     let slow;
     try {
+      const changesRead = this.changeSeq || 0; // document changes up to here are in this text (see mapSpan)
       const project = await this.assembleProject();
       if (!this.isCurrentDocument(version) || !this.ready || !project) return;
       if (project.deps) this.deps = new Set(project.deps);
@@ -1345,6 +1346,7 @@ ${INK_FILTERS}
         return;
       }
       if (project.text === this.renderedText) {
+        this.renderedChanges(changesRead);
         this.followEditor(seq);
         return;
       }
@@ -1374,6 +1376,7 @@ ${INK_FILTERS}
           return [line, b.file === a.file ? Math.max(line, lineOf[a.file](b.offset)) : line, a.file];
         });
         this.project = project;
+        this.renderedChanges(changesRead);
         this.renderedText = text;
         // The source files by number, as the notes name them: relative to the main file's folder.
         const slash = (f) => String(f || '').replace(/\\/g, '/');
@@ -1813,18 +1816,15 @@ ${INK_FILTERS}
       return refuse(`Could not open ${path.basename(name || '')}.`);
     }
     // The webview's offsets are from the last render; the file may have
-    // moved on since (the box before this one wrote into it), so find the
-    // block's text in the document as it is now, nearest where it was.
+    // changed since (in the editor, or by the box before this one). Carry the
+    // block's range across those changes; a change inside it means the
+    // preview shows something the file no longer has.
     const text = source.slice(span.from, span.to);
     const current = doc.getText().replace(/\r\n?/g, '\n');
-    let at = -1;
-    if (current.slice(span.from, span.to) === text) at = span.from;
-    else {
-      for (let k = current.indexOf(text); k >= 0; k = current.indexOf(text, k + 1)) {
-        if (at < 0 || Math.abs(k - span.from) < Math.abs(at - span.from)) at = k;
-      }
+    const at = this.mapSpan(doc, source, span.from, span.to);
+    if (at < 0 || !text || current.slice(at, at + text.length) !== text) {
+      return refuse('This block changed since the preview drew it. Alt+click it again once the preview has caught up.');
     }
-    if (at < 0 || !text) return refuse('The file changed since this was drawn. Try again in a moment.');
     const line = lineIndex(current);
     const position = (offset) => {
       const l = line(offset);
@@ -1845,6 +1845,39 @@ ${INK_FILTERS}
       where: `${path.basename(name || doc.uri.path)}, line ${range.start.line + 1}`,
       context,
     });
+  }
+
+  /** A render now shows the document as it was after change number `seq`: forget the changes up to it. */
+  renderedChanges(seq) {
+    this.renderedSeq = seq;
+    this.changeLog = (this.changeLog || []).filter((c) => c.seq > seq);
+  }
+
+  /**
+   * Where [from, to) of `source` (the file's text in the last render, \n line
+   * endings) is in `doc` now, as an offset in its \n text; -1 if a change
+   * since that render touched the range.
+   */
+  mapSpan(doc, source, from, to) {
+    const crlf = doc.eol === vscode.EndOfLine.CRLF;
+    const line = lineIndex(source);
+    // the changes count offsets in the document's own text (\r\n is two)
+    let a = crlf ? from + line(from) : from;
+    let b = crlf ? to + line(to) : to;
+    const key = doc.uri.toString();
+    for (const entry of this.changeLog || []) {
+      if (entry.uri !== key) continue;
+      for (const c of entry.changes) {
+        const end = c.at + c.len;
+        if (end < a || (end === a && c.len > 0)) { // before the block: it moves
+          a += c.text - c.len;
+          b += c.text - c.len;
+        } else if (c.at > b || (c.at === b && c.len > 0)) continue; // after it
+        else return -1; // in it, or typed right at its edge
+      }
+    }
+    const raw = doc.getText();
+    return raw.slice(0, a).replace(/\r\n?/g, '\n').length;
   }
 
   /** The box's text changed: write it into the document (the latest text only, one edit at a time). */
@@ -1908,24 +1941,32 @@ ${INK_FILTERS}
       const start = doc.offsetAt(session.start);
       const position = doc.positionAt(start + eol(m.text.slice(0, m.pos)).length);
       list = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri, position);
-      // Where each suggestion starts, as an offset in the box's text.
+      // What each suggestion replaces, as offsets in the box's text: the
+      // provider's replace range, or the word around the caret. One that
+      // reaches outside the box or across lines is left out.
       const boxOffset = (pos) => doc.getText(new vscode.Range(session.start, pos)).replace(/\r\n?/g, '\n').length;
       const items = (list && list.items) || [];
-      const typed = (/(\\?[A-Za-z@:_-]*)$/.exec(m.text.slice(0, m.pos)) || ['', ''])[1];
-      let from = m.pos - typed.length;
+      const before = (/\\?[A-Za-z@:_-]*$/.exec(m.text.slice(0, m.pos)) || [''])[0];
+      const after = (/^[A-Za-z@:_-]*/.exec(m.text.slice(m.pos)) || [''])[0];
+      const word = { from: m.pos - before.length, to: m.pos + after.length };
+      let from = -1;
       const out = [];
       for (const it of items.slice(0, 500)) {
         const label = typeof it.label === 'string' ? it.label : it.label && it.label.label;
         if (!label) continue;
-        const range = it.range && (it.range.replacing || it.range.inserting || it.range);
-        if (range && range.start && range.start.line === position.line && range.start.character <= position.character) {
-          const f = boxOffset(range.start);
-          if (f >= 0 && f <= m.pos) from = out.length ? from : f;
+        const range = it.range ? it.range.replacing || (it.range.start ? it.range : null) : null;
+        let span = word;
+        if (range) {
+          if (range.start.line !== position.line || range.end.line !== position.line) continue;
+          span = { from: boxOffset(range.start), to: boxOffset(range.end) };
+          if (span.from > m.pos || span.to < m.pos || span.from < 0 || span.to > m.text.length) continue;
         }
+        if (from < 0) from = span.from;
         const insert = it.insertText == null ? label : typeof it.insertText === 'string' ? it.insertText : it.insertText.value;
         const detail = typeof it.label === 'object' && it.label.description ? it.label.description : it.detail || '';
-        out.push({ name: it.filterText || label, label, detail: String(detail).split('\n')[0].slice(0, 60), body: insert + (/\$0/.test(insert) ? '' : '$0'), kind: 'vscode' });
+        out.push({ name: it.filterText || label, label, detail: String(detail).split('\n')[0].slice(0, 60), body: insert + (/\$0/.test(insert) ? '' : '$0'), kind: 'vscode', from: span.from, to: span.to });
       }
+      if (from < 0) from = word.from;
       answer(from, out);
     } catch (e) {
       answer(0, []);
@@ -2011,7 +2052,11 @@ ${INK_FILTERS}
    * meanwhile, as the preview's text moving under it while it redraws is not
    * the reader scrolling it.
    */
-  edited(uri) {
+  edited(uri, changes) {
+    // Each change, kept until a render includes it: the webview's block
+    // offsets are from that render (see mapSpan).
+    this.changeSeq = (this.changeSeq || 0) + 1;
+    this.changeLog = (this.changeLog || []).concat([{ seq: this.changeSeq, uri: uri.toString(), changes: (changes || []).map((c) => ({ at: c.rangeOffset, len: c.rangeLength, text: c.text.length })) }]).slice(-2000);
     this.lastEdit = Date.now();
     this.editSeq = (this.editSeq || 0) + 1;
     this.editedUri = uri.toString();
@@ -2908,7 +2953,7 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!preview || !e.contentChanges.length) return;
       const d = e.document;
-      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.edited(d.uri);
+      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.edited(d.uri, e.contentChanges);
     }),
     // Files on disk that the preview pulls in: \input files, .bib and .bbl.
     (() => {
