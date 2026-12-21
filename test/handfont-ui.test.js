@@ -322,3 +322,13 @@ test('a curve written with few samples stays a curve: smoothed in the box and in
   const near = (x, y) => { for (let i = 0; i < sm.length; i += 2) if (Math.hypot(sm[i] + shift - x, 800 - sm[i + 1] - y) <= 33 * 1.42 + 2) return true; return false; };
   for (const q of g.contours.flat()) assert.ok(near(q.x, q.y), 'point ' + q.x + ',' + q.y + ' strays from the stroke');
 });
+
+test('sharp turns stay sharp: a retraced stem keeps its far end, a v keeps its point', () => {
+  const stem = [500, 800, 500, 100, 500, 400];
+  const g = H.outline([stem], 66);
+  assert.equal(Math.max(...g.contours.flat().map((q) => q.y)), 700 + 33, 'the stem reaches y=100 in the box (700 up), plus the pen radius');
+  assert.deepEqual(H.smooth(stem, 0.75), stem);
+  const v = [300, 300, 400, 550, 500, 800, 600, 550, 700, 300];
+  const sv = H.smooth(v, 0.75);
+  assert.ok(sv.some((x, i) => i % 2 === 0 && x === 500 && sv[i + 1] === 800), 'the bottom of the v is kept');
+});

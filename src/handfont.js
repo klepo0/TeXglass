@@ -89,8 +89,27 @@
    * on an iPad's Safari), so joining the raw samples with straight lines turns a
    * quick curve into a polygon.
    */
-  function smooth(p, err) {
-    if (!p || p.length < 6) return p ? p.slice() : [];
+  /**
+   * The stroke cut at its sharp turns (more than about 100°: the point of a v, a
+   * stem written down and back up again). Smoothing through the midpoints
+   * rounds a turn off, and at a reversal it would lose the far end of the stem,
+   * so each run between sharp turns is smoothed on its own and the turn kept.
+   * Each run shares its end point with the next.
+   */
+  const KNOT = -0.17; // the cosine of the turn beyond which a point is kept sharp
+  function runs(p) {
+    const out = [];
+    let start = 0;
+    for (let i = 2; i + 2 < p.length; i += 2) {
+      const ax = p[i] - p[i - 2], ay = p[i + 1] - p[i - 1], bx = p[i + 2] - p[i], by = p[i + 3] - p[i + 1];
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (la && lb && (ax * bx + ay * by) / (la * lb) < KNOT) { out.push(p.slice(start, i + 2)); start = i; }
+    }
+    out.push(p.slice(start));
+    return out;
+  }
+  function smoothRun(p, err) {
+    if (p.length < 6) return p.slice();
     const out = [p[0], p[1]];
     let x0 = p[0], y0 = p[1];
     for (let i = 2; i < p.length - 2; i += 2) {
@@ -103,6 +122,22 @@
       x0 = ex; y0 = ey;
     }
     out.push(p[p.length - 2], p[p.length - 1]);
+    return out;
+  }
+  /**
+   * The pen's samples as the curve drawn through them (quadratics through the
+   * midpoints, as on screen, sharp turns kept), cut into short straight bits
+   * that stray at most err from it. The pen gives a point only every few
+   * milliseconds (60 a second on an iPad's Safari), so joining the raw samples
+   * with straight lines turns a quick curve into a polygon.
+   */
+  function smooth(p, err) {
+    if (!p || p.length < 6) return p ? p.slice() : [];
+    const out = [];
+    for (const r of runs(p)) {
+      const q = smoothRun(r, err);
+      out.push(...(out.length ? q.slice(2) : q)); // the knot once
+    }
     return out;
   }
 
@@ -433,9 +468,12 @@
   const pathD = (p) => {
     if (p.length < 4) return 'M' + p[0] + ' ' + p[1] + 'h0.1';
     let d = 'M' + p[0] + ' ' + p[1];
-    if (p.length < 6) return d + 'L' + p[2] + ' ' + p[3];
-    for (let i = 2; i < p.length - 2; i += 2) d += 'Q' + p[i] + ' ' + p[i + 1] + ' ' + (p[i] + p[i + 2]) / 2 + ' ' + (p[i + 1] + p[i + 3]) / 2;
-    return d + 'L' + p[p.length - 2] + ' ' + p[p.length - 1];
+    for (const r of runs(p)) {
+      if (r.length < 6) { d += 'L' + r[2] + ' ' + r[3]; continue; }
+      for (let i = 2; i < r.length - 2; i += 2) d += 'Q' + r[i] + ' ' + r[i + 1] + ' ' + (r[i] + r[i + 2]) / 2 + ' ' + (r[i + 1] + r[i + 3]) / 2;
+      d += 'L' + r[r.length - 2] + ' ' + r[r.length - 1];
+    }
+    return d;
   };
 
   let openOne = null;
