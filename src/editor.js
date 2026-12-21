@@ -332,6 +332,7 @@
       layer.scrollTop = textarea.scrollTop;
     };
     const refresh = () => { if (!frame) frame = requestAnimationFrame(paint); };
+    textarea.addEventListener('input', () => mirror()); // first, so the others see the mirrored text
     textarea.addEventListener('input', refresh);
     textarea.addEventListener('scroll', () => { layer.scrollTop = textarea.scrollTop; layer.scrollLeft = textarea.scrollLeft; }, { passive: true });
     if (window.ResizeObserver) new ResizeObserver(refresh).observe(textarea);
@@ -342,7 +343,10 @@
     let items = [];
     let active = 0;
     let replaceFrom = 0;
-    let stops = null; // tab stops of the last inserted snippet
+    // Tab stops of the last inserted snippet: groups[k] holds the places of
+    // stop k in Tab order, its first place is where the caret goes and the
+    // rest mirror it (\begin{$1} … \end{$1} keep the same name as it is typed).
+    let stops = null;
 
     const close = () => {
       items = [];
@@ -507,17 +511,24 @@
       const lineStart = value.lastIndexOf('\n', from - 1) + 1;
       const indent = /^[ \t]*/.exec(value.slice(lineStart))[0];
       body = body.replace(/\t/g, '  ').replace(/\n/g, '\n' + indent);
-      // Pull out the tab stops.
+      // Pull out the tab stops. A stop used more than once takes the first
+      // default given anywhere for it, in every place.
+      const re = /\$\{(\d+):([^}]*)\}|\$(\d+)/g;
+      const defaults = {};
+      let m;
+      while ((m = re.exec(body))) {
+        const n = Number(m[1] || m[3]);
+        if (!defaults[n] && m[2]) defaults[n] = m[2];
+      }
       let text = '';
       const found = {};
-      const re = /\$\{(\d+):([^}]*)\}|\$(\d+)/g;
       let last = 0;
-      let m;
+      re.lastIndex = 0;
       while ((m = re.exec(body))) {
         text += body.slice(last, m.index);
         const n = Number(m[1] || m[3]);
-        const def = m[2] || '';
-        found[n] = found[n] || [from + text.length, from + text.length + def.length];
+        const def = defaults[n] || '';
+        (found[n] = found[n] || []).push({ s: from + text.length, e: from + text.length + def.length });
         text += def;
         last = m.index + m[0].length;
       }
@@ -526,29 +537,63 @@
       textarea.setRangeText(text, from, to, 'end');
       const order = Object.keys(found).map(Number).filter((n) => n > 0).sort((a, b) => a - b);
       if (found[0]) order.push(0);
-      const list = order.map((n) => found[n]);
-      if (list.length) {
-        textarea.setSelectionRange(list[0][0], list[0][1]);
-        stops = list.length > 1 ? { list, idx: 0, len: textarea.value.length } : null;
+      const groups = order.map((n) => found[n]);
+      if (groups.length) {
+        textarea.setSelectionRange(groups[0][0].s, groups[0][0].e);
+        stops = groups.length > 1 || groups[0].length > 1
+          ? { groups, all: [].concat(...groups), idx: 0, len: textarea.value.length }
+          : null;
       } else stops = null;
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
+    /** Move every stop place at or after `at` (but `except`) by `d`. */
+    function shiftStops(at, d, except) {
+      for (const r of stops.all) {
+        if (r !== except && r.s >= at) { r.s += d; r.e += d; }
+      }
+    }
+
+    /**
+     * After an edit: the current stop grew or shrank by what was typed in it,
+     * and its other places get the same text. Typing outside it ends the snippet.
+     */
+    function mirror() {
+      if (!stops) return;
+      const value = textarea.value;
+      const delta = value.length - stops.len;
+      const group = stops.groups[stops.idx];
+      const cur = group[0];
+      const pos = textarea.selectionStart;
+      if (pos < cur.s || pos > cur.e + delta || textarea.selectionEnd > cur.e + delta) { stops = null; return; }
+      const oldEnd = cur.e;
+      cur.e += delta;
+      shiftStops(oldEnd, delta, cur);
+      const typed = value.slice(cur.s, cur.e);
+      for (const r of group.slice(1)) {
+        if (textarea.value.slice(r.s, r.e) === typed) continue;
+        const d = typed.length - (r.e - r.s);
+        const end = r.e;
+        textarea.setRangeText(typed, r.s, r.e, 'preserve');
+        r.e = r.s + typed.length;
+        shiftStops(end, d, r);
+      }
+      stops.len = textarea.value.length;
+    }
+
     function nextStop() {
       if (!stops) return false;
-      const delta = textarea.value.length - stops.len;
-      const cur = stops.list[stops.idx];
+      mirror(); // (nothing to do when every edit came with an input event)
+      if (!stops) return false;
+      const cur = stops.groups[stops.idx][0];
       const pos = textarea.selectionStart;
       // Give up if the cursor has wandered away from the current stop.
-      if (pos < cur[0] || pos > cur[1] + delta) { stops = null; return false; }
-      for (let k = stops.idx + 1; k < stops.list.length; k++) {
-        stops.list[k] = [stops.list[k][0] + delta, stops.list[k][1] + delta];
-      }
+      if (pos < cur.s || pos > cur.e) { stops = null; return false; }
+      if (stops.idx >= stops.groups.length - 1) { stops = null; return false; }
       stops.idx++;
-      stops.len = textarea.value.length;
-      const next = stops.list[stops.idx];
-      textarea.setSelectionRange(next[0], next[1]);
-      if (stops.idx >= stops.list.length - 1) stops = null;
+      const group = stops.groups[stops.idx];
+      textarea.setSelectionRange(group[0].s, group[0].e);
+      if (stops.idx >= stops.groups.length - 1 && group.length < 2) stops = null;
       return true;
     }
 

@@ -161,6 +161,36 @@ test('Alt+click opens the block in a box, typing is sent, the box follows render
     await page.locator('.completion:not([hidden]) li', { hasText: 'euler1748' }).waitFor();
     await page.keyboard.press('Enter');
     assert.equal(await box.locator('textarea').inputValue(), now + ' \\cite{euler1748}');
+
+    // a snippet with one stop in two places keeps them in step: \begin{$1} … \end{$1}
+    await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input')); }, now);
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.keyboard.type(' \\begin');
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete' && /begin$/.test(m.text)));
+    const ask3 = (await sent('edit-complete')).filter((m) => /begin$/.test(m.text)).pop();
+    await post({ type: 'edit-completions', req: ask3.req, from: ask3.pos - 6, list: [{ name: 'begin', label: '\\begin', body: '\\begin{${1:}}\n\t$0\n\\end{${1:}}', detail: 'from VS Code', kind: 'vscode', from: ask3.pos - 6, to: ask3.pos }] });
+    const ours = page.locator('.completion:not([hidden]) li', { hasText: 'from VS Code' });
+    await ours.waitFor();
+    await ours.dispatchEvent('mousedown');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{}\n  \n\\end{}');
+    // no suggestions for the name: answer VS Code with none and close the box's own list
+    const calm = async () => {
+      for (const m of await sent('edit-complete')) await post({ type: 'edit-completions', req: m.req, from: m.pos, list: [] });
+      await page.waitForTimeout(50);
+      if (await page.locator('.completion:not([hidden])').count()) await page.keyboard.press('Escape');
+    };
+    await page.keyboard.type('equation');
+    await calm();
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{equation}\n  \n\\end{equation}');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('*');
+    await calm();
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{equati*}\n  \n\\end{equati*}');
+    await page.keyboard.press('Tab'); // to $0, inside the environment
+    await page.keyboard.type('x');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{equati*}\n  x\n\\end{equati*}');
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-change' && /x\n\\end\{equati\*\}$/.test(m.text)));
     await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.dispatchEvent(new Event('input')); }, now);
 
     // Ctrl+S saves through the extension
