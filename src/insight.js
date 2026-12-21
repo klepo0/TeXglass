@@ -676,6 +676,25 @@
     return out;
   }
 
+  const RESULT_WORDS = ['theorem', 'lemma', 'proposition', 'corollary', 'definition', 'remark', 'conjecture', 'assumption', 'hypothesis', 'example', 'observation', 'claim'];
+  /** Does this text name a result by word and number ("Theorem 2.1", "Prop. 3")? */
+  function namesResult(text) {
+    const re = new RegExp(NUMBERED.source, 'g');
+    let m;
+    while ((m = re.exec(text))) if (RESULT_WORDS.some((w) => kindMatches(m[1], w))) return true;
+    return false;
+  }
+  /**
+   * Is a proof's heading about someone else's result: "Proof of [5, Theorem 2.1]",
+   * "Proof of Theorem 2 in [5]"? Not one that only credits a source: "Proof (following [5])".
+   */
+  function provesCited(head) {
+    const cites = head.querySelectorAll('.cite');
+    if (!cites.length) return false;
+    if (Array.from(cites).some((c) => namesResult(plainText(c)))) return true;
+    return new RegExp(`(?:${NUMBERED.source})\\s*(?:of|in|from)\\s+${CITE_MARK}`).test(wordsOf(head));
+  }
+
   /**
    * The numbers a range names: "2.1"–"2.4" → 2.1, 2.2, 2.3, 2.4 (when only the last
    * part counts up, by at most 20), else its two ends.
@@ -799,7 +818,7 @@
           // "Proof of Theorem 1.3", typed by hand; "Proof of [5, Theorem 1.3]" is the cited paper's
           const found = mentionsIn(wordsOf(head), byNumber, () => null);
           if (found.length) owner = found[0].node;
-          else if (head.querySelector('.cite')) continue; // a proof of a cited result: no result of this paper's
+          else if (provesCited(head)) continue; // a proof of a cited result: no result of this paper's
         }
       }
       if (!owner) owner = last;
