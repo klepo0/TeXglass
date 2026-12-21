@@ -306,3 +306,19 @@ test('review fixes: doubled-back strokes keep their far end; a detailed full fon
   assert.ok(bytes.length > 200000);
   assert.equal(sum(bytes), 0xB1B0AFBA);
 });
+
+test('a curve written with few samples stays a curve: smoothed in the box and in the font', () => {
+  // a c from eight samples, as a quick stroke on an iPad gives
+  const c = [];
+  for (let k = 0; k <= 7; k++) { const a = -0.8 - (2 * Math.PI - 1.6) * k / 7; c.push(Math.round(500 + 150 * Math.cos(a)), Math.round(580 + 200 * Math.sin(a))); }
+  const sm = H.smooth(c, 0.75);
+  assert.ok(sm.length / 2 > 16, 'cut into short bits (8 samples in)');
+  assert.deepEqual(sm.slice(0, 2), c.slice(0, 2));
+  assert.deepEqual(sm.slice(-2), c.slice(-2), 'ends where the pen lifted, not back at the start');
+  const g = H.outline([c], 66);
+  assert.ok(g.contours.length > 14, 'short capsules along the curve, not 7 straight sides');
+  // the outline stays within the pen width of the drawn curve: nothing joins the two ends
+  const shift = 40 + 33 - Math.min(...c.filter((v, i) => i % 2 === 0));
+  const near = (x, y) => { for (let i = 0; i < sm.length; i += 2) if (Math.hypot(sm[i] + shift - x, 800 - sm[i + 1] - y) <= 33 * 1.42 + 2) return true; return false; };
+  for (const q of g.contours.flat()) assert.ok(near(q.x, q.y), 'point ' + q.x + ',' + q.y + ' strays from the stroke');
+});

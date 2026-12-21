@@ -16,8 +16,9 @@
  * guide lines at the cap height (700), x-height (480) and baseline. A stroke
  * is a flat list [x0, y0, x1, y1, …] in those units, y down.
  *
- * Outlines: every stroke is cut into straight pieces (after smoothing away
- * the pen's jitter, simplify) and each piece becomes a capsule (a rectangle
+ * Outlines: every stroke is first smoothed into the curve drawn in its box
+ * (smooth), then cut into short straight pieces (simplify keeps them within
+ * 1.5 units of that curve), and each piece becomes a capsule (a rectangle
  * with round ends) as wide as the pen. The capsules all wind the same way and
  * overlap, so a renderer fills their union: round ends and round joins, with
  * no self-intersecting offset curves to go wrong. A dot is a circle.
@@ -25,7 +26,7 @@
  *   TeXglassHandFont.open({ document })   // the font maker, over the page
  *   TeXglassHandFont.useStored(document)  // at start: put the saved font into the handwritten look if chosen
  *
- * Pure parts for tests: CHARS, simplify(points, eps), outline(strokes, width),
+ * Pure parts for tests: CHARS, simplify(points, eps), smooth(points, err), outline(strokes, width),
  * buildFont({ name, glyphs: { char: strokes }, weight }) → Uint8Array (.ttf).
  */
 (function (root, factory) {
@@ -81,6 +82,30 @@
     return out;
   }
 
+  /**
+   * The pen's samples as the curve drawn through them (quadratics through the
+   * midpoints, as on screen), cut into short straight bits that stray at most
+   * err from it. The pen gives a point only every few milliseconds (60 a second
+   * on an iPad's Safari), so joining the raw samples with straight lines turns a
+   * quick curve into a polygon.
+   */
+  function smooth(p, err) {
+    if (!p || p.length < 6) return p ? p.slice() : [];
+    const out = [p[0], p[1]];
+    let x0 = p[0], y0 = p[1];
+    for (let i = 2; i < p.length - 2; i += 2) {
+      const cx = p[i], cy = p[i + 1], ex = (p[i] + p[i + 2]) / 2, ey = (p[i + 1] + p[i + 3]) / 2;
+      const n = Math.max(1, Math.ceil(Math.sqrt(Math.hypot(x0 - 2 * cx + ex, y0 - 2 * cy + ey) / (8 * err))));
+      for (let k = 1; k <= n; k++) {
+        const t = k / n, u = 1 - t;
+        out.push(u * u * x0 + 2 * u * t * cx + t * t * ex, u * u * y0 + 2 * u * t * cy + t * t * ey);
+      }
+      x0 = ex; y0 = ey;
+    }
+    out.push(p[p.length - 2], p[p.length - 1]);
+    return out;
+  }
+
   // a quarter turn of a circle as one quadratic: on-curve, off-curve (the corner), on-curve
   function arc(cx, cy, r, ux, uy, vx, vy, pts) {
     // from c + r·u, a quarter turn to c + r·v
@@ -114,7 +139,8 @@
     const lines = [];
     for (const s of strokes || []) {
       if (!Array.isArray(s) || s.length < 2) continue;
-      const p = simplify(s, Math.max(2, width * 0.08));
+      // smoothed, then thinned out only where that keeps within 1.5 units (0.15% of the em) of it
+      const p = simplify(smooth(s, 0.75), 1.5);
       lines.push(p);
       for (let i = 0; i < p.length; i += 2) { minX = Math.min(minX, p[i]); maxX = Math.max(maxX, p[i]); }
     }
@@ -403,11 +429,13 @@
   const NS = 'http://www.w3.org/2000/svg';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const charName = (c) => ({ ' ': 'space', '"': 'double quote', '\'': 'apostrophe', '`': 'backtick', '\\': 'backslash', '|': 'vertical bar', '_': 'underscore', '~': 'tilde', '^': 'caret', '-': 'hyphen', '.': 'full stop', ',': 'comma' }[c] || c);
+  /** The stroke as drawn in its box: smoothed through the midpoints, the same curve the font takes (smooth). */
   const pathD = (p) => {
-    if (p.length === 2) return 'M' + p[0] + ' ' + p[1] + 'h0.1';
+    if (p.length < 4) return 'M' + p[0] + ' ' + p[1] + 'h0.1';
     let d = 'M' + p[0] + ' ' + p[1];
-    for (let i = 2; i < p.length; i += 2) d += 'L' + p[i] + ' ' + p[i + 1];
-    return d;
+    if (p.length < 6) return d + 'L' + p[2] + ' ' + p[3];
+    for (let i = 2; i < p.length - 2; i += 2) d += 'Q' + p[i] + ' ' + p[i + 1] + ' ' + (p[i] + p[i + 2]) / 2 + ' ' + (p[i + 1] + p[i + 3]) / 2;
+    return d + 'L' + p[p.length - 2] + ' ' + p[p.length - 1];
   };
 
   let openOne = null;
@@ -543,8 +571,9 @@
     function paint() {
       frame = 0;
       if (!act || act.scroll) return;
-      // the points so far, plus where the pen is about to be (where the browser predicts it)
-      act.path.setAttribute('d', pathD(act.ahead && act.ahead.length ? act.p.concat(act.ahead) : act.p));
+      // only where the pen has been: a predicted point runs straight on along the tangent,
+      // which on a curve draws a straight line out of it
+      act.path.setAttribute('d', pathD(act.p));
     }
     scroller.addEventListener('pointerdown', (e) => {
       const svg = e.target.closest('.tg-hf-box');
@@ -562,7 +591,7 @@
       const path = doc.createElementNS(NS, 'path');
       path.setAttribute('d', pathD(pt));
       svg.querySelector('.tg-hf-ink').append(path);
-      act = { id: e.pointerId, c, svg, rect, path, p: pt, ahead: null };
+      act = { id: e.pointerId, c, svg, rect, path, p: pt, t: e.timeStamp };
       try { svg.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     });
     scroller.addEventListener('pointermove', (e) => {
@@ -571,13 +600,15 @@
       e.preventDefault();
       const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       for (const ev of events.length ? events : [e]) {
+        // a sample older than one already taken (a browser can hand back the pen-down
+        // point among the coalesced ones) would draw a straight line back to it
+        if (ev.timeStamp && act.t && ev.timeStamp < act.t) continue;
+        if (ev.timeStamp) act.t = ev.timeStamp;
         const [x, y] = at(act.rect, ev);
         const n = act.p.length;
         if (Math.abs(x - act.p[n - 2]) + Math.abs(y - act.p[n - 1]) < 3) continue;
         act.p.push(x, y);
       }
-      const guess = e.getPredictedEvents ? e.getPredictedEvents() : [];
-      act.ahead = guess.length ? at(act.rect, guess[guess.length - 1]) : null;
       if (!frame) frame = win.requestAnimationFrame(paint);
     });
     const end = (e) => {
@@ -723,5 +754,5 @@
     return openOne;
   }
 
-  return { open, useStored, listen, buildFont, outline, simplify, CHARS, GROUPS, WEIGHTS, FAMILY, KEYS };
+  return { open, useStored, listen, buildFont, outline, simplify, smooth, CHARS, GROUPS, WEIGHTS, FAMILY, KEYS };
 });
