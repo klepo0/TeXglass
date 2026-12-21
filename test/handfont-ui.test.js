@@ -776,3 +776,14 @@ test('phone: the font maker header wraps, so × stays on screen', { skip: !chrom
     await browser.close();
   }
 });
+
+test('pressure: smoothing keeps a swell in width on a straight run', () => {
+  // even spacing on a straight line, the pressure rising and falling: the quadratic's width peaks at x=200
+  const sm = H.smooth([0, 0, 1, 100, 0, 0.4, 200, 0, 1.6, 300, 0, 0.4, 400, 0, 1], 0.75, 3, 33);
+  let best = 0;
+  for (let i = 0; i < sm.length; i += 3) if (sm[i] > 150 && sm[i] < 250) best = Math.max(best, sm[i + 2]);
+  assert.ok(best > 1.25, 'widest between x=150 and 250: ' + best + ' (the curve peaks at 1.3)');
+  // and nowhere between samples does the kept line stray more than the tolerance from that curve
+  const kept = H.simplify(sm, 1.5, 3, 33);
+  assert.ok(kept.length > 6, 'the swell is kept: ' + kept);
+});

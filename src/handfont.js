@@ -135,13 +135,15 @@
     out.push(p.slice(start));
     return out;
   }
-  function smoothRun(p, err, k = 2) {
+  function smoothRun(p, err, k = 2, wScale = 0) {
     if (p.length < 3 * k) return p.slice();
     const out = p.slice(0, k);
     let q0 = p.slice(0, k);
     for (let i = k; i < p.length - k; i += k) {
       const c = p.slice(i, i + k), e = c.map((v, j) => (v + p[i + k + j]) / 2);
-      const n = Math.max(1, Math.ceil(Math.sqrt(Math.hypot(q0[0] - 2 * c[0] + e[0], q0[1] - 2 * c[1] + e[1]) / (8 * err))));
+      // enough pieces for the bend, and for a width that swells and falls back on a straight run
+      const bend = Math.hypot(q0[0] - 2 * c[0] + e[0], q0[1] - 2 * c[1] + e[1], k === 3 ? (q0[2] - 2 * c[2] + e[2]) * wScale : 0);
+      const n = Math.max(1, Math.ceil(Math.sqrt(bend / (8 * err))));
       for (let m = 1; m <= n; m++) {
         const t = m / n, u = 1 - t;
         for (let j = 0; j < k; j++) out.push(u * u * q0[j] + 2 * u * t * c[j] + t * t * e[j]);
@@ -158,11 +160,11 @@
    * milliseconds (60 a second on an iPad's Safari), so joining the raw samples
    * with straight lines turns a quick curve into a polygon.
    */
-  function smooth(p, err, k = 2) {
+  function smooth(p, err, k = 2, wScale = 0) {
     if (!p || p.length < 3 * k) return p ? p.slice() : [];
     const out = [];
     for (const r of runs(p, k)) {
-      const q = smoothRun(r, err, k);
+      const q = smoothRun(r, err, k, wScale);
       out.push(...(out.length ? q.slice(k) : q)); // the knot once
     }
     return out;
@@ -179,14 +181,14 @@
   const widthAt = (pr) => 0.4 + 1.2 * Math.max(0, Math.min(100, pr)) / 100;
   /**
    * A stroke as [x, y, w, …] (w from widthAt) for one written with pressure, smoothed
-   * the same way as the points; null for a stroke written at an even width.
+   * the same way as the points (r, the pen's radius, scales the width's share of the error); null for a stroke written at an even width.
    */
-  function widthLine(s, err) {
+  function widthLine(s, err, r) {
     const pr = pressOf(s);
     if (!pr) return null;
     const pts = pointsOf(s), out = [];
     for (let i = 0; i * 2 + 1 < pts.length; i++) out.push(pts[2 * i], pts[2 * i + 1], widthAt(pr[Math.min(i, pr.length - 1)]));
-    return smooth(out, err, 3);
+    return smooth(out, err, 3, r);
   }
 
   // a quarter turn of a circle as one quadratic: on-curve, off-curve (the corner), on-curve
@@ -259,7 +261,7 @@
     for (const s of strokes || []) {
       if (!Array.isArray(s) || s.length < 2) continue;
       // smoothed, then thinned out only where that keeps within 1.5 units (0.15% of the em) of it
-      const wl = widthLine(s, 0.75);
+      const wl = widthLine(s, 0.75, r);
       const k = wl ? 3 : 2;
       const p = wl ? simplify(wl, 1.5, 3, r) : simplify(smooth(pointsOf(s), 0.75), 1.5);
       if (p.length < k) continue;
@@ -716,7 +718,7 @@
    * (the same tapered pieces, in box units), filled. r is half the thickness.
    */
   const inkD = (s, r) => {
-    let p = simplify(widthLine(s, 0.75), 1.5, 3, r);
+    let p = simplify(widthLine(s, 0.75, r), 1.5, 3, r);
     if (p.length === 3) p = p.concat(p);
     let d = '';
     for (let i = 0; i + 5 < p.length; i += 3) {
