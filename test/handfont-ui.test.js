@@ -130,6 +130,24 @@ test('every maths box is a character formulas really use (bundled KaTeX, through
     const html = typeof out === 'string' ? out : out.html;
     assert.match(html, new RegExp('<span class="mrel tg-neg"' + (extra ? ' ' + extra : '') + ' data-tg-char="' + c + '">'), tex);
   }
+  // a mark holds only the ≠ or ∉, never more of the formula (the mark hides what it holds)
+  const marked = (html) => {
+    const out = [];
+    for (let at = html.indexOf('tg-neg'); at >= 0; at = html.indexOf('tg-neg', at + 1)) {
+      let i = html.indexOf('>', at) + 1, depth = 1;
+      const from = i;
+      while (depth) {
+        const open = html.indexOf('<span', i), close = html.indexOf('</span>', i);
+        if (open >= 0 && open < close) { depth++; i = open + 5; } else { depth--; i = close + 7; }
+      }
+      out.push(html.slice(from, i).replace(/<[^>]+>/g, ''));
+    }
+    return out;
+  };
+  for (const [tex, want] of [['a\\mathrel{\\not= x}b', []], ['a\\mathrel{\\notin x}b', ['∈/']], ['a\\mathrel{x \\ne}b', ['\ue020=']], ['a\\ne b', ['\ue020=']]]) {
+    const out = T.render('\\documentclass{article}\\begin{document}$' + tex + '$\\end{document}');
+    assert.deepEqual(marked((typeof out === 'string' ? out : out.html).replace(/<math[\s\S]*?<\/math>/g, '')), want, tex);
+  }
   // the mark wraps the whole relation (the slash and the = or ∈), nothing else
   const one = T.render('\\documentclass{article}\\begin{document}$a \\ne b$\\end{document}');
   const neg = (typeof one === 'string' ? one : one.html).split('data-tg-char="≠">')[1];

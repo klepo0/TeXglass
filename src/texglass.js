@@ -8306,11 +8306,13 @@
   // a KaTeX span of a class, as \color (style="color:…") or \boldsymbol (another class, mathbf) may leave it
   const kspan = (cls) => `<span class="${cls}(?: [\\w-]+)*"(?: style="[^"]*")?>`;
   const NEG_TAIL = {
-    // the whole relation: the slash (in its own mrel) and the = after it
+    // the whole relation and nothing more: the slash (in its own mrel), the = after it, the end of
+    // the marked span (\mathrel{\not= x} puts more in it, and is left alone)
     '≠': kspan('mrel') + kspan('mord vbox') + kspan('thinbox') + kspan('rlap') + '<span class="strut" style="[^"]*"></span><span class="inner">' +
-      kspan('mord') + kspan('mrel') + '\ue020</span></span></span><span class="fix"></span></span></span></span></span>' + kspan('mrel') + '=</span>',
+      kspan('mord') + kspan('mrel') + '\ue020</span></span></span><span class="fix"></span></span></span></span></span>' + kspan('mrel') + '=</span></span>',
     '∉': kspan('mord') + kspan('mrel') + '∈</span></span>' + kspan('mord vbox') + kspan('thinbox') + kspan('llap') +
-      '<span class="strut" style="[^"]*"></span><span class="inner">' + kspan('mord') + kspan('mord') + '/</span>',
+      '<span class="strut" style="[^"]*"></span><span class="inner">' + kspan('mord') + kspan('mord') + '/</span>' + kspan('mspace') +
+      '</span></span></span><span class="fix"></span></span></span></span></span>',
   };
   const NEG_PATTERNS = Object.entries(NEG_TAIL).map(([c, tail]) => [new RegExp('<span class="mrel((?: [\\w-]+)*)"((?: style="[^"]*")?)>(?=' + tail + ')', 'g'), c]);
   function markNegations(html) {
