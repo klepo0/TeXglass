@@ -28,6 +28,7 @@ function fakeDoc(p, text, eol) {
     text,
     eol,
     isDirty: false,
+    version: 1,
     saved: 0,
     getText(range) {
       if (!range) return doc.text;
@@ -55,7 +56,8 @@ let current = null; // the Preview under test, told of every change as VS Code w
 function change(d, from, to, text) {
   d.text = d.text.slice(0, from) + text + d.text.slice(to);
   d.isDirty = true;
-  if (current) current.edited(d.uri, [{ rangeOffset: from, rangeLength: to - from, text }]);
+  d.version++;
+  if (current) current.edited(d.uri, [{ rangeOffset: from, rangeLength: to - from, text }], d.version);
 }
 
 const vscode = {
@@ -292,5 +294,42 @@ test('a suggestion replaces its whole range, also past the caret', async () => {
     ['eureka', caret - 2, caret + 1],
   ]);
   assert.equal(answer.from, caret - 2);
-  void doc;
+});
+
+test('a refused Alt+click keeps the open box working, and a range starting before the box is left out', async () => {
+  const { p, sent, doc } = makePreview({ [MAIN]: MAIN_TEXT, [PART]: 'From the part.\n' });
+  await p.openInPlace({ ...blockAt(p.project, 'A first paragraph\nover two lines.') });
+  const box = sent.find((m) => m.type === 'edit-source');
+  const s = p.project.text.indexOf('Second');
+  await p.openInPlace({ s, e: p.project.text.indexOf('part.') + 5 }); // across the \input: refused
+  assert.equal(p.inPlace && p.inPlace.id, box.id);
+  p.changeInPlace({ id: box.id, text: 'AA\\cite{eur}' });
+  for (let k = 0; k < 5; k++) await settle();
+  assert.match(doc.text, /\nAA\\cite\{eur\}\n/);
+  // a provider range from inside the line but before the box ("…A|A\cite{" ) must not count
+  const line = doc.text.split('\n').findIndex((l) => l.startsWith('AA'));
+  const raw = doc.text.split('\n')[line];
+  // the box starts at column 0 here; make one that starts after "AA" instead
+  change(doc, doc.text.indexOf('AA\\cite'), doc.text.indexOf('AA\\cite') + raw.length, 'AA\\cite{eur}');
+  p.reassemble();
+  completionAnswer = { items: [{ label: 'euler', range: { replacing: new Range(new Position(line, 1), new Position(line, raw.length - 1)) } }, { label: 'eureka' }] };
+  p.inPlace.start = new Position(line, 2); // the box holds "\cite{eur}" only
+  p.inPlace.text = '\\cite{eur}';
+  await p.completeInPlace({ id: box.id, req: 11, text: '\\cite{eur}', pos: 8 });
+  const answer = sent.filter((m) => m.type === 'edit-completions').pop();
+  assert.deepEqual(answer.list.map((it) => it.name), ['eureka']);
+});
+
+test('a box answer for a paper the preview has left is dropped', async () => {
+  const { p, sent } = makePreview({ [MAIN]: MAIN_TEXT, [PART]: 'From the part.\n' });
+  p.documentVersion = 1;
+  const open = vscode.workspace.openTextDocument;
+  vscode.workspace.openTextDocument = async (uri) => { p.documentVersion = 2; return open(uri); }; // another paper meanwhile
+  try {
+    await p.openInPlace({ ...blockAt(p.project, 'A first paragraph\nover two lines.') });
+  } finally {
+    vscode.workspace.openTextDocument = open;
+  }
+  assert.equal(sent.filter((m) => m.type === 'edit-source').length, 0);
+  assert.equal(p.inPlace, undefined);
 });

@@ -946,6 +946,8 @@ class Preview {
     this.compareBase = null;
     this.pendingLine = null;
     this.editedUri = null;
+    this.inPlace = null; // (the box was in the old webview)
+    this.changeLog = [];
     this.defs = null;
     this.defsJson = null;
     this.cache = new Map();
@@ -1794,15 +1796,17 @@ ${INK_FILTERS}
    * and the preview re-renders as for any edit.
    */
   async openInPlace(m) {
-    // The box that was open (↑/↓ at its edges open the next block) writes its last text first.
+    // The box that was open (↑/↓ at its edges open the next block) writes its
+    // last text first. It stays the open one unless the new block can be edited:
+    // a refused Alt+click leaves the reader typing in it.
+    const version = this.documentVersion;
     const before = this.inPlace;
     if (before) {
-      this.inPlace = null;
       while (before.busy) await new Promise((r) => setTimeout(r, 20));
       if (before.want !== undefined) await this.flushInPlace(before);
     }
     const project = this.project;
-    if (!project) return;
+    if (!project || !this.isCurrentDocument(version)) return;
     const refuse = (text) => vscode.window.showInformationMessage(text);
     const span = sourceSpan(project, Number(m.s), Number(m.e));
     if (!span) return refuse('This block is not one stretch of one file (it pulls in another file, or TeXglass made it): edit it in the .tex editor.');
@@ -1815,6 +1819,8 @@ ${INK_FILTERS}
     } catch (e) {
       return refuse(`Could not open ${path.basename(name || '')}.`);
     }
+    // another paper may have taken the preview meanwhile: this box is not for it
+    if (!this.isCurrentDocument(version) || this.project !== project) return;
     // The webview's offsets are from the last render; the file may have
     // changed since (in the editor, or by the box before this one). Carry the
     // block's range across those changes; a change inside it means the
@@ -1915,6 +1921,11 @@ ${INK_FILTERS}
           vscode.window.showInformationMessage('VS Code did not take the edit (is the file read-only?).');
           return;
         }
+        // the change event (logged for mapSpan) may come a moment after applyEdit settles
+        const key = doc.uri.toString();
+        for (let k = 0; k < 50 && ((this.loggedVersion && this.loggedVersion.get(key)) || 0) < doc.version; k++) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
       }
     } finally {
       session.busy = false;
@@ -1958,6 +1969,9 @@ ${INK_FILTERS}
         let span = word;
         if (range) {
           if (range.start.line !== position.line || range.end.line !== position.line) continue;
+          // inside the box, measured in the document itself (a Range sorts its ends, so a
+          // start before the box would otherwise read as a distance into it)
+          if (doc.offsetAt(range.start) < start || doc.offsetAt(range.end) > start + eol(m.text).length) continue;
           span = { from: boxOffset(range.start), to: boxOffset(range.end) };
           if (span.from > m.pos || span.to < m.pos || span.from < 0 || span.to > m.text.length) continue;
         }
@@ -2052,7 +2066,8 @@ ${INK_FILTERS}
    * meanwhile, as the preview's text moving under it while it redraws is not
    * the reader scrolling it.
    */
-  edited(uri, changes) {
+  edited(uri, changes, version) {
+    if (version !== undefined) (this.loggedVersion || (this.loggedVersion = new Map())).set(uri.toString(), version);
     // Each change, kept until a render includes it: the webview's block
     // offsets are from that render (see mapSpan).
     this.changeSeq = (this.changeSeq || 0) + 1;
@@ -2953,7 +2968,7 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!preview || !e.contentChanges.length) return;
       const d = e.document;
-      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.edited(d.uri, e.contentChanges);
+      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.edited(d.uri, e.contentChanges, d.version);
     }),
     // Files on disk that the preview pulls in: \input files, .bib and .bbl.
     (() => {
