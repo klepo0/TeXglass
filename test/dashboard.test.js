@@ -62,8 +62,34 @@ test('a paper is OK, has issues, is broken, or has no source', () => {
   assert.equal(report.classify({ id: 'c', kind: 'tex', timeout: true }).status, 'broken');
   assert.equal(report.classify({ id: 'd', kind: 'tex', error: 'No .tex file found' }).status, 'broken');
   assert.equal(report.classify({ id: 'e', kind: 'pdf' }).status, 'nosource');
+  assert.deepEqual([report.classify({ id: 'g', kind: 'ps' }).status, report.classify({ id: 'g', kind: 'ps' }).why], ['nosource', 'PostScript only']);
   // unknown text commands alone do not make a paper fail
   assert.equal(report.classify({ id: 'f', kind: 'tex', blocks: 1, warnings: ['Unknown command \\frob.'] }).status, 'ok');
+});
+
+test('a source that is only the PostScript dvips made counts as having no LaTeX', () => {
+  const { kindOf, cached } = require('../dashboard/sources.js');
+  const ps = zlib.gzipSync('%!PS-Adobe-2.0\n%%Creator: dvips\n' + 'x'.repeat(20000));
+  assert.equal(kindOf(ps, 'application/gzip'), 'ps');
+  assert.equal(kindOf(zlib.gzipSync('%PDF-1.4\n'), 'application/gzip'), 'pdf');
+  assert.equal(kindOf(zlib.gzipSync('\\documentclass{article}'), 'application/gzip'), 'tex');
+  assert.equal(kindOf(Buffer.from('\\documentclass{article}'), 'application/x-tex'), 'tex');
+  // a source cached as 'tex' before 'ps' existed is read as 'ps'
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ps-'));
+  const prev = process.env.DASHBOARD_CACHE;
+  process.env.DASHBOARD_CACHE = dir;
+  delete require.cache[require.resolve('../dashboard/sources.js')];
+  try {
+    fs.writeFileSync(path.join(dir, 'math_9501001.src'), ps);
+    fs.writeFileSync(path.join(dir, 'math_9501001.json'), JSON.stringify({ kind: 'tex', type: 'application/gzip' }));
+    const hit = require('../dashboard/sources.js').cached('math/9501001');
+    assert.equal(hit.kind, 'ps');
+    assert.equal(hit.file, null);
+  } finally {
+    if (prev === undefined) delete process.env.DASHBOARD_CACHE; else process.env.DASHBOARD_CACHE = prev;
+    delete require.cache[require.resolve('../dashboard/sources.js')];
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a run lists what got worse, what got better, and the macros behind the most papers', () => {

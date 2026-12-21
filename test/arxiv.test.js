@@ -34,6 +34,25 @@ test('parseId accepts links, prefixes and old-style ids', () => {
   assert.equal(A.parseId(''), null);
 });
 
+test('a LaTeX 2.09 paper (\\documentstyle) is the main file over a standalone figure, and its class commands render', () => {
+  const katex = require('katex');
+  const TeXglass = require('../src/texglass.js');
+  const enc = (t) => new TextEncoder().encode(t);
+  const raw = {
+    'paper.tex': enc('\\documentstyle[prl,aps]{revtex}\n\\begin{document}\nA field $\\bbox{v}$ with $\\case{1}{2}$ and $x\\alt 3$.\n\\end{document}\n'),
+    'figures/labels.tex': enc('\\documentclass{article}\n\\begin{document}\n$a$\n\\end{document}\n'),
+  };
+  const texFiles = { 'paper.tex': new TextDecoder().decode(raw['paper.tex']), 'figures/labels.tex': new TextDecoder().decode(raw['figures/labels.tex']) };
+  assert.equal(A.pickMain(texFiles), 'paper.tex');
+  const paper = A.fromFiles(raw);
+  assert.equal(paper.main, 'paper.tex');
+  const html = TeXglass.render(paper.source, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  }).html;
+  assert.doesNotMatch(html, /math-error|katex-error|color:#cc0000/);
+  assert.match(html, /≲/);
+});
+
 test('untar, pickMain and flatten build one document', () => {
   const files = A.untar(new Uint8Array(tar({
     'macros.tex': '\\newcommand{\\R}{\\mathbb{R}}',
@@ -71,6 +90,8 @@ test('importPaper handles a tarball, a single gzipped file and PDF-only papers',
   assert.equal(single.name, 'arXiv-math-0211159.tex');
 
   await assert.rejects(A.importPaper('2301.00002', { fetch: respond('%PDF-1.4', 'application/pdf') }), /only a PDF/);
+  // a 1990s submission that holds only the PostScript dvips made: no TeX to show
+  await assert.rejects(A.importPaper('math/9501001', { fetch: respond(zlib.gzipSync('%!PS-Adobe-2.0\n%%Creator: dvips\n/TeXDict 250 dict def\n')) }), /only a PostScript file/);
   await assert.rejects(A.importPaper('nonsense'), /does not look like/);
 });
 
