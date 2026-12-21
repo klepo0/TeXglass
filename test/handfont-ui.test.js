@@ -124,6 +124,16 @@ test('every maths box is a character formulas really use (bundled KaTeX, through
     const marked = html.includes('data-tg-char="' + c + '"');
     assert.ok(whole || marked, c + ' from ' + how[c]);
   }
+  // also when styled: \color and \boldsymbol add style attributes and classes to the pieces
+  for (const [tex, c, extra] of [['\\color{red}{\\ne}', '≠', 'style="color:red;"'], ['\\color{red}{\\notin}', '∉', 'style="color:red;"'], ['\\boldsymbol{\\ne}', '≠', ''], ['\\boldsymbol{\\notin}', '∉', '']]) {
+    const out = T.render('\\documentclass{article}\\begin{document}$' + tex + '$\\end{document}');
+    const html = typeof out === 'string' ? out : out.html;
+    assert.match(html, new RegExp('<span class="mrel tg-neg"' + (extra ? ' ' + extra : '') + ' data-tg-char="' + c + '">'), tex);
+  }
+  // the mark wraps the whole relation (the slash and the = or ∈), nothing else
+  const one = T.render('\\documentclass{article}\\begin{document}$a \\ne b$\\end{document}');
+  const neg = (typeof one === 'string' ? one : one.html).split('data-tg-char="≠">')[1];
+  assert.ok(neg.indexOf('=</span>') < neg.indexOf('mathnormal'), 'the = is inside the mark, b is not');
   // Greek too
   const greek = { 'α': '\\alpha', 'ϵ': '\\epsilon', 'ε': '\\varepsilon', 'ϕ': '\\phi', 'φ': '\\varphi', 'ϑ': '\\vartheta', 'ϖ': '\\varpi', 'ϱ': '\\varrho', 'ς': '\\varsigma', 'Σ': '\\Sigma', 'Υ': '\\Upsilon' };
   for (const [c, cmd] of Object.entries(greek)) {
@@ -439,7 +449,7 @@ test('Greek and maths boxes: folded until opened, named, and used by formulas in
     await page.goto('http://texglass.test/index.html');
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
     await page.setInputFiles('#file-input', { name: 'greek.tex', mimeType: 'text/x-tex', buffer: Buffer.from(
-      '\\documentclass{article}\\begin{document}\\section{One}Let $\\alpha \\le \\sum_i x_i$ and $b$, $p \\ne q - r$, $x \\notin A$.\\end{document}') });
+      '\\documentclass{article}\\usepackage{xcolor}\\begin{document}\\section{One}Let $\\alpha \\le \\sum_i x_i$ and $b$, $p \\ne q - r$, $x \\notin A$, $s \\color{red}{\\ne} t$.\\end{document}') });
     await page.waitForFunction(() => document.querySelector('#preview .katex'));
 
     await page.click('#scratch');
@@ -504,16 +514,21 @@ test('Greek and maths boxes: folded until opened, named, and used by formulas in
     for (const id of ['alpha', 'le', 'sum', 'minus']) assert.deepEqual(await drawnWith('#tg-t-' + id), ['TeXglass My Hand'], id);
     // ≠ is shown whole from the hand (KaTeX's slash over = hidden); ∉ was not written, so KaTeX's stays
     assert.equal(await page.evaluate(() => document.documentElement.dataset.handHas), '≠');
-    const ne = await page.evaluate(() => {
-      const el = document.querySelector('#preview .tg-neg[data-tg-char="≠"]');
-      return { after: getComputedStyle(el, '::after').content, font: getComputedStyle(el, '::after').fontFamily, shown: [...el.children].filter((c) => getComputedStyle(c).display !== 'none').length };
-    });
-    assert.deepEqual(ne, { after: '"≠"', font: '"TeXglass My Hand", KaTeX_Main', shown: 0 });
+    // every ≠, the red one too: the hand's whole character, none of KaTeX's pieces (slash or =) drawn
+    const ne = await page.evaluate(() => [...document.querySelectorAll('#preview .tg-neg[data-tg-char="≠"]')].map((el) => ({
+      after: getComputedStyle(el, '::after').content,
+      font: getComputedStyle(el, '::after').fontFamily,
+      color: getComputedStyle(el, '::after').color,
+      drawn: [...el.querySelectorAll('*')].filter((c) => c.getClientRects().length).length,
+    })));
+    assert.equal(ne.length, 2);
+    for (const n of ne) assert.deepEqual({ ...n, color: undefined }, { after: '"≠"', font: '"TeXglass My Hand", KaTeX_Main', drawn: 0, color: undefined });
+    assert.equal(ne[1].color, 'rgb(255, 0, 0)', 'the styled one keeps its colour');
     const notin = await page.evaluate(() => {
       const el = document.querySelector('#preview .tg-neg[data-tg-char="∉"]');
-      return { after: getComputedStyle(el, '::after').content, shown: [...el.children].filter((c) => getComputedStyle(c).display !== 'none').length };
+      return { after: getComputedStyle(el, '::after').content, drawn: [...el.querySelectorAll('*')].some((c) => c.getClientRects().length) };
     });
-    assert.deepEqual(notin, { after: 'none', shown: 2 });
+    assert.deepEqual(notin, { after: 'none', drawn: true });
     // a letter not written comes from the usual hand
     assert.ok(!(await drawnWith('#tg-t-x')).includes('TeXglass My Hand'));
     assert.deepEqual(errors, []);

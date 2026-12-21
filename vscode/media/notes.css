@@ -238,6 +238,7 @@
   content: attr(data-tg-char);
   font-family: "TeXglass My Hand", KaTeX_Main;
 }
+:root[data-look="notes"][data-hand="mine"] .document .katex .tg-neg:has(.mathbf)::after { font-weight: 700; }
 :root[data-look="notes"] .document .math-display .tag { color: var(--pencil); }
 /* Handwritten brackets lean out further than KaTeX's: room so they are not clipped. */
 :root[data-look="notes"] .document .math-display { padding: 0.2em 0.35em 0.3em 0.2em; }
