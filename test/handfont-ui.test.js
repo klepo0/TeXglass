@@ -332,3 +332,61 @@ test('sharp turns stay sharp: a retraced stem keeps its far end, a v keeps its p
   const sv = H.smooth(v, 0.75);
   assert.ok(sv.some((x, i) => i % 2 === 0 && x === 500 && sv[i + 1] === 800), 'the bottom of the v is kept');
 });
+
+test('Settings: In my own handwriting uses the font, the same choice as the font maker’s box', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    // a font made earlier, kept in this browser
+    await page.evaluate((v) => new Promise((res) => {
+      const open = indexedDB.open('texglass-handfont');
+      open.onupgradeneeded = () => open.result.createObjectStore('fonts');
+      open.onsuccess = () => { const tx = open.result.transaction('fonts', 'readwrite'); tx.objectStore('fonts').put(v, 'mine'); tx.oncomplete = () => { open.result.close(); res(); }; };
+    }), { v: 1, name: 'Mine', weight: 'regular', glyphs: { l: [[500, 120, 500, 790]] } });
+    const box = (id) => page.locator('.features-dialog input[data-id="' + id + '"]');
+
+    await page.click('#settings');
+    const row = page.locator('.feature[data-feature="handFont"]');
+    assert.match(await row.textContent(), /In my own handwriting/);
+    assert.equal(await box('handFont').isChecked(), false);
+    assert.equal(await row.evaluate((e) => e.classList.contains('feature-blocked')), true, 'dimmed while the handwritten look is off');
+    await box('handwriting').click();
+    assert.equal(await row.evaluate((e) => e.classList.contains('feature-blocked')), false);
+    await box('handFont').click();
+    await page.click('.features-done');
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine' && document.documentElement.dataset.look === 'notes');
+    assert.match(await page.locator('#preview').evaluate((e) => getComputedStyle(e).fontFamily), /^"TeXglass My Hand"/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:hand-font')), '1');
+
+    // the font maker's box shows the same choice, and turning it off there shows in Settings
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.locator('.tg-sp-more summary').click();
+    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
+    const use = maker.getByLabel('Use for the handwritten look');
+    assert.equal(await use.isChecked(), true);
+    await use.uncheck();
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'kalam');
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+    await page.click('#settings');
+    assert.equal(await box('handFont').isChecked(), false);
+    await box('handFont').click();
+    await page.click('.features-done');
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    // kept after a reload
+    await page.reload();
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

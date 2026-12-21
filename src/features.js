@@ -68,6 +68,9 @@
     { id: 'handwriting', section: 'reading', label: 'Handwritten notes look', off: true,
       hint: 'Notes on squared paper, or chalk on a board in the dark theme. Also the pen button.',
       key: 'texglass:look', yes: 'notes', no: 'standard', vscode: 'previewStyle' },
+    { id: 'handFont', section: 'reading', label: 'In my own handwriting', needs: 'handwriting', web: true, off: true,
+      hint: 'Write the handwritten look in the handwriting font you made in the scratch pad (⋯ → Make my handwriting font…). Characters you have not written, or all of them until you make one, stay in the usual hand.',
+      key: 'texglass:hand-font', yes: '1', no: '0' },
 
     { id: 'notes', section: 'notes', label: 'Highlights and notes',
       hint: 'Select text to highlight it or write a note in the margin.',
@@ -104,7 +107,7 @@
   ];
 
   // Presets: a bundle of switches for a kind of reader. Picking one sets every switch
-  // it names; the look (handwriting) and AI apps on this computer are left alone.
+  // it names; the look (handwriting, handFont) and AI apps on this computer are left alone.
   // A new browser starts from Reader (see read's `base`): the paper, Contents and
   // Search, with previews on hover, and nothing else on screen.
   const READER = ['refPreviews', 'footnotePreviews', 'citePreviews', 'citeLookup', 'citedResults',
@@ -120,7 +123,7 @@
     { id: 'everything', label: 'Everything', on: null,
       hint: 'Every reading aid on.' },
   ];
-  const PRESET_IDS = LIST.filter((f) => f.id !== 'handwriting' && f.id !== 'aiApps').map((f) => f.id);
+  const PRESET_IDS = LIST.filter((f) => f.id !== 'handwriting' && f.id !== 'handFont' && f.id !== 'aiApps').map((f) => f.id);
   const PRESET_BY_ID = new Map(PRESETS.map((p) => [p.id, p]));
 
   /** A preset's switches: { refPreviews: true, pins: false, … } (null: no such preset). */

@@ -979,5 +979,5 @@
    */
   function connectSync(hooks) { syncHooks = hooks || null; }
 
-  return { open, useStored, listen, buildFont, outline, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, GROUPS, WEIGHTS, FAMILY, KEYS };
+  return { open, useStored, listen, announce, buildFont, outline, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, GROUPS, WEIGHTS, FAMILY, KEYS };
 });
