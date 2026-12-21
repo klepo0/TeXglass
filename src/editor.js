@@ -647,6 +647,7 @@
       textarea.setSelectionRange(from, to);
       // A snippet's other places follow once the change is in (mirroring
       // during the command would look like the command had failed).
+      if (stops && !inStop(from, to)) stops = null; // an edit outside the stop ends the snippet
       held = !!stops;
       try {
         if (from !== to || text) document.execCommand(text ? 'insertText' : 'delete', false, text);

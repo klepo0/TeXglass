@@ -73,6 +73,14 @@ test('snippet stops used twice stay in step, and only for edits inside the stop'
     await page.keyboard.type('z');
     await closeList();
     assert.equal(await ta.inputValue(), '$z$ = $z$');
+
+    // and one typed around text just outside the stop ends the snippet
+    await insert('A${1:x} = $1$0');
+    assert.equal(await ta.inputValue(), 'Ax = x');
+    await ta.evaluate((t) => t.setSelectionRange(0, 1));
+    await page.keyboard.type('$');
+    await closeList();
+    assert.equal(await ta.inputValue(), '$A$x = x');
   } finally {
     await browser.close();
   }
