@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
-const { assemble, locate, findRoot } = require('../project.js');
+const { assemble, locate, sourceSpan, assembledOffset, findRoot } = require('../project.js');
 const { parseBib, makeBibliography, parseName } = require('../shared/bib.js');
 
 const fsOf = (files) => (p) => (files[p] !== undefined ? files[p] : null);
@@ -131,4 +131,29 @@ test('findRoot searches up through folders and nested inputs, and reads subfiles
   assert.strictEqual(root('parts/deep/orphan.tex'), P('parts/deep/orphan.tex'));
   // Not above the workspace folder.
   assert.strictEqual(root('parts/deep/sec.tex', P('parts')), P('parts/deep/sec.tex'));
+});
+
+test('sourceSpan gives one file\'s stretch of a block, and assembledOffset maps it back', () => {
+  const files = {
+    [P('main.tex')]: '\\begin{document}\nFirst block.\n\n\\input{part}\n\nLast block.\n\\end{document}\n',
+    [P('part.tex')]: 'A block from the part.\n',
+  };
+  const pr = assemble(P('main.tex'), fsOf(files));
+  const span = (needle) => {
+    const s = pr.text.indexOf(needle);
+    return sourceSpan(pr, s, s + needle.length);
+  };
+  const first = span('First block.');
+  assert.deepStrictEqual(first, { file: 0, from: files[P('main.tex')].indexOf('First'), to: files[P('main.tex')].indexOf('First') + 12 });
+  const part = span('A block from the part.');
+  assert.strictEqual(pr.files[part.file], P('part.tex'));
+  assert.strictEqual(files[P('part.tex')].slice(part.from, part.to), 'A block from the part.');
+  // a range that runs from the main file into the \input file is not one stretch
+  const s = pr.text.indexOf('First');
+  assert.strictEqual(sourceSpan(pr, s, pr.text.indexOf('part.') + 5), null);
+  assert.strictEqual(sourceSpan(pr, s, s), null);
+  // and back again
+  assert.strictEqual(assembledOffset(pr, part.file, part.from), pr.text.indexOf('A block'));
+  assert.strictEqual(assembledOffset(pr, 0, files[P('main.tex')].indexOf('Last')), pr.text.indexOf('Last'));
+  assert.strictEqual(assembledOffset(pr, 5, 0), -1);
 });

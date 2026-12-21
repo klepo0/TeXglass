@@ -223,6 +223,38 @@ function locate(project, offset) {
   return { file: s.file, offset: s.generated ? s.at : s.at + Math.min(offset - s.start, s.end - s.start) };
 }
 
+/**
+ * The source of the assembled text's range [s, e) as { file, from, to } in one
+ * source file, or null when the range is not one stretch of one file (it
+ * crosses an \input, or holds text TeXglass made, such as the bibliography).
+ */
+function sourceSpan(project, s, e) {
+  const segs = project.segments || [];
+  if (!(e > s)) return null;
+  let file = -1;
+  for (const seg of segs) {
+    if (seg.end <= s || seg.start >= e) continue;
+    if (seg.generated && seg.end > seg.start) return null;
+    if (seg.generated) continue;
+    if (file >= 0 && seg.file !== file) return null;
+    file = seg.file;
+  }
+  if (file < 0) return null;
+  const a = locate(project, s);
+  const b = locate(project, e - 1);
+  if (a.file !== file || b.file !== file || b.offset + 1 - a.offset !== e - s) return null;
+  return { file, from: a.offset, to: b.offset + 1 };
+}
+
+/** Where `offset` of source file number `file` is in the assembled text, or -1. */
+function assembledOffset(project, file, offset) {
+  for (const seg of project.segments || []) {
+    if (seg.generated || seg.file !== file) continue;
+    if (offset >= seg.at && offset <= seg.at + (seg.end - seg.start)) return seg.start + (offset - seg.at);
+  }
+  return -1;
+}
+
 /** The names in \includeonly{…} as includeName gives them, or null if there is none. */
 function includeOnly(text) {
   const m = /\\includeonly\s*\{([^}]*)\}/.exec(stripComments(text));
@@ -300,4 +332,4 @@ function findRoot(file, text, listTex, read, paths, top) {
   return file;
 }
 
-module.exports = { assemble, locate, findRoot, includeOnly, includeName };
+module.exports = { assemble, locate, sourceSpan, assembledOffset, findRoot, includeOnly, includeName };

@@ -42,3 +42,4 @@ body { padding: 0; }
   0%, 45% { opacity: 1; }
   100% { opacity: 0; }
 }
+.inline-where { font: 12px/1.4 system-ui, sans-serif; color: var(--muted); padding: 0 2px 4px; }

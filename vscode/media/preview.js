@@ -57,35 +57,265 @@
     return entries;
   }
 
+  /** The block element of an entry that carries a source range, if any. */
+  const blockOf = (entry) => entry.nodes.find((n) => n.nodeType === 1 && n.classList.contains('src-block')) || null;
+
+  /**
+   * Show `blocks` in the preview, keeping the DOM of blocks that did not
+   * change. While a block is open for editing in place, the blocks inside its
+   * source range go to the edit box's own preview and the rest are laid out
+   * around it (as in the web viewer's Edit mode).
+   */
   function show(blocks, lines) {
     if (!blocks.length) {
       blocks = ['<p class="empty-doc">This document is empty.</p>'];
       lines = [null];
     }
+    let outside = blocks;
+    let outLines = lines;
+    let groups = null; // with the box open: 'b'efore or 'a'fter it, per outside block
+    const inside = [];
+    if (editing) {
+      outside = [];
+      outLines = [];
+      groups = [];
+      let group = 'b';
+      blocks.forEach((html, k) => {
+        const m = BLOCK_HEAD_NUM.exec(html);
+        if (m) {
+          const bs = Number(m[1]);
+          if (bs >= editing.s && bs < Math.max(editing.e, editing.s + 1)) { inside.push(html); group = 'a'; return; }
+          group = bs < editing.s ? 'b' : 'a';
+        }
+        outside.push(html);
+        outLines.push(lines[k]);
+        groups.push(group);
+      });
+    }
     const old = shown;
     const same = (entry, html) => entry.html === html || bodyOf(entry.html) === bodyOf(html);
     let p = 0;
-    while (p < old.length && p < blocks.length && same(old[p], blocks[p])) p++;
+    while (p < old.length && p < outside.length && same(old[p], outside[p])) p++;
     let q = 0;
-    while (q < old.length - p && q < blocks.length - p && same(old[old.length - 1 - q], blocks[blocks.length - 1 - q])) q++;
+    while (q < old.length - p && q < outside.length - p && same(old[old.length - 1 - q], outside[outside.length - 1 - q])) q++;
+    // Kept blocks may have moved in the source: their offsets follow.
     const keep = (entry, k) => {
-      entry.html = blocks[k];
-      entry.range = lines[k];
+      if (entry.html !== outside[k]) {
+        const m = BLOCK_HEAD_NUM.exec(outside[k]);
+        const el = m && blockOf(entry);
+        if (el) { el.dataset.s = m[1]; el.dataset.e = m[2]; }
+      }
+      entry.html = outside[k];
+      entry.range = outLines[k];
       return entry;
     };
     for (let k = 0; k < p; k++) keep(old[k], k);
-    for (let k = 1; k <= q; k++) keep(old[old.length - k], blocks.length - k);
+    for (let k = 1; k <= q; k++) keep(old[old.length - k], outside.length - k);
     for (const entry of old.slice(p, old.length - q)) entry.nodes.forEach((n) => n.remove());
-    const fresh = toEntries(blocks.slice(p, blocks.length - q), lines.slice(p, blocks.length - q));
+    const fresh = toEntries(outside.slice(p, outside.length - q), outLines.slice(p, outside.length - q));
     const tail = old.slice(old.length - q);
-    const ref = tail.length && tail[0].nodes.length ? tail[0].nodes[0] : null;
-    for (const entry of fresh) entry.nodes.forEach((n) => preview.insertBefore(n, ref));
+    const firstNode = (entries) => (entries.length && entries[0].nodes.length ? entries[0].nodes[0] : null);
+    if (!editing) {
+      const ref = firstNode(tail.filter((e) => e.nodes.length));
+      for (const entry of fresh) entry.nodes.forEach((n) => preview.insertBefore(n, ref));
+    } else {
+      // New blocks go on their side of the box.
+      const tailGroups = groups.slice(groups.length - q);
+      if (!editing.el.parentNode) preview.appendChild(editing.el);
+      const beforeRef = firstNode(tail.filter((e, k) => tailGroups[k] === 'b' && e.nodes.length)) || editing.el;
+      const afterRef = firstNode(tail.filter((e, k) => tailGroups[k] === 'a' && e.nodes.length));
+      fresh.forEach((entry, k) => {
+        const ref = groups[p + k] === 'b' ? beforeRef : afterRef;
+        entry.nodes.forEach((n) => preview.insertBefore(n, ref));
+      });
+      const insideHtml = inside.join('\n');
+      if (insideHtml !== editing.insideHtml) {
+        editing.insideHtml = insideHtml;
+        editing.inside = toEntries(inside, inside.map(() => null));
+        editing.previewEl.replaceChildren(...editing.inside.flatMap((e) => e.nodes));
+      }
+    }
     shown = old.slice(0, p).concat(fresh, tail);
+    findAnchors();
+  }
+
+  function findAnchors() {
     // Blocks with a source range, for scrolling in step with the editor.
     allAnchors = shown.filter((e) => e.range && e.nodes[0] && e.nodes[0].nodeType === 1).map((e) => ({ el: e.nodes[0], line: e.range[0], end: e.range[1], file: e.range[2] || 0 }));
     applyFolds();
     if (margin) margin.refresh();
   }
+
+  // --- editing a block in place (Alt+click) ----------------------------------------
+
+  // The block's LaTeX opens in a box where the block was, with its rendering
+  // under it. What is typed goes to the extension, which writes it into the
+  // .tex document (so VS Code's undo, save and dirty marker work) and renders
+  // again as for any edit.
+  const BLOCK_HEAD_NUM = /^<div class="src-block" data-s="(\d+)" data-e="(\d+)">/;
+  let editing = null; // { id, s, e, el, textarea, previewEl, inside, insideHtml, aids, context }
+  let editTimer = 0;
+
+  function makeBox(m) {
+    const el = document.createElement('div');
+    el.className = 'inline-editor';
+    const head = document.createElement('div');
+    head.className = 'inline-where';
+    head.textContent = m.where || '';
+    const textarea = document.createElement('textarea');
+    textarea.spellcheck = false;
+    textarea.setAttribute('aria-label', 'LaTeX source of this block');
+    const hint = document.createElement('div');
+    hint.className = 'inline-hint';
+    hint.textContent = 'Edits go straight into the .tex · Type \\ for commands and snippets · Ctrl+S saves · Esc or click outside to finish · ↑/↓ at the edges move between blocks';
+    const previewEl = document.createElement('div');
+    previewEl.className = 'inline-preview';
+    el.append(head, textarea, hint, previewEl);
+    const box = { el, textarea, previewEl, context: m.context || '' };
+    box.aids = window.TeXglassEditor
+      ? window.TeXglassEditor.attach(textarea, { labels: () => lastLabels || {}, source: () => box.context + '\n' + textarea.value, extra: askVsCode })
+      : { refresh() {}, close() {} };
+    textarea.addEventListener('input', onBoxInput);
+    textarea.addEventListener('keydown', onBoxKey);
+    return box;
+  }
+
+  // VS Code's own suggestions at the box's caret (LaTeX Workshop, .bib keys, …):
+  // the text is in the .tex already, so the extension asks the completion
+  // providers at that spot of the file. Only while a command or a braced
+  // argument is being typed, as the box's own completion.
+  const completionWaiting = new Map();
+  let completionSeq = 0;
+  function askVsCode(value, pos) {
+    if (!editing || !/(\\[A-Za-z@]*|\{[^{}\s]*)$/.test(value.slice(Math.max(0, pos - 80), pos))) return null;
+    sendBox();
+    const req = ++completionSeq;
+    vscode.postMessage({ type: 'edit-complete', id: editing.id, req, text: value, pos });
+    return new Promise((resolve) => {
+      completionWaiting.set(req, resolve);
+      setTimeout(() => { if (completionWaiting.delete(req)) resolve(null); }, 2000);
+    });
+  }
+
+  function openBox(m) {
+    if (editing) closeBox(false);
+    const box = makeBox(m);
+    editing = Object.assign(box, { id: m.id, s: m.s, e: m.e, inside: [], insideHtml: '' });
+    box.textarea.value = m.text;
+    box.aids.refresh();
+    const k = shown.findIndex((entry) => {
+      const el = blockOf(entry);
+      return el && Number(el.dataset.s) === m.s;
+    });
+    const top = k >= 0 ? shown[k].nodes[0].getBoundingClientRect().top : null;
+    if (k >= 0) {
+      const entry = shown[k];
+      entry.nodes[0].before(box.el);
+      shown.splice(k, 1);
+      editing.inside = [entry];
+      editing.insideHtml = entry.html;
+      box.previewEl.replaceChildren(...entry.nodes);
+    } else {
+      const next = shown.find((entry) => {
+        const el = blockOf(entry);
+        return el && Number(el.dataset.s) >= m.s;
+      });
+      preview.insertBefore(box.el, next ? next.nodes[0] : null);
+    }
+    findAnchors();
+    autosize();
+    // the text the reader clicked stays where it was on screen
+    if (top != null) {
+      ignoreScrollUntil = Math.max(ignoreScrollUntil, Date.now() + 400);
+      pane.scrollTop += box.el.getBoundingClientRect().top - top;
+    }
+    box.textarea.focus({ preventScroll: true });
+    const pos = Math.max(0, Math.min(m.caret == null ? 0 : m.caret, box.textarea.value.length));
+    box.textarea.setSelectionRange(pos, pos);
+  }
+
+  /** Close the box, putting the blocks it shows back in their place. `tell`: let the extension know. */
+  function closeBox(tell) {
+    if (!editing) return;
+    const { el, inside, id, aids } = editing;
+    if (tell !== false) sendBox();
+    const top = el.getBoundingClientRect().top;
+    editing = null;
+    if (aids && aids.close) aids.close();
+    let at = 0;
+    while (at < shown.length && shown[at].nodes.length && el.compareDocumentPosition(shown[at].nodes[0]) & Node.DOCUMENT_POSITION_PRECEDING) at++;
+    const nodes = inside.flatMap((entry) => entry.nodes);
+    if (el.parentNode) el.replaceWith(...nodes);
+    else nodes.forEach((n) => n.remove());
+    shown.splice(at, 0, ...inside);
+    findAnchors();
+    const block = nodes.find((n) => n.nodeType === 1);
+    if (block && block.isConnected) {
+      ignoreScrollUntil = Math.max(ignoreScrollUntil, Date.now() + 400);
+      pane.scrollTop += block.getBoundingClientRect().top - top;
+    }
+    if (tell !== false) vscode.postMessage({ type: 'edit-close', id });
+  }
+
+  /** Send the box's text now (typing sends it a moment after the last key). */
+  function sendBox() {
+    clearTimeout(editTimer);
+    editTimer = 0;
+    if (editing) vscode.postMessage({ type: 'edit-change', id: editing.id, text: editing.textarea.value });
+  }
+
+  function onBoxInput() {
+    autosize();
+    clearTimeout(editTimer);
+    editTimer = setTimeout(sendBox, 120);
+  }
+
+  function autosize() {
+    const t = editing.textarea;
+    t.style.height = 'auto';
+    t.style.height = t.scrollHeight + 2 + 'px';
+  }
+
+  function siblingBlock(dir) {
+    let node = dir < 0 ? editing.el.previousElementSibling : editing.el.nextElementSibling;
+    while (node && !node.classList.contains('src-block')) node = dir < 0 ? node.previousElementSibling : node.nextElementSibling;
+    return node;
+  }
+
+  function onBoxKey(e) {
+    const t = e.target;
+    if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+      e.preventDefault();
+      closeBox();
+    } else if ((e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      sendBox();
+      vscode.postMessage({ type: 'edit-save', id: editing.id });
+    } else if (e.key === 'Tab' && !e.shiftKey && !e.defaultPrevented) {
+      e.preventDefault();
+      t.setRangeText('  ', t.selectionStart, t.selectionEnd, 'end');
+      onBoxInput();
+    } else if (e.key === 'ArrowUp' && t.selectionStart === 0 && t.selectionEnd === 0) {
+      const prev = siblingBlock(-1);
+      if (prev) {
+        e.preventDefault();
+        sendBox();
+        vscode.postMessage({ type: 'edit-open', s: Number(prev.dataset.s), e: Number(prev.dataset.e), fraction: 1 });
+      }
+    } else if (e.key === 'ArrowDown' && t.selectionStart === t.value.length && t.selectionEnd === t.value.length) {
+      const next = siblingBlock(1);
+      if (next) {
+        e.preventDefault();
+        sendBox();
+        vscode.postMessage({ type: 'edit-open', s: Number(next.dataset.s), e: Number(next.dataset.e), fraction: 0 });
+      }
+    }
+  }
+
+  // A click outside the box finishes the edit.
+  pane.addEventListener('mousedown', (e) => {
+    if (editing && e.target !== pane && !editing.el.contains(e.target) && !e.altKey) closeBox();
+  });
 
   // --- the margin: \marginpar and \todo, and the reader's highlights and notes ---------
 
@@ -251,7 +481,7 @@
 
   // A click on a toggle, a section heading or a folded proof folds or unfolds it.
   preview.addEventListener('click', (e) => {
-    if (e.ctrlKey || e.metaKey) return; // that is a jump to the source
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // a jump to the source, or editing in place
     const btn = e.target.closest('.fold-toggle');
     const onFormula = !!e.target.closest('.math-copyable .math[data-tex]'); // that click copies it
     const foldedProof = !btn && !onFormula && e.target.closest('.proof.folded');
@@ -697,6 +927,18 @@
   // --- links and reference previews -----------------------------------------------------
 
   preview.addEventListener('click', (e) => {
+    if (editing && editing.el.contains(e.target) && !editing.previewEl.contains(e.target)) return; // typing in the box
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      // Alt+click: edit this block's LaTeX right here
+      const msg = whereClicked(e);
+      if (!msg) return;
+      e.preventDefault();
+      hidePopover();
+      sendBox();
+      msg.type = 'edit-open';
+      vscode.postMessage(msg);
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       hidePopover();
@@ -1060,6 +1302,7 @@
         if (!sameDoc) {
           if (viewHistory) viewHistory.clear();
           if (texFallback) texFallback.reset();
+          editing = null;
           shown = [];
           allAnchors = [];
           anchors = [];
@@ -1071,6 +1314,9 @@
         break;
       case 'render': {
         sourceFiles = m.files || [];
+        // the edit box closed in the extension (another document, the block went away)
+        if (editing && (!m.editing || m.editing.id !== editing.id)) closeBox(false);
+        if (editing) { editing.s = m.editing.s; editing.e = m.editing.e; }
         if (insight && m.defs !== undefined) insight.setDefinitions(m.defs);
         if (diffView) diffView.clear(); // marks come off before the blocks change
         if (texFallback && !m.texFallback && preview.querySelector('[data-tg-texfallback]')) {
@@ -1104,6 +1350,7 @@
         break;
       }
       case 'error':
+        if (editing) closeBox(false);
         shown = [];
         allAnchors = [];
         anchors = [];
@@ -1297,6 +1544,18 @@
         if (done) done(m.html);
         break;
       }
+      case 'edit-source':
+        openBox(m);
+        break;
+      case 'edit-completions': {
+        const done = completionWaiting.get(m.req);
+        completionWaiting.delete(m.req);
+        if (done) done(m.list && m.list.length ? { from: m.from, list: m.list } : null);
+        break;
+      }
+      case 'edit-end':
+        if (editing && editing.id === m.id) closeBox(false);
+        break;
       case 'scroll-to':
         scrollToLine(m.line, m.file);
         break;

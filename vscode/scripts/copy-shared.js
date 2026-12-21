@@ -23,6 +23,7 @@ for (const [from, to] of [
   ['src/popover.js', 'popover.js'],
   ['src/mentions.js', 'mentions.js'],
   ['src/copytex.js', 'copytex.js'],
+  ['src/editor.js', 'editor.js'],
   ['src/margin.js', 'margin.js'],
   ['src/askai.js', 'askai.js'],
   ['src/notes-sync.js', 'notes-sync.js'],

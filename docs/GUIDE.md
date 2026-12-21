@@ -132,6 +132,7 @@ letters are ignored while you type in a text field.
 | <kbd>Ctrl+-</kbd> (also <kbd>Ctrl+Shift+-</kbd>, <kbd>Ctrl+Numpad -</kbd>) | **TeXglass: Zoom Out**. |
 | <kbd>Ctrl+0</kbd> (also <kbd>Ctrl+Numpad 0</kbd>) | **TeXglass: Reset Zoom**. |
 | <kbd>Ctrl+click</kbd> or double-click | In the preview: put the editor's cursor on that spot of the source, its line lit up for a moment. |
+| <kbd>Alt+click</kbd> (<kbd>Option+click</kbd> on a Mac) | In the preview: edit that paragraph, equation or theorem's LaTeX right there. <kbd>Esc</kbd> or <kbd>Ctrl+Enter</kbd> finishes, <kbd>Ctrl+S</kbd> saves, <kbd>↑</kbd> at its start or <kbd>↓</kbd> at its end moves to the neighbouring block. |
 
 Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
 `texglass.`.
@@ -1933,6 +1934,17 @@ any GitHub repository, preview, edit, commit. Prefer a file? Every
   off with formula copying).
 - **Jump to source**: Ctrl+click or double-click in the preview; the editor's
   cursor goes there and its line lights up for a moment.
+- **Edit in the preview**: Alt+click (Option+click on a Mac) a paragraph,
+  equation or theorem and its LaTeX opens in a box in its place, with syntax
+  colours, completion after `\` (TeXglass's own, plus the suggestions of
+  VS Code's LaTeX extensions such as LaTeX Workshop, `\cite` keys included,
+  as in the editor), and the block drawn live under it, so a quick
+  fix needs no editor beside the preview. What you type goes straight into the
+  `.tex` (also an `\input` file), so VS Code's undo, save and the unsaved-file
+  dot work as usual; <kbd>Ctrl+S</kbd> in the box saves. <kbd>Esc</kbd>,
+  <kbd>Ctrl+Enter</kbd> or a click outside finishes; <kbd>↑</kbd> at the
+  box's start or <kbd>↓</kbd> at its end moves to the neighbouring block. Not
+  for TeXmark (`.tmd`) files or text TeXglass makes itself (the bibliography).
   <kbd>Ctrl+K V</kbd> or <kbd>Ctrl+K J</kbd> brings the cursor's spot to the preview,
   highlighted (<kbd>Ctrl+K V</kbd> opens the preview first if it is closed).
 - **Multi-file documents**: `\input`, `\include`, `\subfile`, `\import`,
