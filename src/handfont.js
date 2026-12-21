@@ -388,10 +388,12 @@
     const win = doc.defaultView;
     if (!win.BroadcastChannel || doc.__tgHandFontListen) return;
     doc.__tgHandFontListen = true;
-    try { new win.BroadcastChannel(CHANNEL).onmessage = () => useStored(doc); } catch (e) { /* one tab only */ }
+    // a channel also hears the other channels of its own page: skip what this page sent
+    try { new win.BroadcastChannel(CHANNEL).onmessage = (e) => { if (!e.data || e.data.from !== tabId(win)) useStored(doc); }; } catch (e) { /* one tab only */ }
   }
+  const tabId = (win) => win.__tgHandFontTab || (win.__tgHandFontTab = Math.random().toString(36).slice(2));
   function announce(win) {
-    try { const ch = new win.BroadcastChannel(CHANNEL); ch.postMessage('changed'); ch.close(); } catch (e) { /* one tab only */ }
+    try { const ch = new win.BroadcastChannel(CHANNEL); ch.postMessage({ from: tabId(win) }); ch.close(); } catch (e) { /* one tab only */ }
   }
 
   // ---------------------------------------------------------------------------
@@ -503,18 +505,23 @@
       clearTimeout(saveTimer);
       saveTimer = setTimeout(save, kind === 'now' ? 0 : 400);
       clearTimeout(previewTimer);
-      previewTimer = setTimeout(preview, 250);
+      previewTimer = setTimeout(preview, PREVIEW_WAIT);
     }
+    // Saving only stores the writing. The page itself (and other tabs) take the new font
+    // when the maker closes: swapping the font of the whole paper behind the maker after
+    // every stroke makes the browser lay the paper out again while the pen is writing.
+    let pageStale = false;
     async function save() {
       saveTimer = 0;
+      pageStale = true;
       const ok = await store.put(font);
       if (ok === false || ok === undefined) status('This browser could not keep your writing (storage is full or turned off). Download the font to keep it.');
-      if (ls.get(KEYS.use) === '1') await useStored(doc, font);
-      announce(win);
     }
     let previewGen = 0;
     async function preview() {
       previewTimer = 0;
+      // not while the pen is down: building and loading the font waits for a pause
+      if (act && !act.scroll) { previewTimer = setTimeout(preview, PREVIEW_WAIT); return; }
       const gen = ++previewGen;
       sample.textContent = sampleIn.value;
       if (!written(font)) { sample.style.fontFamily = ''; return; }
@@ -525,11 +532,19 @@
 
     // --- writing in the boxes ---------------------------------------------
     let act = null;
+    let frame = 0; // the drawing of a stroke waits for the next frame, once per frame
+    const PREVIEW_WAIT = 700;
     let loaded = false; // nothing can be changed until the saved writing is in (it would overwrite the change)
     const fingersWrite = () => fingerWrites || !penSeen;
-    function at(svg, e) {
-      const r = svg.getBoundingClientRect();
+    // the box's place is measured once when the pen comes down (nothing moves while it writes)
+    function at(r, e) {
       return [Math.round(((e.clientX - r.left) / r.width) * 1000), Math.round(((e.clientY - r.top) / r.height) * 1000)];
+    }
+    function paint() {
+      frame = 0;
+      if (!act || act.scroll) return;
+      // the points so far, plus where the pen is about to be (where the browser predicts it)
+      act.path.setAttribute('d', pathD(act.ahead && act.ahead.length ? act.p.concat(act.ahead) : act.p));
     }
     scroller.addEventListener('pointerdown', (e) => {
       const svg = e.target.closest('.tg-hf-box');
@@ -542,30 +557,35 @@
       }
       e.preventDefault();
       const c = svg.closest('.tg-hf-cell').dataset.char;
-      const pt = at(svg, e);
+      const rect = svg.getBoundingClientRect();
+      const pt = at(rect, e);
       const path = doc.createElementNS(NS, 'path');
       path.setAttribute('d', pathD(pt));
       svg.querySelector('.tg-hf-ink').append(path);
-      act = { id: e.pointerId, c, svg, path, p: pt };
+      act = { id: e.pointerId, c, svg, rect, path, p: pt, ahead: null };
       try { svg.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     });
     scroller.addEventListener('pointermove', (e) => {
       if (!act || e.pointerId !== act.id) return;
       if (act.scroll) { scroller.scrollTop = act.top - (e.clientY - act.y); return; }
-      const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      e.preventDefault();
+      const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       for (const ev of events.length ? events : [e]) {
-        const [x, y] = at(act.svg, ev);
+        const [x, y] = at(act.rect, ev);
         const n = act.p.length;
         if (Math.abs(x - act.p[n - 2]) + Math.abs(y - act.p[n - 1]) < 3) continue;
         act.p.push(x, y);
       }
-      act.path.setAttribute('d', pathD(act.p));
+      const guess = e.getPredictedEvents ? e.getPredictedEvents() : [];
+      act.ahead = guess.length ? at(act.rect, guess[guess.length - 1]) : null;
+      if (!frame) frame = win.requestAnimationFrame(paint);
     });
     const end = (e) => {
       if (!act || e.pointerId !== act.id) return;
       const a = act;
       act = null;
       if (a.scroll) return;
+      if (frame) { win.cancelAnimationFrame(frame); frame = 0; }
       if (e.type === 'pointercancel' && a.p.length < 6) { a.path.remove(); return; }
       history.push([a.c, (font.glyphs[a.c] || []).slice()]);
       if (history.length > 100) history.shift();
@@ -639,6 +659,7 @@
     useIn.addEventListener('change', async () => {
       if (!loaded) return;
       ls.set(KEYS.use, useIn.checked ? '1' : null);
+      pageStale = false;
       await useStored(doc, font);
       announce(win);
       if (useIn.checked) {
@@ -661,8 +682,15 @@
     wrap.addEventListener('keydown', onKey);
     function close() {
       closed = true;
-      if (saveTimer) { clearTimeout(saveTimer); save(); }
+      const pending = saveTimer ? (clearTimeout(saveTimer), save()) : null;
       wrap.remove();
+      clearTimeout(previewTimer);
+      if (frame) win.cancelAnimationFrame(frame);
+      // the page and other tabs take the font as it is now (see save)
+      if (pageStale) {
+        pageStale = false;
+        Promise.resolve(pending).then(() => { useStored(doc, font); announce(win); });
+      }
       openOne = null;
       if (back && back.focus) back.focus();
       if (o.onClose) o.onClose();

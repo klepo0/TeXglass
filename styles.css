@@ -4353,7 +4353,7 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf-scroll { flex: 1 1 auto; overflow-y: auto; padding: 0 16px 16px; overscroll-behavior: contain; }
 .tg-hf-scroll h3 { font-size: 14px; margin: 14px 0 8px; color: var(--muted); font-weight: 600; }
 .tg-hf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
-.tg-hf-cell { position: relative; }
+.tg-hf-cell { position: relative; contain: layout paint; } /* a stroke repaints its own box only */
 .tg-hf-box { display: block; width: 100%; aspect-ratio: 1; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .tg-hf-guide { stroke: var(--rule); stroke-width: 4; }
 .tg-hf-guide.tg-hf-xh { stroke-dasharray: 14 14; }
