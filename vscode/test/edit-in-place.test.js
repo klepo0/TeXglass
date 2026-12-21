@@ -235,7 +235,7 @@ test('VS Code\'s suggestions are asked for at the box\'s caret in the file', asy
   assert.equal(answer.req, 3);
   assert.equal(answer.from, typed.length - 2);
   assert.deepEqual(answer.list.map((it) => [it.name, it.body, it.detail]), [
-    ['euler1748', 'euler1748$0', 'Introductio in analysin infinitorum'],
+    ['euler1748', 'euler1748', 'Introductio in analysin infinitorum'], // plain text: no snippet
     ['\\eqref', '\\eqref{${1:key}}$0', 'amsmath'],
   ]);
   // an old request (the box moved on) gets nothing
@@ -313,8 +313,8 @@ test('a refused Alt+click keeps the open box working, and a range starting befor
   change(doc, doc.text.indexOf('AA\\cite'), doc.text.indexOf('AA\\cite') + raw.length, 'AA\\cite{eur}');
   p.reassemble();
   completionAnswer = { items: [{ label: 'euler', range: { replacing: new Range(new Position(line, 1), new Position(line, raw.length - 1)) } }, { label: 'eureka' }] };
-  p.inPlace.start = new Position(line, 2); // the box holds "\cite{eur}" only
-  p.inPlace.text = '\\cite{eur}';
+  // (that edit in the editor closed the box; this one holds "\cite{eur}" only, after "AA")
+  p.inPlace = { id: box.id, uri: doc.uri, name: MAIN, start: new Position(line, 2), at: doc.offsetAt(new Position(line, 2)), text: '\\cite{eur}', crlf: false };
   await p.completeInPlace({ id: box.id, req: 11, text: '\\cite{eur}', pos: 8 });
   const answer = sent.filter((m) => m.type === 'edit-completions').pop();
   assert.deepEqual(answer.list.map((it) => it.name), ['eureka']);
@@ -332,4 +332,38 @@ test('a box answer for a paper the preview has left is dropped', async () => {
   }
   assert.equal(sent.filter((m) => m.type === 'edit-source').length, 0);
   assert.equal(p.inPlace, undefined);
+});
+
+test('typing in the editor above the open box moves it along; typing into its block closes it', async () => {
+  const twin = 'The same words twice.';
+  const text = `\\begin{document}\n${twin}\n\nEnd.\n\\end{document}\n`;
+  const { p, sent, doc } = makePreview({ [MAIN]: text });
+  await p.openInPlace({ ...blockAt(p.project, twin) });
+  const box = sent.find((m) => m.type === 'edit-source');
+  // an identical paragraph pasted right above the one being edited
+  const at = doc.text.indexOf(twin);
+  change(doc, at, at, `${twin}\n\n`);
+  p.changeInPlace({ id: box.id, text: 'Edited.' });
+  for (let k = 0; k < 5; k++) await settle();
+  assert.equal(doc.text, `\\begin{document}\n${twin}\n\nEdited.\n\nEnd.\n\\end{document}\n`, 'the box\'s own paragraph changed, not the pasted one');
+  // a change inside the block closes the box
+  const k = doc.text.indexOf('Edited.');
+  change(doc, k, k + 1, 'e');
+  assert.equal(p.inPlace, null);
+  assert.ok(sent.some((m) => m.type === 'edit-end' && m.id === box.id));
+});
+
+test('a suggestion answer for a paper the preview has left is not sent', async () => {
+  const { p, sent } = makePreview({ [MAIN]: MAIN_TEXT, [PART]: 'From the part.\n' });
+  p.documentVersion = 1;
+  await p.openInPlace({ ...blockAt(p.project, 'A first paragraph\nover two lines.') });
+  const box = sent.find((m) => m.type === 'edit-source');
+  const exec = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async () => { p.documentVersion = 2; p.inPlace = null; return { items: [{ label: 'old' }] }; };
+  try {
+    await p.completeInPlace({ id: box.id, req: 1, text: box.text, pos: 2 });
+  } finally {
+    vscode.commands.executeCommand = exec;
+  }
+  assert.equal(sent.filter((m) => m.type === 'edit-completions').length, 0);
 });

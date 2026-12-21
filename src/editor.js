@@ -492,6 +492,13 @@
       // replace range, which can run past the caret: \cite{eu|r} → euler)
       const from = it.from != null ? it.from : replaceFrom;
       const to = it.to != null ? Math.max(it.to, textarea.selectionStart) : textarea.selectionStart;
+      if (it.plain) { // plain text from opts.extra: no tab stops ($1$ stays $1$)
+        textarea.focus();
+        textarea.setRangeText(it.body, from, to, 'end');
+        stops = null;
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
       insertSnippet(it.body, from, to);
     }
 

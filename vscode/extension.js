@@ -1838,7 +1838,8 @@ ${INK_FILTERS}
     };
     const range = new vscode.Range(position(at), position(at + text.length));
     this.inPlaceSeq = (this.inPlaceSeq || 0) + 1;
-    this.inPlace = { id: this.inPlaceSeq, uri: doc.uri, name, start: range.start, text, crlf: doc.eol === vscode.EndOfLine.CRLF };
+    // at: where the box's text starts in the document (raw offset), kept up to date through edits made elsewhere (edited)
+    this.inPlace = { id: this.inPlaceSeq, uri: doc.uri, name, start: range.start, at: doc.offsetAt(range.start), text, crlf: doc.eol === vscode.EndOfLine.CRLF };
     // What completion offers besides the block itself: the paper's labels, macros and theorem names.
     const context = (project.text.match(/\\(?:label(?:\[[^\]]*\])?\{[^{}]+\}|(?:newcommand|renewcommand|DeclareMathOperator)\*?\{?\\[A-Za-z]+\}?|newtheorem\*?\{[^}]+\})/g) || []).join('\n');
     this.post({
@@ -1886,6 +1887,31 @@ ${INK_FILTERS}
     return raw.slice(0, a).replace(/\r\n?/g, '\n').length;
   }
 
+  /**
+   * The document changed outside the box (typed in the editor, a format on
+   * save, …): the box's text moves with what came before it, and a change
+   * inside it closes the box, which no longer shows the file.
+   */
+  moveInPlace(session, changes) {
+    const len = (session.crlf ? session.text.replace(/\n/g, '\r\n') : session.text).length;
+    let a = session.at;
+    for (const c of changes) {
+      const end = c.rangeOffset + c.rangeLength;
+      // (text put right before or right after the box's text leaves it whole)
+      if (end <= a) a += c.text.length - c.rangeLength;
+      else if (c.rangeOffset >= a + len) continue;
+      else {
+        this.inPlace = null;
+        this.post({ type: 'edit-end', id: session.id });
+        vscode.window.showInformationMessage('The block changed in the editor, so the box closed. Alt+click it again to go on.');
+        return;
+      }
+    }
+    session.at = a;
+    const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === session.uri.toString());
+    if (doc) session.start = doc.positionAt(a);
+  }
+
   /** The box's text changed: write it into the document (the latest text only, one edit at a time). */
   changeInPlace(m) {
     const session = this.inPlace;
@@ -1915,7 +1941,10 @@ ${INK_FILTERS}
         const edit = new vscode.WorkspaceEdit();
         edit.replace(session.uri, range, eol(want));
         session.text = want;
-        if (!(await vscode.workspace.applyEdit(edit))) {
+        session.writing = true; // (this change is the box's own: edited() leaves the box where it is)
+        const ok = await vscode.workspace.applyEdit(edit);
+        if (!ok) session.writing = false;
+        if (!ok) {
           if (this.inPlace === session) this.inPlace = null;
           this.post({ type: 'edit-end', id: session.id });
           vscode.window.showInformationMessage('VS Code did not take the edit (is the file read-only?).');
@@ -1926,6 +1955,7 @@ ${INK_FILTERS}
         for (let k = 0; k < 50 && ((this.loggedVersion && this.loggedVersion.get(key)) || 0) < doc.version; k++) {
           await new Promise((r) => setTimeout(r, 10));
         }
+        session.writing = false;
       }
     } finally {
       session.busy = false;
@@ -1937,7 +1967,11 @@ ${INK_FILTERS}
    * position `m.pos` of the box's text, which is in the document already.
    */
   async completeInPlace(m) {
-    const answer = (from, list) => this.post({ type: 'edit-completions', req: m.req, from, list });
+    const version = this.documentVersion;
+    // (a new webview counts its requests from 1 again: nothing goes to it from the old paper)
+    const answer = (from, list) => {
+      if (this.isCurrentDocument(version) && this.inPlace === session) this.post({ type: 'edit-completions', req: m.req, from, list });
+    };
     const session = this.inPlace;
     if (!session || session.id !== m.id) return answer(0, []);
     while (session.busy || session.want !== undefined) {
@@ -1976,9 +2010,11 @@ ${INK_FILTERS}
           if (span.from > m.pos || span.to < m.pos || span.from < 0 || span.to > m.text.length) continue;
         }
         if (from < 0) from = span.from;
-        const insert = it.insertText == null ? label : typeof it.insertText === 'string' ? it.insertText : it.insertText.value;
+        // plain text goes in as it is; only a SnippetString has tab stops
+        const plain = it.insertText == null || typeof it.insertText === 'string';
+        const insert = it.insertText == null ? label : plain ? it.insertText : it.insertText.value;
         const detail = typeof it.label === 'object' && it.label.description ? it.label.description : it.detail || '';
-        out.push({ name: it.filterText || label, label, detail: String(detail).split('\n')[0].slice(0, 60), body: insert + (/\$0/.test(insert) ? '' : '$0'), kind: 'vscode', from: span.from, to: span.to });
+        out.push({ name: it.filterText || label, label, detail: String(detail).split('\n')[0].slice(0, 60), body: plain || /\$0/.test(insert) ? insert : insert + '$0', plain, kind: 'vscode', from: span.from, to: span.to });
       }
       if (from < 0) from = word.from;
       answer(from, out);
@@ -2067,6 +2103,8 @@ ${INK_FILTERS}
    * the reader scrolling it.
    */
   edited(uri, changes, version) {
+    const session = this.inPlace;
+    if (session && !session.writing && changes && changes.length && session.uri.toString() === uri.toString()) this.moveInPlace(session, changes);
     if (version !== undefined) (this.loggedVersion || (this.loggedVersion = new Map())).set(uri.toString(), version);
     // Each change, kept until a render includes it: the webview's block
     // offsets are from that render (see mapSpan).
