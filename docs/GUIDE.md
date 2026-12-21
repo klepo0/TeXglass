@@ -1017,7 +1017,9 @@ Overleaf panel).
   automatic**: it syncs on opening a paper, a few seconds after an edit, and
   when you come back to the tab. There is no button you need to press. In the
   web viewer and the browser extension, your library and sets across papers go
-  there too, and your slide decks if you tick **Also sync my slide decks**.
+  there too, your slide decks if you tick **Also sync my slide decks**, and
+  your [handwriting font](#make-a-font-of-your-handwriting) if you tick **Also
+  sync my handwriting font**.
   - VS Code: run **TeXglass: Sync Highlights and Notes with GitHub** once; it
     uses VS Code's GitHub sign-in. While a preview is open, the status bar
     shows **Notes sync on** (its tooltip says when it last synced); click it
@@ -1033,7 +1035,8 @@ Overleaf panel).
     last synced …*, a **Sync now** link (only to pull in another device's
     change at once) and **Sign out**.
 - **End-to-end encryption** (optional): TeXglass encrypts the new synced
-  copy of your notes, library and opted-in slide decks before upload.
+  copy of your notes, library, opted-in slide decks and handwriting font
+  before upload.
   A Gist token alone does not decrypt it, but someone with write access can
   still change or delete the Gist. Encryption does not protect an unlocked
   device or earlier plaintext copies. Choose a long, unique passphrase (at least 8
@@ -1210,8 +1213,17 @@ chips at the top jump to **Small letters**, **Capitals**, **Digits** and
 - **Download font (.ttf)** saves a TrueType font file under the **Name** you
   give it, to install on a computer (open the file) or on an iPad with a font
   app, and use in any program.
-- Your writing stays in this browser and is not synced; download the font to
-  keep it or use it on another device.
+- **Sync it to your other devices** (optional): once you [sync your notes
+  with GitHub](#your-own-highlights-and-notes), tick **Also sync my handwriting
+  font** in that dialog (it is off until you do). The characters you wrote,
+  the name and the thickness then go to the same secret (unlisted) Gist, in a
+  file of their own, and come back in every browser where you sign in and tick
+  it. Each character keeps its latest change, so writing *a* on the iPad and
+  *b* on the laptop gives both; a character cleared on one device is cleared
+  on the others. Your font goes up a few seconds after you close the font
+  maker. With encryption on, it is encrypted too; it is never sent to a public
+  Gist. Without the tick, your writing stays in this browser: download the
+  font to keep it.
 
 ## AI assistant: chat with your own AI account
 

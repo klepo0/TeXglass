@@ -2928,6 +2928,8 @@
    */
   const decksTag = () => (gistToken() && NotesSync ? 'on:' + NotesSync.hash(gistToken()) : '');
   function syncDecksOn() { const tag = decksTag(); return !!tag && store.get('texglass:sync-decks') === tag; }
+  // the handwriting font (src/handfont.js) syncs the same way: opt-in, for this account's gist
+  function syncHandFontOn() { const tag = decksTag(); return !!tag && !!window.TeXglassHandFont && store.get('texglass:sync-handfont') === tag; }
   function renderSyncDialog(note) {
     const on = !!gistToken();
     const err = store.get('texglass:gist-error') || store.get('texglass:library-sync-error');
@@ -2955,6 +2957,13 @@
       decksBox.checked = syncDecksOn();
       const derr = on && syncDecksOn() ? store.get('texglass:decks-sync-error') : '';
       $('notes-sync-decks-error').textContent = derr ? 'Slide decks did not sync: ' + derr : '';
+    }
+    const handBox = $('notes-sync-handfont');
+    if (handBox) {
+      for (const el of syncDialog.querySelectorAll('.notes-sync-handfont, .notes-sync-handfont-about')) el.hidden = !on || !window.TeXglassHandFont;
+      handBox.checked = syncHandFontOn();
+      const herr = on && syncHandFontOn() ? store.get('texglass:handfont-sync-error') : '';
+      $('notes-sync-handfont-error').textContent = herr ? 'Your handwriting font did not sync: ' + herr : '';
     }
     renderLockSection(on);
   }
@@ -3208,6 +3217,17 @@
       $('notes-sync-message').textContent = 'Checking your gist…';
       syncLibrary().then(() => {
         if (store.get('texglass:decks-sync-error')) store.set('texglass:sync-decks', '');
+        renderSyncDialog();
+      });
+    });
+    $('notes-sync-handfont')?.addEventListener('change', (e) => {
+      store.set('texglass:sync-handfont', e.target.checked ? decksTag() : '');
+      store.set('texglass:handfont-sync-error', '');
+      if (!e.target.checked || !gistToken()) return;
+      // as for decks: if the font cannot go to this gist, the tick is taken back
+      $('notes-sync-message').textContent = 'Checking your gist…';
+      syncLibrary().then(() => {
+        if (store.get('texglass:handfont-sync-error')) store.set('texglass:sync-handfont', '');
         renderSyncDialog();
       });
     });
@@ -3720,6 +3740,20 @@
           } catch (e) {
             if (token !== gistToken()) return;
             store.set('texglass:decks-sync-error', e.message);
+          }
+        }
+        // the handwriting font: one more record in a file of its own, when the reader turned that on
+        if (syncHandFontOn()) {
+          try {
+            const hand = TeXglassHandFont;
+            const mh = await g.sync(hand.SYNC_KEY, await hand.syncRecord(window), { privateOnly: true, file: NotesSync.HANDFONT_FILE, what: 'Your handwriting font syncs' });
+            if (token !== gistToken()) return;
+            // merged by character into what is kept now, so writing done meanwhile stays (and goes next time)
+            if (mh) await hand.applyRecord(window, mh);
+            store.set('texglass:handfont-sync-error', '');
+          } catch (e) {
+            if (token !== gistToken()) return;
+            store.set('texglass:handfont-sync-error', e.message);
           }
         }
         store.remove('texglass:library-sync-error');
@@ -5801,7 +5835,16 @@
   setHandwritten(store.get('texglass:look') === 'notes', false);
   // The reader's own handwriting font (src/handfont.js, made from the scratch pad's ⋯ menu),
   // when chosen, writes the handwritten look in place of Kalam (data-hand="mine").
-  if (window.TeXglassHandFont) { TeXglassHandFont.useStored(document); TeXglassHandFont.listen(document); }
+  if (window.TeXglassHandFont) {
+    TeXglassHandFont.useStored(document);
+    TeXglassHandFont.listen(document);
+    // writing from the font maker goes to the notes gist a moment after it closes (when font sync is on)
+    let handTimer = 0;
+    TeXglassHandFont.connectSync({
+      on: syncHandFontOn,
+      changed: () => { if (!syncHandFontOn()) return; clearTimeout(handTimer); handTimer = setTimeout(syncLibrary, 2500); },
+    });
+  }
 
   // --- the AI assistant ------------------------------------------------------------
   // A chat with the reader's own AI account (src/assistant.js) that reads the

@@ -4384,6 +4384,7 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf-name input { width: 11em; }
 .tg-hf-use { display: flex; align-items: center; gap: 6px; }
 .tg-hf-status { margin: 0; padding: 0 16px 8px; min-height: 1.4em; color: var(--muted); }
+.tg-hf-sync { margin: 0; padding: 0 16px 10px; font-size: 0.85em; color: var(--muted); }
 @media (max-width: 640px) {
   .tg-hf-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
   .tg-hf-help { font-size: 13px; }

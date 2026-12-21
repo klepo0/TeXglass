@@ -59,6 +59,8 @@
   const GIST_FILE = 'texglass-notes.json';
   /** Slide decks: a file of their own in the same gist (see sync's opts.file). */
   const SLIDES_FILE = 'texglass-slides.json';
+  /** The reader's handwriting font (src/handfont.js), also a file of its own: viewers from before it never read or write it. */
+  const HANDFONT_FILE = 'texglass-handfont.json';
   const GIST_DESCRIPTION = 'TeXglass notes (highlights and notes made in TeXglass; unlisted)';
   const API = 'https://api.github.com';
   const KEEP_DELETED_DAYS = 180; // how long a deletion is remembered, so it reaches every device
@@ -785,7 +787,7 @@
     }
 
     const ENC_NOTES = encryptedName(GIST_FILE);
-    const FILES = [GIST_FILE, SLIDES_FILE];
+    const FILES = [GIST_FILE, SLIDES_FILE, HANDFONT_FILE];
     const ours = (name) => archiveName(name) || name === MOVED_FILE || name === PENDING_FILE || name === RETAINED_FILE || FILES.some((f) => name === f || name === encryptedName(f));
     const isStray = (g) => !!(g && g.files && !g.files[ENC_NOTES] && FILES.some((f) => g.files[f]));
 
@@ -1265,7 +1267,7 @@
     async function sync(key, local, opts) {
       const file = (opts && opts.file) || GIST_FILE;
       let all = await read(file);
-      if (opts && opts.privateOnly && isPublic !== false) throw new Error('Slide decks sync only to an unlisted GitHub Gist.');
+      if (opts && opts.privateOnly && isPublic !== false) throw new Error((opts.what || 'Slide decks sync') + ' only to an unlisted GitHub Gist.');
       if (mode === 'encrypted' && !swept) {
         if (await sweep()) all = await read(file);
       }
@@ -1498,5 +1500,5 @@
     };
   }
 
-  return { VERSION, GIST_FILE, SLIDES_FILE, PRIVATE, cleanupSummary, KDF_ITERATIONS, isPrivateKey, withoutPrivate, withoutLocalOnly, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
+  return { VERSION, GIST_FILE, SLIDES_FILE, HANDFONT_FILE, PRIVATE, cleanupSummary, KDF_ITERATIONS, isPrivateKey, withoutPrivate, withoutLocalOnly, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
 });
