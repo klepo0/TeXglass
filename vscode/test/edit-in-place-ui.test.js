@@ -187,10 +187,32 @@ test('Alt+click opens the block in a box, typing is sent, the box follows render
     await page.keyboard.type('*');
     await calm();
     assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{equati*}\n  \n\\end{equati*}');
+    // a click inside the name to fix a letter keeps them linked
+    const nameAt = (now + ' \\begin{').length;
+    await box.locator('textarea').evaluate((ta, k) => { ta.setSelectionRange(k, k + 1); ta.dispatchEvent(new MouseEvent('click', { bubbles: true })); }, nameAt + 1);
+    await page.keyboard.type('X');
+    await calm();
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{eXuati*}\n  \n\\end{eXuati*}');
+    // and so does a suggestion for the name: plain text, or a snippet
+    for (const [name, plain] of [['align', true], ['gather', false]]) {
+      await page.evaluate(() => { window.__sent.length = 0; });
+      await box.locator('textarea').evaluate((ta, k) => ta.setSelectionRange(k, k), nameAt); // as after Home in the name
+      await page.keyboard.press('Control+Space');
+      await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete'));
+      const ask4 = (await sent('edit-complete')).pop();
+      const value = await box.locator('textarea').inputValue();
+      const to = value.indexOf('}', nameAt);
+      await post({ type: 'edit-completions', req: ask4.req, from: nameAt, list: [{ name, label: name, detail: 'from VS Code', body: plain ? name : name + '$0', plain, kind: 'vscode', from: nameAt, to }] });
+      const item = page.locator('.completion:not([hidden]) li', { hasText: 'from VS Code' });
+      await item.waitFor();
+      await item.dispatchEvent('mousedown');
+      await calm();
+      assert.equal(await box.locator('textarea').inputValue(), now + ` \\begin{${name}}\n  \n\\end{${name}}`);
+    }
     await page.keyboard.press('Tab'); // to $0, inside the environment
     await page.keyboard.type('x');
-    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{equati*}\n  x\n\\end{equati*}');
-    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-change' && /x\n\\end\{equati\*\}$/.test(m.text)));
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{gather}\n  x\n\\end{gather}');
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-change' && /x\n\\end\{gather\}$/.test(m.text)));
     await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.dispatchEvent(new Event('input')); }, now);
 
     // Ctrl+S saves through the extension

@@ -499,7 +499,7 @@
       if (it.plain) { // plain text from opts.extra: no tab stops ($1$ stays $1$)
         textarea.focus();
         textarea.setRangeText(it.body, from, to, 'end');
-        stops = null;
+        if (!inStop(from, to)) stops = null; // (inside the current stop, its other places follow)
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
         return;
       }
@@ -534,6 +534,17 @@
       }
       text += body.slice(last);
       textarea.focus();
+      if (inStop(from, to)) {
+        // A suggestion inside the current stop (an environment's name) is
+        // typing in it: the stop's other places follow, the caret goes to $0.
+        const cur = stops.groups[stops.idx][0];
+        const rel = from - cur.s;
+        const caret = (found[0] ? found[0][0].s : from + text.length) - from;
+        textarea.setRangeText(text, from, to, 'end');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        if (stops) textarea.setSelectionRange(cur.s + rel + caret, cur.s + rel + caret);
+        return;
+      }
       textarea.setRangeText(text, from, to, 'end');
       const order = Object.keys(found).map(Number).filter((n) => n > 0).sort((a, b) => a - b);
       if (found[0]) order.push(0);
@@ -545,6 +556,13 @@
           : null;
       } else stops = null;
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    /** Whether [from, to] lies in the current stop of a snippet. */
+    function inStop(from, to) {
+      if (!stops) return false;
+      const cur = stops.groups[stops.idx][0];
+      return from >= cur.s && to <= cur.e;
     }
 
     /** Move every stop place at or after `at` (but `except`) by `d`. */
@@ -728,7 +746,8 @@
       }
     }, true);
     textarea.addEventListener('blur', close);
-    textarea.addEventListener('click', () => { close(); stops = null; });
+    // a click inside the current stop (to fix a letter of the name) keeps the snippet
+    textarea.addEventListener('click', () => { close(); if (!inStop(textarea.selectionStart, textarea.selectionEnd)) stops = null; });
 
     return { refresh, close };
   }
