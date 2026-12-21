@@ -1243,6 +1243,28 @@ and maths ones you wrote.
   Gist. Without the tick, your writing stays in this browser: download the
   font to keep it.
 
+#### Your handwriting in VS Code
+
+VS Code has no font maker of its own; it uses the font you made in the web
+viewer. Run **TeXglass: Use My Handwriting Font…** (also in the preview's
+**…** menu under **Handwritten Notes Look**) and pick where it comes from:
+
+- **From my GitHub notes gist**: the font you synced above (tick **Also sync
+  my handwriting font** in the web viewer first). This signs VS Code in to the
+  same GitHub account and turns on [notes sync](#your-own-highlights-and-notes)
+  if it is not on yet. VS Code only reads the font: characters you add or
+  change in the web viewer reach VS Code the next time the preview opens or
+  your notes sync, at most once a minute.
+- **From a font file…**: the `.ttf` that **Download font (.ttf)** saves, or
+  any `.ttf`, `.otf`, `.woff` or `.woff2` font. It is kept on this computer
+  only, and used instead of the synced font until you choose **Stop using** it
+  in the same command.
+
+Either way, the command switches the preview to the handwritten notes look
+with the hand **My own** (setting `texglass.notes.handwriting` = `mine`,
+**Hand: My Own** in the menu). Characters your font lacks come from Kalam.
+Exported and printed pages carry your font inside them.
+
 ## AI assistant: chat with your own AI account
 
 *Web viewer and browser extension.* The **droid** button in the lower right
@@ -1476,10 +1498,11 @@ one you last switched to, clicked or typed in).
   only when you ask for it, so rendering is not slowed down. VS Code: **TeXglass:
   Toggle Handwritten Notes Look**, plus settings for the paper, hand, pen and
   realistic ink, which only VS Code has (see [VS Code settings](#settings)). Print and HTML export keep the look.
-  In the web viewer and browser extension the look can be written in your own
-  handwriting: [make a font of it](#make-a-font-of-your-handwriting) in the
-  scratch pad, then tick **In my own handwriting** in
-  [Settings](#settings-switching-features-on-or-off).
+  The look can be written in your own handwriting: [make a font of
+  it](#make-a-font-of-your-handwriting) in the scratch pad, then tick **In my
+  own handwriting** in [Settings](#settings-switching-features-on-or-off) (web
+  viewer and browser extension), or run **TeXglass: Use My Handwriting Font…**
+  in VS Code ([how](#your-handwriting-in-vs-code)).
 - **Contrast**: the *Contrast* slider in [Settings](#settings-switching-features-on-or-off)
   has five steps, **Softest**, **Softer**, **Standard**, **Higher** and **Highest**,
   and works in every look: light, dark and the handwritten notes (paper or board).
@@ -1551,7 +1574,7 @@ rarely changed ones.
 | | Step through proofs | The **Step through** button by each proof. |
 | | AI assistant | The droid button and its chat (web viewer and browser extension only). Off hides the button. |
 | | Handwritten notes look | Same as the pen button. |
-| | In my own handwriting | Writes the handwritten look in the [font you made of your handwriting](#make-a-font-of-your-handwriting), the same choice as **Use for the handwritten look** in the font maker (web viewer and browser extension only). Dimmed while the handwritten look is off. Until you make a font, or for characters you have not written, the usual hand stays. |
+| | In my own handwriting | Writes the handwritten look in the [font you made of your handwriting](#make-a-font-of-your-handwriting), the same choice as **Use for the handwritten look** in the font maker (web viewer and browser extension; in VS Code, [**Use My Handwriting Font…**](#your-handwriting-in-vs-code)). Dimmed while the handwritten look is off. Until you make a font, or for characters you have not written, the usual hand stays. |
 | Notes and sync | Highlights and notes | Select text to highlight it or write a note. |
 | | Pins | The **Pinned** button and the Pins tab (web viewer and browser extension only). While off, they still appear once something in the paper is pinned. |
 | | Reading progress | The marker by each result. |
@@ -1976,7 +1999,7 @@ panel (gear) and VS Code's Settings editor always agree.
 | Submenu | What is in it | Settings |
 | --- | --- | --- |
 | **Look** | Theme: Follow VS Code, Theme: Light, Theme: Dark; Contrast: Softest, Contrast: Softer, Contrast: Standard, Contrast: Higher, Contrast: Highest; Contents on the Left, Contents on the Right | `previewTheme`, `contrast`, `contentsPosition` |
-| **Handwritten Notes Look** | Typeset Look, Handwritten Notes Look; Paper: Squared, Paper: Lined, Paper: Plain; Hand: Kalam, Hand: Caveat, Hand: Patrick Hand, Hand: Architects Daughter; Pen: Blue Ballpoint, Pen: Fountain Pen, Pen: Black Ink; Handwritten Formulas, Realistic Ink | `previewStyle`, `notes.*` |
+| **Handwritten Notes Look** | Typeset Look, Handwritten Notes Look; Paper: Squared, Paper: Lined, Paper: Plain; Hand: Kalam, Hand: Caveat, Hand: Patrick Hand, Hand: Architects Daughter, Hand: My Own, Use My Handwriting Font…; Pen: Blue Ballpoint, Pen: Fountain Pen, Pen: Black Ink; Handwritten Formulas, Realistic Ink | `previewStyle`, `notes.*` |
 | **Previews on Hover** | References, Footnotes, Citations; Look Up Cited Papers Online, Cited Theorems, Hypothesis Checker | `previews.*`, `citationLookup`, `citedTheoremPreviews`, `hypothesisChecker` |
 | **Notation and Structure** | Notation on Hover, Symbols Introduced in Words, Notation Index; Dependency Map, “What Does This Use?” Buttons | `notationHover`, `notationFromText`, `notationIndex`, `dependencyMap`, `whatDoesThisUse` |
 | **Study** | Highlights and Notes, Reading Progress, Step Through Proofs; Click a Formula to Copy Its LaTeX | `studyTools`, `readingProgress`, `stepThroughProofs`, `clickToCopyMath` |
@@ -2010,6 +2033,7 @@ All in the Command Palette under **TeXglass:**.
 | Export Highlights and Notes… | Save them as a file. |
 | Import Highlights and Notes… | Add them from a file. |
 | Sync Highlights and Notes with GitHub | Sync with an unlisted GitHub Gist. Anyone with the link can read unencrypted data. |
+| Use My Handwriting Font… | Write the handwritten notes look in [your own handwriting](#your-handwriting-in-vs-code), from the notes gist or a font file. |
 | Stop Syncing Highlights and Notes with GitHub | End it. |
 | Encrypt Synced Highlights and Notes… | Turn [end-to-end encryption](#your-own-highlights-and-notes) on or off, or enter the passphrase on this machine. |
 | Clear Notes in This Paper… | Clear your highlights, notes, pins and progress in this paper, everywhere it syncs (asks first). |
@@ -2062,7 +2086,7 @@ All in the Command Palette under **TeXglass:**.
 | `texglass.previewStyle` | `standard` | `standard` or `handwritten`. |
 | `texglass.contrast` | `standard` | Contrast of text and page in every theme and look: `softest`, `softer`, `standard`, `higher` or `highest` (also the slider in the preview's Settings, and **Look** in the `…` menu). |
 | `texglass.notes.paper` | `grid` | Handwritten look: `grid`, `lined` or `plain` paper. |
-| `texglass.notes.handwriting` | `kalam` | The hand: `kalam`, `caveat`, `patrick-hand`, `architects-daughter`. |
+| `texglass.notes.handwriting` | `kalam` | The hand: `kalam`, `caveat`, `patrick-hand`, `architects-daughter`, or `mine` for [your own handwriting](#your-handwriting-in-vs-code). |
 | `texglass.notes.handwrittenMath` | `true` | Handwrite letters and digits in formulas too. |
 | `texglass.notes.ink` | `ballpoint` | `ballpoint`, `fountain` or `black` (chalk in dark mode). |
 | `texglass.notes.realisticInk` | `true` | Ragged, pooling ink (VS Code only); off for flat strokes. |

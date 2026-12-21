@@ -24,7 +24,7 @@ const MENUS = [
     id: 'notes', title: 'Handwritten Notes Look', sections: [
       [{ key: 'previewStyle', values: [['standard', 'Typeset Look'], ['handwritten', 'Handwritten Notes Look']] }],
       [{ key: 'notes.paper', values: [['grid', 'Paper: Squared'], ['lined', 'Paper: Lined'], ['plain', 'Paper: Plain']] }],
-      [{ key: 'notes.handwriting', values: [['kalam', 'Hand: Kalam'], ['caveat', 'Hand: Caveat'], ['patrick-hand', 'Hand: Patrick Hand'], ['architects-daughter', 'Hand: Architects Daughter']] }],
+      [{ key: 'notes.handwriting', values: [['kalam', 'Hand: Kalam'], ['caveat', 'Hand: Caveat'], ['patrick-hand', 'Hand: Patrick Hand'], ['architects-daughter', 'Hand: Architects Daughter'], ['mine', 'Hand: My Own']] }, { command: 'texglass.useHandwritingFont', title: 'Use My Handwriting Font…' }],
       [{ key: 'notes.ink', values: [['ballpoint', 'Pen: Blue Ballpoint'], ['fountain', 'Pen: Fountain Pen'], ['black', 'Pen: Black Ink']] }],
       [{ key: 'notes.handwrittenMath', title: 'Handwritten Formulas' }, { key: 'notes.realisticInk', title: 'Realistic Ink' }],
     ],

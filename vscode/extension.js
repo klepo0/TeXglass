@@ -29,6 +29,7 @@ const TeXglassFeatures = require('./shared/features.js');
 const TeXglassDiff = require('./shared/diff.js');
 const TeXglassTexFallback = require('./shared/texfallback.js');
 const NotesSync = require('./shared/notes-sync.js');
+const HandFont = require('./shared/handfont.js');
 const SettingsMenu = require('./settings-menu.js');
 const Features = require('./shared/features.js');
 const TeXmark = require('./shared/texmark.js');
@@ -650,6 +651,152 @@ async function clearAllNotesNow(context, parts, open, state) {
   }
 }
 
+// --- the reader's own handwriting, for the handwritten notes look -------------------------
+// texglass.notes.handwriting "mine". The font comes from a font file the reader
+// picked (the .ttf the web viewer's font maker downloads, or any font), kept in
+// the extension's global storage, or else from the notes gist: the web viewer
+// syncs the written characters there (file texglass-handfont.json, src/handfont.js),
+// and VS Code only reads them and builds the same font. It never writes that file.
+const HANDFONT_STATE = 'texglass.handFont'; // the synced font: { name, weight, glyphs, t, gone, st }
+const HANDFONT_FILE_STATE = 'texglass.handFontFile'; // { ext, name, stamp } of the picked font file
+const FONT_TYPES = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2' };
+let myHandCache = null; // { id, css, has }
+let myHandFetched = 0;
+let myHandAsked = false;
+let myHandPreview = () => null; // the open preview (set in activate)
+
+function myHandWanted() {
+  const look = previewLook();
+  return look.look === 'notes' && look.hand === 'mine';
+}
+function handFontFileUri(context, ext) {
+  return vscode.Uri.joinPath(context.globalStorageUri, 'my-handwriting.' + ext);
+}
+
+/** The font for the look, as CSS with the font inside it: { id, css, has } or null when there is none yet. */
+async function myHandFont(context) {
+  const file = context.globalState.get(HANDFONT_FILE_STATE, null);
+  const font = context.globalState.get(HANDFONT_STATE, null);
+  const id = file && FONT_TYPES[file.ext] ? 'file:' + file.stamp : font ? 'gist:' + NotesSync.hash(JSON.stringify(font)) : '';
+  if (!id) return null;
+  if (myHandCache && myHandCache.id === id) return myHandCache;
+  let bytes = null, type = 'font/ttf', has = '';
+  try {
+    if (id.startsWith('file:')) {
+      bytes = await vscode.workspace.fs.readFile(handFontFileUri(context, file.ext));
+      type = FONT_TYPES[file.ext];
+    } else {
+      if (!Object.values(font.glyphs || {}).some((s) => s && s.length)) return null;
+      bytes = HandFont.buildFont(Object.assign({}, font, { name: HandFont.FAMILY }));
+      // the characters KaTeX builds from pieces that this font has whole (see notes.css)
+      has = ['≠', '∉'].filter((c) => (font.glyphs[c] || []).length).join(' ');
+    }
+  } catch (e) {
+    return null;
+  }
+  const css = `@font-face { font-family: "${HandFont.FAMILY}"; font-display: block; src: url(data:${type};base64,${base64(bytes)}); }`;
+  return (myHandCache = { id, css, has });
+}
+
+/**
+ * Read the handwriting font the web viewer synced to the notes gist (only
+ * when notes sync with GitHub is on). Resolves to 'changed', 'same', 'none'
+ * (the gist has no font) or 'off' (no sync); throws when GitHub fails.
+ */
+async function fetchMyHand(context) {
+  const g = await notesGist(context, false);
+  if (!g) return 'off';
+  myHandFetched = Date.now();
+  const all = await g.read(NotesSync.HANDFONT_FILE);
+  const rec = all && all[HandFont.SYNC_KEY];
+  const kept = context.globalState.get(HANDFONT_STATE, null);
+  // no record at all (the web viewer never synced a font): keep what came before. A record
+  // with no characters left (cleared on the web, its deletions kept) is applied like any other.
+  if (!rec) return kept ? 'same' : 'none';
+  const font = HandFont.fromRecord(rec);
+  if (JSON.stringify(font) === JSON.stringify(kept)) return 'same';
+  await context.globalState.update(HANDFONT_STATE, font);
+  return 'changed';
+}
+
+/** Give the open preview the font (or take it away). */
+async function postMyHand(context) {
+  const preview = myHandPreview();
+  if (!preview) return;
+  const f = myHandWanted() ? await myHandFont(context) : null;
+  preview.post({ type: 'my-hand', css: f ? f.css : '', has: f ? f.has : '' });
+  // only when there never was a font here (not when every character was cleared on the web)
+  if (myHandWanted() && !f && !myHandAsked && !context.globalState.get(HANDFONT_STATE, null) && !context.globalState.get(HANDFONT_FILE_STATE, null)) {
+    myHandAsked = true;
+    const pick = await vscode.window.showInformationMessage(
+      'TeXglass: your handwriting font is not on this computer yet, so the notes use Kalam. Make it in the TeXglass web viewer (scratch pad ⋯ → Make my handwriting font…), then sync it through your notes gist or pick its .ttf file.',
+      'Get My Handwriting Font…');
+    if (pick) vscode.commands.executeCommand('texglass.useHandwritingFont');
+  }
+}
+
+/** With "mine" chosen: fetch the synced font now and then (at most once a minute, or now with force), then show it. */
+async function refreshMyHand(context, force) {
+  if (!myHandWanted()) return postMyHand(context);
+  if (!context.globalState.get(HANDFONT_FILE_STATE, null) && context.globalState.get('texglass.gistSync', false) && (force || Date.now() - myHandFetched > 60000)) {
+    try { await fetchMyHand(context); } catch (e) { /* keep the font from before; notes sync reports GitHub trouble */ }
+  }
+  return postMyHand(context);
+}
+
+/** TeXglass: Use My Handwriting Font…: where it comes from, then switch the look to it. */
+async function chooseMyHand(context) {
+  const file = context.globalState.get(HANDFONT_FILE_STATE, null);
+  const syncing = context.globalState.get('texglass.gistSync', false);
+  const pick = await vscode.window.showQuickPick([
+    { label: '$(sync) From my GitHub notes gist', id: 'gist',
+      detail: 'The font you made in the TeXglass web viewer, with "Also sync my handwriting font" ticked in its notes sync.' + (syncing ? '' : ' Signs in to GitHub and syncs your notes too.') },
+    { label: '$(file) From a font file…', id: 'file', detail: 'The .ttf the font maker downloads, or any .ttf, .otf, .woff or .woff2 font. Kept on this computer only.' },
+    ...(file ? [{ label: '$(close) Stop using ' + (file.name || 'the font file'), id: 'unfile', detail: 'Use the font from the notes gist instead, if there is one.' }] : []),
+  ], { placeHolder: 'TeXglass: write the handwritten notes look in your own handwriting' });
+  if (!pick) return;
+  if (pick.id === 'file') {
+    const got = await vscode.window.showOpenDialog({ canSelectMany: false, openLabel: 'Use this font', filters: { Fonts: Object.keys(FONT_TYPES) } });
+    if (!got || !got[0]) return;
+    const ext = (got[0].path.match(/\.(\w+)$/) || [])[1]?.toLowerCase();
+    if (!FONT_TYPES[ext]) { vscode.window.showWarningMessage('TeXglass: pick a .ttf, .otf, .woff or .woff2 font file.'); return; }
+    const bytes = await vscode.workspace.fs.readFile(got[0]);
+    if (bytes.length > 8 * 1024 * 1024) { vscode.window.showWarningMessage('TeXglass: that font file is over 8 MB, too big for the preview.'); return; }
+    await vscode.workspace.fs.createDirectory(context.globalStorageUri);
+    if (file && file.ext !== ext) { try { await vscode.workspace.fs.delete(handFontFileUri(context, file.ext)); } catch (e) { /* gone already */ } }
+    await vscode.workspace.fs.writeFile(handFontFileUri(context, ext), bytes);
+    await context.globalState.update(HANDFONT_FILE_STATE, { ext, name: path.posix.basename(got[0].path), stamp: Date.now() });
+  } else if (pick.id === 'unfile') {
+    if (file) { try { await vscode.workspace.fs.delete(handFontFileUri(context, file.ext)); } catch (e) { /* gone already */ } }
+    await context.globalState.update(HANDFONT_FILE_STATE, undefined);
+  } else {
+    if (!syncing) await vscode.commands.executeCommand('texglass.syncNotes', true);
+    let got;
+    try {
+      got = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'TeXglass: fetching your handwriting font…' }, () => fetchMyHand(context));
+    } catch (e) {
+      vscode.window.showWarningMessage(`TeXglass could not read your handwriting font from GitHub: ${e.message || e}`);
+      return;
+    }
+    if (got === 'off') return; // not signed in
+    if (got === 'none') {
+      vscode.window.showWarningMessage('TeXglass: your notes gist has no handwriting font yet. In the TeXglass web viewer, sign in to the same GitHub account under notes sync and tick "Also sync my handwriting font", then run this again.');
+      return;
+    }
+    if (file) {
+      try { await vscode.workspace.fs.delete(handFontFileUri(context, file.ext)); } catch (e) { /* gone already */ }
+      await context.globalState.update(HANDFONT_FILE_STATE, undefined);
+    }
+  }
+  myHandAsked = true;
+  const config = vscode.workspace.getConfiguration('texglass');
+  const was = config.get('notes.handwriting', 'kalam') === 'mine' && config.get('previewStyle', 'standard') === 'handwritten';
+  await setConfig('notes.handwriting', 'mine');
+  await setConfig('previewStyle', 'handwritten');
+  if (was) await postMyHand(context); // no setting changed, so show the new font here
+  vscode.window.setStatusBarMessage('TeXglass: the handwritten notes look now uses your handwriting', 4000);
+}
+
 function notationHover() {
   return vscode.workspace.getConfiguration('texglass').get('notationHover', true) !== false;
 }
@@ -687,7 +834,7 @@ function previewLook() {
   return {
     look: config.get('previewStyle', 'standard') === 'handwritten' ? 'notes' : 'standard',
     paper: pick(config.get('notes.paper', 'grid'), ['grid', 'lined', 'plain'], 'grid'),
-    hand: pick(config.get('notes.handwriting', 'kalam'), ['kalam', 'caveat', 'patrick-hand', 'architects-daughter'], 'kalam'),
+    hand: pick(config.get('notes.handwriting', 'kalam'), ['kalam', 'caveat', 'patrick-hand', 'architects-daughter', 'mine'], 'kalam'),
     handMath: config.get('notes.handwrittenMath', true) === false ? 'off' : 'on',
     ink: pick(config.get('notes.ink', 'ballpoint'), ['ballpoint', 'fountain', 'black'], 'ballpoint'),
     inkTexture: config.get('notes.realisticInk', true) === false ? 'off' : 'on',
@@ -1195,6 +1342,8 @@ class Preview {
         await gistDone(this.context, g);
         await this.takeNotes(rec, state);
         await recordSync(this.context, '');
+        // the handwriting font may have changed on the web too (throttled to once a minute)
+        if (myHandWanted()) refreshMyHand(this.context);
         if (loud) vscode.window.setStatusBarMessage('TeXglass: notes synced with GitHub', 3000);
       } catch (e) {
         await recordSync(this.context, String(e.message || e));
@@ -1574,6 +1723,7 @@ ${INK_FILTERS}
         this.loadNotes(this.noteSession(), true);
         this.post({ type: 'notation-hover', on: notationHover() });
         this.post({ type: 'features', prefs: featureSettings() });
+        refreshMyHand(this.context);
         this.renderedText = null;
         this.defsJson = null;
         this.render().then(() => {
@@ -1994,8 +2144,11 @@ async function notesForExport(context, print) {
     for (const [, name] of css.matchAll(/url\(fonts\/([\w-]+\.woff2)\)/g)) fonts.set(name, null);
     await Promise.all(Array.from(fonts.keys(), async (n) => fonts.set(n, base64(await readExtensionFile(context, 'media', 'fonts', n)))));
     css = css.replace(/url\(fonts\/([\w-]+\.woff2)\)/g, (_, n) => `url(data:font/woff2;base64,${fonts.get(n)})`);
+    // the reader's own handwriting goes along inside the page too
+    const mine = look.hand === 'mine' ? await myHandFont(context) : null;
+    if (mine) css += '\n' + mine.css;
     return {
-      rootAttrs: { 'data-look': 'notes', 'data-paper': look.paper, 'data-hand': look.hand, 'data-hand-math': look.handMath, 'data-ink': look.ink, 'data-ink-texture': look.inkTexture },
+      rootAttrs: { 'data-look': 'notes', 'data-paper': look.paper, 'data-hand': look.hand, 'data-hand-math': look.handMath, 'data-ink': look.ink, 'data-ink-texture': look.inkTexture, ...(mine && mine.has ? { 'data-hand-has': mine.has } : {}) },
       extraCss: css,
       // Printed ink is always flat (see notes.css), so a page made to print needs no filters.
       bodyStart: look.inkTexture === 'on' && !print ? INK_FILTERS : '',
@@ -2270,6 +2423,7 @@ function activate(context) {
   const converter = new Converter(context.extensionPath);
   context.subscriptions.push(converter);
   let preview = null;
+  myHandPreview = () => preview;
 
   const attach = (p) => {
     preview = p;
@@ -2522,6 +2676,8 @@ function activate(context) {
         vscode.window.showWarningMessage(`TeXglass cleared nothing: ${e.message || e}`);
       }
     }),
+    // The handwritten look in the reader's own handwriting: from the notes gist or a font file.
+    vscode.commands.registerCommand('texglass.useHandwritingFont', () => chooseMyHand(context)),
     vscode.commands.registerCommand('texglass.syncNotes', async (quiet) => {
       const g = await notesGist(context, true);
       if (!g) return;
@@ -2536,6 +2692,7 @@ function activate(context) {
         for (const [k, r] of Object.entries(merged)) await keepNotes(context, k, r);
         if (preview) await preview.syncGist(true);
         await recordSync(context, '');
+        if (myHandWanted()) refreshMyHand(context, true);
         const n = Object.keys(merged).length;
         if (quiet !== true) vscode.window.showInformationMessage(was
           ? `TeXglass notes synced (${n} paper${n === 1 ? '' : 's'}). They already sync automatically, so you don't need this command.`
@@ -2696,6 +2853,7 @@ function activate(context) {
       }
       if (preview && (e.affectsConfiguration('texglass.previewStyle') || e.affectsConfiguration('texglass.notes') || e.affectsConfiguration('texglass.contrast'))) {
         preview.post({ type: 'look', ...previewLook() });
+        if (e.affectsConfiguration('texglass.previewStyle') || e.affectsConfiguration('texglass.notes.handwriting')) refreshMyHand(context);
       }
       if (preview && e.affectsConfiguration('texglass.localTex')) {
         preview.renderedText = null; // render again, with or without the reader's LaTeX
@@ -2759,4 +2917,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, lineIndex, findInBlock, Preview }; // Preview for the tests
+module.exports = { activate, deactivate, lineIndex, findInBlock, Preview, myHandFont, fetchMyHand }; // Preview, myHandFont and fetchMyHand for the tests

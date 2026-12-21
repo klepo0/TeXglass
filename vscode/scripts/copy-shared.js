@@ -26,6 +26,7 @@ for (const [from, to] of [
   ['src/margin.js', 'margin.js'],
   ['src/askai.js', 'askai.js'],
   ['src/notes-sync.js', 'notes-sync.js'],
+  ['src/handfont.js', 'handfont.js'],
   ['src/insight.js', 'insight.js'],
   ['src/pick.js', 'pick.js'],
   ['src/pins.js', 'pins.js'],
