@@ -288,13 +288,19 @@ test('keyboard focus stays on Pin when the larger map redraws', { skip: !chromiu
     await dlg.locator('.dep-node', { hasText: 'Lemma 1.1' }).focus();
     await page.keyboard.press('Enter');
     const pin = dlg.locator('.dep-pin-one');
+    // the button itself may be drawn again at any moment: ask which control has the keyboard
+    const onPin = () => page.evaluate(() => !!document.activeElement?.matches('.insight-dialog .dep-pin-one'));
     await pin.focus();
+    // reading progress repaints the picked result's detail when the page settles
+    // (at an idle moment, so sometimes just here): the keyboard must stay on Pin
+    await page.evaluate(() => window.TeXglassViewer.insight().repaint());
+    assert.equal(await onPin(), true);
     await page.keyboard.press('Enter');
     assert.equal(await pin.getAttribute('aria-pressed'), 'true');
-    assert.equal(await pin.evaluate((b) => b === document.activeElement), true);
+    assert.equal(await onPin(), true);
     await page.keyboard.press('Enter');
     assert.equal(await pin.getAttribute('aria-pressed'), 'false');
-    assert.equal(await pin.evaluate((b) => b === document.activeElement), true);
+    assert.equal(await onPin(), true);
     assert.deepEqual(JSON.parse(await pins()), []);
   } finally {
     await browser.close();

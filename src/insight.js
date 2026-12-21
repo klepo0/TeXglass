@@ -4137,8 +4137,16 @@
         if (v.selected != null && !v.synced && v.lay) {
           const detail = v.body.querySelector('.dep-detail');
           const keep = detail ? detail.scrollTop : 0;
+          // the detail is drawn again (same controls, new colours): the keyboard stays where it was
+          const active = document_.activeElement;
+          const same = detail && detail.contains(active) && active !== detail
+            ? [active.tagName, active.getAttribute('class'), Array.from(detail.querySelectorAll(active.tagName)).indexOf(active)] : null;
           select(v, v.selected);
           if (detail) detail.scrollTop = keep;
+          if (same && !detail.contains(active)) {
+            const el = detail.querySelectorAll(same[0])[same[2]];
+            if (el && el.getAttribute('class') === same[1]) el.focus({ preventScroll: true });
+          }
         }
       }
     }
