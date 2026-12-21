@@ -1208,6 +1208,8 @@ chips at the top jump to **Small letters**, **Capitals**, **Digits** and
 - **Use for the handwritten look** writes the [handwritten notes
   look](#looks-themes-handwritten-notes-zoom) in your own handwriting, in this
   browser, whenever that look is on. Clear the tick to go back to Kalam.
+  The same choice is **In my own handwriting** in **Settings**, under
+  **Reading**, so you can switch it without opening the font maker.
   Letters you add or change while the font maker is open reach the paper
   (and other TeXglass tabs) when you close it, so writing stays quick.
 - **Download font (.ttf)** saves a TrueType font file under the **Name** you
@@ -1460,7 +1462,8 @@ one you last switched to, clicked or typed in).
   realistic ink, which only VS Code has (see [VS Code settings](#settings)). Print and HTML export keep the look.
   In the web viewer and browser extension the look can be written in your own
   handwriting: [make a font of it](#make-a-font-of-your-handwriting) in the
-  scratch pad.
+  scratch pad, then tick **In my own handwriting** in
+  [Settings](#settings-switching-features-on-or-off).
 - **Contrast**: the *Contrast* slider in [Settings](#settings-switching-features-on-or-off)
   has five steps, **Softest**, **Softer**, **Standard**, **Higher** and **Highest**,
   and works in every look: light, dark and the handwritten notes (paper or board).
@@ -1532,6 +1535,7 @@ rarely changed ones.
 | | Step through proofs | The **Step through** button by each proof. |
 | | AI assistant | The droid button and its chat (web viewer and browser extension only). Off hides the button. |
 | | Handwritten notes look | Same as the pen button. |
+| | In my own handwriting | Writes the handwritten look in the [font you made of your handwriting](#make-a-font-of-your-handwriting), the same choice as **Use for the handwritten look** in the font maker (web viewer and browser extension only). Dimmed while the handwritten look is off. Until you make a font, or for characters you have not written, the usual hand stays. |
 | Notes and sync | Highlights and notes | Select text to highlight it or write a note. |
 | | Pins | The **Pinned** button and the Pins tab (web viewer and browser extension only). While off, they still appear once something in the paper is pinned. |
 | | Reading progress | The marker by each result. |

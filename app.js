@@ -5466,6 +5466,8 @@
     Features.write(store, id, on);
     features = readFeatures();
     applyFeatures();
+    // In my own handwriting: the font maker's Use… box, same key (texglass:hand-font); other tabs follow
+    if (id === 'handFont' && window.TeXglassHandFont) { TeXglassHandFont.useStored(document); TeXglassHandFont.announce(window); }
   }
   /**
    * "About TeXglass" at the foot of Settings: the version, and links to the
@@ -5667,6 +5669,8 @@
   // closes it: opening it adds a history entry, and going back closes it.
   function openSettings({ section } = {}) {
     accounts?.refresh();
+    // the font maker's Use… box writes the same key as In my own handwriting
+    if (Features) features = readFeatures();
     settingsPanel.open();
     if (section === 'accounts') accounts?.show();
     if ((narrow.matches || coarse.matches) && !(history.state && history.state.tgSettings)) {
