@@ -59,6 +59,8 @@
   const GIST_FILE = 'texglass-notes.json';
   /** Slide decks: a file of their own in the same gist (see sync's opts.file). */
   const SLIDES_FILE = 'texglass-slides.json';
+  /** The reader's handwriting font (src/handfont.js), also a file of its own: viewers from before it never read or write it. */
+  const HANDFONT_FILE = 'texglass-handfont.json';
   const GIST_DESCRIPTION = 'TeXglass notes (highlights and notes made in TeXglass; unlisted)';
   const API = 'https://api.github.com';
   const KEEP_DELETED_DAYS = 180; // how long a deletion is remembered, so it reaches every device
@@ -785,7 +787,7 @@
     }
 
     const ENC_NOTES = encryptedName(GIST_FILE);
-    const FILES = [GIST_FILE, SLIDES_FILE];
+    const FILES = [GIST_FILE, SLIDES_FILE, HANDFONT_FILE];
     const ours = (name) => archiveName(name) || name === MOVED_FILE || name === PENDING_FILE || name === RETAINED_FILE || FILES.some((f) => name === f || name === encryptedName(f));
     const isStray = (g) => !!(g && g.files && !g.files[ENC_NOTES] && FILES.some((f) => g.files[f]));
 
@@ -1021,7 +1023,8 @@
      * that cannot be told. If the preflight sees a newer revision, return it
      * instead of uploading a stale snapshot.
      */
-    async function write(papers, file) {
+    const stoppedError = () => Object.assign(new Error('Stopped: this sync was turned off.'), { stopped: true });
+    async function write(papers, file, allowed) {
       // Encrypt first, then recheck the destination immediately before sending.
       // GitHub's Gist API has no conditional PATCH; keep the old copy on rotation.
       const files = await filesFor(papers, file);
@@ -1037,6 +1040,7 @@
         plainThere.delete(file || GIST_FILE);
         return { current: await papersOf(current, file, false, true) };
       }
+      if (allowed && !allowed()) throw stoppedError();
       const g = await call('PATCH', '/gists/' + target, { files });
       mustWrite.delete(file || GIST_FILE);
       plainThere.delete(file || GIST_FILE);
@@ -1262,10 +1266,19 @@
      * second. So after writing, the versions written in between are read and
      * merged in, and the result written again, until no one wrote in between.
      */
+    /**
+     * opts.allowed, when given, is asked just before each write and before the
+     * answer is returned: once it says no (the reader turned this sync off, or
+     * signed out), nothing more is written and sync resolves to null.
+     */
     async function sync(key, local, opts) {
+      try { return await syncing(key, local, opts); } catch (e) { if (e && e.stopped) return null; throw e; }
+    }
+    async function syncing(key, local, opts) {
       const file = (opts && opts.file) || GIST_FILE;
+      const allowed = opts && opts.allowed;
       let all = await read(file);
-      if (opts && opts.privateOnly && isPublic !== false) throw new Error('Slide decks sync only to an unlisted GitHub Gist.');
+      if (opts && opts.privateOnly && isPublic !== false) throw new Error((opts.what || 'Slide decks sync') + ' only to an unlisted GitHub Gist.');
       if (mode === 'encrypted' && !swept) {
         if (await sweep()) all = await read(file);
       }
@@ -1284,7 +1297,7 @@
         all[k] = out[k] = merged;
       }
       for (let round = 0; changed && round < 5; round++) {
-        const between = await write(all, file);
+        const between = await write(all, file, allowed);
         if (between?.current) {
           const current = between.current;
           changed = mustWrite.has(file);
@@ -1317,6 +1330,7 @@
         }
       }
       if (changed) throw new Error('Another device kept changing the gist. Try syncing again; your local changes are kept.');
+      if (allowed && !allowed()) return null;
       return key == null ? out : out[key];
     }
 
@@ -1498,5 +1512,5 @@
     };
   }
 
-  return { VERSION, GIST_FILE, SLIDES_FILE, PRIVATE, cleanupSummary, KDF_ITERATIONS, isPrivateKey, withoutPrivate, withoutLocalOnly, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
+  return { VERSION, GIST_FILE, SLIDES_FILE, HANDFONT_FILE, PRIVATE, cleanupSummary, KDF_ITERATIONS, isPrivateKey, withoutPrivate, withoutLocalOnly, privateList, canEncrypt, deriveLock, exportLock, importLock, seal, unseal, envelopeOf, encryptedName, ARCHIVE_FILE, STATUSES, CLEAR_PARTS, paperKey, isPaperKey, clear, counts, isBlank, titleOf, hash, empty, track, setCheck, checks, isCheck, merge, mergeProgress, cleanProgress, mergeMap, cleanMap, isEmpty, equal, toFile, parseFile, toStore, gist };
 });

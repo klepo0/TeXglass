@@ -16,8 +16,9 @@
  * guide lines at the cap height (700), x-height (480) and baseline. A stroke
  * is a flat list [x0, y0, x1, y1, …] in those units, y down.
  *
- * Outlines: every stroke is cut into straight pieces (after smoothing away
- * the pen's jitter, simplify) and each piece becomes a capsule (a rectangle
+ * Outlines: every stroke is first smoothed into the curve drawn in its box
+ * (smooth), then cut into short straight pieces (simplify keeps them within
+ * 1.5 units of that curve), and each piece becomes a capsule (a rectangle
  * with round ends) as wide as the pen. The capsules all wind the same way and
  * overlap, so a renderer fills their union: round ends and round joins, with
  * no self-intersecting offset curves to go wrong. A dot is a circle.
@@ -25,7 +26,7 @@
  *   TeXglassHandFont.open({ document })   // the font maker, over the page
  *   TeXglassHandFont.useStored(document)  // at start: put the saved font into the handwritten look if chosen
  *
- * Pure parts for tests: CHARS, simplify(points, eps), outline(strokes, width),
+ * Pure parts for tests: CHARS, simplify(points, eps), smooth(points, err), outline(strokes, width),
  * buildFont({ name, glyphs: { char: strokes }, weight }) → Uint8Array (.ttf).
  */
 (function (root, factory) {
@@ -81,6 +82,65 @@
     return out;
   }
 
+  /**
+   * The pen's samples as the curve drawn through them (quadratics through the
+   * midpoints, as on screen), cut into short straight bits that stray at most
+   * err from it. The pen gives a point only every few milliseconds (60 a second
+   * on an iPad's Safari), so joining the raw samples with straight lines turns a
+   * quick curve into a polygon.
+   */
+  /**
+   * The stroke cut at its sharp turns (more than about 100°: the point of a v, a
+   * stem written down and back up again). Smoothing through the midpoints
+   * rounds a turn off, and at a reversal it would lose the far end of the stem,
+   * so each run between sharp turns is smoothed on its own and the turn kept.
+   * Each run shares its end point with the next.
+   */
+  const KNOT = -0.17; // the cosine of the turn beyond which a point is kept sharp
+  function runs(p) {
+    const out = [];
+    let start = 0;
+    for (let i = 2; i + 2 < p.length; i += 2) {
+      const ax = p[i] - p[i - 2], ay = p[i + 1] - p[i - 1], bx = p[i + 2] - p[i], by = p[i + 3] - p[i + 1];
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (la && lb && (ax * bx + ay * by) / (la * lb) < KNOT) { out.push(p.slice(start, i + 2)); start = i; }
+    }
+    out.push(p.slice(start));
+    return out;
+  }
+  function smoothRun(p, err) {
+    if (p.length < 6) return p.slice();
+    const out = [p[0], p[1]];
+    let x0 = p[0], y0 = p[1];
+    for (let i = 2; i < p.length - 2; i += 2) {
+      const cx = p[i], cy = p[i + 1], ex = (p[i] + p[i + 2]) / 2, ey = (p[i + 1] + p[i + 3]) / 2;
+      const n = Math.max(1, Math.ceil(Math.sqrt(Math.hypot(x0 - 2 * cx + ex, y0 - 2 * cy + ey) / (8 * err))));
+      for (let k = 1; k <= n; k++) {
+        const t = k / n, u = 1 - t;
+        out.push(u * u * x0 + 2 * u * t * cx + t * t * ex, u * u * y0 + 2 * u * t * cy + t * t * ey);
+      }
+      x0 = ex; y0 = ey;
+    }
+    out.push(p[p.length - 2], p[p.length - 1]);
+    return out;
+  }
+  /**
+   * The pen's samples as the curve drawn through them (quadratics through the
+   * midpoints, as on screen, sharp turns kept), cut into short straight bits
+   * that stray at most err from it. The pen gives a point only every few
+   * milliseconds (60 a second on an iPad's Safari), so joining the raw samples
+   * with straight lines turns a quick curve into a polygon.
+   */
+  function smooth(p, err) {
+    if (!p || p.length < 6) return p ? p.slice() : [];
+    const out = [];
+    for (const r of runs(p)) {
+      const q = smoothRun(r, err);
+      out.push(...(out.length ? q.slice(2) : q)); // the knot once
+    }
+    return out;
+  }
+
   // a quarter turn of a circle as one quadratic: on-curve, off-curve (the corner), on-curve
   function arc(cx, cy, r, ux, uy, vx, vy, pts) {
     // from c + r·u, a quarter turn to c + r·v
@@ -114,7 +174,8 @@
     const lines = [];
     for (const s of strokes || []) {
       if (!Array.isArray(s) || s.length < 2) continue;
-      const p = simplify(s, Math.max(2, width * 0.08));
+      // smoothed, then thinned out only where that keeps within 1.5 units (0.15% of the em) of it
+      const p = simplify(smooth(s, 0.75), 1.5);
       lines.push(p);
       for (let i = 0; i < p.length; i += 2) { minX = Math.min(minX, p[i]); maxX = Math.max(maxX, p[i]); }
     }
@@ -323,9 +384,48 @@
     return {
       get: () => run('readonly', (s) => s.get(SLOT)),
       put: (v) => run('readwrite', (s) => s.put(v, SLOT)),
+      /** Reads, changes (apply(old) → new) and writes in one transaction: no other tab's write is lost in between. */
+      async update(apply) {
+        const d = await db();
+        if (!d) return undefined;
+        return new Promise((res) => {
+          try {
+            const t = d.transaction(STORE, 'readwrite');
+            const st = t.objectStore(STORE);
+            const read = st.get(SLOT);
+            let value;
+            read.onsuccess = () => { value = apply(read.result); st.put(value, SLOT); };
+            t.oncomplete = () => res(value);
+            t.onerror = t.onabort = () => res(undefined);
+          } catch (e) { res(undefined); }
+        });
+      },
     };
   }
-  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', glyphs: {} });
+  // A font as kept: { v, name, weight, glyphs: { char: strokes }, t: { char: when written },
+  // gone: { char: when cleared }, st: when the name or thickness changed }. The times
+  // let two devices' fonts merge character by character (mergeFonts): the later change wins.
+  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', glyphs: {}, t: {}, gone: {}, st: '' });
+  const LEGACY_TIME = '2000-01-01T00:00:00.000Z';
+  const isTime = (x) => typeof x === 'string' && !Number.isNaN(Date.parse(x));
+  const ms = (x) => (isTime(x) ? Date.parse(x) : 0);
+  // strokes as they may be kept: whole-number points inside a generous box, so nothing
+  // read from elsewhere (a synced gist) can make the font builder overflow
+  function cleanStrokes(s) {
+    if (!Array.isArray(s)) return [];
+    const out = [];
+    for (const p of s.slice(0, 200)) {
+      if (!Array.isArray(p) || p.length < 2) continue;
+      const q = [];
+      for (let i = 0; i + 1 < Math.min(p.length, 8000); i += 2) {
+        const x = +p[i], y = +p[i + 1];
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        q.push(Math.max(-500, Math.min(1500, Math.round(x))), Math.max(-500, Math.min(1500, Math.round(y))));
+      }
+      if (q.length >= 2) out.push(q);
+    }
+    return out;
+  }
   function normalize(f) {
     const out = empty();
     if (!f || typeof f !== 'object') return out;
@@ -333,11 +433,105 @@
     if (WEIGHTS.some((x) => x[0] === f.weight)) out.weight = f.weight;
     if (f.glyphs && typeof f.glyphs === 'object') {
       for (const c of Object.keys(f.glyphs)) {
-        const s = f.glyphs[c];
-        if (c.length === 1 && Array.isArray(s) && s.length) out.glyphs[c] = s.filter((p) => Array.isArray(p) && p.length >= 2);
+        const s = cleanStrokes(f.glyphs[c]);
+        if (c.length === 1 && s.length) out.glyphs[c] = s;
       }
     }
+    for (const [k, into] of [['t', out.t], ['gone', out.gone]]) {
+      if (f[k] && typeof f[k] === 'object') for (const [c, when] of Object.entries(f[k])) if (c.length === 1 && isTime(when)) into[c] = when;
+    }
+    if (isTime(f.st)) out.st = f.st;
+    // a font kept before syncing (no st) whose name or thickness was set: those count
+    // from a fixed old time, so they reach other devices yet lose to any real change
+    else if (out.name !== empty().name || out.weight !== empty().weight) out.st = LEGACY_TIME;
     return out;
+  }
+  /**
+   * Two copies of a font as one: for each character, whichever copy changed it
+   * last (written or cleared); the name and thickness from the later change.
+   */
+  function mergeFonts(a, b) {
+    a = normalize(a); b = normalize(b);
+    const out = empty();
+    // on a tie, b: what came in (a sync) or what was just done (the maker saving), so
+    // every device ends up with what the gist holds
+    const ns = ms(b.st) >= ms(a.st) ? b : a;
+    out.name = ns.name; out.weight = ns.weight; out.st = ns.st;
+    const chars = new Set([...Object.keys(a.glyphs), ...Object.keys(a.gone), ...Object.keys(b.glyphs), ...Object.keys(b.gone)]);
+    for (const c of chars) {
+      // a copy's say on c: when it last wrote or cleared it (a glyph without a time is the oldest)
+      const say = (f) => (f.glyphs[c] ? { w: true, t: ms(f.t[c]) } : f.gone[c] ? { w: false, t: ms(f.gone[c]) } : null);
+      const x = say(a), y = say(b);
+      const win = !y || (x && x.t > y.t) ? [a, x] : [b, y];
+      const [f, s] = win;
+      if (!s) continue;
+      if (s.w) { out.glyphs[c] = f.glyphs[c]; if (f.t[c]) out.t[c] = f.t[c]; }
+      else out.gone[c] = f.gone[c];
+    }
+    return out;
+  }
+  function sameFont(a, b) { return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b)); }
+
+  // --- sync, through the notes gist (src/notes-sync.js, file texglass-handfont.json) ---
+  // The font as one record, like a paper's notes: each written character a "note"
+  // { id: 'g<code>', kind: 'glyph', anchor: { c, s: strokes } }, the name and
+  // thickness one more, cleared characters in `deleted`. NotesSync.merge then
+  // keeps the later change of each, as mergeFonts does here.
+  const SYNC_KEY = 'handfont';
+  const gid = (c) => 'g' + c.charCodeAt(0);
+  function toRecord(f) {
+    f = normalize(f);
+    const notes = [];
+    for (const c of Object.keys(f.glyphs).sort()) {
+      const t = f.t[c] || new Date(0).toISOString();
+      notes.push({ id: gid(c), kind: 'glyph', anchor: { c, s: f.glyphs[c] }, created: t, updated: t });
+    }
+    if (f.st) notes.push({ id: 'settings', kind: 'handfont', anchor: { name: f.name, weight: f.weight }, created: f.st, updated: f.st });
+    const deleted = {};
+    for (const [c, t] of Object.entries(f.gone)) deleted[gid(c)] = t;
+    return { paper: SYNC_KEY, title: 'My handwriting font', notes, deleted, progress: {} };
+  }
+  function fromRecord(r) {
+    const f = { glyphs: {}, t: {}, gone: {} };
+    for (const n of (r && Array.isArray(r.notes) ? r.notes : [])) {
+      const a = n && n.anchor;
+      if (!a || typeof n.id !== 'string') continue;
+      if (n.kind === 'glyph' && typeof a.c === 'string' && a.c.length === 1 && n.id === gid(a.c)) {
+        f.glyphs[a.c] = a.s; if (isTime(n.updated)) f.t[a.c] = n.updated;
+      } else if (n.kind === 'handfont' && n.id === 'settings') {
+        f.name = a.name; f.weight = a.weight; f.st = n.updated;
+      }
+    }
+    for (const [id, t] of Object.entries((r && r.deleted) || {})) {
+      const m = /^g(\d+)$/.exec(id);
+      if (m && isTime(t)) { const c = String.fromCharCode(+m[1]); if (!f.glyphs[c] || ms(t) >= ms(f.t[c])) { delete f.glyphs[c]; f.gone[c] = t; } }
+    }
+    return normalize(f);
+  }
+  // the app's notes sync, when there is one (connectSync)
+  let syncHooks = null;
+  /** The font kept on this device, as a record for the notes gist. */
+  async function syncRecord(win) { return toRecord(await storage(win).get()); }
+  /**
+   * Takes in the font from the gist (a merged record): the later change of each
+   * character wins. Returns whether anything here changed.
+   */
+  async function applyRecord(win, record, allowed) {
+    let changed = false;
+    const theirs = fromRecord(record);
+    const value = await storage(win).update((cur) => {
+      // allowed(): sync still on, checked again inside the transaction that writes
+      if (allowed && !allowed()) return cur;
+      const merged = mergeFonts(cur, theirs);
+      changed = !sameFont(cur, merged);
+      return merged;
+    });
+    if (value === undefined || !changed) return false;
+    const doc = win.document;
+    if (openOne && openOne.took) openOne.took(value);
+    else await useStored(doc);
+    announce(win);
+    return true;
   }
   const written = (f) => Object.keys(f.glyphs).filter((c) => f.glyphs[c].length).length;
 
@@ -403,10 +597,15 @@
   const NS = 'http://www.w3.org/2000/svg';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const charName = (c) => ({ ' ': 'space', '"': 'double quote', '\'': 'apostrophe', '`': 'backtick', '\\': 'backslash', '|': 'vertical bar', '_': 'underscore', '~': 'tilde', '^': 'caret', '-': 'hyphen', '.': 'full stop', ',': 'comma' }[c] || c);
+  /** The stroke as drawn in its box: smoothed through the midpoints, the same curve the font takes (smooth). */
   const pathD = (p) => {
-    if (p.length === 2) return 'M' + p[0] + ' ' + p[1] + 'h0.1';
+    if (p.length < 4) return 'M' + p[0] + ' ' + p[1] + 'h0.1';
     let d = 'M' + p[0] + ' ' + p[1];
-    for (let i = 2; i < p.length; i += 2) d += 'L' + p[i] + ' ' + p[i + 1];
+    for (const r of runs(p)) {
+      if (r.length < 6) { d += 'L' + r[2] + ' ' + r[3]; continue; }
+      for (let i = 2; i < r.length - 2; i += 2) d += 'Q' + r[i] + ' ' + r[i + 1] + ' ' + (r[i] + r[i + 2]) / 2 + ' ' + (r[i + 1] + r[i + 3]) / 2;
+      d += 'L' + r[r.length - 2] + ' ' + r[r.length - 1];
+    }
     return d;
   };
 
@@ -420,7 +619,7 @@
     let font = empty();
     let penSeen = ls.get(KEYS.pen) === '1';
     const fingerWrites = ls.get(KEYS.finger) === '1';
-    const history = []; // [char, strokes before], or [ALL, every glyph before] for Clear all
+    const history = []; // [char, strokes before], or [ALL, the glyphs Clear all removed] for Clear all
     const ALL = {}; // no character can be this
     let saveTimer = 0, previewTimer = 0;
     const back = doc.activeElement;
@@ -463,7 +662,9 @@
         '<button type="button" data-hf="download">Download font (.ttf)</button>' +
         '<button type="button" data-hf="clear-all">Clear all</button>' +
       '</div>' +
-      '<p class="tg-hf-status" role="status" aria-live="polite"></p>';
+      '<p class="tg-hf-status" role="status" aria-live="polite"></p>' +
+      (syncHooks ? '<p class="tg-hf-sync">' + (syncHooks.on() ? 'Your font syncs to your other devices when you close this.'
+        : 'To have this font on your other devices too, sync your notes with GitHub (⋯ menu) and tick “Also sync my handwriting font”.') + '</p>' : '');
     doc.body.append(wrap);
     const statusEl = wrap.querySelector('.tg-hf-status');
     const status = (m) => { statusEl.textContent = m || ''; };
@@ -511,11 +712,39 @@
     // when the maker closes: swapping the font of the whole paper behind the maker after
     // every stroke makes the browser lay the paper out again while the pen is writing.
     let pageStale = false;
+    let unsynced = false;
     async function save() {
       saveTimer = 0;
       pageStale = true;
-      const ok = await store.put(font);
+      unsynced = true;
+      // merged into what is kept, so a change another tab (or a sync) made meanwhile stays
+      const ok = await store.update((cur) => mergeFonts(cur, font));
       if (ok === false || ok === undefined) status('This browser could not keep your writing (storage is full or turned off). Download the font to keep it.');
+      else if (!sameFont(ok, font)) took(ok);
+    }
+    // when a character was last written or cleared here, so syncing keeps the later change
+    function stamp(c) {
+      const now = new Date().toISOString();
+      if ((font.glyphs[c] || []).length) { font.t[c] = now; delete font.gone[c]; }
+      else { font.gone[c] = now; delete font.t[c]; }
+    }
+    // writing that came in from elsewhere (another tab, a sync): merged in by character;
+    // a box being written in waits until the pen lifts
+    let taken = null;
+    function took(value) {
+      if (act && !act.scroll) { taken = taken ? mergeFonts(taken, value) : value; return; }
+      taken = null;
+      const before = font;
+      font = mergeFonts(font, value);
+      if (sameFont(before, font)) return;
+      nameIn.value = font.name;
+      weightIn.value = font.weight;
+      setWidth();
+      for (const c of CHARS) if (JSON.stringify(before.glyphs[c] || null) !== JSON.stringify(font.glyphs[c] || null)) drawCell(c);
+      count();
+      pageStale = true;
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(preview, PREVIEW_WAIT);
     }
     let previewGen = 0;
     async function preview() {
@@ -543,8 +772,9 @@
     function paint() {
       frame = 0;
       if (!act || act.scroll) return;
-      // the points so far, plus where the pen is about to be (where the browser predicts it)
-      act.path.setAttribute('d', pathD(act.ahead && act.ahead.length ? act.p.concat(act.ahead) : act.p));
+      // only where the pen has been: a predicted point runs straight on along the tangent,
+      // which on a curve draws a straight line out of it
+      act.path.setAttribute('d', pathD(act.p));
     }
     scroller.addEventListener('pointerdown', (e) => {
       const svg = e.target.closest('.tg-hf-box');
@@ -562,7 +792,7 @@
       const path = doc.createElementNS(NS, 'path');
       path.setAttribute('d', pathD(pt));
       svg.querySelector('.tg-hf-ink').append(path);
-      act = { id: e.pointerId, c, svg, rect, path, p: pt, ahead: null };
+      act = { id: e.pointerId, c, svg, rect, path, p: pt, t: e.timeStamp };
       try { svg.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     });
     scroller.addEventListener('pointermove', (e) => {
@@ -571,13 +801,15 @@
       e.preventDefault();
       const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       for (const ev of events.length ? events : [e]) {
+        // a sample older than one already taken (a browser can hand back the pen-down
+        // point among the coalesced ones) would draw a straight line back to it
+        if (ev.timeStamp && act.t && ev.timeStamp < act.t) continue;
+        if (ev.timeStamp) act.t = ev.timeStamp;
         const [x, y] = at(act.rect, ev);
         const n = act.p.length;
         if (Math.abs(x - act.p[n - 2]) + Math.abs(y - act.p[n - 1]) < 3) continue;
         act.p.push(x, y);
       }
-      const guess = e.getPredictedEvents ? e.getPredictedEvents() : [];
-      act.ahead = guess.length ? at(act.rect, guess[guess.length - 1]) : null;
       if (!frame) frame = win.requestAnimationFrame(paint);
     });
     const end = (e) => {
@@ -590,8 +822,10 @@
       history.push([a.c, (font.glyphs[a.c] || []).slice()]);
       if (history.length > 100) history.shift();
       font.glyphs[a.c] = (font.glyphs[a.c] || []).concat([a.p]);
+      stamp(a.c);
       drawCell(a.c);
       changed();
+      if (taken) took(taken);
     };
     scroller.addEventListener('pointerup', end);
     scroller.addEventListener('pointercancel', end);
@@ -602,9 +836,19 @@
     function undo() {
       const h = history.pop();
       if (!h) return;
-      if (h[0] === ALL) font.glyphs = h[1];
-      else if (h[1].length) font.glyphs[h[0]] = h[1];
-      else delete font.glyphs[h[0]];
+      if (h[0] === ALL) {
+        // only the letters Clear all took away, and only where nobody (another device,
+        // another tab) has written that letter since: letters that came in stay
+        for (const [c, strokes] of Object.entries(h[1])) {
+          if ((font.glyphs[c] || []).length) continue;
+          font.glyphs[c] = strokes;
+          stamp(c);
+        }
+      } else {
+        if (h[1].length) font.glyphs[h[0]] = h[1];
+        else delete font.glyphs[h[0]];
+        stamp(h[0]);
+      }
       for (const c of h[0] === ALL ? CHARS : h[0]) drawCell(c);
       changed();
     }
@@ -635,6 +879,7 @@
         const c = b.closest('.tg-hf-cell').dataset.char;
         history.push([c, (font.glyphs[c] || []).slice()]);
         delete font.glyphs[c];
+        stamp(c);
         drawCell(c);
         changed();
       } else if (what === 'clear-all') {
@@ -646,15 +891,18 @@
           return;
         }
         b.dataset.confirm = ''; b.textContent = 'Clear all';
-        history.push([ALL, font.glyphs]);
+        const removed = {};
+        for (const c of Object.keys(font.glyphs)) if (font.glyphs[c].length) removed[c] = font.glyphs[c];
+        history.push([ALL, removed]);
         font.glyphs = {};
+        for (const c of Object.keys(removed)) stamp(c);
         for (const c of CHARS) drawCell(c);
         changed();
         status('Cleared. Undo brings it back.');
       }
     });
-    weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; setWidth(); changed(); });
-    nameIn.addEventListener('change', () => { if (!loaded) return; font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; changed(); });
+    weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; font.st = new Date().toISOString(); setWidth(); changed(); });
+    nameIn.addEventListener('change', () => { if (!loaded) return; font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; font.st = new Date().toISOString(); changed(); });
     sampleIn.addEventListener('input', () => { sample.textContent = sampleIn.value; });
     useIn.addEventListener('change', async () => {
       if (!loaded) return;
@@ -689,8 +937,10 @@
       // the page and other tabs take the font as it is now (see save)
       if (pageStale) {
         pageStale = false;
-        Promise.resolve(pending).then(() => { useStored(doc, font); announce(win); });
+        Promise.resolve(pending).then(() => { useStored(doc); announce(win); });
       }
+      // and the other devices, when the font syncs (not while writing: a sync is a big request)
+      if (unsynced && syncHooks) Promise.resolve(pending).then(() => syncHooks.changed());
       openOne = null;
       if (back && back.focus) back.focus();
       if (o.onClose) o.onClose();
@@ -719,9 +969,15 @@
       preview();
     });
     wrap.querySelector('.tg-hf-close').focus();
-    openOne = { focus: () => wrap.querySelector('.tg-hf-close').focus(), close, ready, el: wrap };
+    openOne = { focus: () => wrap.querySelector('.tg-hf-close').focus(), close, ready, el: wrap, took: (v) => { if (loaded) took(v); } };
     return openOne;
   }
 
-  return { open, useStored, listen, buildFont, outline, simplify, CHARS, GROUPS, WEIGHTS, FAMILY, KEYS };
+  /**
+   * Lets the app sync the font: hooks.on() says whether the reader turned that on,
+   * hooks.changed() asks for a sync (the maker calls it when it closes with changes).
+   */
+  function connectSync(hooks) { syncHooks = hooks || null; }
+
+  return { open, useStored, listen, buildFont, outline, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, GROUPS, WEIGHTS, FAMILY, KEYS };
 });
