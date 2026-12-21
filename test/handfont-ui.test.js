@@ -681,3 +681,98 @@ test('pressure: unevenly spaced pen samples keep their width (a pen slowing down
   for (let y = 100; y <= 900; y += 2.5) assert.ok(Math.abs(at(kept, y) - at(full, y)) * r <= 1.6, 'width at y=' + y + ': ' + at(kept, y) + ' vs ' + at(full, y));
   assert.ok(H.outline([pts.concat([pr])], 66));
 });
+
+test('box size: Small, Medium or Large boxes on screen, kept on this device; the same writing gives the same letter', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ipad = devices['iPad Pro 11 landscape'] || { viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true };
+    const page = await (await browser.newContext(ipad)).newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    const openMaker = async () => {
+      if (await page.locator('#scratch').getAttribute('aria-pressed') !== 'true') await page.tap('#scratch');
+      const panel = page.getByRole('region', { name: 'Scratch pad' });
+      await panel.waitFor();
+      await panel.locator('.tg-sp-more summary').tap();
+      await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
+      await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
+      return page.getByRole('dialog', { name: 'My handwriting font' });
+    };
+    let maker = await openMaker();
+    const boxes = maker.getByLabel('Boxes');
+    const side = async () => (await maker.locator('.tg-hf-cell[data-char="a"] .tg-hf-box').boundingBox()).width;
+    const columns = () => maker.locator('section[data-hf-group] .tg-hf-grid').first().evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').length);
+    assert.equal(await boxes.inputValue(), 'medium', 'medium by default');
+    const medium = await side();
+    assert.ok(medium >= 84 && medium <= 93, 'medium box ' + medium);
+    const mediumCols = await columns();
+
+    // the same pen stroke, at the same place in a small and a large box
+    const stroke = [[300, 300], [320, 500], [500, 700], [700, 790]];
+    const write = async (c) => {
+      const cell = maker.locator('.tg-hf-cell[data-char="' + c + '"] .tg-hf-box');
+      await cell.scrollIntoViewIfNeeded();
+      const box = await cell.boundingBox();
+      const at = ([x, y]) => [box.x + (x / 1000) * box.width, box.y + (y / 1000) * box.height];
+      await page.mouse.move(...at(stroke[0]));
+      await page.mouse.down();
+      for (const p of stroke.slice(1)) await page.mouse.move(...at(p), { steps: 4 });
+      await page.mouse.up();
+    };
+    await boxes.selectOption('small');
+    const small = await side();
+    assert.ok(small >= 64 && small <= 71, 'small box ' + small);
+    assert.ok(await columns() > mediumCols, 'smaller boxes: more of them in a row');
+    await write('b');
+    await boxes.selectOption('large');
+    const large = await side();
+    assert.ok(large >= 118 && large <= 130, 'large box ' + large);
+    await write('c');
+    const inkOf = (c) => maker.locator('.tg-hf-cell[data-char="' + c + '"] .tg-hf-ink path').getAttribute('d');
+    const nums = (d) => (d.match(/-?\d+(\.\d+)?/g) || []).map(Number);
+    const [b, cc] = [nums(await inkOf('b')), nums(await inkOf('c'))];
+    assert.ok(b.length > 3, 'b written');
+    // the first and last points land on the same font units (a pixel in a 64 px box is ~16 units)
+    for (const i of [0, 1, b.length - 2, b.length - 1]) assert.ok(Math.abs(b[i] - cc[i === b.length - 2 ? cc.length - 2 : i === b.length - 1 ? cc.length - 1 : i]) <= 20, 'same letter: ' + b + ' vs ' + cc);
+
+    // kept on this device
+    await maker.getByRole('button', { name: 'Close the font maker' }).tap();
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:hand-font-box')), 'large');
+    maker = await openMaker();
+    assert.equal(await maker.getByLabel('Boxes').inputValue(), 'large');
+    await maker.getByLabel('Boxes').selectOption('medium');
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:hand-font-box')), null, 'the default is not stored');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('phone: the font maker header wraps, so × stays on screen', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true });
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.evaluate(() => TeXglassHandFont.open({ document }));
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    for (const name of ['Close the font maker', 'Undo']) {
+      const r = await maker.getByRole('button', { name }).boundingBox();
+      assert.ok(r.x >= 0 && r.x + r.width <= 375, name + ' on screen: ' + JSON.stringify(r));
+    }
+    for (const sel of ['[data-hf="box"]', '[data-hf="weight"]']) {
+      const r = await maker.locator(sel).boundingBox();
+      assert.ok(r.x + r.width <= 375, sel + ' on screen');
+    }
+    await maker.getByRole('button', { name: 'Close the font maker' }).tap();
+    assert.equal(await maker.count(), 0);
+  } finally {
+    await browser.close();
+  }
+});

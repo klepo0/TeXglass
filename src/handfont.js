@@ -62,7 +62,11 @@
   const DB = 'texglass-handfont', STORE = 'fonts', SLOT = 'mine';
   const FAMILY = 'TeXglass My Hand'; // the name the viewer uses for it (the download carries the reader's own name)
   const PREVIEW_FAMILY = 'TeXglass My Hand Preview';
-  const KEYS = { use: 'texglass:hand-font', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger' };
+  const KEYS = { use: 'texglass:hand-font', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger', box: 'texglass:hand-font-box' };
+  // How big the writing boxes are on screen. The strokes are kept in font units
+  // (0–1000 across a box), so the size changes nothing in the font.
+  const BOX_SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
+  const BOX_DEFAULT = 'medium';
   const CHANNEL = 'texglass-handfont';
 
   // ---------------------------------------------------------------------------
@@ -768,6 +772,7 @@
       '<div class="tg-hf-top">' +
         '<h2>My handwriting font</h2>' +
         '<button type="button" class="tg-hf-icon" data-hf="undo" aria-label="Undo" title="Undo the last stroke (Ctrl+Z)" disabled>↶</button>' +
+        '<label class="tg-hf-weight">Boxes <select data-hf="box" title="How big the writing boxes are on screen; it changes nothing in the font">' + BOX_SIZES.map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('') + '</select></label>' +
         '<label class="tg-hf-weight">Thickness <select data-hf="weight">' + WEIGHTS.map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('') + '</select></label>' +
         '<button type="button" class="tg-hf-close" data-hf="close" aria-label="Close the font maker" title="Close (Esc)">×</button>' +
       '</div>' +
@@ -812,6 +817,15 @@
     const sampleIn = wrap.querySelector('[data-hf="sample"]');
     const nameIn = wrap.querySelector('[data-hf="name"]');
     const weightIn = wrap.querySelector('[data-hf="weight"]');
+    const boxIn = wrap.querySelector('[data-hf="box"]');
+    const setBox = (v) => {
+      const size = BOX_SIZES.some((x) => x[0] === v) ? v : BOX_DEFAULT;
+      wrap.dataset.box = size;
+      boxIn.value = size;
+      return size;
+    };
+    setBox(ls.get(KEYS.box));
+    boxIn.addEventListener('change', () => { const v = setBox(boxIn.value); ls.set(KEYS.box, v === BOX_DEFAULT ? null : v); });
     const useIn = wrap.querySelector('[data-hf="use"]');
     const undoBtn = wrap.querySelector('[data-hf="undo"]');
     const cellOf = (c) => wrap.querySelector('.tg-hf-cell[data-char="' + (win.CSS && win.CSS.escape ? win.CSS.escape(c) : c) + '"]');
