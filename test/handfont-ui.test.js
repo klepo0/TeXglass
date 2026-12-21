@@ -266,7 +266,10 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     // kept on this device: after a reload the look still writes in it, and the boxes are still filled
     await page.reload();
     await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine' && document.fonts.check('20px "TeXglass My Hand"', 'l'));
+    // as on first load: the paper is drawn (and the toolbar settled) before the tap
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
     await page.tap('#scratch');
+    await panel.waitFor();
     await panel.locator('.tg-sp-more summary').tap();
     await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
     await maker.getByText('3 of ' + H.BASIC.length + ' written').waitFor();
