@@ -49,6 +49,10 @@ We reprove the cited theorem with Lemma~\ref{aux}.
 \begin{proof}[Proof (following \cite{other})]
 As there, with Lemma~\ref{l2}.
 \end{proof}
+\begin{lemma}\label{credited2} Another lemma proved as elsewhere. \end{lemma}
+\begin{proof}[Proof (following {\cite[Theorem 2.1]{other}})]
+As there, with Lemma~\ref{l2}.
+\end{proof}
 \begin{theorem}\label{late} A result proved at the end, with Lemma~\ref{aux}. \end{theorem}
 \appendix
 \section{Proofs}
@@ -90,9 +94,12 @@ test('the map and the notation read proofs, notes and section names as on the pa
     // a proof that only credits a source stays the proof of the result before it
     assert.equal(graph['Lemma 2.2'].proofs, 1);
     assert.deepEqual(graph['Lemma 2.2'].uses, ['Lemma 1.1']);
+    // also when the credited source names a result
+    assert.equal(graph['Lemma 2.3'].proofs, 1);
+    assert.deepEqual(graph['Lemma 2.3'].uses, ['Lemma 1.1']);
     assert.equal(graph['Lemma 1.1'].note, 'L2 bound');
     assert.equal(graph['Lemma 1.1'].key, 'label:l2');
-    assert.deepEqual(graph['Theorem 2.3'].uses, ['Lemma 1.2', 'Theorem 2.1']);
+    assert.deepEqual(graph['Theorem 2.4'].uses, ['Lemma 1.2', 'Theorem 2.1']);
 
     // Notation: the section with a formula in its title, and the appendix proof named after its result
     await page.evaluate(() => { if (document.getElementById('toc-pane').hidden) document.getElementById('toc-toggle').click(); });
@@ -106,7 +113,7 @@ test('the map and the notation read proofs, notes and section names as on the pa
     await kappa.hover();
     await page.waitForFunction(() => /Proof of/.test((document.querySelector('.insight-popover') || {}).textContent || ''));
     const pop = await page.evaluate(() => document.querySelector('.insight-popover').textContent.replace(/\s+/g, ' '));
-    assert.match(pop, /Defined in Proof of Theorem 2\.3/);
+    assert.match(pop, /Defined in Proof of Theorem 2\.4/);
 
     // Map: Hide from map redraws the map; Ctrl+Z right after brings the result back
     await page.mouse.move(5, 5);

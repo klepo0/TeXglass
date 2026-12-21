@@ -686,13 +686,18 @@
   }
   /**
    * Is a proof's heading about someone else's result: "Proof of [5, Theorem 2.1]",
-   * "Proof of Theorem 2 in [5]"? Not one that only credits a source: "Proof (following [5])".
+   * "Proof of Theorem 2 in [5]"? Not one that only credits a source: "Proof (following [5])",
+   * "Proof (following [5, Theorem 2.1])".
    */
   function provesCited(head) {
     const cites = head.querySelectorAll('.cite');
     if (!cites.length) return false;
-    if (Array.from(cites).some((c) => namesResult(plainText(c)))) return true;
-    return new RegExp(`(?:${NUMBERED.source})\\s*(?:of|in|from)\\s+${CITE_MARK}`).test(wordsOf(head));
+    // "Proof of [5, Theorem 2.1]": a citation naming a result, as what the proof is of
+    // (not "Proof (following [5, Theorem 2.1])", which credits the method)
+    const words = wordsOf(head);
+    const before = words.split(CITE_MARK);
+    if (Array.from(cites).some((c, k) => /\b(?:of|for)\s*$/i.test(before[k] || '') && namesResult(plainText(c)))) return true;
+    return new RegExp(`(?:${NUMBERED.source})\\s*(?:of|in|from)\\s+${CITE_MARK}`).test(words);
   }
 
   /**
