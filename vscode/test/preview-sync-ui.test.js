@@ -201,7 +201,7 @@ test('scrolling with the editor lands on its line, and edits do not scroll the e
 
 test('the extension holds the editor still while you type and puts the preview back after each render', () => {
   const ext = fs.readFileSync(path.join(root, 'extension.js'), 'utf8');
-  assert.match(ext, /preview\.edited\(d\.uri\)/, 'edits go through Preview.edited');
+  assert.match(ext, /preview\.edited\(d\.uri[,)]/, 'edits go through Preview.edited');
   assert.match(ext, /this\.flushLine\(\);\s*this\.followEditor\(seq\);/, 'each render follows the edited editor');
   assert.match(ext, /async syncFromPreview[\s\S]{0,700}this\.lastEdit/, 'the preview does not scroll the editor right after an edit');
 });

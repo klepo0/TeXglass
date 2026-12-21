@@ -419,8 +419,32 @@
       return starts.concat(contains).slice(0, 10);
     }
 
+    // opts.extra(value, pos) → Promise<{ from, list } | null>: more suggestions
+    // from elsewhere (the VS Code preview asks VS Code's completion providers),
+    // added after TeXglass's own once they come.
+    let extraSeq = 0;
     function show() {
       const c = candidates();
+      present(c);
+      if (!opts.extra) return;
+      const seq = ++extraSeq;
+      const value = textarea.value;
+      const pos = textarea.selectionStart;
+      Promise.resolve(opts.extra(value, pos)).then((more) => {
+        if (seq !== extraSeq || textarea.value !== value || textarea.selectionStart !== pos || document.activeElement !== textarea) return;
+        if (!more || !more.list || !more.list.length) return;
+        const word = value.slice(more.from, pos).replace(/^\\/, '');
+        const extra = rank(more.list.map((it) => Object.assign({}, it, { name: String(it.name).replace(/^\\/, '') })), word);
+        if (!extra.length) return;
+        // TeXglass's own list stays first when both replace the same text
+        if (c && c.list.length && c.from === more.from) {
+          const seen = new Set(c.list.map((it) => it.body));
+          present({ from: c.from, list: c.list.concat(extra.filter((it) => !seen.has(it.body))).slice(0, 12) });
+        } else if (!c || !c.list.length) present({ from: more.from, list: extra });
+      }, () => {});
+    }
+
+    function present(c) {
       if (!c || !c.list.length) return close();
       items = c.list;
       active = 0;
@@ -464,7 +488,18 @@
       const it = items[k];
       if (!it) return;
       close();
-      insertSnippet(it.body, replaceFrom, textarea.selectionStart);
+      // a suggestion from opts.extra may say exactly what it replaces (VS Code's
+      // replace range, which can run past the caret: \cite{eu|r} → euler)
+      const from = it.from != null ? it.from : replaceFrom;
+      const to = it.to != null ? Math.max(it.to, textarea.selectionStart) : textarea.selectionStart;
+      if (it.plain) { // plain text from opts.extra: no tab stops ($1$ stays $1$)
+        textarea.focus();
+        textarea.setRangeText(it.body, from, to, 'end');
+        stops = null;
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+      insertSnippet(it.body, from, to);
     }
 
     function insertSnippet(body, from, to) {

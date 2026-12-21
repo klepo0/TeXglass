@@ -31,6 +31,9 @@ lists all commands, settings and shortcuts.
   a moment); **Ctrl+K V** (or
   **Ctrl+K J**) brings the spot you are editing to the preview, highlighted,
   opening the preview first if it is closed.
+- **Edit in the preview**: Alt+click (Option+click on a Mac) a paragraph or
+  equation to edit its LaTeX in a box right there, drawn live under it. Edits
+  go straight into the `.tex`, so undo and save work as usual; Esc finishes.
 - **Documents in several files**: `\input`, `\include`, `\subfile`, `\import`
   and `\includeonly`, live across files. Previewing a chapter shows the whole
   document (from `% !TEX root`, subfiles, or the file that includes it).

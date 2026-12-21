@@ -1,0 +1,192 @@
+'use strict';
+// Editing a block in place in the VS Code preview (Alt+click), in the webview:
+// the box opens where the block was, typing is sent to the extension, renders
+// while typing keep the box and fill its preview, Esc puts the block back.
+// Runs the webview in Chromium with a stand-in for the VS Code API; skipped
+// without Playwright or a browser.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+let playwright = null;
+try { playwright = require('playwright'); } catch (e) { /* not installed */ }
+
+const root = path.join(__dirname, '..');
+
+/** The webview page from extension.js html(), with file:// URLs and a recording acquireVsCodeApi. */
+function webviewPage() {
+  const ext = fs.readFileSync(path.join(root, 'extension.js'), 'utf8');
+  let html = ext.slice(ext.indexOf('return `<!doctype html>') + 8);
+  html = html.slice(0, html.indexOf('</html>`') + 7);
+  const file = (args) => 'file://' + path.join(root, ...args.split(',').map((s) => s.trim().replace(/^'|'$/g, '')));
+  html = html
+    .replace(/\$\{res\(([^)]*)\)\}/g, (_, a) => file(a))
+    .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
+    .replace(/\$\{INK_FILTERS\}/, '')
+    .replace(/\$\{nonce\}/g, 'n')
+    .replace(/\$\{look\.(\w+)\}/g, '')
+    .replace(/<body[^>]*>/, '<body><script>window.__sent=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>window.__sent.push(m),getState:()=>window.__state,setState:(s)=>{window.__state=s;}});</script>');
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-sync-')), 'preview.html');
+  fs.writeFileSync(out, html);
+  return out;
+}
+
+/** A 'render' message for `text`, as Preview.render in extension.js sends it (one file). */
+function renderMessage(text) {
+  const { convert } = require('../convert.js');
+  const r = convert({ text });
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  const lineOf = (o) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= o) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  const lines = r.blocks.map((h) => {
+    const m = /^<div class="src-block" data-s="(\d+)" data-e="(\d+)">/.exec(h);
+    if (!m) return null;
+    const a = lineOf(Number(m[1]));
+    return [a, Math.max(a, lineOf(Math.max(Number(m[1]), Number(m[2]) - 1))), 0];
+  });
+  return { type: 'render', blocks: r.blocks, lines, toc: r.toc, labels: r.labels, warnings: r.warnings, defs: r.defs, files: ['paper.tex'] };
+}
+
+async function launch(t) {
+  const tries = [{}];
+  if (process.env.CHROMIUM_PATH) tries.push({ executablePath: process.env.CHROMIUM_PATH });
+  for (const options of tries) {
+    try {
+      return await playwright.chromium.launch(options);
+    } catch (e) { /* the next */ }
+  }
+  t.skip('no browser');
+  return null;
+}
+
+
+// Made-up paper: a few paragraphs and an equation.
+const PAPER = (second) => `\\documentclass{article}\n\\begin{document}\n\\section{Start}\n\nFirst paragraph about apples.\n\n${second}\n\n\\begin{equation}\nE = mc^2\n\\end{equation}\n\nLast paragraph about pears.\n\\end{document}\n`;
+const SECOND = 'Second paragraph with $a+b$.';
+
+test('Alt+click opens the block in a box, typing is sent, the box follows renders and Esc closes it', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  const file = webviewPage();
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 700 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('file://' + file);
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'ready'));
+    const post = (m) => page.evaluate((msg) => window.postMessage(msg, '*'), m);
+    const sent = (type) => page.evaluate((ty) => window.__sent.filter((m) => m.type === ty), type);
+    await post({ type: 'doc', uri: 'file:///paper.tex' });
+    let text = PAPER(SECOND);
+    await post(renderMessage(text));
+    await page.waitForTimeout(300);
+
+    // Alt+click on the second paragraph asks the extension for its source
+    const para = page.locator('#preview > .src-block', { hasText: 'Second paragraph' });
+    await para.click({ modifiers: ['Alt'], position: { x: 20, y: 5 } });
+    const asked = await sent('edit-open');
+    assert.equal(asked.length, 1);
+    const s = text.indexOf(SECOND);
+    assert.equal(asked[0].s, s);
+    assert.equal(asked[0].e, s + SECOND.length);
+    assert.equal((await sent('reveal-at')).length, 0, 'Alt+click does not jump to the source');
+
+    // the extension answers with the block's LaTeX: the box opens in its place
+    const y0 = await para.evaluate((el) => el.getBoundingClientRect().top);
+    await post({ type: 'edit-source', id: 7, s, e: s + SECOND.length, text: SECOND, caret: 6, where: 'paper.tex, line 7', context: '' });
+    const box = page.locator('#preview > .inline-editor');
+    await box.waitFor();
+    assert.equal(await box.locator('textarea').inputValue(), SECOND);
+    assert.equal(await box.locator('.inline-where').textContent(), 'paper.tex, line 7');
+    assert.equal(await page.locator('#preview > .src-block', { hasText: 'Second paragraph' }).count(), 0, 'the block moved into the box');
+    assert.equal(await box.locator('.inline-preview .src-block', { hasText: 'Second paragraph' }).count(), 1);
+    const boxTop = await box.evaluate((el) => el.getBoundingClientRect().top);
+    assert.ok(Math.abs(boxTop - y0) < 30, 'the box opens where the block was');
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), 'TEXTAREA');
+    assert.deepEqual(await box.locator('textarea').evaluate((ta) => [ta.selectionStart, ta.selectionEnd]), [6, 6]);
+
+    // typing goes to the extension a moment later, as the whole new text
+    await page.keyboard.press('End');
+    await page.keyboard.type(' And more.');
+    await page.waitForTimeout(300);
+    const changes = await sent('edit-change');
+    assert.ok(changes.length >= 1);
+    const now = SECOND + ' And more.';
+    assert.deepEqual(changes[changes.length - 1], { type: 'edit-change', id: 7, text: now, ...(changes[0].documentVersion !== undefined ? { documentVersion: changes[0].documentVersion } : {}) });
+
+    // the render of the new text: the box keeps its place and shows the new rendering
+    text = PAPER(now);
+    const s2 = text.indexOf(now);
+    await post({ ...renderMessage(text), editing: { id: 7, s: s2, e: s2 + now.length } });
+    await page.waitForTimeout(200);
+    assert.equal(await box.locator('.inline-preview').textContent().then((x) => /And more\./.test(x)), true);
+    assert.equal(await page.locator('#preview > .inline-editor').count(), 1);
+    assert.equal(await box.locator('textarea').inputValue(), now, 'a render leaves the text being typed alone');
+    const order = await page.evaluate(() => Array.from(document.querySelectorAll('#preview > *')).map((el) => (el.classList.contains('inline-editor') ? 'BOX' : el.textContent.trim().slice(0, 5))));
+    assert.ok(order.indexOf('BOX') > order.findIndex((x) => x.startsWith('First')), 'the box sits after the first paragraph');
+    assert.ok(order.indexOf('BOX') < order.findIndex((x) => x.startsWith('Last')), 'and before the last');
+
+    // VS Code's own suggestions join the box's list once the extension answers
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.keyboard.type(' \\cite{eu');
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete'));
+    const ask = (await sent('edit-complete')).pop();
+    assert.equal(ask.text, now + ' \\cite{eu');
+    assert.equal(ask.pos, ask.text.length);
+    await post({ type: 'edit-completions', req: ask.req, from: ask.pos - 2, list: [{ name: 'euler1748', label: 'euler1748', detail: 'Euler', body: 'euler1748$0', kind: 'vscode' }] });
+    await page.locator('.completion:not([hidden]) li', { hasText: 'euler1748' }).waitFor();
+    await page.keyboard.press('Enter');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\cite{euler1748');
+    // with the caret inside a word, the suggestion replaces the provider's whole range: \cite{eu|r} → euler1748
+    await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.setSelectionRange(v.length, v.length); }, now + ' \\cite{eur}');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.keyboard.press('Control+Space');
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete'));
+    const ask2 = (await sent('edit-complete')).pop();
+    assert.equal(ask2.pos, ask2.text.length - 2);
+    await post({ type: 'edit-completions', req: ask2.req, from: ask2.pos - 2, list: [{ name: 'euler1748', label: 'euler1748', body: 'euler1748$0', kind: 'vscode', from: ask2.pos - 2, to: ask2.pos + 1 }] });
+    await page.locator('.completion:not([hidden]) li', { hasText: 'euler1748' }).waitFor();
+    await page.keyboard.press('Enter');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\cite{euler1748}');
+    await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.dispatchEvent(new Event('input')); }, now);
+
+    // Ctrl+S saves through the extension
+    await page.keyboard.press('Control+s');
+    assert.equal((await sent('edit-save')).length, 1);
+
+    // Esc closes the box: the block is back in the page, and the extension is told
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#preview > .inline-editor').count(), 0);
+    assert.equal(await page.locator('#preview > .src-block', { hasText: 'And more.' }).count(), 1);
+    assert.equal((await sent('edit-close')).length, 1);
+    // and the blocks after it know their new offsets (a later Alt+click opens the right text)
+    const last = page.locator('#preview > .src-block', { hasText: 'Last paragraph' });
+    assert.equal(Number(await last.getAttribute('data-s')), text.indexOf('Last paragraph'));
+
+    // a render without the box (the extension ended it) closes it too
+    await last.click({ modifiers: ['Alt'], position: { x: 20, y: 5 } });
+    const ls = text.indexOf('Last paragraph');
+    await post({ type: 'edit-source', id: 8, s: ls, e: ls + 27, text: 'Last paragraph about pears.', caret: 0, where: '', context: '' });
+    await box.waitFor();
+    await post(renderMessage(text));
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('#preview > .inline-editor').count(), 0);
+    assert.equal(await page.locator('#preview > .src-block', { hasText: 'Last paragraph' }).count(), 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

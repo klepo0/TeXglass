@@ -20,7 +20,7 @@ const fs = WEB ? null : require('fs');
 const { Worker } = WEB ? {} : require('worker_threads');
 const os = WEB ? null : require('os');
 const { convert } = WEB ? require('./convert.js') : {};
-const { assemble, locate, findRoot } = require('./project.js');
+const { assemble, locate, sourceSpan, assembledOffset, findRoot } = require('./project.js');
 const { withFiles } = require('./vfs.js');
 const { imageResolver, figureNames } = require('./images.js');
 const TeXglassExport = require('./shared/export.js');
@@ -216,6 +216,80 @@ function lineIndex(text) {
  * was clicked, else the clicked word nearest the same fraction of the way
  * through, else just that fraction.
  */
+/**
+ * A VS Code snippet (SnippetString value) in the form the box's editor reads
+ * (src/editor.js: $n and ${n:default} only): ${n} → $n, ${n|a,b|} → ${n:a},
+ * variables → their default or nothing, \$ \} \\ unescaped. When the result
+ * can't be said that way (a placeholder inside a default, a literal "$1" or
+ * "}" in one), { plain } is the text with each placeholder's default instead.
+ */
+function boxSnippet(value) {
+  let i = 0;
+  let safe = true;
+  let plainText = '';
+  // read up to `stop` ('}' or end); returns [snippet, plain]
+  function read(stop) {
+    let snip = '';
+    let plain = '';
+    while (i < value.length) {
+      const ch = value[i];
+      if (stop && ch === stop) return [snip, plain];
+      if (ch === '\\' && i + 1 < value.length && '$}\\,|'.includes(value[i + 1])) {
+        const lit = value[i + 1];
+        i += 2;
+        if (lit === '$' && /[\d{]/.test(value[i] || '')) safe = false;
+        if (lit === '}' && stop) safe = false;
+        snip += lit;
+        plain += lit;
+        continue;
+      }
+      if (ch === '$') {
+        let m = /^\$(\d+)/.exec(value.slice(i)) || /^\$\{(\d+)\}/.exec(value.slice(i));
+        if (m) { i += m[0].length; snip += '$' + m[1]; continue; }
+        m = /^\$\{(\d+)\|([^|]*)\|\}/.exec(value.slice(i));
+        if (m) {
+          i += m[0].length;
+          const first = m[2].split(/(?<!\\),/)[0].replace(/\\(.)/g, '$1');
+          if (/[}$]/.test(first)) safe = false;
+          snip += '${' + m[1] + ':' + first + '}';
+          plain += first;
+          continue;
+        }
+        m = /^\$\{(\d+):/.exec(value.slice(i));
+        if (m) {
+          i += m[0].length;
+          if (stop) safe = false; // a placeholder inside a default
+          const [inner, innerPlain] = read('}');
+          i++; // the closing }
+          if (/[$}]/.test(inner)) safe = false;
+          snip += '${' + m[1] + ':' + inner + '}';
+          plain += innerPlain;
+          continue;
+        }
+        m = /^\$\{([A-Za-z_]\w*)(?::)?/.exec(value.slice(i));
+        if (m) { // ${VAR} or ${VAR:default}: the default
+          i += m[0].length;
+          const [, innerPlain] = m[0].endsWith(':') ? read('}') : ['', ''];
+          while (i < value.length && value[i] !== '}') i++;
+          i++;
+          snip += innerPlain.replace(/\$/g, () => { safe = false; return '$'; });
+          plain += innerPlain;
+          continue;
+        }
+        m = /^\$[A-Za-z_]\w*/.exec(value.slice(i));
+        if (m) { i += m[0].length; continue; } // $VAR: nothing here
+      }
+      snip += ch;
+      plain += ch;
+      i++;
+    }
+    return [snip, plain];
+  }
+  const [snip, plain] = read(null);
+  plainText = plain;
+  return safe ? { body: snip } : { plain: plainText };
+}
+
 function findInBlock(text, m) {
   if (m.tex !== undefined) {
     for (const n of [30, 15, 8, 4]) {
@@ -1093,6 +1167,8 @@ class Preview {
     this.compareBase = null;
     this.pendingLine = null;
     this.editedUri = null;
+    this.inPlace = null; // (the box was in the old webview)
+    this.changeLog = [];
     this.defs = null;
     this.defsJson = null;
     this.cache = new Map();
@@ -1441,6 +1517,7 @@ ${INK_FILTERS}
 <script nonce="${nonce}" src="${res('shared', 'popover.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'mentions.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'copytex.js')}"></script>
+<script nonce="${nonce}" src="${res('shared', 'editor.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'margin.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'askai.js')}"></script>
 <script nonce="${nonce}" src="${res('shared', 'insight.js')}"></script>
@@ -1485,6 +1562,7 @@ ${INK_FILTERS}
     const seq = this.editSeq || 0; // the edits this render includes (see followEditor)
     let slow;
     try {
+      const changesRead = this.changeSeq || 0; // document changes up to here are in this text (see mapSpan)
       const project = await this.assembleProject();
       if (!this.isCurrentDocument(version) || !this.ready || !project) return;
       if (project.deps) this.deps = new Set(project.deps);
@@ -1493,6 +1571,7 @@ ${INK_FILTERS}
         return;
       }
       if (project.text === this.renderedText) {
+        this.renderedChanges(changesRead);
         this.followEditor(seq);
         return;
       }
@@ -1522,6 +1601,7 @@ ${INK_FILTERS}
           return [line, b.file === a.file ? Math.max(line, lineOf[a.file](b.offset)) : line, a.file];
         });
         this.project = project;
+        this.renderedChanges(changesRead);
         this.renderedText = text;
         // The source files by number, as the notes name them: relative to the main file's folder.
         const slash = (f) => String(f || '').replace(/\\/g, '/');
@@ -1539,7 +1619,12 @@ ${INK_FILTERS}
         // with the reader's LaTeX on, the webview finds what failed and asks for it ('tex-fallback')
         const texPreamble = isFile && localTexCompiler(this.context) ? TeXglassTexFallback.preamble(text) : null;
         const texFallback = !!texPreamble;
-        this.post({ type: 'render', blocks: r.blocks, lines, toc: r.toc, labels: r.labels, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
+        const editing = this.inPlaceRange(project);
+        if (this.inPlace && !editing) {
+          this.post({ type: 'edit-end', id: this.inPlace.id });
+          this.inPlace = null;
+        }
+        this.post({ type: 'render', editing, blocks: r.blocks, lines, toc: r.toc, labels: r.labels, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
         this.flushLine();
         this.followEditor(seq);
         if (r.title) this.panel.title = `Preview ${r.title.length > 40 ? r.title.slice(0, 39) + '…' : r.title}`;
@@ -1740,6 +1825,21 @@ ${INK_FILTERS}
       case 'reveal-at':
         this.revealAt(m);
         break;
+      case 'edit-open': // Alt+click: edit this block's LaTeX in the preview
+        this.openInPlace(m);
+        break;
+      case 'edit-change':
+        this.changeInPlace(m);
+        break;
+      case 'edit-close':
+        if (this.inPlace && this.inPlace.id === m.id) this.inPlace = null; // (a write under way still finishes)
+        break;
+      case 'edit-complete':
+        this.completeInPlace(m);
+        break;
+      case 'edit-save':
+        if (this.inPlace && this.inPlace.id === m.id) this.saveInPlace(this.inPlace);
+        break;
       case 'scroll':
         this.syncFromPreview(m.line, m.file || 0, !!m.user);
         break;
@@ -1912,6 +2012,289 @@ ${INK_FILTERS}
     return this.reveal(at.file, line, col);
   }
 
+  /**
+   * Edit a block's LaTeX in place, in the preview (Alt+click). The block's
+   * stretch of its source file opens in a box in the webview; every change
+   * there is written into the file's document with a WorkspaceEdit, so the
+   * .tex stays the one copy: VS Code's undo, save and dirty marker all work,
+   * and the preview re-renders as for any edit.
+   */
+  async openInPlace(m) {
+    // The box that was open (↑/↓ at its edges open the next block) writes its
+    // last text first. It stays the open one unless the new block can be edited:
+    // a refused Alt+click leaves the reader typing in it.
+    const version = this.documentVersion;
+    // the render the webview's offsets come from (a newer one may land while we wait)
+    const project = this.project;
+    const since = project ? project.changesSeq || 0 : 0;
+    const before = this.inPlace;
+    if (before) {
+      while (before.busy) await new Promise((r) => setTimeout(r, 20));
+      if (before.want !== undefined) await this.flushInPlace(before);
+    }
+    if (!project || !this.isCurrentDocument(version)) return;
+    const refuse = (text) => vscode.window.showInformationMessage(text);
+    const span = sourceSpan(project, Number(m.s), Number(m.e));
+    if (!span) return refuse('This block is not one stretch of one file (it pulls in another file, or TeXglass made it): edit it in the .tex editor.');
+    const name = project.files[span.file];
+    if (isTeXmarkPath(name)) return refuse('Editing in the preview works on .tex files; this block comes from a TeXmark file.');
+    const source = project.texts[name] || '';
+    let doc;
+    try {
+      doc = await vscode.workspace.openTextDocument(name ? this.uriOf(name) : this.uri);
+    } catch (e) {
+      return refuse(`Could not open ${path.basename(name || '')}.`);
+    }
+    // another paper may have taken the preview meanwhile: this box is not for it
+    if (!this.isCurrentDocument(version)) return;
+    // The webview's offsets are from the last render; the file may have
+    // changed since (in the editor, or by the box before this one). Carry the
+    // block's range across those changes; a change inside it means the
+    // preview shows something the file no longer has.
+    const text = source.slice(span.from, span.to);
+    const current = doc.getText().replace(/\r\n?/g, '\n');
+    const at = this.mapSpan(doc, source, span.from, span.to, since);
+    if (at < 0 || !text || current.slice(at, at + text.length) !== text) {
+      return refuse('This block changed since the preview drew it. Alt+click it again once the preview has caught up.');
+    }
+    const line = lineIndex(current);
+    const position = (offset) => {
+      const l = line(offset);
+      return new vscode.Position(l, offset - (l ? current.lastIndexOf('\n', offset - 1) + 1 : 0));
+    };
+    const range = new vscode.Range(position(at), position(at + text.length));
+    this.inPlaceSeq = (this.inPlaceSeq || 0) + 1;
+    // at: where the box's text starts in the document (raw offset), kept up to date through edits made elsewhere (edited)
+    this.inPlace = { id: this.inPlaceSeq, uri: doc.uri, name, start: range.start, at: doc.offsetAt(range.start), text, crlf: doc.eol === vscode.EndOfLine.CRLF };
+    // What completion offers besides the block itself: the paper's labels, macros and theorem names.
+    const context = (project.text.match(/\\(?:label(?:\[[^\]]*\])?\{[^{}]+\}|(?:newcommand|renewcommand|DeclareMathOperator)\*?\{?\\[A-Za-z]+\}?|newtheorem\*?\{[^}]+\})/g) || []).join('\n');
+    this.post({
+      type: 'edit-source',
+      id: this.inPlace.id,
+      s: Number(m.s),
+      e: Number(m.e),
+      text,
+      caret: findInBlock(text, m),
+      where: `${path.basename(name || doc.uri.path)}, line ${range.start.line + 1}`,
+      context,
+    });
+  }
+
+  /** The render on screen shows the document as it was after change number `seq`. */
+  renderedChanges(seq) {
+    if (this.project) this.project.changesSeq = seq;
+  }
+
+  /**
+   * Where [from, to) of `source` (the file's text in a render, \n line
+   * endings) is in `doc` now, as an offset in its \n text; -1 if a change
+   * after that render (number > `since`) touched the range.
+   */
+  mapSpan(doc, source, from, to, since) {
+    const crlf = doc.eol === vscode.EndOfLine.CRLF;
+    const line = lineIndex(source);
+    // the changes count offsets in the document's own text (\r\n is two)
+    let a = crlf ? from + line(from) : from;
+    let b = crlf ? to + line(to) : to;
+    const key = doc.uri.toString();
+    for (const entry of this.changeLog || []) {
+      if (entry.uri !== key || entry.seq <= since) continue;
+      for (const c of entry.changes) {
+        const end = c.at + c.len;
+        if (end < a || (end === a && c.len > 0)) { // before the block: it moves
+          a += c.text - c.len;
+          b += c.text - c.len;
+        } else if (c.at > b || (c.at === b && c.len > 0)) continue; // after it
+        else return -1; // in it, or typed right at its edge
+      }
+    }
+    const raw = doc.getText();
+    return raw.slice(0, a).replace(/\r\n?/g, '\n').length;
+  }
+
+  /**
+   * The document changed outside the box (typed in the editor, a format on
+   * save, …): the box's text moves with what came before it, and a change
+   * inside it closes the box, which no longer shows the file.
+   */
+  moveInPlace(session, changes) {
+    const len = (session.crlf ? session.text.replace(/\n/g, '\r\n') : session.text).length;
+    let a = session.at;
+    for (const c of changes) {
+      const end = c.rangeOffset + c.rangeLength;
+      // (text put right before or right after the box's text leaves it whole)
+      if (end <= a) a += c.text.length - c.rangeLength;
+      else if (c.rangeOffset >= a + len) continue;
+      else {
+        this.inPlace = null;
+        this.post({ type: 'edit-end', id: session.id });
+        vscode.window.showInformationMessage('The block changed in the editor, so the box closed. Alt+click it again to go on.');
+        return;
+      }
+    }
+    session.at = a;
+    const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === session.uri.toString());
+    if (doc) session.start = doc.positionAt(a);
+  }
+
+  /** The box's text changed: write it into the document (the latest text only, one edit at a time). */
+  changeInPlace(m) {
+    const session = this.inPlace;
+    if (!session || session.id !== m.id || typeof m.text !== 'string') return;
+    session.want = m.text;
+    if (!session.busy) this.flushInPlace(session);
+  }
+
+  async flushInPlace(session) {
+    session.busy = true;
+    try {
+      while (session.want !== undefined) {
+        const want = session.want;
+        session.want = undefined;
+        if (want === session.text) continue;
+        const doc = await vscode.workspace.openTextDocument(session.uri);
+        const eol = (t) => (session.crlf ? t.replace(/\n/g, '\r\n') : t);
+        const start = doc.offsetAt(session.start);
+        const range = new vscode.Range(session.start, doc.positionAt(start + eol(session.text).length));
+        // Typed over in the editor meanwhile: the box no longer shows what the file has.
+        if (doc.getText(range).replace(/\r\n?/g, '\n') !== session.text) {
+          if (this.inPlace === session) this.inPlace = null;
+          this.post({ type: 'edit-end', id: session.id });
+          vscode.window.showInformationMessage('The block changed in the editor, so the box closed. Alt+click it again to go on.');
+          return;
+        }
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(session.uri, range, eol(want));
+        session.text = want;
+        session.writing = true; // (this change is the box's own: edited() leaves the box where it is)
+        const ok = await vscode.workspace.applyEdit(edit);
+        if (!ok) session.writing = false;
+        if (!ok) {
+          if (this.inPlace === session) this.inPlace = null;
+          this.post({ type: 'edit-end', id: session.id });
+          vscode.window.showInformationMessage('VS Code did not take the edit (is the file read-only?).');
+          return;
+        }
+        // the change event (logged for mapSpan) may come a moment after applyEdit settles
+        const key = doc.uri.toString();
+        for (let k = 0; k < 50 && ((this.loggedVersion && this.loggedVersion.get(key)) || 0) < doc.version; k++) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        session.writing = false;
+      }
+    } finally {
+      session.busy = false;
+    }
+  }
+
+  /**
+   * VS Code's suggestions (every completion provider: LaTeX Workshop, …) at
+   * position `m.pos` of the box's text, which is in the document already.
+   */
+  async completeInPlace(m) {
+    const version = this.documentVersion;
+    // (a new webview counts its requests from 1 again: nothing goes to it from the old paper)
+    const answer = (from, list) => {
+      if (this.isCurrentDocument(version) && this.inPlace === session) this.post({ type: 'edit-completions', req: m.req, from, list });
+    };
+    const session = this.inPlace;
+    if (!session || session.id !== m.id) return answer(0, []);
+    while (session.busy || session.want !== undefined) {
+      if (!session.busy) this.flushInPlace(session);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    if (this.inPlace !== session || session.text !== m.text) return answer(0, []);
+    let list;
+    try {
+      const doc = await vscode.workspace.openTextDocument(session.uri);
+      const eol = (t) => (session.crlf ? t.replace(/\n/g, '\r\n') : t);
+      const start = doc.offsetAt(session.start);
+      const position = doc.positionAt(start + eol(m.text.slice(0, m.pos)).length);
+      list = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri, position);
+      // What each suggestion replaces, as offsets in the box's text: the
+      // provider's replace range, or the word around the caret. One that
+      // reaches outside the box or across lines is left out.
+      const boxOffset = (pos) => doc.getText(new vscode.Range(session.start, pos)).replace(/\r\n?/g, '\n').length;
+      const items = (list && list.items) || [];
+      const before = (/\\?[A-Za-z@:_-]*$/.exec(m.text.slice(0, m.pos)) || [''])[0];
+      const after = (/^[A-Za-z@:_-]*/.exec(m.text.slice(m.pos)) || [''])[0];
+      const word = { from: m.pos - before.length, to: m.pos + after.length };
+      let from = -1;
+      const out = [];
+      for (const it of items.slice(0, 500)) {
+        const label = typeof it.label === 'string' ? it.label : it.label && it.label.label;
+        if (!label) continue;
+        const range = it.range ? it.range.replacing || (it.range.start ? it.range : null) : null;
+        let span = word;
+        if (range) {
+          if (range.start.line !== position.line || range.end.line !== position.line) continue;
+          // inside the box, measured in the document itself (a Range sorts its ends, so a
+          // start before the box would otherwise read as a distance into it)
+          if (doc.offsetAt(range.start) < start || doc.offsetAt(range.end) > start + eol(m.text).length) continue;
+          span = { from: boxOffset(range.start), to: boxOffset(range.end) };
+          if (span.from > m.pos || span.to < m.pos || span.from < 0 || span.to > m.text.length) continue;
+        }
+        if (from < 0) from = span.from;
+        // plain text goes in as it is; only a SnippetString has tab stops
+        let plain = it.insertText == null || typeof it.insertText === 'string';
+        let insert = it.insertText == null ? label : plain ? it.insertText : it.insertText.value;
+        if (!plain) {
+          const snippet = boxSnippet(insert);
+          plain = snippet.body === undefined;
+          insert = plain ? snippet.plain : snippet.body;
+        }
+        const detail = typeof it.label === 'object' && it.label.description ? it.label.description : it.detail || '';
+        out.push({ name: it.filterText || label, label, detail: String(detail).split('\n')[0].slice(0, 60), body: plain || /\$0/.test(insert) ? insert : insert + '$0', plain, kind: 'vscode', from: span.from, to: span.to });
+      }
+      if (from < 0) from = word.from;
+      answer(from, out);
+    } catch (e) {
+      answer(0, []);
+    }
+  }
+
+  async saveInPlace(session) {
+    while (session.busy) await new Promise((r) => setTimeout(r, 30));
+    const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === session.uri.toString());
+    if (doc && doc.isDirty) await doc.save();
+  }
+
+  /**
+   * The block being edited in place, as a range of `project`'s assembled text,
+   * for the webview's layout; or null. The render may be older than the box's
+   * last writes, so the box's place now is carried back across the changes
+   * made since that render was read.
+   */
+  inPlaceRange(project) {
+    const session = this.inPlace;
+    if (!session) return null;
+    const file = project.files.indexOf(session.name);
+    const source = file >= 0 ? project.texts[session.name] : null;
+    if (source == null) return null;
+    let raw = session.at;
+    const key = session.uri.toString();
+    const log = (this.changeLog || []).filter((entry) => entry.uri === key && entry.seq > (project.changesSeq || 0));
+    for (let k = log.length - 1; k >= 0; k--) {
+      const changes = log[k].changes;
+      for (let j = changes.length - 1; j >= 0; j--) {
+        const c = changes[j];
+        if (raw >= c.at + c.text) raw += c.len - c.text;
+        else if (raw > c.at) raw = c.at;
+      }
+    }
+    // a raw offset (\r\n is two) to one in the render's \n text
+    let from = raw;
+    if (session.crlf) {
+      const line = lineIndex(source);
+      from = raw;
+      while (from > 0 && from + line(from) > raw) from--;
+    }
+    from = Math.min(from, source.length);
+    const s = assembledOffset(project, file, from);
+    const e = assembledOffset(project, file, Math.min(from + session.text.length, source.length));
+    return s >= 0 && e >= s ? { id: session.id, s, e } : null;
+  }
+
   /** Put the cursor at `line` of source file number `file`, opening it if needed. */
   async reveal(file, line, col) {
     // The preview stays where it was clicked: moving the editor here must not
@@ -1966,7 +2349,14 @@ ${INK_FILTERS}
    * meanwhile, as the preview's text moving under it while it redraws is not
    * the reader scrolling it.
    */
-  edited(uri) {
+  edited(uri, changes, version) {
+    const session = this.inPlace;
+    if (session && !session.writing && changes && changes.length && session.uri.toString() === uri.toString()) this.moveInPlace(session, changes);
+    if (version !== undefined) (this.loggedVersion || (this.loggedVersion = new Map())).set(uri.toString(), version);
+    // Each change, kept until a render includes it: the webview's block
+    // offsets are from that render (see mapSpan).
+    this.changeSeq = (this.changeSeq || 0) + 1;
+    this.changeLog = (this.changeLog || []).concat([{ seq: this.changeSeq, uri: uri.toString(), changes: (changes || []).map((c) => ({ at: c.rangeOffset, len: c.rangeLength, text: c.text.length })) }]).slice(-5000);
     this.lastEdit = Date.now();
     this.editSeq = (this.editSeq || 0) + 1;
     this.editedUri = uri.toString();
@@ -1984,6 +2374,8 @@ ${INK_FILTERS}
     const uri = this.editedUri;
     if (!uri || seq !== this.editSeq) return;
     this.editedUri = null;
+    // typing in the preview's own edit box: the preview stays where it is
+    if (this.inPlace) return;
     if (!this.syncEnabled() || Date.now() < (this.holdUntil || 0)) return;
     // the reader is scrolling the preview: that leads, not the editor
     if (Date.now() - (this.lastUserScroll || 0) < 1000) return;
@@ -2869,7 +3261,7 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!preview || !e.contentChanges.length) return;
       const d = e.document;
-      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.edited(d.uri);
+      if (d.uri.toString() === preview.uri.toString() || preview.depends(d.uri)) preview.edited(d.uri, e.contentChanges, d.version);
     }),
     // Files on disk that the preview pulls in: \input files, .bib and .bbl.
     (() => {
