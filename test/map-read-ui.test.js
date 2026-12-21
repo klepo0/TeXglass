@@ -27,7 +27,7 @@ const DOC = '\\documentclass{article}\n\\newtheorem{lemma}{Lemma}[section]\n\\ne
   `\\begin{theorem}[Main]\\label{main} The form is positive.\\end{theorem}\\begin{proof} By Lemmas~\\ref{sq} and~\\ref{sum}.\\end{proof}\n${filler}` +
   '\\begin{corollary}\\label{cor} So is its double.\\end{corollary}\\begin{proof} By Theorem~\\ref{main}.\\end{proof}\n\\end{document}';
 
-async function openPaper(browser, o) {
+async function openPaper(browser, o, doc = DOC, name = 'map-read.tex') {
   const context = await browser.newContext(o);
   const page = await context.newPage();
   const errors = [];
@@ -41,7 +41,7 @@ async function openPaper(browser, o) {
   await page.goto('http://texglass.test/index.html');
   await page.waitForSelector('#preview h1, #preview h2, #preview .section');
   // opened as a file, so that the paper has notes to keep the pins with
-  await page.setInputFiles('#file-input', { name: 'map-read.tex', mimeType: 'text/x-tex', buffer: Buffer.from(DOC) });
+  await page.setInputFiles('#file-input', { name, mimeType: 'text/x-tex', buffer: Buffer.from(doc) });
   await page.waitForFunction(() => document.querySelectorAll('#preview .theorem').length >= 5);
   const inView = (words) => page.evaluate((words) => {
     const pane = document.getElementById('preview-pane').getBoundingClientRect();
@@ -288,19 +288,69 @@ test('keyboard focus stays on Pin when the larger map redraws', { skip: !chromiu
     await dlg.locator('.dep-node', { hasText: 'Lemma 1.1' }).focus();
     await page.keyboard.press('Enter');
     const pin = dlg.locator('.dep-pin-one');
+    // the button itself may be drawn again at any moment: ask which control has the keyboard
+    const onPin = () => page.evaluate(() => !!document.activeElement?.matches('.insight-dialog .dep-pin-one'));
     await pin.focus();
+    // reading progress repaints the picked result's detail when the page settles
+    // (at an idle moment, so sometimes just here): the keyboard must stay on Pin
+    await page.evaluate(() => window.TeXglassViewer.insight().repaint());
+    assert.equal(await onPin(), true);
     await page.keyboard.press('Enter');
     assert.equal(await pin.getAttribute('aria-pressed'), 'true');
-    assert.equal(await pin.evaluate((b) => b === document.activeElement), true);
+    assert.equal(await onPin(), true);
     await page.keyboard.press('Enter');
     assert.equal(await pin.getAttribute('aria-pressed'), 'false');
-    assert.equal(await pin.evaluate((b) => b === document.activeElement), true);
+    assert.equal(await onPin(), true);
     assert.deepEqual(JSON.parse(await pins()), []);
   } finally {
     await browser.close();
   }
 });
 
+
+test('keyboard stays on the same citation when progress from another tab changes the links before it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const doc = DOC.replace('By Lemmas~\\ref{sq} and~\\ref{sum}.', 'By Lemmas~\\ref{sq} and~\\ref{sum}, as in~\\cite{ref1}.')
+      .replace('\\end{document}', '\\begin{thebibliography}{9}\\bibitem{ref1} A. Writer, A made-up book, 2001.\\end{thebibliography}\n\\end{document}');
+    const { page, errors } = await openPaper(browser, { viewport: { width: 1200, height: 800 } }, doc, 'map-cite.tex');
+    await page.keyboard.press('m');
+    const dlg = page.locator('.insight-dialog');
+    await dlg.locator('.dep-node', { hasText: 'Theorem 2.1' }).focus();
+    await page.keyboard.press('Enter');
+    // Not yet understood lists both lemmas, before the Cites row
+    const detail = dlg.locator('.dep-detail');
+    assert.equal(await detail.locator('.rp-detail a[data-pick]').count(), 2);
+    await detail.locator('a[data-cite]').focus();
+    const focused = () => page.evaluate(() => {
+      const a = document.activeElement;
+      return a && a.closest('.insight-dialog .dep-detail') ? a.outerHTML.replace(/ data-go=""/, '') : null;
+    });
+    const before = await focused();
+    assert.match(before, /data-cite/);
+    // another tab changes the first lemma's status (its notes arrive, then its progress
+    // repaints the detail): one link fewer, or one more, before the citation
+    const fromOtherTab = (s) => page.evaluate((s) => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith('texglass:notes:tex:map-cite.tex'))
+        || 'texglass:notes:' + window.TeXglassNotesSync.paperKey({ name: 'map-cite.tex', source: '' });
+      const rec = JSON.parse(localStorage.getItem(key) || 'null') || window.TeXglassNotesSync.empty(key.slice('texglass:notes:'.length));
+      rec.progress = Object.assign({}, rec.progress, { 'label:sq': { s, t: new Date().toISOString() } });
+      localStorage.setItem(key, JSON.stringify(rec));
+      window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
+    }, s);
+    const links = () => detail.locator('.rp-detail a[data-pick]').count();
+    await fromOtherTab('understood');
+    assert.equal(await links(), 1);
+    assert.equal(await focused(), before);
+    await fromOtherTab('unread');
+    assert.equal(await links(), 2);
+    assert.equal(await focused(), before);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('phone: More opens an empty notebook, and Find links to the map and a reading note', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;

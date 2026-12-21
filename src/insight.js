@@ -3991,6 +3991,7 @@
       const active = document_.activeElement;
       // a redraw (a pin, or a note saved from the map) keeps the keyboard on the same control
       const refocus = body.contains(active) && ['.dep-pin-one', '[data-map-note]'].find((q) => active.matches(q));
+      const back = keepDetailFocus(body); // any other control in the detail: the same one again
       const g = getGraph();
       if (!view.expanded) view.expanded = new Set();
       const linked = g.nodes.filter((n) => n.uses.size || n.usedBy.size || n.cites.size);
@@ -4070,6 +4071,7 @@
         else body.querySelector('.dep-detail').innerHTML = `<p class="insight-muted">${NOTHING_PICKED}</p>`;
       }
       if (refocus) body.querySelector('.dep-detail ' + refocus)?.focus({ preventScroll: true });
+      else back();
     }
 
     // --- reading progress on the map (src/progress.js) ---------------------------
@@ -4129,6 +4131,37 @@
       }
     }
 
+    /**
+     * What a control in a map's detail is, to find it again once the detail is
+     * drawn anew: its kind, attributes and words, and the rows and lists it sits in
+     * (a result linked under Uses and under Not yet understood are two controls).
+     */
+    function controlId(detail, el) {
+      const own = (x) => x.tagName + Array.from(x.attributes)
+        .filter((a) => a.name === 'class' || a.name === 'href' || a.name === 'aria-label' || a.name.startsWith('data-'))
+        .map((a) => `[${a.name}=${a.value}]`).sort().join('');
+      const path = [];
+      for (let x = el.parentElement; x && x !== detail; x = x.parentElement) path.push(own(x));
+      return own(el) + '|' + el.textContent.trim() + '|' + path.join('<');
+    }
+    /**
+     * Before a map's detail is drawn again: a function that puts the keyboard back
+     * on the same control afterwards, when the redraw took it away and the control
+     * is still there (once: two alike, such as the same result in two lists, stay put).
+     */
+    function keepDetailFocus(body) {
+      const detail = body.querySelector('.dep-detail');
+      const active = document_.activeElement;
+      if (!detail || !active || active === detail || !detail.contains(active)) return () => {};
+      const id = controlId(detail, active);
+      return () => {
+        if (body.contains(document_.activeElement)) return; // still there, or put somewhere on purpose
+        const d = body.querySelector('.dep-detail');
+        const same = d ? Array.from(d.querySelectorAll(active.tagName)).filter((x) => controlId(d, x) === id) : [];
+        if (same.length === 1) same[0].focus({ preventScroll: true });
+      };
+    }
+
     /** The reader changed a status: recolour the maps on show, and the picked result's detail. */
     function repaint() {
       for (const v of views) {
@@ -4137,8 +4170,10 @@
         if (v.selected != null && !v.synced && v.lay) {
           const detail = v.body.querySelector('.dep-detail');
           const keep = detail ? detail.scrollTop : 0;
+          const back = keepDetailFocus(v.body); // new colours, maybe other "Not yet understood" links
           select(v, v.selected);
           if (detail) detail.scrollTop = keep;
+          back();
         }
       }
     }
