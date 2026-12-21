@@ -262,6 +262,17 @@ test('races: nothing is written before the saved writing loads; a slow font load
     await page.mouse.move(box.x + 90, box.y + 90, { steps: 5 });
     await page.mouse.up();
     await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    // undoing the * character's stroke takes back only that stroke (not a Clear all)
+    await maker.locator('.tg-hf-cell[data-char="*"]').scrollIntoViewIfNeeded();
+    const sb = await maker.locator('.tg-hf-cell[data-char="*"] .tg-hf-box').boundingBox();
+    await page.mouse.move(sb.x + 30, sb.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(sb.x + 80, sb.y + 80, { steps: 4 });
+    await page.mouse.up();
+    await maker.getByText('3 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByRole('button', { name: 'Undo' }).click();
+    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    assert.equal(await maker.locator('.tg-hf-cell[data-char="l"] .tg-hf-ink path').count(), 1, 'the other characters stay');
 
     // switch it on with the font load held back, then off before it finishes
     await page.evaluate(() => { window.__holdFonts = true; });
@@ -276,4 +287,14 @@ test('races: nothing is written before the saved writing loads; a slow font load
   } finally {
     await browser.close();
   }
+});
+
+test('review fixes: doubled-back strokes keep their far end; a detailed full font builds', () => {
+  assert.deepEqual(H.simplify([500, 800, 500, 100, 500, 400], 5), [500, 800, 500, 100, 500, 400]);
+  const oval = (cx) => { const p = []; for (let i = 0; i < 80; i++) { const a = (i / 80) * 2 * Math.PI; p.push(Math.round(cx + 150 * Math.cos(a)), Math.round(550 + 250 * Math.sin(a))); } return p; };
+  const glyphs = {};
+  for (const c of H.CHARS) glyphs[c] = [oval(350), oval(650)];
+  const bytes = H.buildFont({ name: 'Big', glyphs });
+  assert.ok(bytes.length > 200000);
+  assert.equal(sum(bytes), 0xB1B0AFBA);
 });

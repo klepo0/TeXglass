@@ -69,7 +69,9 @@
       let far = -1, worst = eps;
       for (let i = a + 1; i < b; i++) {
         const x = p[2 * i], y = p[2 * i + 1];
-        const d = len ? Math.abs(dy * x - dx * y + bx * ay - by * ax) / len : Math.hypot(x - ax, y - ay);
+        // distance to the segment, not the line through it: a stroke that doubles back keeps its far end
+        const u = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (len * len))) : 0;
+        const d = Math.hypot(x - ax - u * dx, y - ay - u * dy);
         if (d > worst) { worst = d; far = i; }
       }
       if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
@@ -140,6 +142,7 @@
       i16(v) { return w.u16(v < 0 ? v + 65536 : v); },
       u32(v) { bytes.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); return w; },
       tag(s) { for (let i = 0; i < 4; i++) bytes.push(s.charCodeAt(i)); return w; },
+      add(more) { for (let i = 0; i < more.length; i++) bytes.push(more[i]); return w; }, // no spread: tables outgrow the argument limit
       pad(n = 4) { while (bytes.length % n) bytes.push(0); return w; },
     };
     return w;
@@ -243,7 +246,7 @@
     for (const s of segs) sub.u16(s[2]);
     for (let i = 0; i < segs.length; i++) sub.u16(0);
     const cmap = writer().u16(0).u16(2).u16(0).u16(3).u32(20).u16(3).u16(1).u32(20);
-    cmap.bytes.push(...sub.bytes);
+    cmap.add(sub.bytes);
 
     const avg = Math.round(glyphs.slice(1).reduce((t, g) => t + g.advance, 0) / Math.max(1, numGlyphs - 1));
     const codes = map.map(([c]) => c);
@@ -265,7 +268,7 @@
       for (const ch of text) { const c = ch.codePointAt(0); if (c > 0xFFFF) continue; strs.u16(c); }
       nameW.u16(3).u16(1).u16(0x409).u16(id).u16(strs.bytes.length - start).u16(start);
     }
-    nameW.bytes.push(...strs.bytes);
+    nameW.add(strs.bytes);
 
     const post = writer().u32(0x00030000).u32(0).i16(-100).i16(50).u32(0).u32(0).u32(0).u32(0).u32(0);
 
@@ -282,7 +285,7 @@
       placed.push([t, offset]);
       offset += Math.ceil(b.length / 4) * 4;
     }
-    for (const t of tags) { out.bytes.push(...tables[t].bytes); out.pad(4); }
+    for (const t of tags) { out.add(tables[t].bytes); out.pad(4); }
     const file = new Uint8Array(out.bytes);
     // head.checkSumAdjustment, once the whole file is known
     const headAt = placed.find(([t]) => t === 'head')[1];
@@ -415,7 +418,8 @@
     let font = empty();
     let penSeen = ls.get(KEYS.pen) === '1';
     const fingerWrites = ls.get(KEYS.finger) === '1';
-    const history = []; // [char, strokes before]
+    const history = []; // [char, strokes before], or [ALL, every glyph before] for Clear all
+    const ALL = {}; // no character can be this
     let saveTimer = 0, previewTimer = 0;
     const back = doc.activeElement;
 
@@ -578,10 +582,10 @@
     function undo() {
       const h = history.pop();
       if (!h) return;
-      if (h[0] === '*') font.glyphs = h[1];
+      if (h[0] === ALL) font.glyphs = h[1];
       else if (h[1].length) font.glyphs[h[0]] = h[1];
       else delete font.glyphs[h[0]];
-      for (const c of h[0] === '*' ? CHARS : h[0]) drawCell(c);
+      for (const c of h[0] === ALL ? CHARS : h[0]) drawCell(c);
       changed();
     }
     function download() {
@@ -622,7 +626,7 @@
           return;
         }
         b.dataset.confirm = ''; b.textContent = 'Clear all';
-        history.push(['*', font.glyphs]);
+        history.push([ALL, font.glyphs]);
         font.glyphs = {};
         for (const c of CHARS) drawCell(c);
         changed();
