@@ -4057,6 +4057,10 @@ div.tg-texfallback-picture { margin: 0.8em 0; }
 :root[data-theme="dark"] :is(.tg-sp, .tg-board) { --sp-ink: #e6e1d6; --sp-blue: #7fa8ff; --sp-red: #ff8a80; --sp-green: #7fd49b; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.tg-sp, .tg-board) { --sp-ink: #e6e1d6; --sp-blue: #7fa8ff; --sp-red: #ff8a80; --sp-green: #7fd49b; } }
 .tg-sp[hidden], .tg-sp-resizer[hidden] { display: none; }
+/* Safari on iPad zooms the whole page on a double tap or a pinch. In the pad and the
+   handwriting-font maker a tap is a tap (pen, colour, undo pressed quickly twice), and two
+   fingers scroll; fingers still pan. */
+.tg-sp, .tg-hf { touch-action: pan-x pan-y; }
 .tg-sp-resizer { flex: 0 0 6px; order: 4; cursor: col-resize; background: var(--rule); opacity: .5; touch-action: none; }
 .tg-sp-resizer:hover, .tg-sp-resizer:focus-visible { opacity: 1; background: var(--accent); outline: none; }
 .tg-sp.tg-sp-left { order: -2; border-left: 0; border-right: 1px solid var(--rule); }
@@ -4343,6 +4347,8 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf button { background: var(--paper); border: 1px solid var(--rule); border-radius: 7px; padding: 5px 11px; cursor: pointer; min-height: 34px; }
 .tg-hf button:disabled { opacity: .45; cursor: default; }
 .tg-hf select, .tg-hf input[type="text"] { background: var(--paper); border: 1px solid var(--rule); border-radius: 7px; padding: 5px 8px; min-height: 34px; box-sizing: border-box; }
+/* iOS zooms the page in when a field under 16px gets focus */
+@media (pointer: coarse) { .tg-hf :is(select, input[type="text"]) { font-size: 16px; } }
 .tg-hf-top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
 .tg-hf-top h2 { font-size: 17px; margin: 0 auto 0 0; }
 .tg-hf-icon { min-width: 38px; font-size: 18px; line-height: 1; }
