@@ -534,12 +534,16 @@
       }
       text += body.slice(last);
       textarea.focus();
-      if (inStop(from, to)) {
-        // A suggestion inside the current stop (an environment's name) is
-        // typing in it: the stop's other places follow, the caret goes to $0.
+      if (inStop(from, to) && stops.groups[stops.idx].length > 1) {
+        // A suggestion inside a stop with other places (an environment's name)
+        // is typing in it: those places follow, and the caret goes to the
+        // suggestion's first stop. (In a stop of its own, a suggestion opens
+        // its own stops as usual: \frac{\sqrt{|}}{}.)
         const cur = stops.groups[stops.idx][0];
         const rel = from - cur.s;
-        const caret = (found[0] ? found[0][0].s : from + text.length) - from;
+        const first = Object.keys(found).map(Number).filter((n) => n > 0).sort((a, b) => a - b)[0];
+        const at = first != null ? found[first][0] : found[0] && found[0][0];
+        const caret = (at ? at.s : from + text.length) - from;
         textarea.setRangeText(text, from, to, 'end');
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
         if (stops) textarea.setSelectionRange(cur.s + rel + caret, cur.s + rel + caret);

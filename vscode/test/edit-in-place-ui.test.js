@@ -213,6 +213,26 @@ test('Alt+click opens the block in a box, typing is sent, the box follows render
     await page.keyboard.type('x');
     assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{gather}\n  x\n\\end{gather}');
     await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-change' && /x\n\\end\{gather\}$/.test(m.text)));
+
+    // a suggestion inside a stop of its own still opens its own stops: \frac{\sqrt{|}}{}
+    const suggest = async (typed, body) => {
+      await page.evaluate(() => { window.__sent.length = 0; });
+      await page.keyboard.type(typed);
+      await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete'));
+      const a = (await sent('edit-complete')).pop();
+      const from = a.pos - typed.trim().length;
+      await post({ type: 'edit-completions', req: a.req, from, list: [{ name: body, label: body, detail: 'from VS Code', body, kind: 'vscode', from, to: a.pos }] });
+      const it = page.locator('.completion:not([hidden]) li', { hasText: 'from VS Code' });
+      await it.waitFor();
+      await it.dispatchEvent('mousedown');
+    };
+    await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input')); }, now);
+    await calm();
+    await suggest(' \\fra', '\\frac{${1:}}{${2:}}$0');
+    await suggest('\\sq', '\\sqrt{${1:}}$0');
+    await calm();
+    await page.keyboard.type('x');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\frac{\\sqrt{x}}{}');
     await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.dispatchEvent(new Event('input')); }, now);
 
     // Ctrl+S saves through the extension
