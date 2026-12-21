@@ -70,6 +70,8 @@
 :root[data-look="notes"][data-hand="kalam"] { --hand: "Notes Kalam"; --hand-in-math: "Notes Kalam Math"; --hand-scale: 1; --hand-math: 1; --lh: 1.55; }
 :root[data-look="notes"][data-hand="patrick-hand"] { --hand: "Notes Patrick Hand"; --hand-in-math: "Notes Patrick Hand"; --hand-scale: 1.12; --hand-math: 1.06; --lh: 1.45; }
 :root[data-look="notes"][data-hand="architects-daughter"] { --hand: "Notes Architects Daughter"; --hand-in-math: "Notes Architects Daughter"; --hand-scale: 0.98; --hand-math: 0.98; --lh: 1.6; }
+/* The reader's own handwriting (web viewer: src/handfont.js); characters it lacks come from Kalam. */
+:root[data-look="notes"][data-hand="mine"] { --hand: "TeXglass My Hand", "Notes Kalam"; --hand-in-math: "TeXglass My Hand", "Notes Kalam Math"; --hand-scale: 1.05; --hand-math: 1.02; --lh: 1.55; }
 
 /* Dark: chalk on a green board. */
 :root[data-look="notes"][data-theme="dark"] {

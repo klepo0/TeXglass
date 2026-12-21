@@ -1182,6 +1182,35 @@ Pencil and works with any pen, a finger or a mouse.
   browser and never synced; save it as an image to keep or share it. **⋯ → Clear this page** empties the page on screen
   (Undo brings it back). The scratch pad and the slide builder take turns beside the paper.
 
+### Make a font of your handwriting
+
+**⋯ → Make my handwriting font…** in the scratch pad opens a sheet of boxes,
+one for each small letter, capital, digit and punctuation mark (94 in all).
+Write each character once in its box with the pen (or a finger or the mouse),
+standing on the baseline: small letters up to the dotted line, capitals and
+digits up to the top line, tails such as those of *g* and *y* below the
+baseline. A faint letter in each empty box shows what goes there, and the
+chips at the top jump to **Small letters**, **Capitals**, **Digits** and
+**Punctuation and symbols**.
+
+- **Fix a character**: **×** in its corner clears it to write again; **Undo**
+  (or <kbd>Ctrl+Z</kbd>) takes back the last stroke, clear or **Clear all**.
+  Once a pen has written, fingers only scroll the boxes, as on the board.
+- **Thickness** (**Light**, **Regular**, **Bold**) sets how thick the pen
+  lines of every letter are; you can change it at any time without writing
+  again.
+- **Try it** shows a line of text in your font as you go. Characters you have
+  not written yet come from the usual handwriting (Kalam), so you can start
+  with a few letters and add the rest later.
+- **Use for the handwritten look** writes the [handwritten notes
+  look](#looks-themes-handwritten-notes-zoom) in your own handwriting, in this
+  browser, whenever that look is on. Clear the tick to go back to Kalam.
+- **Download font (.ttf)** saves a TrueType font file under the **Name** you
+  give it, to install on a computer (open the file) or on an iPad with a font
+  app, and use in any program.
+- Your writing stays in this browser and is not synced; download the font to
+  keep it or use it on another device.
+
 ## AI assistant: chat with your own AI account
 
 *Web viewer and browser extension.* The **droid** button in the lower right
@@ -1415,6 +1444,9 @@ one you last switched to, clicked or typed in).
   only when you ask for it, so rendering is not slowed down. VS Code: **TeXglass:
   Toggle Handwritten Notes Look**, plus settings for the paper, hand, pen and
   realistic ink, which only VS Code has (see [VS Code settings](#settings)). Print and HTML export keep the look.
+  In the web viewer and browser extension the look can be written in your own
+  handwriting: [make a font of it](#make-a-font-of-your-handwriting) in the
+  scratch pad.
 - **Contrast**: the *Contrast* slider in [Settings](#settings-switching-features-on-or-off)
   has five steps, **Softest**, **Softer**, **Standard**, **Higher** and **Highest**,
   and works in every look: light, dark and the handwritten notes (paper or board).

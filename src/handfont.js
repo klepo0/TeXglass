@@ -1,0 +1,699 @@
+/*
+ * My handwriting font: the reader writes each character once, in its own box,
+ * with a pen (Apple Pencil, a Surface pen), a finger or the mouse, and
+ * TeXglass turns the strokes into a font (TrueType, .ttf) to download and
+ * install anywhere, and to use for the handwritten-notes look
+ * (vscode/media/notes.css, <html data-hand="mine">).
+ *
+ * Opened from the scratch pad's ⋯ menu (src/scratchpad.js). The written
+ * characters stay on this device (IndexedDB 'texglass-handfont', never
+ * synced); the font is rebuilt from them whenever it is needed, so changing
+ * the thickness redraws every letter. Characters left blank fall back to the
+ * look's own hand (Kalam).
+ *
+ * Boxes are in font units: 1000 wide and 1000 tall, the top at the ascender
+ * (800 above the baseline) and the bottom at the descender (200 below), with
+ * guide lines at the cap height (700), x-height (480) and baseline. A stroke
+ * is a flat list [x0, y0, x1, y1, …] in those units, y down.
+ *
+ * Outlines: every stroke is cut into straight pieces (after smoothing away
+ * the pen's jitter, simplify) and each piece becomes a capsule (a rectangle
+ * with round ends) as wide as the pen. The capsules all wind the same way and
+ * overlap, so a renderer fills their union: round ends and round joins, with
+ * no self-intersecting offset curves to go wrong. A dot is a circle.
+ *
+ *   TeXglassHandFont.open({ document })   // the font maker, over the page
+ *   TeXglassHandFont.useStored(document)  // at start: put the saved font into the handwritten look if chosen
+ *
+ * Pure parts for tests: CHARS, simplify(points, eps), outline(strokes, width),
+ * buildFont({ name, glyphs: { char: strokes }, weight }) → Uint8Array (.ttf).
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TeXglassHandFont = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const UPM = 1000, ASC = 800, DESC = 200, CAP = 700, XH = 480;
+  const SIDE = 40; // space either side of a letter, in font units
+  const SPACE = 300; // the space's width
+  const WEIGHTS = [['light', 'Light', 44, 300], ['regular', 'Regular', 66, 400], ['bold', 'Bold', 96, 700]];
+  const GROUPS = [
+    ['Small letters', 'abcdefghijklmnopqrstuvwxyz'],
+    ['Capitals', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'],
+    ['Digits', '0123456789'],
+    ['Punctuation and symbols', '.,;:!?\'"()[]{}-+=*/\\<>|_~^`@#$%&'],
+  ];
+  const CHARS = GROUPS.map((g) => g[1]).join('');
+  const DB = 'texglass-handfont', STORE = 'fonts', SLOT = 'mine';
+  const FAMILY = 'TeXglass My Hand'; // the name the viewer uses for it (the download carries the reader's own name)
+  const PREVIEW_FAMILY = 'TeXglass My Hand Preview';
+  const KEYS = { use: 'texglass:hand-font', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger' };
+  const CHANNEL = 'texglass-handfont';
+
+  // ---------------------------------------------------------------------------
+  // Strokes to outlines
+  // ---------------------------------------------------------------------------
+
+  /** Ramer–Douglas–Peucker on a flat [x, y, …] list: the corners that matter, the jitter gone. */
+  function simplify(p, eps) {
+    const n = p.length / 2;
+    if (n <= 2) return p.slice();
+    const keep = new Uint8Array(n);
+    keep[0] = keep[n - 1] = 1;
+    const stack = [[0, n - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      const ax = p[2 * a], ay = p[2 * a + 1], bx = p[2 * b], by = p[2 * b + 1];
+      const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+      let far = -1, worst = eps;
+      for (let i = a + 1; i < b; i++) {
+        const x = p[2 * i], y = p[2 * i + 1];
+        // distance to the segment, not the line through it: a stroke that doubles back keeps its far end
+        const u = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (len * len))) : 0;
+        const d = Math.hypot(x - ax - u * dx, y - ay - u * dy);
+        if (d > worst) { worst = d; far = i; }
+      }
+      if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) if (keep[i]) out.push(p[2 * i], p[2 * i + 1]);
+    return out;
+  }
+
+  // a quarter turn of a circle as one quadratic: on-curve, off-curve (the corner), on-curve
+  function arc(cx, cy, r, ux, uy, vx, vy, pts) {
+    // from c + r·u, a quarter turn to c + r·v
+    pts.push({ x: cx + r * (ux + vx), y: cy + r * (uy + vy), on: false }, { x: cx + r * vx, y: cy + r * vy, on: true });
+  }
+  /** A capsule from (ax, ay) to (bx, by) of radius r, clockwise in y-up font units (TrueType's outer direction). */
+  function capsule(ax, ay, bx, by, r) {
+    let dx = bx - ax, dy = by - ay;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) { dx = 1; dy = 0; } else { dx /= len; dy /= len; }
+    const nx = -dy, ny = dx; // left of the direction of travel
+    const pts = [];
+    // along the left side forwards, round the far end, back along the right side, round the near end
+    pts.push({ x: ax + nx * r, y: ay + ny * r, on: true }, { x: bx + nx * r, y: by + ny * r, on: true });
+    arc(bx, by, r, nx, ny, dx, dy, pts);
+    arc(bx, by, r, dx, dy, -nx, -ny, pts);
+    pts.push({ x: ax - nx * r, y: ay - ny * r, on: true });
+    arc(ax, ay, r, -nx, -ny, -dx, -dy, pts);
+    arc(ax, ay, r, -dx, -dy, nx, ny, pts);
+    pts.pop(); // the last on-curve point is the first one again
+    return pts.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y), on: q.on }));
+  }
+  /**
+   * A character's outline from its strokes (box units, y down): contours in
+   * font units (y up), placed so the ink starts SIDE after the origin, and the
+   * width to move on by. Null when there is no ink.
+   */
+  function outline(strokes, width) {
+    const r = width / 2;
+    let minX = Infinity, maxX = -Infinity;
+    const lines = [];
+    for (const s of strokes || []) {
+      if (!Array.isArray(s) || s.length < 2) continue;
+      const p = simplify(s, Math.max(2, width * 0.08));
+      lines.push(p);
+      for (let i = 0; i < p.length; i += 2) { minX = Math.min(minX, p[i]); maxX = Math.max(maxX, p[i]); }
+    }
+    if (!lines.length) return null;
+    const shift = SIDE + r - minX;
+    const contours = [];
+    for (const p of lines) {
+      const X = (i) => p[i] + shift, Y = (i) => ASC - p[i + 1];
+      if (p.length === 2) { contours.push(capsule(X(0), Y(0), X(0), Y(0), r)); continue; }
+      for (let i = 0; i + 3 < p.length; i += 2) contours.push(capsule(X(i), Y(i), X(i + 2), Y(i + 2), r));
+    }
+    return { contours, advance: Math.round(maxX - minX + 2 * r + 2 * SIDE) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // The font file (TrueType outlines in an OpenType wrapper)
+  // ---------------------------------------------------------------------------
+
+  function writer() {
+    const bytes = [];
+    const w = {
+      bytes,
+      u8(v) { bytes.push(v & 255); return w; },
+      u16(v) { bytes.push((v >> 8) & 255, v & 255); return w; },
+      i16(v) { return w.u16(v < 0 ? v + 65536 : v); },
+      u32(v) { bytes.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); return w; },
+      tag(s) { for (let i = 0; i < 4; i++) bytes.push(s.charCodeAt(i)); return w; },
+      add(more) { for (let i = 0; i < more.length; i++) bytes.push(more[i]); return w; }, // no spread: tables outgrow the argument limit
+      pad(n = 4) { while (bytes.length % n) bytes.push(0); return w; },
+    };
+    return w;
+  }
+  function checksum(bytes) {
+    let sum = 0;
+    for (let i = 0; i < bytes.length; i += 4) {
+      sum = (sum + (((bytes[i] << 24) | ((bytes[i + 1] || 0) << 16) | ((bytes[i + 2] || 0) << 8) | (bytes[i + 3] || 0)) >>> 0)) >>> 0;
+    }
+    return sum;
+  }
+  const clampName = (s, fallback) => (String(s || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || fallback);
+
+  /**
+   * The font as a .ttf file. glyphs maps a character to its strokes (box
+   * units); characters with no strokes are left out, so text falls back to
+   * the next font for them.
+   */
+  function buildFont(o) {
+    const weight = WEIGHTS.find((x) => x[0] === o.weight) || WEIGHTS[1];
+    const family = clampName(o.name, 'My handwriting');
+    const style = weight[0] === 'bold' ? 'Bold' : 'Regular';
+    const psName = (family.replace(/[^A-Za-z0-9]/g, '') || 'MyHandwriting').slice(0, 40) + '-' + style;
+
+    // glyph 0 .notdef (empty box), 1 space, then the written characters in code order
+    const glyphs = [{ code: -1, advance: 500, contours: [] }, { code: 32, advance: SPACE, contours: [] }];
+    const chars = Object.keys(o.glyphs || {}).filter((c) => c.length === 1 && c !== ' ').sort((a, b) => a.charCodeAt(0) - b.charCodeAt(0));
+    for (const c of chars) {
+      const g = outline(o.glyphs[c], weight[2]);
+      if (g) glyphs.push({ code: c.charCodeAt(0), advance: g.advance, contours: g.contours });
+    }
+
+    // glyf + loca
+    const glyf = writer();
+    const loca = [];
+    let maxPoints = 0, maxContours = 0;
+    let fxMin = 0, fyMin = 0, fxMax = 0, fyMax = 0, any = false;
+    for (const g of glyphs) {
+      loca.push(glyf.bytes.length);
+      g.lsb = 0;
+      if (!g.contours.length) continue;
+      let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity, n = 0;
+      for (const c of g.contours) for (const q of c) {
+        xMin = Math.min(xMin, q.x); yMin = Math.min(yMin, q.y); xMax = Math.max(xMax, q.x); yMax = Math.max(yMax, q.y); n++;
+      }
+      g.lsb = xMin; g.xMax = xMax;
+      if (!any) { fxMin = xMin; fyMin = yMin; fxMax = xMax; fyMax = yMax; any = true; }
+      fxMin = Math.min(fxMin, xMin); fyMin = Math.min(fyMin, yMin); fxMax = Math.max(fxMax, xMax); fyMax = Math.max(fyMax, yMax);
+      maxPoints = Math.max(maxPoints, n); maxContours = Math.max(maxContours, g.contours.length);
+      glyf.i16(g.contours.length).i16(xMin).i16(yMin).i16(xMax).i16(yMax);
+      let end = -1;
+      for (const c of g.contours) { end += c.length; glyf.u16(end); }
+      glyf.u16(0); // no instructions
+      let first = true;
+      // flags: on-curve bit; OVERLAP_SIMPLE (0x40) on the first point, as the capsules overlap
+      for (const c of g.contours) for (const q of c) { glyf.u8((q.on ? 1 : 0) | (first ? 0x40 : 0)); first = false; }
+      let px = 0;
+      for (const c of g.contours) for (const q of c) { glyf.i16(q.x - px); px = q.x; }
+      let py = 0;
+      for (const c of g.contours) for (const q of c) { glyf.i16(q.y - py); py = q.y; }
+      glyf.pad(4);
+    }
+    loca.push(glyf.bytes.length);
+    const locaW = writer();
+    for (const off of loca) locaW.u32(off);
+
+    const numGlyphs = glyphs.length;
+    const advMax = Math.max(...glyphs.map((g) => g.advance));
+    const inked = glyphs.filter((g) => g.contours.length);
+    const minRsb = inked.length ? Math.min(...inked.map((g) => g.advance - g.xMax)) : 0;
+    const ascent = Math.max(ASC, fyMax), descent = Math.max(DESC, -fyMin);
+
+    const head = writer().u32(0x00010000).u32(0x00010000).u32(0).u32(0x5F0F3CF5).u16(0x000B).u16(UPM);
+    // created and modified: seconds since 1904 (64-bit)
+    const secs = Math.floor((o.date || Date.now()) / 1000) + 2082844800;
+    for (let i = 0; i < 2; i++) head.u32(Math.floor(secs / 4294967296)).u32(secs >>> 0);
+    head.i16(fxMin).i16(fyMin).i16(fxMax).i16(fyMax).u16(weight[0] === 'bold' ? 1 : 0).u16(8).i16(2).i16(1).i16(0);
+
+    const hhea = writer().u32(0x00010000).i16(ascent).i16(-descent).i16(0).u16(advMax)
+      .i16(inked.length ? Math.min(...inked.map((g) => g.lsb)) : 0).i16(minRsb)
+      .i16(inked.length ? Math.max(...inked.map((g) => g.xMax)) : 0).i16(1).i16(0).i16(0)
+      .i16(0).i16(0).i16(0).i16(0).i16(0).u16(numGlyphs);
+
+    const maxp = writer().u32(0x00010000).u16(numGlyphs).u16(maxPoints).u16(maxContours).u16(0).u16(0)
+      .u16(2).u16(0).u16(0).u16(0).u16(0).u16(0).u16(0).u16(0).u16(0);
+
+    const hmtx = writer();
+    for (const g of glyphs) hmtx.u16(g.advance).i16(g.lsb);
+
+    // cmap: format 4, one segment per character (and U+00A0 as a space), for Windows Unicode and Unicode
+    const map = glyphs.map((g, i) => [g.code, i]).filter(([c]) => c >= 0);
+    map.push([0xA0, 1]);
+    map.sort((a, b) => a[0] - b[0]);
+    const segs = map.map(([c, gid]) => [c, c, (gid - c + 65536) % 65536]).concat([[0xFFFF, 0xFFFF, 1]]);
+    const segX2 = segs.length * 2;
+    const sr = 2 * 2 ** Math.floor(Math.log2(segs.length));
+    const sub = writer().u16(4).u16(16 + segs.length * 8).u16(0).u16(segX2).u16(sr).u16(Math.log2(sr / 2)).u16(segX2 - sr);
+    for (const s of segs) sub.u16(s[1]);
+    sub.u16(0);
+    for (const s of segs) sub.u16(s[0]);
+    for (const s of segs) sub.u16(s[2]);
+    for (let i = 0; i < segs.length; i++) sub.u16(0);
+    const cmap = writer().u16(0).u16(2).u16(0).u16(3).u32(20).u16(3).u16(1).u32(20);
+    cmap.add(sub.bytes);
+
+    const avg = Math.round(glyphs.slice(1).reduce((t, g) => t + g.advance, 0) / Math.max(1, numGlyphs - 1));
+    const codes = map.map(([c]) => c);
+    const os2 = writer().u16(4).i16(avg).u16(weight[3]).u16(5).u16(0) // version, xAvgCharWidth, weight, width, fsType: installable
+      .i16(650).i16(600).i16(0).i16(75).i16(650).i16(600).i16(0).i16(350) // sub- and superscripts
+      .i16(50).i16(260).i16(0); // strikeout, family class
+    os2.u8(3); for (let i = 0; i < 9; i++) os2.u8(0); // PANOSE: script
+    os2.u32(1).u32(0).u32(0).u32(0).tag('TGLS') // Unicode ranges: Basic Latin; vendor
+      .u16(weight[0] === 'bold' ? 0x20 : 0x40).u16(Math.min(...codes)).u16(Math.max(...codes))
+      .i16(ASC).i16(-DESC).i16(200).u16(ascent).u16(descent) // typo ascender, descender, line gap; win ascent, descent
+      .u32(1).u32(0) // code pages: Latin 1
+      .i16(XH).i16(CAP).u16(0).u16(32).u16(1);
+
+    const names = [[1, family], [2, style], [3, family + ' ' + style + ' (TeXglass)'], [4, family + (style === 'Regular' ? '' : ' ' + style)], [5, 'Version 1.000'], [6, psName], [10, 'Made with TeXglass from handwriting']];
+    const nameW = writer().u16(0).u16(names.length).u16(6 + names.length * 12);
+    const strs = writer();
+    for (const [id, text] of names) {
+      const start = strs.bytes.length;
+      for (const ch of text) { const c = ch.codePointAt(0); if (c > 0xFFFF) continue; strs.u16(c); }
+      nameW.u16(3).u16(1).u16(0x409).u16(id).u16(strs.bytes.length - start).u16(start);
+    }
+    nameW.add(strs.bytes);
+
+    const post = writer().u32(0x00030000).u32(0).i16(-100).i16(50).u32(0).u32(0).u32(0).u32(0).u32(0);
+
+    const tables = { 'OS/2': os2, cmap, glyf, head, hhea, hmtx, loca: locaW, maxp, name: nameW, post };
+    const tags = Object.keys(tables).sort();
+    const n = tags.length;
+    const es = Math.floor(Math.log2(n)), range = 16 * 2 ** es;
+    const out = writer().u32(0x00010000).u16(n).u16(range).u16(es).u16(n * 16 - range);
+    let offset = 12 + n * 16;
+    const placed = [];
+    for (const t of tags) {
+      const b = tables[t].bytes;
+      out.tag(t).u32(checksum(b)).u32(offset).u32(b.length);
+      placed.push([t, offset]);
+      offset += Math.ceil(b.length / 4) * 4;
+    }
+    for (const t of tags) { out.add(tables[t].bytes); out.pad(4); }
+    const file = new Uint8Array(out.bytes);
+    // head.checkSumAdjustment, once the whole file is known
+    const headAt = placed.find(([t]) => t === 'head')[1];
+    const adj = (0xB1B0AFBA - checksum(file)) >>> 0;
+    file[headAt + 8] = adj >>> 24; file[headAt + 9] = (adj >>> 16) & 255; file[headAt + 10] = (adj >>> 8) & 255; file[headAt + 11] = adj & 255;
+    return file;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Keeping it on this device
+  // ---------------------------------------------------------------------------
+
+  function storage(win) {
+    let dbp = null;
+    const db = () => dbp || (dbp = new Promise((res) => {
+      try {
+        const req = win.indexedDB.open(DB, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+        req.onsuccess = () => res(req.result);
+        req.onerror = req.onblocked = () => res(null);
+      } catch (e) { res(null); }
+    }));
+    const run = async (mode, fn) => {
+      const d = await db();
+      if (!d) return undefined;
+      return new Promise((res) => {
+        try {
+          const t = d.transaction(STORE, mode);
+          const req = fn(t.objectStore(STORE));
+          t.oncomplete = () => res(mode === 'readonly' ? req.result : true);
+          t.onerror = t.onabort = () => res(mode === 'readonly' ? undefined : false);
+        } catch (e) { res(undefined); }
+      });
+    };
+    return {
+      get: () => run('readonly', (s) => s.get(SLOT)),
+      put: (v) => run('readwrite', (s) => s.put(v, SLOT)),
+    };
+  }
+  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', glyphs: {} });
+  function normalize(f) {
+    const out = empty();
+    if (!f || typeof f !== 'object') return out;
+    if (typeof f.name === 'string') out.name = clampName(f.name, out.name);
+    if (WEIGHTS.some((x) => x[0] === f.weight)) out.weight = f.weight;
+    if (f.glyphs && typeof f.glyphs === 'object') {
+      for (const c of Object.keys(f.glyphs)) {
+        const s = f.glyphs[c];
+        if (c.length === 1 && Array.isArray(s) && s.length) out.glyphs[c] = s.filter((p) => Array.isArray(p) && p.length >= 2);
+      }
+    }
+    return out;
+  }
+  const written = (f) => Object.keys(f.glyphs).filter((c) => f.glyphs[c].length).length;
+
+  /**
+   * Loads bytes as `family` and, if still wanted (current() says so once the
+   * load is done), swaps it in for the face of that name. The old face stays
+   * until the new one is ready, so text never falls back in between.
+   */
+  async function addFace(doc, family, bytes, current = () => true) {
+    const win = doc.defaultView;
+    if (!win.FontFace || !doc.fonts) return false;
+    let face;
+    try {
+      face = new win.FontFace(family, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      await face.load();
+    } catch (e) { return false; }
+    if (!current()) return false; // a newer request (or switching it off) came while this loaded
+    for (const f of [...doc.fonts]) if (f !== face && f.family.replace(/["']/g, '') === family) doc.fonts.delete(f);
+    doc.fonts.add(face);
+    return true;
+  }
+  const lsOf = (win) => ({
+    get(k) { try { return win.localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { if (v == null) win.localStorage.removeItem(k); else win.localStorage.setItem(k, v); } catch (e) { /* not kept */ } },
+  });
+
+  /**
+   * Puts the saved font into the handwritten look when the reader chose to use
+   * it (and takes it out otherwise). Characters it lacks come from Kalam.
+   */
+  async function useStored(doc, given) {
+    const win = doc.defaultView;
+    const html = doc.documentElement;
+    // each call supersedes the ones before it: a slower, older load never wins
+    const gen = (doc.__tgHandFontGen = (doc.__tgHandFontGen || 0) + 1);
+    const current = () => doc.__tgHandFontGen === gen && lsOf(win).get(KEYS.use) === '1';
+    const off = () => { if (html.dataset.hand === 'mine') html.dataset.hand = 'kalam'; return false; };
+    if (!current()) return off();
+    const f = given || normalize(await storage(win).get());
+    if (doc.__tgHandFontGen !== gen) return false;
+    if (!current() || !written(f)) return off();
+    if (!(await addFace(doc, FAMILY, buildFont({ ...f, name: FAMILY }), current))) return false;
+    html.dataset.hand = 'mine';
+    return true;
+  }
+  /** Other tabs pick up a changed font. */
+  function listen(doc) {
+    const win = doc.defaultView;
+    if (!win.BroadcastChannel || doc.__tgHandFontListen) return;
+    doc.__tgHandFontListen = true;
+    try { new win.BroadcastChannel(CHANNEL).onmessage = () => useStored(doc); } catch (e) { /* one tab only */ }
+  }
+  function announce(win) {
+    try { const ch = new win.BroadcastChannel(CHANNEL); ch.postMessage('changed'); ch.close(); } catch (e) { /* one tab only */ }
+  }
+
+  // ---------------------------------------------------------------------------
+  // The font maker
+  // ---------------------------------------------------------------------------
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const charName = (c) => ({ ' ': 'space', '"': 'double quote', '\'': 'apostrophe', '`': 'backtick', '\\': 'backslash', '|': 'vertical bar', '_': 'underscore', '~': 'tilde', '^': 'caret', '-': 'hyphen', '.': 'full stop', ',': 'comma' }[c] || c);
+  const pathD = (p) => {
+    if (p.length === 2) return 'M' + p[0] + ' ' + p[1] + 'h0.1';
+    let d = 'M' + p[0] + ' ' + p[1];
+    for (let i = 2; i < p.length; i += 2) d += 'L' + p[i] + ' ' + p[i + 1];
+    return d;
+  };
+
+  let openOne = null;
+  function open(o) {
+    const doc = o.document;
+    if (openOne) { openOne.focus(); return openOne; }
+    const win = doc.defaultView;
+    const store = storage(win);
+    const ls = lsOf(win);
+    let font = empty();
+    let penSeen = ls.get(KEYS.pen) === '1';
+    const fingerWrites = ls.get(KEYS.finger) === '1';
+    const history = []; // [char, strokes before], or [ALL, every glyph before] for Clear all
+    const ALL = {}; // no character can be this
+    let saveTimer = 0, previewTimer = 0;
+    const back = doc.activeElement;
+
+    const wrap = doc.createElement('div');
+    wrap.className = 'tg-hf';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.setAttribute('aria-label', 'My handwriting font');
+    wrap.innerHTML =
+      '<div class="tg-hf-top">' +
+        '<h2>My handwriting font</h2>' +
+        '<button type="button" class="tg-hf-icon" data-hf="undo" aria-label="Undo" title="Undo the last stroke (Ctrl+Z)" disabled>↶</button>' +
+        '<label class="tg-hf-weight">Thickness <select data-hf="weight">' + WEIGHTS.map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('') + '</select></label>' +
+        '<button type="button" class="tg-hf-close" data-hf="close" aria-label="Close the font maker" title="Close (Esc)">×</button>' +
+      '</div>' +
+      '<p class="tg-hf-help">Write each character once in its box, sitting on the baseline: small letters up to the dotted line, capitals and digits up to the top line, tails below. Characters you leave blank are taken from the usual handwriting.</p>' +
+      '<nav class="tg-hf-jump" aria-label="Jump to">' + GROUPS.map(([name], i) => '<button type="button" data-hf-jump="' + i + '">' + esc(name) + '</button>').join('') + '</nav>' +
+      '<div class="tg-hf-scroll">' +
+        GROUPS.map(([name, chars], i) => '<section data-hf-group="' + i + '"><h3>' + esc(name) + '</h3><div class="tg-hf-grid">' +
+          [...chars].map((c) => '<div class="tg-hf-cell" data-char="' + esc(c) + '">' +
+            '<svg class="tg-hf-box" viewBox="0 0 1000 1000" role="img" aria-label="Box for ' + esc(charName(c)) + '">' +
+              '<line class="tg-hf-guide" x1="0" x2="1000" y1="' + (ASC - CAP) + '" y2="' + (ASC - CAP) + '"/>' +
+              '<line class="tg-hf-guide tg-hf-xh" x1="0" x2="1000" y1="' + (ASC - XH) + '" y2="' + (ASC - XH) + '"/>' +
+              '<line class="tg-hf-guide tg-hf-base" x1="0" x2="1000" y1="' + ASC + '" y2="' + ASC + '"/>' +
+              '<text class="tg-hf-ghost" x="500" y="' + ASC + '" text-anchor="middle">' + esc(c) + '</text>' +
+              '<g class="tg-hf-ink"></g>' +
+            '</svg>' +
+            '<span class="tg-hf-label">' + esc(c) + '</span>' +
+            '<button type="button" class="tg-hf-x" data-hf="clear-one" aria-label="Clear ' + esc(charName(c)) + '" title="Write it again" hidden>×</button>' +
+          '</div>').join('') +
+        '</div></section>').join('') +
+      '</div>' +
+      '<div class="tg-hf-try"><label>Try it <input type="text" data-hf="sample" value="The quick brown fox jumps over the lazy dog. 0123456789" spellcheck="false"></label>' +
+        '<p class="tg-hf-sample" aria-live="off"></p></div>' +
+      '<div class="tg-hf-bottom">' +
+        '<span class="tg-hf-count"></span>' +
+        '<label class="tg-hf-name">Name <input type="text" data-hf="name" maxlength="60" spellcheck="false"></label>' +
+        '<label class="tg-hf-use"><input type="checkbox" data-hf="use"> Use for the handwritten look</label>' +
+        '<button type="button" data-hf="download">Download font (.ttf)</button>' +
+        '<button type="button" data-hf="clear-all">Clear all</button>' +
+      '</div>' +
+      '<p class="tg-hf-status" role="status" aria-live="polite"></p>';
+    doc.body.append(wrap);
+    const statusEl = wrap.querySelector('.tg-hf-status');
+    const status = (m) => { statusEl.textContent = m || ''; };
+    const scroller = wrap.querySelector('.tg-hf-scroll');
+    const sample = wrap.querySelector('.tg-hf-sample');
+    const sampleIn = wrap.querySelector('[data-hf="sample"]');
+    const nameIn = wrap.querySelector('[data-hf="name"]');
+    const weightIn = wrap.querySelector('[data-hf="weight"]');
+    const useIn = wrap.querySelector('[data-hf="use"]');
+    const undoBtn = wrap.querySelector('[data-hf="undo"]');
+    const cellOf = (c) => wrap.querySelector('.tg-hf-cell[data-char="' + (win.CSS && win.CSS.escape ? win.CSS.escape(c) : c) + '"]');
+
+    function drawCell(c) {
+      const cell = cellOf(c);
+      if (!cell) return;
+      const g = cell.querySelector('.tg-hf-ink');
+      g.textContent = '';
+      const strokes = font.glyphs[c] || [];
+      for (const s of strokes) {
+        const p = doc.createElementNS(NS, 'path');
+        p.setAttribute('d', pathD(s));
+        g.append(p);
+      }
+      cell.classList.toggle('tg-hf-done', strokes.length > 0);
+      cell.querySelector('.tg-hf-x').hidden = !strokes.length;
+    }
+    function setWidth() {
+      const w = (WEIGHTS.find((x) => x[0] === font.weight) || WEIGHTS[1])[2];
+      wrap.style.setProperty('--tg-hf-w', String(w));
+    }
+    function count() {
+      const n = written(font);
+      wrap.querySelector('.tg-hf-count').textContent = n + ' of ' + CHARS.length + ' written';
+      wrap.querySelector('[data-hf="download"]').disabled = !n;
+    }
+    function changed(kind) {
+      count();
+      undoBtn.disabled = !history.length;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, kind === 'now' ? 0 : 400);
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(preview, 250);
+    }
+    async function save() {
+      saveTimer = 0;
+      const ok = await store.put(font);
+      if (ok === false || ok === undefined) status('This browser could not keep your writing (storage is full or turned off). Download the font to keep it.');
+      if (ls.get(KEYS.use) === '1') await useStored(doc, font);
+      announce(win);
+    }
+    let previewGen = 0;
+    async function preview() {
+      previewTimer = 0;
+      const gen = ++previewGen;
+      sample.textContent = sampleIn.value;
+      if (!written(font)) { sample.style.fontFamily = ''; return; }
+      if (await addFace(doc, PREVIEW_FAMILY, buildFont({ ...font, name: PREVIEW_FAMILY }), () => gen === previewGen && openOne && openOne.el === wrap)) {
+        sample.style.fontFamily = '"' + PREVIEW_FAMILY + '", "Notes Kalam", cursive';
+      }
+    }
+
+    // --- writing in the boxes ---------------------------------------------
+    let act = null;
+    let loaded = false; // nothing can be changed until the saved writing is in (it would overwrite the change)
+    const fingersWrite = () => fingerWrites || !penSeen;
+    function at(svg, e) {
+      const r = svg.getBoundingClientRect();
+      return [Math.round(((e.clientX - r.left) / r.width) * 1000), Math.round(((e.clientY - r.top) / r.height) * 1000)];
+    }
+    scroller.addEventListener('pointerdown', (e) => {
+      const svg = e.target.closest('.tg-hf-box');
+      if (!loaded || act || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (e.pointerType === 'pen' && !penSeen) { penSeen = true; ls.set(KEYS.pen, '1'); }
+      if (!svg || (e.pointerType === 'touch' && !fingersWrite())) {
+        // a finger, once a pen has written: it scrolls the boxes (palm rejection)
+        if (e.pointerType === 'touch') act = { id: e.pointerId, scroll: true, y: e.clientY, top: scroller.scrollTop };
+        return;
+      }
+      e.preventDefault();
+      const c = svg.closest('.tg-hf-cell').dataset.char;
+      const pt = at(svg, e);
+      const path = doc.createElementNS(NS, 'path');
+      path.setAttribute('d', pathD(pt));
+      svg.querySelector('.tg-hf-ink').append(path);
+      act = { id: e.pointerId, c, svg, path, p: pt };
+      try { svg.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+    });
+    scroller.addEventListener('pointermove', (e) => {
+      if (!act || e.pointerId !== act.id) return;
+      if (act.scroll) { scroller.scrollTop = act.top - (e.clientY - act.y); return; }
+      const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ev of events.length ? events : [e]) {
+        const [x, y] = at(act.svg, ev);
+        const n = act.p.length;
+        if (Math.abs(x - act.p[n - 2]) + Math.abs(y - act.p[n - 1]) < 3) continue;
+        act.p.push(x, y);
+      }
+      act.path.setAttribute('d', pathD(act.p));
+    });
+    const end = (e) => {
+      if (!act || e.pointerId !== act.id) return;
+      const a = act;
+      act = null;
+      if (a.scroll) return;
+      if (e.type === 'pointercancel' && a.p.length < 6) { a.path.remove(); return; }
+      history.push([a.c, (font.glyphs[a.c] || []).slice()]);
+      if (history.length > 100) history.shift();
+      font.glyphs[a.c] = (font.glyphs[a.c] || []).concat([a.p]);
+      drawCell(a.c);
+      changed();
+    };
+    scroller.addEventListener('pointerup', end);
+    scroller.addEventListener('pointercancel', end);
+    // Boxes scroll by hand (above). Without this a finger on a box can still zoom the page
+    // in Safari, and Chrome drops the click of the next tap after such a touch.
+    scroller.addEventListener('touchstart', (e) => { if (e.target.closest('.tg-hf-box')) e.preventDefault(); }, { passive: false });
+
+    function undo() {
+      const h = history.pop();
+      if (!h) return;
+      if (h[0] === ALL) font.glyphs = h[1];
+      else if (h[1].length) font.glyphs[h[0]] = h[1];
+      else delete font.glyphs[h[0]];
+      for (const c of h[0] === ALL ? CHARS : h[0]) drawCell(c);
+      changed();
+    }
+    function download() {
+      if (!written(font)) return;
+      const bytes = buildFont(font);
+      const blob = new win.Blob([bytes], { type: 'font/ttf' });
+      const a = doc.createElement('a');
+      a.href = win.URL.createObjectURL(blob);
+      a.download = (font.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'my-handwriting') + '.ttf';
+      doc.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => win.URL.revokeObjectURL(a.href), 4000);
+      status('Saved ' + a.download + '. Open it to install the font on a computer; on an iPad, a font app installs it.');
+    }
+
+    wrap.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-hf], [data-hf-jump]');
+      if (!b) return;
+      if (b.dataset.hfJump && loaded) { wrap.querySelector('[data-hf-group="' + b.dataset.hfJump + '"]').scrollIntoView({ block: 'start' }); return; }
+      const what = b.dataset.hf;
+      if (what !== 'close' && !loaded) return;
+      if (what === 'close') close();
+      else if (what === 'undo') undo();
+      else if (what === 'download') download();
+      else if (what === 'clear-one') {
+        const c = b.closest('.tg-hf-cell').dataset.char;
+        history.push([c, (font.glyphs[c] || []).slice()]);
+        delete font.glyphs[c];
+        drawCell(c);
+        changed();
+      } else if (what === 'clear-all') {
+        if (!written(font)) return;
+        if (b.dataset.confirm !== '1') {
+          b.dataset.confirm = '1';
+          b.textContent = 'Clear all ' + written(font) + '?';
+          setTimeout(() => { b.dataset.confirm = ''; b.textContent = 'Clear all'; }, 4000);
+          return;
+        }
+        b.dataset.confirm = ''; b.textContent = 'Clear all';
+        history.push([ALL, font.glyphs]);
+        font.glyphs = {};
+        for (const c of CHARS) drawCell(c);
+        changed();
+        status('Cleared. Undo brings it back.');
+      }
+    });
+    weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; setWidth(); changed(); });
+    nameIn.addEventListener('change', () => { if (!loaded) return; font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; changed(); });
+    sampleIn.addEventListener('input', () => { sample.textContent = sampleIn.value; });
+    useIn.addEventListener('change', async () => {
+      if (!loaded) return;
+      ls.set(KEYS.use, useIn.checked ? '1' : null);
+      await useStored(doc, font);
+      announce(win);
+      if (useIn.checked) {
+        status(written(font) ? (doc.documentElement.dataset.look === 'notes' ? 'The handwritten look now uses your handwriting.'
+          : 'Your handwriting is used when the handwritten look is on (the pen button in the toolbar).')
+          : 'Write some characters first; the handwritten look uses them as soon as there are some.');
+      } else status('The handwritten look is back to its usual hand.');
+    });
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input')) { e.preventDefault(); if (loaded) undo(); }
+      else if (e.key === 'Tab') {
+        // keep focus inside the dialog
+        const f = [...wrap.querySelectorAll('button:not([disabled]):not([hidden]), input, select')].filter((x) => x.offsetParent);
+        if (!f.length) return;
+        if (e.shiftKey && doc.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && doc.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+      }
+    }
+    wrap.addEventListener('keydown', onKey);
+    function close() {
+      closed = true;
+      if (saveTimer) { clearTimeout(saveTimer); save(); }
+      wrap.remove();
+      openOne = null;
+      if (back && back.focus) back.focus();
+      if (o.onClose) o.onClose();
+    }
+
+    useIn.checked = ls.get(KEYS.use) === '1';
+    count();
+    // until the saved writing has loaded, the boxes and controls are inert (only Close works)
+    let closed = false;
+    const locked = [...wrap.querySelectorAll('.tg-hf-top > :not(h2):not(.tg-hf-close), .tg-hf-jump, .tg-hf-scroll, .tg-hf-try, .tg-hf-bottom')];
+    for (const el of locked) el.inert = true;
+    wrap.setAttribute('aria-busy', 'true');
+    wrap.classList.add('tg-hf-loading');
+    const ready = store.get().then((saved) => {
+      if (closed) return;
+      font = normalize(saved);
+      nameIn.value = font.name;
+      weightIn.value = font.weight;
+      setWidth();
+      for (const c of CHARS) drawCell(c);
+      count();
+      loaded = true;
+      for (const el of locked) el.inert = false;
+      wrap.removeAttribute('aria-busy');
+      wrap.classList.remove('tg-hf-loading');
+      preview();
+    });
+    wrap.querySelector('.tg-hf-close').focus();
+    openOne = { focus: () => wrap.querySelector('.tg-hf-close').focus(), close, ready, el: wrap };
+    return openOne;
+  }
+
+  return { open, useStored, listen, buildFont, outline, simplify, CHARS, GROUPS, WEIGHTS, FAMILY, KEYS };
+});
