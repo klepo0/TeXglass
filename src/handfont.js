@@ -338,16 +338,23 @@
   }
   const written = (f) => Object.keys(f.glyphs).filter((c) => f.glyphs[c].length).length;
 
-  async function addFace(doc, family, bytes) {
+  /**
+   * Loads bytes as `family` and, if still wanted (current() says so once the
+   * load is done), swaps it in for the face of that name. The old face stays
+   * until the new one is ready, so text never falls back in between.
+   */
+  async function addFace(doc, family, bytes, current = () => true) {
     const win = doc.defaultView;
     if (!win.FontFace || !doc.fonts) return false;
-    for (const f of [...doc.fonts]) if (f.family.replace(/["']/g, '') === family) doc.fonts.delete(f);
+    let face;
     try {
-      const face = new win.FontFace(family, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      face = new win.FontFace(family, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
       await face.load();
-      doc.fonts.add(face);
-      return true;
     } catch (e) { return false; }
+    if (!current()) return false; // a newer request (or switching it off) came while this loaded
+    for (const f of [...doc.fonts]) if (f !== face && f.family.replace(/["']/g, '') === family) doc.fonts.delete(f);
+    doc.fonts.add(face);
+    return true;
   }
   const lsOf = (win) => ({
     get(k) { try { return win.localStorage.getItem(k); } catch (e) { return null; } },
@@ -361,13 +368,17 @@
   async function useStored(doc, given) {
     const win = doc.defaultView;
     const html = doc.documentElement;
-    const on = lsOf(win).get(KEYS.use) === '1';
-    if (!on) { if (html.dataset.hand === 'mine') html.dataset.hand = 'kalam'; return false; }
+    // each call supersedes the ones before it: a slower, older load never wins
+    const gen = (doc.__tgHandFontGen = (doc.__tgHandFontGen || 0) + 1);
+    const current = () => doc.__tgHandFontGen === gen && lsOf(win).get(KEYS.use) === '1';
+    const off = () => { if (html.dataset.hand === 'mine') html.dataset.hand = 'kalam'; return false; };
+    if (!current()) return off();
     const f = given || normalize(await storage(win).get());
-    if (!written(f)) { if (html.dataset.hand === 'mine') html.dataset.hand = 'kalam'; return false; }
-    const ok = await addFace(doc, FAMILY, buildFont({ ...f, name: FAMILY }));
-    if (ok) html.dataset.hand = 'mine';
-    return ok;
+    if (doc.__tgHandFontGen !== gen) return false;
+    if (!current() || !written(f)) return off();
+    if (!(await addFace(doc, FAMILY, buildFont({ ...f, name: FAMILY }), current))) return false;
+    html.dataset.hand = 'mine';
+    return true;
   }
   /** Other tabs pick up a changed font. */
   function listen(doc) {
@@ -497,17 +508,20 @@
       if (ls.get(KEYS.use) === '1') await useStored(doc, font);
       announce(win);
     }
+    let previewGen = 0;
     async function preview() {
       previewTimer = 0;
+      const gen = ++previewGen;
       sample.textContent = sampleIn.value;
       if (!written(font)) { sample.style.fontFamily = ''; return; }
-      if (await addFace(doc, PREVIEW_FAMILY, buildFont({ ...font, name: PREVIEW_FAMILY }))) {
+      if (await addFace(doc, PREVIEW_FAMILY, buildFont({ ...font, name: PREVIEW_FAMILY }), () => gen === previewGen && openOne && openOne.el === wrap)) {
         sample.style.fontFamily = '"' + PREVIEW_FAMILY + '", "Notes Kalam", cursive';
       }
     }
 
     // --- writing in the boxes ---------------------------------------------
     let act = null;
+    let loaded = false; // nothing can be changed until the saved writing is in (it would overwrite the change)
     const fingersWrite = () => fingerWrites || !penSeen;
     function at(svg, e) {
       const r = svg.getBoundingClientRect();
@@ -515,7 +529,7 @@
     }
     scroller.addEventListener('pointerdown', (e) => {
       const svg = e.target.closest('.tg-hf-box');
-      if (act || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (!loaded || act || (e.pointerType === 'mouse' && e.button !== 0)) return;
       if (e.pointerType === 'pen' && !penSeen) { penSeen = true; ls.set(KEYS.pen, '1'); }
       if (!svg || (e.pointerType === 'touch' && !fingersWrite())) {
         // a finger, once a pen has written: it scrolls the boxes (palm rejection)
@@ -587,8 +601,9 @@
     wrap.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-hf], [data-hf-jump]');
       if (!b) return;
-      if (b.dataset.hfJump) { wrap.querySelector('[data-hf-group="' + b.dataset.hfJump + '"]').scrollIntoView({ block: 'start' }); return; }
+      if (b.dataset.hfJump && loaded) { wrap.querySelector('[data-hf-group="' + b.dataset.hfJump + '"]').scrollIntoView({ block: 'start' }); return; }
       const what = b.dataset.hf;
+      if (what !== 'close' && !loaded) return;
       if (what === 'close') close();
       else if (what === 'undo') undo();
       else if (what === 'download') download();
@@ -614,10 +629,11 @@
         status('Cleared. Undo brings it back.');
       }
     });
-    weightIn.addEventListener('change', () => { font.weight = weightIn.value; setWidth(); changed(); });
-    nameIn.addEventListener('change', () => { font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; changed(); });
+    weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; setWidth(); changed(); });
+    nameIn.addEventListener('change', () => { if (!loaded) return; font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; changed(); });
     sampleIn.addEventListener('input', () => { sample.textContent = sampleIn.value; });
     useIn.addEventListener('change', async () => {
+      if (!loaded) return;
       ls.set(KEYS.use, useIn.checked ? '1' : null);
       await useStored(doc, font);
       announce(win);
@@ -629,7 +645,7 @@
     });
     function onKey(e) {
       if (e.key === 'Escape') { e.preventDefault(); close(); }
-      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input')) { e.preventDefault(); undo(); }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input')) { e.preventDefault(); if (loaded) undo(); }
       else if (e.key === 'Tab') {
         // keep focus inside the dialog
         const f = [...wrap.querySelectorAll('button:not([disabled]):not([hidden]), input, select')].filter((x) => x.offsetParent);
@@ -640,6 +656,7 @@
     }
     wrap.addEventListener('keydown', onKey);
     function close() {
+      closed = true;
       if (saveTimer) { clearTimeout(saveTimer); save(); }
       wrap.remove();
       openOne = null;
@@ -649,13 +666,24 @@
 
     useIn.checked = ls.get(KEYS.use) === '1';
     count();
+    // until the saved writing has loaded, the boxes and controls are inert (only Close works)
+    let closed = false;
+    const locked = [...wrap.querySelectorAll('.tg-hf-top > :not(h2):not(.tg-hf-close), .tg-hf-jump, .tg-hf-scroll, .tg-hf-try, .tg-hf-bottom')];
+    for (const el of locked) el.inert = true;
+    wrap.setAttribute('aria-busy', 'true');
+    wrap.classList.add('tg-hf-loading');
     const ready = store.get().then((saved) => {
+      if (closed) return;
       font = normalize(saved);
       nameIn.value = font.name;
       weightIn.value = font.weight;
       setWidth();
       for (const c of CHARS) drawCell(c);
       count();
+      loaded = true;
+      for (const el of locked) el.inert = false;
+      wrap.removeAttribute('aria-busy');
+      wrap.classList.remove('tg-hf-loading');
       preview();
     });
     wrap.querySelector('.tg-hf-close').focus();

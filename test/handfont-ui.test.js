@@ -207,3 +207,73 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     await browser.close();
   }
 });
+
+test('races: nothing is written before the saved writing loads; a slow font load does not bring the hand back once switched off', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    // FontFace.load can be held back by the test
+    await page.addInitScript(() => {
+      const load = FontFace.prototype.load;
+      FontFace.prototype.load = function () {
+        if (!window.__holdFonts) return load.call(this);
+        return new Promise((res, rej) => window.__heldFonts.push(() => load.call(this).then(res, rej)));
+      };
+      window.__heldFonts = [];
+    });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    // a saved font, and an IndexedDB transaction that keeps the maker's first read waiting
+    await page.evaluate(async () => {
+      const req = indexedDB.open('texglass-handfont', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('fonts');
+      const db = await new Promise((r) => { req.onsuccess = () => r(req.result); });
+      const tx = db.transaction('fonts', 'readwrite');
+      tx.objectStore('fonts').put({ v: 1, name: 'Saved hand', weight: 'regular', glyphs: { l: [[500, 100, 500, 800]] } }, 'mine');
+      await new Promise((r) => { tx.oncomplete = r; });
+      window.__release = false;
+      const hold = db.transaction('fonts', 'readwrite');
+      const spin = () => { if (!window.__release) hold.objectStore('fonts').get('mine').onsuccess = spin; };
+      spin();
+    });
+    await page.evaluate(() => window.TeXglassHandFont.open({ document }));
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    await maker.waitFor();
+    assert.equal(await maker.getAttribute('aria-busy'), 'true');
+    const box = await maker.locator('.tg-hf-cell[data-char="x"] .tg-hf-box').boundingBox();
+    await page.mouse.move(box.x + 30, box.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 90, box.y + 90, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await maker.locator('.tg-hf-ink path').count(), 0, 'nothing written while loading');
+    assert.equal(await maker.getByLabel('Use for the handwritten look').evaluate((e) => e.closest('[inert]') !== null), true);
+
+    await page.evaluate(() => { window.__release = true; });
+    await maker.getByText('1 of ' + H.CHARS.length + ' written').waitFor();
+    assert.equal(await maker.getAttribute('aria-busy'), null);
+    assert.equal(await maker.getByLabel('Name').inputValue(), 'Saved hand');
+    await page.mouse.move(box.x + 30, box.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 90, box.y + 90, { steps: 5 });
+    await page.mouse.up();
+    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+
+    // switch it on with the font load held back, then off before it finishes
+    await page.evaluate(() => { window.__holdFonts = true; });
+    await maker.getByLabel('Use for the handwritten look').check();
+    await page.waitForFunction(() => window.__heldFonts.length > 0);
+    await maker.getByLabel('Use for the handwritten look').uncheck();
+    await page.evaluate(() => { window.__holdFonts = false; for (const go of window.__heldFonts.splice(0)) go(); });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.hand), 'kalam', 'the late load did not switch the hand back on');
+    assert.equal(await page.evaluate(() => [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'TeXglass My Hand')), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

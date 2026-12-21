@@ -4379,3 +4379,4 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
   .tg-hf-help { font-size: 13px; }
   .tg-hf-sample { font-size: 21px; }
 }
+.tg-hf-loading :is(.tg-hf-scroll, .tg-hf-bottom, .tg-hf-try, .tg-hf-jump) { opacity: .5; }
