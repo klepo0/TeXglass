@@ -14,14 +14,16 @@
  * Boxes are in font units: 1000 wide and 1000 tall, the top at the ascender
  * (800 above the baseline) and the bottom at the descender (200 below), with
  * guide lines at the cap height (700), x-height (480) and baseline. A stroke
- * is a flat list [x0, y0, x1, y1, …] in those units, y down.
+ * is a flat list [x0, y0, x1, y1, …] in those units, y down; one written with a
+ * pen ends with the pen's pressure at each point, [x0, y0, …, [p0, p1, …]] (0–100).
  *
  * Outlines: every stroke is first smoothed into the curve drawn in its box
  * (smooth), then cut into short straight pieces (simplify keeps them within
  * 1.5 units of that curve), and each piece becomes a capsule (a rectangle
  * with round ends) as wide as the pen. The capsules all wind the same way and
  * overlap, so a renderer fills their union: round ends and round joins, with
- * no self-intersecting offset curves to go wrong. A dot is a circle.
+ * no self-intersecting offset curves to go wrong. A dot is a circle. Under
+ * pressure each piece's two ends get their own width (taper): light thin, hard wide.
  *
  *   TeXglassHandFont.open({ document })   // the font maker, over the page
  *   TeXglassHandFont.useStored(document)  // at start: put the saved font into the handwritten look if chosen
@@ -67,29 +69,35 @@
   // Strokes to outlines
   // ---------------------------------------------------------------------------
 
-  /** Ramer–Douglas–Peucker on a flat [x, y, …] list: the corners that matter, the jitter gone. */
-  function simplify(p, eps) {
-    const n = p.length / 2;
+  /**
+   * Ramer–Douglas–Peucker on a flat [x, y, …] list: the corners that matter, the jitter gone.
+   * With k = 3 the list is [x, y, w, …] (w the pen's width there, as a share of
+   * the thickness): a point also stays where the width strays from the straight
+   * run between its neighbours by more than eps once scaled by wScale.
+   */
+  function simplify(p, eps, k = 2, wScale = 0) {
+    const n = p.length / k;
     if (n <= 2) return p.slice();
     const keep = new Uint8Array(n);
     keep[0] = keep[n - 1] = 1;
     const stack = [[0, n - 1]];
     while (stack.length) {
       const [a, b] = stack.pop();
-      const ax = p[2 * a], ay = p[2 * a + 1], bx = p[2 * b], by = p[2 * b + 1];
+      const ax = p[k * a], ay = p[k * a + 1], bx = p[k * b], by = p[k * b + 1];
       const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
       let far = -1, worst = eps;
       for (let i = a + 1; i < b; i++) {
-        const x = p[2 * i], y = p[2 * i + 1];
+        const x = p[k * i], y = p[k * i + 1];
         // distance to the segment, not the line through it: a stroke that doubles back keeps its far end
         const u = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (len * len))) : 0;
-        const d = Math.hypot(x - ax - u * dx, y - ay - u * dy);
+        let d = Math.hypot(x - ax - u * dx, y - ay - u * dy);
+        if (k === 3) d = Math.max(d, Math.abs(p[k * i + 2] - (p[k * a + 2] + ((i - a) / (b - a)) * (p[k * b + 2] - p[k * a + 2]))) * wScale);
         if (d > worst) { worst = d; far = i; }
       }
       if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
     }
     const out = [];
-    for (let i = 0; i < n; i++) if (keep[i]) out.push(p[2 * i], p[2 * i + 1]);
+    for (let i = 0; i < n; i++) if (keep[i]) for (let j = 0; j < k; j++) out.push(p[k * i + j]);
     return out;
   }
 
@@ -108,31 +116,31 @@
    * Each run shares its end point with the next.
    */
   const KNOT = -0.17; // the cosine of the turn beyond which a point is kept sharp
-  function runs(p) {
+  function runs(p, k = 2) {
     const out = [];
     let start = 0;
-    for (let i = 2; i + 2 < p.length; i += 2) {
-      const ax = p[i] - p[i - 2], ay = p[i + 1] - p[i - 1], bx = p[i + 2] - p[i], by = p[i + 3] - p[i + 1];
+    for (let i = k; i + k < p.length; i += k) {
+      const ax = p[i] - p[i - k], ay = p[i + 1] - p[i - k + 1], bx = p[i + k] - p[i], by = p[i + k + 1] - p[i + 1];
       const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
-      if (la && lb && (ax * bx + ay * by) / (la * lb) < KNOT) { out.push(p.slice(start, i + 2)); start = i; }
+      if (la && lb && (ax * bx + ay * by) / (la * lb) < KNOT) { out.push(p.slice(start, i + k)); start = i; }
     }
     out.push(p.slice(start));
     return out;
   }
-  function smoothRun(p, err) {
-    if (p.length < 6) return p.slice();
-    const out = [p[0], p[1]];
-    let x0 = p[0], y0 = p[1];
-    for (let i = 2; i < p.length - 2; i += 2) {
-      const cx = p[i], cy = p[i + 1], ex = (p[i] + p[i + 2]) / 2, ey = (p[i + 1] + p[i + 3]) / 2;
-      const n = Math.max(1, Math.ceil(Math.sqrt(Math.hypot(x0 - 2 * cx + ex, y0 - 2 * cy + ey) / (8 * err))));
-      for (let k = 1; k <= n; k++) {
-        const t = k / n, u = 1 - t;
-        out.push(u * u * x0 + 2 * u * t * cx + t * t * ex, u * u * y0 + 2 * u * t * cy + t * t * ey);
+  function smoothRun(p, err, k = 2) {
+    if (p.length < 3 * k) return p.slice();
+    const out = p.slice(0, k);
+    let q0 = p.slice(0, k);
+    for (let i = k; i < p.length - k; i += k) {
+      const c = p.slice(i, i + k), e = c.map((v, j) => (v + p[i + k + j]) / 2);
+      const n = Math.max(1, Math.ceil(Math.sqrt(Math.hypot(q0[0] - 2 * c[0] + e[0], q0[1] - 2 * c[1] + e[1]) / (8 * err))));
+      for (let m = 1; m <= n; m++) {
+        const t = m / n, u = 1 - t;
+        for (let j = 0; j < k; j++) out.push(u * u * q0[j] + 2 * u * t * c[j] + t * t * e[j]);
       }
-      x0 = ex; y0 = ey;
+      q0 = e;
     }
-    out.push(p[p.length - 2], p[p.length - 1]);
+    out.push(...p.slice(p.length - k));
     return out;
   }
   /**
@@ -142,14 +150,35 @@
    * milliseconds (60 a second on an iPad's Safari), so joining the raw samples
    * with straight lines turns a quick curve into a polygon.
    */
-  function smooth(p, err) {
-    if (!p || p.length < 6) return p ? p.slice() : [];
+  function smooth(p, err, k = 2) {
+    if (!p || p.length < 3 * k) return p ? p.slice() : [];
     const out = [];
-    for (const r of runs(p)) {
-      const q = smoothRun(r, err);
-      out.push(...(out.length ? q.slice(2) : q)); // the knot once
+    for (const r of runs(p, k)) {
+      const q = smoothRun(r, err, k);
+      out.push(...(out.length ? q.slice(k) : q)); // the knot once
     }
     return out;
+  }
+
+  // --- the pen's pressure ---
+  // A stroke written with a pen that reports pressure ends with one more entry, the
+  // pressure at each point (0–100): [x0, y0, x1, y1, …, [p0, p1, …]]. A viewer from
+  // before reads two numbers at a time and stops at the list, so it still sees the
+  // points (drawn at an even width).
+  const pressOf = (s) => (Array.isArray(s) && s.length % 2 === 1 && Array.isArray(s[s.length - 1]) ? s[s.length - 1] : null);
+  const pointsOf = (s) => (pressOf(s) ? s.slice(0, -1) : s);
+  /** The pen's width at a pressure (0–100), as a share of the thickness: light 0.4, usual 1, hard 1.6. */
+  const widthAt = (pr) => 0.4 + 1.2 * Math.max(0, Math.min(100, pr)) / 100;
+  /**
+   * A stroke as [x, y, w, …] (w from widthAt) for one written with pressure, smoothed
+   * the same way as the points; null for a stroke written at an even width.
+   */
+  function widthLine(s, err) {
+    const pr = pressOf(s);
+    if (!pr) return null;
+    const pts = pointsOf(s), out = [];
+    for (let i = 0; i * 2 + 1 < pts.length; i++) out.push(pts[2 * i], pts[2 * i + 1], widthAt(pr[Math.min(i, pr.length - 1)]));
+    return smooth(out, err, 3);
   }
 
   // a quarter turn of a circle as one quadratic: on-curve, off-curve (the corner), on-curve
@@ -175,6 +204,41 @@
     return pts.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y), on: q.on }));
   }
   /**
+   * A circle of radius ra at a joined by tangents to one of radius rb at b (a
+   * capsule whose ends differ: a pen pressing harder or lighter along the piece),
+   * clockwise in y-up font units like capsule. When one circle holds the other,
+   * just the bigger circle. yUp false: the same shape in y-down box units (it then
+   * winds the other way, the same way for every piece, which is all filling needs).
+   */
+  function taper(ax, ay, ra, bx, by, rb) {
+    let dx = bx - ax, dy = by - ay;
+    const d = Math.hypot(dx, dy);
+    const pts = [];
+    const turn = (cx, cy, r, from, span) => {
+      // clockwise (angles falling) from angle `from`, as quadratics of at most 90°
+      const n = Math.max(1, Math.ceil(span / (Math.PI / 2) - 1e-9)), step = span / n;
+      for (let i = 1; i <= n; i++) {
+        const mid = from - step * (i - 0.5), end = from - step * i, k = r / Math.cos(step / 2);
+        pts.push({ x: cx + k * Math.cos(mid), y: cy + k * Math.sin(mid), on: false }, { x: cx + r * Math.cos(end), y: cy + r * Math.sin(end), on: true });
+      }
+    };
+    if (d <= Math.abs(ra - rb) + 1e-6) {
+      const [cx, cy, r] = ra >= rb ? [ax, ay, ra] : [bx, by, rb];
+      pts.push({ x: cx, y: cy + r, on: true });
+      turn(cx, cy, r, Math.PI / 2, 2 * Math.PI);
+    } else {
+      dx /= d; dy /= d;
+      const sin = (ra - rb) / d, half = Math.acos(sin); // the tangent points sit ±half from the way ahead
+      const dir = Math.atan2(dy, dx), left = dir + half, right = dir - half;
+      pts.push({ x: ax + ra * Math.cos(left), y: ay + ra * Math.sin(left), on: true }, { x: bx + rb * Math.cos(left), y: by + rb * Math.sin(left), on: true });
+      turn(bx, by, rb, left, 2 * half); // round the far end, through the way ahead
+      pts.push({ x: ax + ra * Math.cos(right), y: ay + ra * Math.sin(right), on: true });
+      turn(ax, ay, ra, right, 2 * Math.PI - 2 * half); // round the near end, back to the start
+    }
+    pts.pop(); // the last on-curve point is the first one again
+    return pts.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y), on: q.on }));
+  }
+  /**
    * A character's outline from its strokes (box units, y down): contours in
    * font units (y up), placed so the ink starts SIDE after the origin, and the
    * width to move on by. Null when there is no ink.
@@ -183,22 +247,35 @@
     const r = width / 2;
     let minX = Infinity, maxX = -Infinity;
     const lines = [];
+    let left = Infinity, right = -Infinity; // the ink's own edges (a pressed stroke is wider than r there)
     for (const s of strokes || []) {
       if (!Array.isArray(s) || s.length < 2) continue;
       // smoothed, then thinned out only where that keeps within 1.5 units (0.15% of the em) of it
-      const p = simplify(smooth(s, 0.75), 1.5);
-      lines.push(p);
-      for (let i = 0; i < p.length; i += 2) { minX = Math.min(minX, p[i]); maxX = Math.max(maxX, p[i]); }
+      const wl = widthLine(s, 0.75);
+      const k = wl ? 3 : 2;
+      const p = wl ? simplify(wl, 1.5, 3, r) : simplify(smooth(pointsOf(s), 0.75), 1.5);
+      if (p.length < k) continue;
+      lines.push([p, k]);
+      for (let i = 0; i < p.length; i += k) {
+        const w = k === 3 ? p[i + 2] * r : r;
+        minX = Math.min(minX, p[i]); maxX = Math.max(maxX, p[i]);
+        left = Math.min(left, p[i] - w); right = Math.max(right, p[i] + w);
+      }
     }
     if (!lines.length) return null;
-    const shift = SIDE + r - minX;
+    const shift = SIDE - left;
     const contours = [];
-    for (const p of lines) {
+    for (const [p, k] of lines) {
       const X = (i) => p[i] + shift, Y = (i) => ASC - p[i + 1];
+      if (k === 3) {
+        if (p.length === 3) { contours.push(taper(X(0), Y(0), p[2] * r, X(0), Y(0), p[2] * r)); continue; }
+        for (let i = 0; i + 5 < p.length; i += 3) contours.push(taper(X(i), Y(i), p[i + 2] * r, X(i + 3), Y(i + 3), p[i + 5] * r));
+        continue;
+      }
       if (p.length === 2) { contours.push(capsule(X(0), Y(0), X(0), Y(0), r)); continue; }
       for (let i = 0; i + 3 < p.length; i += 2) contours.push(capsule(X(i), Y(i), X(i + 2), Y(i + 2), r));
     }
-    return { contours, advance: Math.round(maxX - minX + 2 * r + 2 * SIDE) };
+    return { contours, advance: Math.round(right - left + 2 * SIDE) };
   }
 
   // ---------------------------------------------------------------------------
@@ -427,13 +504,18 @@
     const out = [];
     for (const p of s.slice(0, 200)) {
       if (!Array.isArray(p) || p.length < 2) continue;
-      const q = [];
-      for (let i = 0; i + 1 < Math.min(p.length, 8000); i += 2) {
-        const x = +p[i], y = +p[i + 1];
+      const pr = pressOf(p), pts = pointsOf(p);
+      const q = [], qp = [];
+      for (let i = 0; i + 1 < Math.min(pts.length, 8000); i += 2) {
+        const x = +pts[i], y = +pts[i + 1];
         if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
         q.push(Math.max(-500, Math.min(1500, Math.round(x))), Math.max(-500, Math.min(1500, Math.round(y))));
+        // the pressure at the same point (one per point, whole numbers 0–100); kept only when every point has one
+        if (pr) { const v = +pr[i / 2]; qp.push(Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : NaN); }
       }
-      if (q.length >= 2) out.push(q);
+      if (q.length < 2) continue;
+      if (pr && qp.length === q.length / 2 && qp.every((v) => !Number.isNaN(v))) q.push(qp);
+      out.push(q);
     }
     return out;
   }
@@ -621,6 +703,32 @@
     return c;
   };
   /** The stroke as drawn in its box: smoothed through the midpoints, the same curve the font takes (smooth). */
+  /**
+   * A stroke written with pressure as drawn in its box: the outline the font takes
+   * (the same tapered pieces, in box units), filled. r is half the thickness.
+   */
+  const inkD = (s, r) => {
+    let p = simplify(widthLine(s, 0.75), 1.5, 3, r);
+    if (p.length === 3) p = p.concat(p);
+    let d = '';
+    for (let i = 0; i + 5 < p.length; i += 3) {
+      const c = taper(p[i], p[i + 1], p[i + 2] * r, p[i + 3], p[i + 4], p[i + 5] * r);
+      d += 'M' + c[0].x + ' ' + c[0].y;
+      for (let j = 1; j <= c.length; j++) {
+        const q = c[j % c.length];
+        if (q.on) d += 'L' + q.x + ' ' + q.y;
+        else { const e = c[(j + 1) % c.length]; d += 'Q' + q.x + ' ' + q.y + ' ' + e.x + ' ' + e.y; j++; }
+      }
+      d += 'Z';
+    }
+    return d;
+  };
+  /** A stroke as a path element in its box: a pen line, or a filled shape when written with pressure. */
+  const strokeEl = (doc, el, s, r) => {
+    if (pressOf(s)) { el.setAttribute('d', inkD(s, r)); el.setAttribute('class', 'tg-hf-pressed'); }
+    else { el.setAttribute('d', pathD(pointsOf(s))); el.removeAttribute('class'); }
+    return el;
+  };
   const pathD = (p) => {
     if (p.length < 4) return 'M' + p[0] + ' ' + p[1] + 'h0.1';
     let d = 'M' + p[0] + ' ' + p[1];
@@ -710,15 +818,12 @@
       const g = cell.querySelector('.tg-hf-ink');
       g.textContent = '';
       const strokes = font.glyphs[c] || [];
-      for (const s of strokes) {
-        const p = doc.createElementNS(NS, 'path');
-        p.setAttribute('d', pathD(s));
-        g.append(p);
-      }
+      for (const s of strokes) g.append(strokeEl(doc, doc.createElementNS(NS, 'path'), s, radius()));
       cell.classList.toggle('tg-hf-done', strokes.length > 0);
       if (strokes.length) { const more = cell.closest('details'); if (more) more.open = true; }
       cell.querySelector('.tg-hf-x').hidden = !strokes.length;
     }
+    const radius = () => (WEIGHTS.find((x) => x[0] === font.weight) || WEIGHTS[1])[2] / 2;
     function setWidth() {
       const w = (WEIGHTS.find((x) => x[0] === font.weight) || WEIGHTS[1])[2];
       wrap.style.setProperty('--tg-hf-w', String(w));
@@ -803,7 +908,13 @@
       if (!act || act.scroll) return;
       // only where the pen has been: a predicted point runs straight on along the tangent,
       // which on a curve draws a straight line out of it
-      act.path.setAttribute('d', pathD(act.p));
+      strokeEl(doc, act.path, act.pr ? act.p.concat([act.pr]) : act.p, radius());
+    }
+    // the pen's pressure (0–100), steadied a little: a pen reports it noisily, and as 0
+    // at the first touch in some browsers (then the last one stands)
+    function pressAt(e, last) {
+      const v = e.pressure > 0 ? Math.round(e.pressure * 100) : last == null ? 50 : last;
+      return last == null ? v : Math.round(last + 0.35 * (v - last));
     }
     scroller.addEventListener('pointerdown', (e) => {
       const svg = e.target.closest('.tg-hf-box');
@@ -818,10 +929,11 @@
       const c = svg.closest('.tg-hf-cell').dataset.char;
       const rect = svg.getBoundingClientRect();
       const pt = at(rect, e);
-      const path = doc.createElementNS(NS, 'path');
-      path.setAttribute('d', pathD(pt));
+      // a pen writes with its pressure; a finger or mouse at an even width
+      const pr = e.pointerType === 'pen' ? [pressAt(e, null)] : null;
+      const path = strokeEl(doc, doc.createElementNS(NS, 'path'), pr ? pt.concat([pr]) : pt, radius());
       svg.querySelector('.tg-hf-ink').append(path);
-      act = { id: e.pointerId, c, svg, rect, path, p: pt, t: e.timeStamp };
+      act = { id: e.pointerId, c, svg, rect, path, p: pt, pr, t: e.timeStamp };
       try { svg.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     });
     scroller.addEventListener('pointermove', (e) => {
@@ -836,8 +948,10 @@
         if (ev.timeStamp) act.t = ev.timeStamp;
         const [x, y] = at(act.rect, ev);
         const n = act.p.length;
-        if (Math.abs(x - act.p[n - 2]) + Math.abs(y - act.p[n - 1]) < 3) continue;
+        const press = act.pr && pressAt(ev, act.pr[act.pr.length - 1]);
+        if (Math.abs(x - act.p[n - 2]) + Math.abs(y - act.p[n - 1]) < 3) { if (act.pr) act.pr[act.pr.length - 1] = press; continue; }
         act.p.push(x, y);
+        if (act.pr) act.pr.push(press);
       }
       if (!frame) frame = win.requestAnimationFrame(paint);
     });
@@ -850,7 +964,7 @@
       if (e.type === 'pointercancel' && a.p.length < 6) { a.path.remove(); return; }
       history.push([a.c, (font.glyphs[a.c] || []).slice()]);
       if (history.length > 100) history.shift();
-      font.glyphs[a.c] = (font.glyphs[a.c] || []).concat([a.p]);
+      font.glyphs[a.c] = (font.glyphs[a.c] || []).concat([a.pr ? a.p.concat([a.pr]) : a.p]);
       stamp(a.c);
       drawCell(a.c);
       changed();
@@ -935,7 +1049,7 @@
         status('Cleared. Undo brings it back.');
       }
     });
-    weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; font.st = new Date().toISOString(); setWidth(); changed(); });
+    weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; font.st = new Date().toISOString(); setWidth(); for (const c of CHARS) if ((font.glyphs[c] || []).some(pressOf)) drawCell(c); changed(); });
     nameIn.addEventListener('change', () => { if (!loaded) return; font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; font.st = new Date().toISOString(); changed(); });
     sampleIn.addEventListener('input', () => { sample.textContent = sampleIn.value; });
     useIn.addEventListener('change', async () => {
