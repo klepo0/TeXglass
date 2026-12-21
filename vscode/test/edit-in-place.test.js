@@ -393,6 +393,7 @@ test('VS Code snippets are put in the form the box reads', async () => {
       { label: '\\begin', insertText: { value: '\\\\begin{${1|itemize,enumerate|}}' } },
       { label: 'literal', insertText: { value: 'cost \\$1 ${1:x}' } },
       { label: 'digit', insertText: { value: 'x^{${1}2}' } },
+      { label: 'beginend', insertText: { value: '\\begin{$1}\n\t${0:${TM_SELECTED_TEXT}}\n\\end{$1}' } },
     ],
   };
   p.changeInPlace({ id: box.id, text: typed });
@@ -403,6 +404,8 @@ test('VS Code snippets are put in the form the box reads', async () => {
   assert.deepEqual(by.digit, ['x^{${1:}2}$0', false], '${1}2 is stop 1 and a literal 2');
   assert.deepEqual(by['\\begin'], ['\\begin{${1:itemize}}$0', false]);
   assert.deepEqual(by.literal, ['cost $1 x', true]);
+  // LaTeX Workshop's Insert begin/end places its own final stop: no second one after \end
+  assert.deepEqual(by.beginend, ['\\begin{${1:}}\n\t${0:}\n\\end{${1:}}', false]);
 });
 
 test('a render older than the box\'s last writes keeps the box and finds it', async () => {

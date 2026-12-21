@@ -528,6 +528,11 @@
         text += body.slice(last, m.index);
         const n = Number(m[1] || m[3]);
         const def = defaults[n] || '';
+        if (n === 0 && found[0]) { // one final stop: another $0 is just its text
+          text += def;
+          last = m.index + m[0].length;
+          continue;
+        }
         // ord: the place's order in the snippet, for places that meet ($0$1)
         (found[n] = found[n] || []).push({ s: from + text.length, e: from + text.length + def.length, ord: m.index });
         text += def;

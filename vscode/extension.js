@@ -291,6 +291,18 @@ function boxSnippet(value) {
   return safe ? { body: snip } : { plain: plainText };
 }
 
+/**
+ * A VS Code completion's insert text as the box takes it: a snippet that
+ * ends with a final stop ($0, at the end unless the snippet places it), or
+ * plain text when the box can't follow the snippet.
+ */
+function boxBody(value) {
+  const snippet = boxSnippet(value);
+  if (snippet.body === undefined) return { body: snippet.plain, plain: true };
+  // (boxSnippet writes every stop as ${n:…}: one $0 only, VS Code's own or this)
+  return { body: /\$\{0:/.test(snippet.body) ? snippet.body : snippet.body + '$0', plain: false };
+}
+
 function findInBlock(text, m) {
   if (m.tex !== undefined) {
     for (const n of [30, 15, 8, 4]) {
@@ -2239,13 +2251,9 @@ ${INK_FILTERS}
         // plain text goes in as it is; only a SnippetString has tab stops
         let plain = it.insertText == null || typeof it.insertText === 'string';
         let insert = it.insertText == null ? label : plain ? it.insertText : it.insertText.value;
-        if (!plain) {
-          const snippet = boxSnippet(insert);
-          plain = snippet.body === undefined;
-          insert = plain ? snippet.plain : snippet.body;
-        }
+        if (!plain) ({ body: insert, plain } = boxBody(insert));
         const detail = typeof it.label === 'object' && it.label.description ? it.label.description : it.detail || '';
-        out.push({ name: it.filterText || label, label, detail: String(detail).split('\n')[0].slice(0, 60), body: plain || /\$0/.test(insert) ? insert : insert + '$0', plain, kind: 'vscode', from: span.from, to: span.to });
+        out.push({ name: it.filterText || label, label, detail: String(detail).split('\n')[0].slice(0, 60), body: insert, plain, kind: 'vscode', from: span.from, to: span.to });
       }
       if (from < 0) from = word.from;
       answer(from, out);
@@ -3322,4 +3330,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, lineIndex, findInBlock, Preview, myHandFont, fetchMyHand }; // Preview, myHandFont and fetchMyHand for the tests
+module.exports = { activate, deactivate, lineIndex, findInBlock, Preview, myHandFont, fetchMyHand, boxBody }; // Preview, myHandFont, fetchMyHand and boxBody for the tests
