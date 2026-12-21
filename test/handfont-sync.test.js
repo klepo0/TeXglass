@@ -219,7 +219,7 @@ test('the handwriting font follows the reader to another device only when they t
     const gists = new Map();
     const inGist = () => { const g = [...gists.values()][0]; const f = g && g.files['texglass-handfont.json']; return f ? JSON.parse(f.content).papers[H.SYNC_KEY] : null; };
     const until = async (f, what) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200)); assert.ok(f(), what); };
-    const N = H.CHARS.length;
+    const N = H.BASIC.length;
 
     // off until ticked: writing with only notes sync on stays on the device
     const quiet = await device(browser, gists, false);
@@ -294,7 +294,7 @@ test('a font kept before syncing goes with its name and thickness; Undo after Cl
     const inGist = () => { const g = [...gists.values()][0]; const f = g && g.files['texglass-handfont.json']; return f ? JSON.parse(f.content).papers[H.SYNC_KEY] : null; };
     const has = (id) => !!(inGist() && inGist().notes.some((n) => n.id === id));
     const until = async (f, what) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200)); assert.ok(f(), what); };
-    const N = H.CHARS.length;
+    const N = H.BASIC.length;
 
     // the iPad has a font from before syncing: no times, a name and a thickness
     const ipad = await device(browser, gists, false);
@@ -346,7 +346,7 @@ test('unticking font sync while the gist is being read: nothing goes up, nothing
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
     const gists = new Map();
-    const N = H.CHARS.length;
+    const N = H.BASIC.length;
     // another device's z is in the gist
     const other = await device(browser, gists, true);
     let maker = await openMaker(other);

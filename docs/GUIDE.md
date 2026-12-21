@@ -1188,13 +1188,25 @@ Pencil and works with any pen, a finger or a mouse.
 ### Make a font of your handwriting
 
 **⋯ → Make my handwriting font…** in the scratch pad opens a sheet of boxes,
-one for each small letter, capital, digit and punctuation mark (94 in all).
+one for each small letter, capital, digit and punctuation mark (94 in all), and optional boxes for Greek letters and maths symbols.
 Write each character once in its box with the pen (or a finger or the mouse),
 standing on the baseline: small letters up to the dotted line, capitals and
 digits up to the top line, tails such as those of *g* and *y* below the
 baseline. A faint letter in each empty box shows what goes there, and the
-chips at the top jump to **Small letters**, **Capitals**, **Digits** and
-**Punctuation and symbols**.
+chips at the top jump to **Small letters**, **Capitals**, **Digits**,
+**Punctuation and symbols**, **Greek letters** and **Maths symbols**.
+
+The last two are optional and folded until you open them: Greek letters
+(α to ω with the variants ϵ ϑ ϖ ϱ ς ϕ, and the capitals that differ from
+Latin ones, Γ Δ Θ Λ Ξ Π Σ Υ Φ Ψ Ω) and common maths symbols (the minus sign
+− that formulas use for `-`, ± × ÷ ⋅ ≤ ≥ ≠ ≈ ≡ ∼ ∈ ∉ ⊂ ⊆ ∪ ∩ ∅ ∞ ∂ ∇ ∀ ∃ ¬
+→ ⇒ ⟹ ⇔ ⟺ ↦ ∘ ′ ⟨ ⟩ ∑ ∏ ∫). In the handwritten look, formulas then write
+those characters in your hand too, for example `\alpha`, `a-b`, `\le`,
+`\ne`, `\notin`, `\implies` and an inline `\sum`. A dashed middle line in
+the maths boxes, and in + = < >, shows where they sit. Large display sums and integrals,
+square roots and brackets that stretch stay as KaTeX draws them. The count
+at the bottom shows the 94 basic characters and, separately, how many Greek
+and maths ones you wrote.
 
 - **Fix a character**: **×** in its corner clears it to write again; **Undo**
   (or <kbd>Ctrl+Z</kbd>) takes back the last stroke, clear or **Clear all**.

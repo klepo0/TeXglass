@@ -3669,7 +3669,7 @@
       this.mathImages = null;
       this.mathImageTex = tex;
       try {
-        return this.renderMathBody(tex, display, missing);
+        return markNegations(this.renderMathBody(tex, display, missing));
       } finally {
         this.mathRefMissing = outerMissing;
         this.mathImages = outerImages;
@@ -8296,6 +8296,29 @@
     const d = new Date();
     const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  }
+
+  /**
+   * KaTeX draws ≠ (\ne, \neq) and ∉ (\notin) from pieces: a slash over = or ∈. Each gets a
+   * class and the character it stands for (data-tg-char), so a handwriting font that has
+   * that character can show it whole (vscode/media/notes.css). Nothing else changes.
+   */
+  // a KaTeX span of a class, as \color (style="color:…") or \boldsymbol (another class, mathbf) may leave it
+  const kspan = (cls) => `<span class="${cls}(?: [\\w-]+)*"(?: style="[^"]*")?>`;
+  const NEG_TAIL = {
+    // the whole relation and nothing more: the slash (in its own mrel), the = after it, the end of
+    // the marked span (\mathrel{\not= x} puts more in it, and is left alone)
+    '≠': kspan('mrel') + kspan('mord vbox') + kspan('thinbox') + kspan('rlap') + '<span class="strut" style="[^"]*"></span><span class="inner">' +
+      kspan('mord') + kspan('mrel') + '\ue020</span></span></span><span class="fix"></span></span></span></span></span>' + kspan('mrel') + '=</span></span>',
+    '∉': kspan('mord') + kspan('mrel') + '∈</span></span>' + kspan('mord vbox') + kspan('thinbox') + kspan('llap') +
+      '<span class="strut" style="[^"]*"></span><span class="inner">' + kspan('mord') + kspan('mord') + '/</span>' + kspan('mspace') +
+      '</span></span></span><span class="fix"></span></span></span></span></span>',
+  };
+  const NEG_PATTERNS = Object.entries(NEG_TAIL).map(([c, tail]) => [new RegExp('<span class="mrel((?: [\\w-]+)*)"((?: style="[^"]*")?)>(?=' + tail + ')', 'g'), c]);
+  function markNegations(html) {
+    if (typeof html !== 'string' || (!html.includes('\ue020') && !html.includes('∈'))) return html;
+    for (const [re, c] of NEG_PATTERNS) html = html.replace(re, (m, cls, style) => `<span class="mrel${cls} tg-neg"${style} data-tg-char="${c}">`);
+    return html;
   }
 
   function defaultRenderMath(tex, display, macros) {
