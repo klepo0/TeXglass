@@ -528,7 +528,8 @@
         text += body.slice(last, m.index);
         const n = Number(m[1] || m[3]);
         const def = defaults[n] || '';
-        (found[n] = found[n] || []).push({ s: from + text.length, e: from + text.length + def.length });
+        // ord: the place's order in the snippet, for places that meet ($0$1)
+        (found[n] = found[n] || []).push({ s: from + text.length, e: from + text.length + def.length, ord: m.index });
         text += def;
         last = m.index + m[0].length;
       }
@@ -569,19 +570,38 @@
       return from >= cur.s && to <= cur.e;
     }
 
-    /** Move every stop place at or after `at` (but `except`) by `d`. */
+    /**
+     * Text changed by `d` at the end `at` of place `except`: move the places
+     * after it. A place starting right there moves only if it comes later in
+     * the snippet ($0 in "$1 = $0$1" stays before the second x).
+     */
     function shiftStops(at, d, except) {
       for (const r of stops.all) {
-        if (r !== except && r.s >= at) { r.s += d; r.e += d; }
+        if (r !== except && (r.s > at || (r.s === at && r.ord > except.ord))) { r.s += d; r.e += d; }
       }
     }
+
+    // What the reader's edit covered before it happened (typing just before
+    // the stop leaves the caret inside it, but is not typing in it).
+    let before = null;
+    textarea.addEventListener('beforeinput', (e) => {
+      let a = textarea.selectionStart;
+      let b = textarea.selectionEnd;
+      if (a === b && /^delete.*Backward$/.test(e.inputType)) a = Math.max(0, a - 1);
+      else if (a === b && /^delete.*Forward$/.test(e.inputType)) b++;
+      before = [a, b];
+    });
+    let held = false; // edit() mirrors once its own change is in
 
     /**
      * After an edit: the current stop grew or shrank by what was typed in it,
      * and its other places get the same text. Typing outside it ends the snippet.
      */
     function mirror() {
-      if (!stops) return;
+      const pre = before;
+      before = null;
+      if (!stops || held) return;
+      if (pre && !inStop(pre[0], pre[1])) { stops = null; return; }
       const value = textarea.value;
       const delta = value.length - stops.len;
       const group = stops.groups[stops.idx];
@@ -625,14 +645,25 @@
     function edit(from, to, text, caretStart, caretEnd) {
       const expected = textarea.value.slice(0, from) + text + textarea.value.slice(to);
       textarea.setSelectionRange(from, to);
+      // A snippet's other places follow once the change is in (mirroring
+      // during the command would look like the command had failed).
+      held = !!stops;
       try {
         if (from !== to || text) document.execCommand(text ? 'insertText' : 'delete', false, text);
       } catch (err) { /* fall back below */ }
-      if (textarea.value !== expected) {
+      held = false;
+      before = null;
+      const done = textarea.value === expected;
+      if (!done) {
         textarea.value = expected;
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
       }
       textarea.setSelectionRange(caretStart, caretEnd == null ? caretStart : caretEnd);
+      if (done && stops) {
+        const was = textarea.value;
+        mirror();
+        if (textarea.value !== was) textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
 
     /** Is the character at `pos` preceded by an odd number of backslashes? */
