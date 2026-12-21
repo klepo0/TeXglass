@@ -4380,6 +4380,7 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf-ghost { font: 1000px/1 system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink); opacity: .08; pointer-events: none; }
 .tg-hf-done .tg-hf-ghost { display: none; }
 .tg-hf-ink path { fill: none; stroke: var(--ink); stroke-width: var(--tg-hf-w, 66); stroke-linecap: round; stroke-linejoin: round; }
+.tg-hf-ink path.tg-hf-pressed { fill: var(--ink); stroke: none; } /* a pen's pressure: the shape the font takes */
 .tg-hf-label { position: absolute; left: 7px; top: 4px; font-size: 12px; color: var(--muted); pointer-events: none; }
 .tg-hf-cell .tg-hf-x { position: absolute; right: 4px; top: 4px; min-height: 0; min-width: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
 .tg-hf-cell .tg-hf-x[hidden] { display: none; }

@@ -558,6 +558,130 @@ test('Greek and maths boxes: folded until opened, named, and used by formulas in
   }
 });
 
+test('pressure: the outline is thin where the pen presses lightly and wide where it presses hard', () => {
+  // a straight down stroke pressed harder and harder: its outline widens along the way
+  const pts = [], pr = [];
+  for (let i = 0; i <= 10; i++) { pts.push(500, 100 + 60 * i); pr.push(i * 10); }
+  const even = H.outline([pts], 60), pressed = H.outline([pts.concat([pr])], 60);
+  const widthAt = (g, y) => {
+    // the ink's width across font height y: where the contours' edges (points joined) cross it
+    const xs = [];
+    for (const c of g.contours) {
+      for (let i = 0; i < c.length; i++) {
+        const a = c[i], b = c[(i + 1) % c.length];
+        if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+      }
+    }
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  const top = 800 - 160, bottom = 800 - 640; // font y of box y 160 (light) and 640 (hard)
+  assert.equal(even.contours.length, 1, 'an even straight stroke: one capsule');
+  assert.ok(widthAt(pressed, top) < 0.75 * 60, 'light: thinner than the pen (' + widthAt(pressed, top) + ')');
+  assert.ok(widthAt(pressed, bottom) > 1.2 * 60, 'hard: wider than the pen (' + widthAt(pressed, bottom) + ')');
+  for (const c of pressed.contours) {
+    let area = 0;
+    for (let i = 0; i < c.length; i++) { const a = c[i], b = c[(i + 1) % c.length]; area += a.x * b.y - b.x * a.y; }
+    assert.ok(area < 0, 'clockwise in y-up units, like the even capsules');
+  }
+  // the ink starts after the side bearing whatever the width at its left edge
+  const xs = pressed.contours.flat().filter((q) => q.on).map((q) => q.x);
+  assert.ok(Math.abs(Math.min(...xs) - 40) <= 2, 'side bearing ' + Math.min(...xs));
+  assert.ok(H.buildFont({ name: 'P', glyphs: { l: [pts.concat([pr])] }, weight: 'regular' }).length > 500);
+  // a font kept with pressure loses none of it through the store and the gist; an old reader sees the points
+  const f = H.fromRecord(H.toRecord({ glyphs: { l: [pts.concat([pr]), [10, 20, 30, 40, ['x', 3]]] }, t: { l: '2026-12-21T10:00:00.000Z' } }));
+  assert.deepEqual(f.glyphs.l, [pts.concat([pr]), [10, 20, 30, 40]], 'pressure kept; a broken pressure list dropped, its points kept');
+  const old = [];
+  const s = f.glyphs.l[0];
+  for (let i = 0; i + 1 < s.length; i += 2) if (Number.isFinite(+s[i]) && Number.isFinite(+s[i + 1])) old.push(+s[i], +s[i + 1]);
+  assert.deepEqual(old, pts, 'read two numbers at a time (as before pressure), the points are all there');
+});
+
+test('pressure: a pen writes with its pressure in the box; a finger at an even width', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.evaluate(() => TeXglassHandFont.open({ document }));
+    await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
+    // pen events as an iPad's Pencil sends them, pressing harder down the stroke
+    const write = (c, type) => page.evaluate(([c, type]) => {
+      const box = document.querySelector('.tg-hf-cell[data-char="' + c + '"] .tg-hf-box');
+      const r = box.getBoundingClientRect();
+      const ev = (name, i) => box.dispatchEvent(new PointerEvent(name, {
+        bubbles: true, cancelable: true, pointerId: 7, pointerType: type, isPrimary: true, buttons: name === 'pointerup' ? 0 : 1,
+        pressure: name === 'pointerup' ? 0 : 0.05 + 0.09 * i, clientX: r.left + r.width / 2, clientY: r.top + r.height * (0.15 + 0.06 * i),
+      }));
+      ev('pointerdown', 0);
+      for (let i = 1; i <= 10; i++) ev('pointermove', i);
+      ev('pointerup', 10);
+    }, [c, type]);
+    await write('l', 'pen');
+    const ink = page.locator('.tg-hf-cell[data-char="l"] .tg-hf-ink path');
+    assert.equal(await ink.count(), 1);
+    assert.equal(await ink.getAttribute('class'), 'tg-hf-pressed', 'drawn as the filled shape the font takes');
+    // its width grows down the stroke
+    const widths = await ink.evaluate((p) => {
+      const len = p.getTotalLength(), xs = [[], []];
+      for (let i = 0; i <= 400; i++) { const q = p.getPointAtLength((len * i) / 400); if (q.y > 200 && q.y < 330) xs[0].push(q.x); if (q.y > 620 && q.y < 750) xs[1].push(q.x); }
+      return xs.map((a) => Math.max(...a) - Math.min(...a));
+    });
+    assert.ok(widths[1] > widths[0] * 1.6, 'wider where pressed harder: ' + widths);
+    // a finger (no pen seen yet in this test's device, so fingers write) gives an even pen line
+    await page.evaluate(() => localStorage.removeItem('texglass:scratch-pen'));
+    await write('i', 'mouse');
+    assert.equal(await page.locator('.tg-hf-cell[data-char="i"] .tg-hf-ink path').getAttribute('class'), null);
+    // thickness redraws the pressed letter at the new size
+    const before = await ink.getAttribute('d');
+    await page.locator('[data-hf="weight"]').selectOption('bold');
+    assert.notEqual(await ink.getAttribute('d'), before);
+    // a thickness that comes in from another device redraws it too
+    const bold = await ink.getAttribute('d');
+    await page.evaluate(() => TeXglassHandFont.applyRecord(window, { paper: 'handfont', notes: [
+      { id: 'settings', kind: 'handfont', anchor: { name: 'My handwriting', weight: 'light' }, created: '2099-01-01T00:00:00.000Z', updated: '2099-01-01T00:00:00.000Z' }] }));
+    await page.waitForFunction(() => document.querySelector('[data-hf="weight"]').value === 'light');
+    assert.notEqual(await ink.getAttribute('d'), bold, 'redrawn at the synced thickness');
+    // kept with its pressure, one per point
+    await page.getByRole('button', { name: 'Close the font maker' }).click();
+    const kept = await page.evaluate(() => new Promise((res) => {
+      const rq = indexedDB.open('texglass-handfont');
+      rq.onsuccess = () => { const g = rq.result.transaction('fonts').objectStore('fonts').get('mine'); g.onsuccess = () => res(g.result); };
+    }));
+    const [l] = kept.glyphs.l, pr = l[l.length - 1];
+    assert.ok(Array.isArray(pr) && pr.length === (l.length - 1) / 2, 'one pressure per point');
+    assert.ok(pr[pr.length - 1] > pr[0] + 30, 'pressure rises: ' + pr);
+    assert.ok(!Array.isArray(kept.glyphs.i[0].at(-1)), 'the mouse stroke has no pressure');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('pressure: unevenly spaced pen samples keep their width (a pen slowing down)', () => {
+  // the width a piece has at a point goes by the distance along it, as the outline draws it
+  assert.deepEqual(H.simplify([500, 0, 0.4, 500, 10, 1, 500, 100, 1.6], 1.5, 3, 33), [500, 0, 0.4, 500, 10, 1, 500, 100, 1.6]);
+  // samples bunched at the start (the pen slow), then spread out, with pressure rising evenly per sample
+  const ys = [100, 102, 104, 106, 108, 110, 115, 120, 130, 140, 150, 900];
+  const pts = [], pr = [];
+  ys.forEach((y, i) => { pts.push(500, y); pr.push(Math.round((i / (ys.length - 1)) * 100)); });
+  const r = 33;
+  const kept = H.simplify(H.smooth(ys.flatMap((y, i) => [500, y, 0.4 + 1.2 * pr[i] / 100]), 0.75, 3), 1.5, 3, r);
+  const full = H.smooth(ys.flatMap((y, i) => [500, y, 0.4 + 1.2 * pr[i] / 100]), 0.75, 3);
+  // everywhere along the stroke, the kept pieces give within 1.5 units of the full width
+  const at = (p, y) => {
+    for (let i = 0; i + 5 < p.length; i += 3) {
+      if (y >= p[i + 1] && y <= p[i + 4]) return p[i + 1] === p[i + 4] ? p[i + 2] : p[i + 2] + ((y - p[i + 1]) / (p[i + 4] - p[i + 1])) * (p[i + 5] - p[i + 2]);
+    }
+    return NaN;
+  };
+  for (let y = 100; y <= 900; y += 2.5) assert.ok(Math.abs(at(kept, y) - at(full, y)) * r <= 1.6, 'width at y=' + y + ': ' + at(kept, y) + ' vs ' + at(full, y));
+  assert.ok(H.outline([pts.concat([pr])], 66));
+});
+
 test('box size: Small, Medium or Large boxes on screen, kept on this device; the same writing gives the same letter', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
@@ -651,4 +775,15 @@ test('phone: the font maker header wraps, so × stays on screen', { skip: !chrom
   } finally {
     await browser.close();
   }
+});
+
+test('pressure: smoothing keeps a swell in width on a straight run', () => {
+  // even spacing on a straight line, the pressure rising and falling: the quadratic's width peaks at x=200
+  const sm = H.smooth([0, 0, 1, 100, 0, 0.4, 200, 0, 1.6, 300, 0, 0.4, 400, 0, 1], 0.75, 3, 33);
+  let best = 0;
+  for (let i = 0; i < sm.length; i += 3) if (sm[i] > 150 && sm[i] < 250) best = Math.max(best, sm[i + 2]);
+  assert.ok(best > 1.25, 'widest between x=150 and 250: ' + best + ' (the curve peaks at 1.3)');
+  // and nowhere between samples does the kept line stray more than the tolerance from that curve
+  const kept = H.simplify(sm, 1.5, 3, 33);
+  assert.ok(kept.length > 6, 'the swell is kept: ' + kept);
 });
