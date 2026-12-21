@@ -427,3 +427,26 @@ test('a render running while a long paste goes into the box shows only the box\'
   for (let k = 0; k < 5; k++) await settle();
   assert.deepEqual(p.inPlaceRange(older), { id: box.id, ...blockAt(older, 'Edited paragraph.') });
 });
+
+test('text deleted in the editor right after the box stays out of an older render\'s box', async () => {
+  const text = '\\begin{document}\nEdited paragraph.\n\nNext one.\n\nAnd another.\n\\end{document}\n';
+  const { p, sent, doc } = makePreview({ [MAIN]: text });
+  const older = p.project; // the render still being drawn
+  await p.openInPlace({ ...blockAt(older, 'Edited paragraph.') });
+  const box = sent.find((m) => m.type === 'edit-source');
+  const k = doc.text.indexOf('\n\nNext one.');
+  change(doc, k, k + '\n\nNext one.'.length, ''); // deleted in the editor, not in the box
+  assert.ok(p.inPlace, 'the box stays open');
+  assert.deepEqual(p.inPlaceRange(older), { id: box.id, ...blockAt(older, 'Edited paragraph.') });
+});
+
+test('words the box deletes at its end are still its own in an older render', async () => {
+  const text = '\\begin{document}\nEdited paragraph.\n\nNext one.\n\\end{document}\n';
+  const { p, sent } = makePreview({ [MAIN]: text });
+  const older = p.project;
+  await p.openInPlace({ ...blockAt(older, 'Edited paragraph.') });
+  const box = sent.find((m) => m.type === 'edit-source');
+  p.changeInPlace({ id: box.id, text: 'Edited' });
+  for (let k = 0; k < 5; k++) await settle();
+  assert.deepEqual(p.inPlaceRange(older), { id: box.id, ...blockAt(older, 'Edited paragraph.') });
+});

@@ -2277,11 +2277,15 @@ ${INK_FILTERS}
     // (a long paste while the render ran must not pull the next blocks in).
     const key = session.uri.toString();
     const log = (this.changeLog || []).filter((entry) => entry.uri === key && entry.seq > (project.changesSeq || 0));
-    const back = (raw) => {
+    // The end keeps to the left of text deleted right after the box from
+    // elsewhere (that text was the next block, not the box's); the box's own
+    // deletions at its end were its text, so the end moves past them.
+    const back = (raw, end) => {
       for (let k = log.length - 1; k >= 0; k--) {
         const changes = log[k].changes;
         for (let j = changes.length - 1; j >= 0; j--) {
           const c = changes[j];
+          if (end && !log[k].own && c.text === 0 && raw === c.at) continue;
           if (raw >= c.at + c.text) raw += c.len - c.text;
           else if (raw > c.at) raw = c.at;
         }
@@ -2297,7 +2301,7 @@ ${INK_FILTERS}
     };
     const len = (session.crlf ? session.text.replace(/\n/g, '\r\n') : session.text).length;
     const from = plain(back(session.at));
-    const to = Math.max(from, plain(back(session.at + len)));
+    const to = Math.max(from, plain(back(session.at + len, true)));
     const s = assembledOffset(project, file, from);
     const e = assembledOffset(project, file, to);
     return s >= 0 && e >= s ? { id: session.id, s, e } : null;
@@ -2364,7 +2368,8 @@ ${INK_FILTERS}
     // Each change, kept until a render includes it: the webview's block
     // offsets are from that render (see mapSpan).
     this.changeSeq = (this.changeSeq || 0) + 1;
-    this.changeLog = (this.changeLog || []).concat([{ seq: this.changeSeq, uri: uri.toString(), changes: (changes || []).map((c) => ({ at: c.rangeOffset, len: c.rangeLength, text: c.text.length })) }]).slice(-5000);
+    const own = !!(session && session.writing && session.uri.toString() === uri.toString());
+    this.changeLog = (this.changeLog || []).concat([{ seq: this.changeSeq, uri: uri.toString(), own, changes: (changes || []).map((c) => ({ at: c.rangeOffset, len: c.rangeLength, text: c.text.length })) }]).slice(-5000);
     this.lastEdit = Date.now();
     this.editSeq = (this.editSeq || 0) + 1;
     this.editedUri = uri.toString();
