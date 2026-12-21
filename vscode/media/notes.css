@@ -229,6 +229,15 @@
 :root[data-look="notes"][data-hand-math="on"][data-hand="mine"] .document .katex .small-op {
   font-family: "TeXglass My Hand", KaTeX_Size1;
 }
+/* ≠ and ∉ are drawn by KaTeX as a slash over = or ∈ (marked tg-neg by src/texglass.js):
+   when your handwriting has the whole character, it is shown instead */
+:root[data-look="notes"][data-hand-math="on"][data-hand="mine"][data-hand-has~="≠"] .document .katex .tg-neg[data-tg-char="≠"] > *,
+:root[data-look="notes"][data-hand-math="on"][data-hand="mine"][data-hand-has~="∉"] .document .katex .tg-neg[data-tg-char="∉"] > * { display: none; }
+:root[data-look="notes"][data-hand-math="on"][data-hand="mine"][data-hand-has~="≠"] .document .katex .tg-neg[data-tg-char="≠"]::after,
+:root[data-look="notes"][data-hand-math="on"][data-hand="mine"][data-hand-has~="∉"] .document .katex .tg-neg[data-tg-char="∉"]::after {
+  content: attr(data-tg-char);
+  font-family: "TeXglass My Hand", KaTeX_Main;
+}
 :root[data-look="notes"] .document .math-display .tag { color: var(--pencil); }
 /* Handwritten brackets lean out further than KaTeX's: room so they are not clipped. */
 :root[data-look="notes"] .document .math-display { padding: 0.2em 0.35em 0.3em 0.2em; }

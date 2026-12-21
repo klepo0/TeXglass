@@ -3669,7 +3669,7 @@
       this.mathImages = null;
       this.mathImageTex = tex;
       try {
-        return this.renderMathBody(tex, display, missing);
+        return markNegations(this.renderMathBody(tex, display, missing));
       } finally {
         this.mathRefMissing = outerMissing;
         this.mathImages = outerImages;
@@ -8296,6 +8296,22 @@
     const d = new Date();
     const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  }
+
+  /**
+   * KaTeX draws ≠ (\ne, \neq) and ∉ (\notin) from pieces: a slash over = or ∈. Each gets a
+   * class and the character it stands for (data-tg-char), so a handwriting font that has
+   * that character can show it whole (vscode/media/notes.css). Nothing else changes.
+   */
+  const NEG_SLASH = '<span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="[^"]*"></span><span class="inner"><span class="mord"><span class="mrel">\ue020</span></span></span><span class="fix"></span></span></span></span>';
+  const NEG_PATTERNS = [
+    [new RegExp('<span class="mrel">(?=' + NEG_SLASH + '</span><span class="mrel">=</span></span>)', 'g'), '≠'],
+    [/<span class="mrel">(?=<span class="mord"><span class="mrel">∈<\/span><\/span><span class="mord vbox"><span class="thinbox"><span class="llap"><span class="strut" style="[^"]*"><\/span><span class="inner"><span class="mord"><span class="mord">\/<\/span>)/g, '∉'],
+  ];
+  function markNegations(html) {
+    if (typeof html !== 'string' || (!html.includes('\ue020') && !html.includes('∈'))) return html;
+    for (const [re, c] of NEG_PATTERNS) html = html.replace(re, `<span class="mrel tg-neg" data-tg-char="${c}">`);
+    return html;
   }
 
   function defaultRenderMath(tex, display, macros) {

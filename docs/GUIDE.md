@@ -1198,11 +1198,12 @@ chips at the top jump to **Small letters**, **Capitals**, **Digits**,
 
 The last two are optional and folded until you open them: Greek letters
 (α to ω with the variants ϵ ϑ ϖ ϱ ς ϕ, and the capitals that differ from
-Latin ones, Γ Δ Θ Λ Ξ Π Σ Υ Φ Ψ Ω) and common maths symbols (± × ÷ ⋅ ≤ ≥ ≠
-≈ ≡ ∼ ∈ ∉ ⊂ ⊆ ∪ ∩ ∅ ∞ ∂ ∇ ∀ ∃ ¬ → ⇒ ⇔ ↦ ∘ ′ ⟨ ⟩ ∑ ∏ ∫). In the handwritten
-look, formulas then write those characters in your hand too, for example
-`\alpha`, `\le`, `\in` and an inline `\sum`. In the maths boxes a dashed
-middle line shows where + and = sit. Large display sums and integrals,
+Latin ones, Γ Δ Θ Λ Ξ Π Σ Υ Φ Ψ Ω) and common maths symbols (the minus sign
+− that formulas use for `-`, ± × ÷ ⋅ ≤ ≥ ≠ ≈ ≡ ∼ ∈ ∉ ⊂ ⊆ ∪ ∩ ∅ ∞ ∂ ∇ ∀ ∃ ¬
+→ ⇒ ⟹ ⇔ ⟺ ↦ ∘ ′ ⟨ ⟩ ∑ ∏ ∫). In the handwritten look, formulas then write
+those characters in your hand too, for example `\alpha`, `a-b`, `\le`,
+`\ne`, `\notin`, `\implies` and an inline `\sum`. A dashed middle line in
+the maths boxes, and in + = < >, shows where they sit. Large display sums and integrals,
 square roots and brackets that stretch stay as KaTeX draws them. The count
 at the bottom shows the 94 basic characters and, separately, how many Greek
 and maths ones you wrote.

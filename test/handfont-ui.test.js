@@ -105,6 +105,33 @@ test('every character has a box', () => {
   for (const c of 'αβπωϕφϵεϑΓΔΣΩ≤≥≠∈∑∫⋅⟨⟩→∞∂') assert.ok(H.CHARS.includes(c) && !H.BASIC.includes(c), c);
 });
 
+test('every maths box is a character formulas really use (bundled KaTeX, through the renderer)', () => {
+  global.katex = require('../vendor/katex/katex.min.js');
+  const T = require('../src/texglass.js');
+  const how = {
+    '−': 'a-b', '±': '\\pm', '×': '\\times', '÷': '\\div', '⋅': '\\cdot', '≤': '\\le', '≥': '\\ge', '≠': '\\ne', '≈': '\\approx',
+    '≡': '\\equiv', '∼': '\\sim', '∈': '\\in', '∉': '\\notin', '⊂': '\\subset', '⊆': '\\subseteq', '∪': '\\cup', '∩': '\\cap',
+    '∅': '\\emptyset', '∞': '\\infty', '∂': '\\partial', '∇': '\\nabla', '∀': '\\forall', '∃': '\\exists', '¬': '\\neg',
+    '→': '\\to', '⇒': '\\Rightarrow', '⟹': '\\implies', '⇔': '\\Leftrightarrow', '⟺': '\\iff', '↦': '\\mapsto', '∘': '\\circ',
+    '′': "f'", '⟨': '\\langle', '⟩': '\\rangle', '∑': '\\sum', '∏': '\\prod', '∫': '\\int',
+  };
+  const maths = H.GROUPS.find((g) => g[0] === 'Maths symbols')[1];
+  assert.deepEqual([...maths].filter((c) => !how[c]), [], 'every box has a command');
+  for (const c of maths) {
+    const out = T.render('\\documentclass{article}\\begin{document}$' + how[c] + '$\\end{document}');
+    const html = (typeof out === 'string' ? out : out.html).replace(/<math[\s\S]*?<\/math>/g, '');
+    const whole = html.includes('>' + c + '<');
+    const marked = html.includes('data-tg-char="' + c + '"');
+    assert.ok(whole || marked, c + ' from ' + how[c]);
+  }
+  // Greek too
+  const greek = { 'α': '\\alpha', 'ϵ': '\\epsilon', 'ε': '\\varepsilon', 'ϕ': '\\phi', 'φ': '\\varphi', 'ϑ': '\\vartheta', 'ϖ': '\\varpi', 'ϱ': '\\varrho', 'ς': '\\varsigma', 'Σ': '\\Sigma', 'Υ': '\\Upsilon' };
+  for (const [c, cmd] of Object.entries(greek)) {
+    const out = T.render('\\documentclass{article}\\begin{document}$' + cmd + '$\\end{document}');
+    assert.ok((typeof out === 'string' ? out : out.html).replace(/<math[\s\S]*?<\/math>/g, '').includes('>' + c + '<'), c);
+  }
+});
+
 test('Greek letters and maths symbols go into the font', () => {
   const bytes = H.buildFont({ name: 'Greek', glyphs: { 'α': [[300, 400, 600, 800]], '≤': [[300, 500, 700, 600]], '∫': [[600, 50, 400, 990]] } });
   const { out } = tables(bytes);
@@ -412,7 +439,7 @@ test('Greek and maths boxes: folded until opened, named, and used by formulas in
     await page.goto('http://texglass.test/index.html');
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
     await page.setInputFiles('#file-input', { name: 'greek.tex', mimeType: 'text/x-tex', buffer: Buffer.from(
-      '\\documentclass{article}\\begin{document}\\section{One}Let $\\alpha \\le \\sum_i x_i$ and $b$.\\end{document}') });
+      '\\documentclass{article}\\begin{document}\\section{One}Let $\\alpha \\le \\sum_i x_i$ and $b$, $p \\ne q - r$, $x \\notin A$.\\end{document}') });
     await page.waitForFunction(() => document.querySelector('#preview .katex'));
 
     await page.click('#scratch');
@@ -447,7 +474,10 @@ test('Greek and maths boxes: folded until opened, named, and used by formulas in
     await maker.getByRole('button', { name: 'Maths symbols' }).click();
     await write('≤', [[700, 380], [300, 500], [700, 620]]);
     await write('∑', [[700, 150], [300, 150], [550, 500], [300, 850], [700, 850]]);
-    await maker.getByText('1 of 94 written, and 3 Greek and maths').waitFor();
+    await write('≠', [[250, 470], [750, 470]]);
+    await write('−', [[250, 550], [750, 550]]);
+    await maker.getByText('1 of 94 written, and 5 Greek and maths').waitFor();
+    for (const c of '+=−') assert.equal(await maker.locator('.tg-hf-cell[data-char="' + c + '"] .tg-hf-axis').count(), 1, c + ' has the axis');
     await maker.getByLabel('Use for the handwritten look').check();
     await maker.getByRole('button', { name: 'Close the font maker' }).click();
     await page.click('#hand-toggle');
@@ -469,8 +499,21 @@ test('Greek and maths boxes: folded until opened, named, and used by formulas in
       mark((x) => x === '≤', 'tg-t-le');
       mark((x) => x === '∑', 'tg-t-sum');
       mark((x) => x === 'x', 'tg-t-x');
+      mark((x) => x === '−', 'tg-t-minus');
     });
-    for (const id of ['alpha', 'le', 'sum']) assert.deepEqual(await drawnWith('#tg-t-' + id), ['TeXglass My Hand'], id);
+    for (const id of ['alpha', 'le', 'sum', 'minus']) assert.deepEqual(await drawnWith('#tg-t-' + id), ['TeXglass My Hand'], id);
+    // ≠ is shown whole from the hand (KaTeX's slash over = hidden); ∉ was not written, so KaTeX's stays
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.handHas), '≠');
+    const ne = await page.evaluate(() => {
+      const el = document.querySelector('#preview .tg-neg[data-tg-char="≠"]');
+      return { after: getComputedStyle(el, '::after').content, font: getComputedStyle(el, '::after').fontFamily, shown: [...el.children].filter((c) => getComputedStyle(c).display !== 'none').length };
+    });
+    assert.deepEqual(ne, { after: '"≠"', font: '"TeXglass My Hand", KaTeX_Main', shown: 0 });
+    const notin = await page.evaluate(() => {
+      const el = document.querySelector('#preview .tg-neg[data-tg-char="∉"]');
+      return { after: getComputedStyle(el, '::after').content, shown: [...el.children].filter((c) => getComputedStyle(c).display !== 'none').length };
+    });
+    assert.deepEqual(notin, { after: 'none', shown: 2 });
     // a letter not written comes from the usual hand
     assert.ok(!(await drawnWith('#tg-t-x')).includes('TeXglass My Hand'));
     assert.deepEqual(errors, []);

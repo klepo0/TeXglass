@@ -47,13 +47,16 @@
     // optional, for formulas: the characters KaTeX writes for \alpha…, \phi/\varphi,
     // \epsilon/\varepsilon, the capitals unlike Latin ones, and common symbols
     ['Greek letters', 'αβγδεϵζηθϑικλμνξοπϖρϱσςτυφϕχψωΓΔΘΛΞΠΣΥΦΨΩ', true],
-    ['Maths symbols', '±×÷⋅≤≥≠≈≡∼∈∉⊂⊆∪∩∅∞∂∇∀∃¬→⇒⇔↦∘′⟨⟩∑∏∫', true],
+    // − is the minus KaTeX writes for '-' in formulas (U+2212), ⟹ ⟺ \implies and \iff
+    ['Maths symbols', '−±×÷⋅≤≥≠≈≡∼∈∉⊂⊆∪∩∅∞∂∇∀∃¬→⇒⟹⇔⟺↦∘′⟨⟩∑∏∫', true],
   ];
   const CHARS = GROUPS.map((g) => g[1]).join('');
   /** The characters every font needs (the optional groups are extra). */
   const BASIC = GROUPS.filter((g) => !g[2]).map((g) => g[1]).join('');
   const MATHS = GROUPS[GROUPS.length - 1][1];
   const AXIS = 250; // the maths axis (where + − = and arrows sit), above the baseline
+  const ON_AXIS = MATHS + '+=<>';
+  const WHOLE = ['≠', '∉'];
   const DB = 'texglass-handfont', STORE = 'fonts', SLOT = 'mine';
   const FAMILY = 'TeXglass My Hand'; // the name the viewer uses for it (the download carries the reader's own name)
   const PREVIEW_FAMILY = 'TeXglass My Hand Preview';
@@ -576,13 +579,16 @@
     // each call supersedes the ones before it: a slower, older load never wins
     const gen = (doc.__tgHandFontGen = (doc.__tgHandFontGen || 0) + 1);
     const current = () => doc.__tgHandFontGen === gen && lsOf(win).get(KEYS.use) === '1';
-    const off = () => { if (html.dataset.hand === 'mine') html.dataset.hand = 'kalam'; return false; };
+    const off = () => { if (html.dataset.hand === 'mine') html.dataset.hand = 'kalam'; delete html.dataset.handHas; return false; };
     if (!current()) return off();
     const f = given || normalize(await storage(win).get());
     if (doc.__tgHandFontGen !== gen) return false;
     if (!current() || !written(f)) return off();
     if (!(await addFace(doc, FAMILY, buildFont({ ...f, name: FAMILY }), current))) return false;
     html.dataset.hand = 'mine';
+    // the characters KaTeX builds from pieces (≠, ∉: see markNegations in src/texglass.js) that
+    // this font has whole, for notes.css to show instead
+    html.dataset.handHas = WHOLE.filter((c) => (f.glyphs[c] || []).length).join(' ');
     return true;
   }
   /** Other tabs pick up a changed font. */
@@ -605,7 +611,7 @@
   const NS = 'http://www.w3.org/2000/svg';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const GREEK = 'alpha beta gamma delta epsilon lunate_epsilon zeta eta theta script_theta iota kappa lambda mu nu xi omicron pi variant_pi rho variant_rho sigma final_sigma tau upsilon phi straight_phi chi psi omega'.split(' ');
-  const SYMBOL_NAMES = { '±': 'plus or minus', '×': 'times', '÷': 'divided by', '⋅': 'dot operator', '≤': 'less than or equal', '≥': 'greater than or equal', '≠': 'not equal', '≈': 'approximately equal', '≡': 'identical to', '∼': 'tilde operator', '∈': 'element of', '∉': 'not an element of', '⊂': 'subset of', '⊆': 'subset of or equal', '∪': 'union', '∩': 'intersection', '∅': 'empty set', '∞': 'infinity', '∂': 'partial', '∇': 'nabla', '∀': 'for all', '∃': 'there exists', '¬': 'not', '→': 'right arrow', '⇒': 'implies', '⇔': 'if and only if', '↦': 'maps to', '∘': 'composition', '′': 'prime', '⟨': 'left angle bracket', '⟩': 'right angle bracket', '∑': 'sum', '∏': 'product', '∫': 'integral' };
+  const SYMBOL_NAMES = { '−': 'minus', '⟹': 'long implies', '⟺': 'long if and only if', '±': 'plus or minus', '×': 'times', '÷': 'divided by', '⋅': 'dot operator', '≤': 'less than or equal', '≥': 'greater than or equal', '≠': 'not equal', '≈': 'approximately equal', '≡': 'identical to', '∼': 'tilde operator', '∈': 'element of', '∉': 'not an element of', '⊂': 'subset of', '⊆': 'subset of or equal', '∪': 'union', '∩': 'intersection', '∅': 'empty set', '∞': 'infinity', '∂': 'partial', '∇': 'nabla', '∀': 'for all', '∃': 'there exists', '¬': 'not', '→': 'right arrow', '⇒': 'implies', '⇔': 'if and only if', '↦': 'maps to', '∘': 'composition', '′': 'prime', '⟨': 'left angle bracket', '⟩': 'right angle bracket', '∑': 'sum', '∏': 'product', '∫': 'integral' };
   const charName = (c) => {
     const named = { ' ': 'space', '"': 'double quote', '\'': 'apostrophe', '`': 'backtick', '\\': 'backslash', '|': 'vertical bar', '_': 'underscore', '~': 'tilde', '^': 'caret', '-': 'hyphen', '.': 'full stop', ',': 'comma' }[c] || SYMBOL_NAMES[c];
     if (named) return named;
@@ -653,7 +659,7 @@
         '<label class="tg-hf-weight">Thickness <select data-hf="weight">' + WEIGHTS.map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('') + '</select></label>' +
         '<button type="button" class="tg-hf-close" data-hf="close" aria-label="Close the font maker" title="Close (Esc)">×</button>' +
       '</div>' +
-      '<p class="tg-hf-help">Write each character once in its box, sitting on the baseline: small letters up to the dotted line, capitals and digits up to the top line, tails below. Characters you leave blank are taken from the usual handwriting. Greek letters and maths symbols are optional; formulas in the handwritten look use them. In the maths symbols, the dashed middle line is where + and = sit.</p>' +
+      '<p class="tg-hf-help">Write each character once in its box, sitting on the baseline: small letters up to the dotted line, capitals and digits up to the top line, tails below. Characters you leave blank are taken from the usual handwriting. Greek letters and maths symbols are optional; formulas in the handwritten look use them. The dashed middle line (in the maths boxes and in + = < >) is where those sit.</p>' +
       '<nav class="tg-hf-jump" aria-label="Jump to">' + GROUPS.map(([name], i) => '<button type="button" data-hf-jump="' + i + '">' + esc(name) + '</button>').join('') + '</nav>' +
       '<div class="tg-hf-scroll">' +
         // the optional groups (Greek, maths) are folded until opened, or until they hold writing
@@ -663,7 +669,7 @@
           [...chars].map((c) => '<div class="tg-hf-cell" data-char="' + esc(c) + '">' +
             '<svg class="tg-hf-box" viewBox="0 0 1000 1000" role="img" aria-label="Box for ' + esc(charName(c)) + '">' +
               '<line class="tg-hf-guide" x1="0" x2="1000" y1="' + (ASC - CAP) + '" y2="' + (ASC - CAP) + '"/>' +
-              (MATHS.includes(c) ? '<line class="tg-hf-guide tg-hf-axis" x1="0" x2="1000" y1="' + (ASC - AXIS) + '" y2="' + (ASC - AXIS) + '"/>' : '') +
+              (ON_AXIS.includes(c) ? '<line class="tg-hf-guide tg-hf-axis" x1="0" x2="1000" y1="' + (ASC - AXIS) + '" y2="' + (ASC - AXIS) + '"/>' : '') +
               '<line class="tg-hf-guide tg-hf-xh" x1="0" x2="1000" y1="' + (ASC - XH) + '" y2="' + (ASC - XH) + '"/>' +
               '<line class="tg-hf-guide tg-hf-base" x1="0" x2="1000" y1="' + ASC + '" y2="' + ASC + '"/>' +
               '<text class="tg-hf-ghost" x="500" y="' + ASC + '" text-anchor="middle">' + esc(c) + '</text>' +
