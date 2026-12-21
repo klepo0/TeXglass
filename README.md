@@ -68,15 +68,20 @@
 2. Open the **droid** at the lower right, choose a provider and model using
    the **key** button, then paste this prompt:
 
-   > Using Theorem 1.1 and the triangle figure, why does sharing one bit
-   > among three sites cost half the perimeter, while putting an independent
-   > bit on each edge costs the full perimeter? Explain how mean width
-   > enters and link to the passages you use.
+   > Use the dependency map to find which lemmas the proof of Theorem 1.1
+   > rests on. Pin Theorem 1.1 and those lemmas into a pin set called
+   > "Main proof", in the order I should read them. Add a one-line margin
+   > note beside each lemma saying what it contributes to the theorem.
+   > Then make a five-slide talk from the set, with speaker notes that
+   > explain where mean width comes in.
 
-3. Click a source in the answer to see the passage, even inside a folded
-   proof. If chat closes, use **Back** to return to the answer. Choose **Save
-   as note** to edit it before saving. **Enlarge** docks chat beside the paper
-   when there is room, or fills the screen on a phone.
+3. Watch it work: each change it makes (pins, notes, slides) appears in the
+   chat with **Undo**. Find the set under **Pins** in the side panel and use
+   **Read pinned items** to read it as a study sheet, see the notes in the
+   margin, and present the deck full screen or print it to PDF. Click a
+   source in the answer to see the passage, even inside a folded proof.
+   **Enlarge** docks chat beside the paper when there is room, or fills the
+   screen on a phone.
 
 The droid uses your provider’s API key or a local Ollama model that supports
 tools. To use your existing Claude or ChatGPT account instead, select a
@@ -85,6 +90,38 @@ passage and choose **askAI** to take the prompt to that app. A compatible
 [local MCP connection](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp).
 You type in that app and approve its access in TeXglass. See the
 [setup and privacy guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-assistant-chat-with-your-own-ai-account).
+
+## Notes in your own handwriting
+
+Write each letter once and TeXglass turns your writing into a font. In the
+**scratch pad**, choose **⋯ → Make my handwriting font…**, write in the boxes
+with a pen (a pressure-sensitive stylus makes thin and wide strokes, like a
+fountain pen), a finger or the mouse, then tick **Use for the handwritten look**. The
+handwritten notes look then writes the whole paper in your hand, maths
+included if you also fill in the optional Greek letters and maths symbols.
+
+- **Start small**: letters you have not written yet come from the usual
+  handwriting, and **Try it** shows a line in your font as you go.
+- **Download font (.ttf)** to install it on your computer or iPad and use it
+  in any program.
+- **Take it with you**: tick **Also sync my handwriting font** when you sync
+  notes through your GitHub Gist, and VS Code can use it too with
+  **TeXglass: Use My Handwriting Font…**.
+  Pen pressure is new in the web viewer: the browser extension and VS Code
+  releases out now predate it. Until they catch up, change letters you wrote
+  with pressure only in the web viewer's font maker. Editing one in an older
+  font maker, even just adding the dot to an *i*, flattens that letter on
+  every synced device.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/handfont-maker.png" alt="The handwriting font maker: a box for each small letter and capital, each written once with a pen, a Try it line showing The quick brown fox jumps over the lazy dog in the new font, and Use for the handwritten look ticked"><br><sub>The <b>font maker</b>: one box per character.</sub></td>
+    <td width="50%"><img src="docs/images/handfont-paper.png" alt="A paper in the handwritten notes look on squared paper, its text, theorem heads and formulas written in the font made from those letters"><br><sub>A paper <b>in your handwriting</b>, maths included.</sub></td>
+  </tr>
+</table>
+
+See [Make a font of your handwriting](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#make-a-font-of-your-handwriting)
+in the guide for every option.
 
 ## Finding and studying papers
 
