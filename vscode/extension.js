@@ -218,7 +218,7 @@ function lineIndex(text) {
  */
 /**
  * A VS Code snippet (SnippetString value) in the form the box's editor reads
- * (src/editor.js: $n and ${n:default} only): ${n} → $n, ${n|a,b|} → ${n:a},
+ * (src/editor.js: $n and ${n:default} only): $n and ${n} → ${n:}, ${n|a,b|} → ${n:a},
  * variables → their default or nothing, \$ \} \\ unescaped. When the result
  * can't be said that way (a placeholder inside a default, a literal "$1" or
  * "}" in one), { plain } is the text with each placeholder's default instead.
@@ -244,8 +244,9 @@ function boxSnippet(value) {
         continue;
       }
       if (ch === '$') {
+        // ${n} keeps its braces as ${n:}: "${1}2" is stop 1 and a 2, not stop 12
         let m = /^\$(\d+)/.exec(value.slice(i)) || /^\$\{(\d+)\}/.exec(value.slice(i));
-        if (m) { i += m[0].length; snip += '$' + m[1]; continue; }
+        if (m) { i += m[0].length; snip += '${' + m[1] + ':}'; continue; }
         m = /^\$\{(\d+)\|([^|]*)\|\}/.exec(value.slice(i));
         if (m) {
           i += m[0].length;
@@ -2271,27 +2272,34 @@ ${INK_FILTERS}
     const file = project.files.indexOf(session.name);
     const source = file >= 0 ? project.texts[session.name] : null;
     if (source == null) return null;
-    let raw = session.at;
+    // Both ends of the box are carried back: its text then was what the
+    // render shows, which may be shorter or longer than what it holds now
+    // (a long paste while the render ran must not pull the next blocks in).
     const key = session.uri.toString();
     const log = (this.changeLog || []).filter((entry) => entry.uri === key && entry.seq > (project.changesSeq || 0));
-    for (let k = log.length - 1; k >= 0; k--) {
-      const changes = log[k].changes;
-      for (let j = changes.length - 1; j >= 0; j--) {
-        const c = changes[j];
-        if (raw >= c.at + c.text) raw += c.len - c.text;
-        else if (raw > c.at) raw = c.at;
+    const back = (raw) => {
+      for (let k = log.length - 1; k >= 0; k--) {
+        const changes = log[k].changes;
+        for (let j = changes.length - 1; j >= 0; j--) {
+          const c = changes[j];
+          if (raw >= c.at + c.text) raw += c.len - c.text;
+          else if (raw > c.at) raw = c.at;
+        }
       }
-    }
+      return raw;
+    };
     // a raw offset (\r\n is two) to one in the render's \n text
-    let from = raw;
-    if (session.crlf) {
-      const line = lineIndex(source);
-      from = raw;
-      while (from > 0 && from + line(from) > raw) from--;
-    }
-    from = Math.min(from, source.length);
+    const line = session.crlf ? lineIndex(source) : null;
+    const plain = (raw) => {
+      let n = raw;
+      if (line) while (n > 0 && n + line(n) > raw) n--;
+      return Math.min(n, source.length);
+    };
+    const len = (session.crlf ? session.text.replace(/\n/g, '\r\n') : session.text).length;
+    const from = plain(back(session.at));
+    const to = Math.max(from, plain(back(session.at + len)));
     const s = assembledOffset(project, file, from);
-    const e = assembledOffset(project, file, Math.min(from + session.text.length, source.length));
+    const e = assembledOffset(project, file, to);
     return s >= 0 && e >= s ? { id: session.id, s, e } : null;
   }
 
