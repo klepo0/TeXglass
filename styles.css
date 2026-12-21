@@ -4353,7 +4353,7 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf select, .tg-hf input[type="text"] { background: var(--paper); border: 1px solid var(--rule); border-radius: 7px; padding: 5px 8px; min-height: 34px; box-sizing: border-box; }
 /* iOS zooms the page in when a field under 16px gets focus */
 @media (pointer: coarse) { .tg-hf :is(select, input[type="text"]) { font-size: 16px; } }
-.tg-hf-top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.tg-hf-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
 .tg-hf-top h2 { font-size: 17px; margin: 0 auto 0 0; }
 .tg-hf-icon { min-width: 38px; font-size: 18px; line-height: 1; }
 .tg-hf-close { font-size: 22px !important; line-height: 1; min-width: 38px; }
@@ -4396,6 +4396,11 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf-sync { margin: 0; padding: 0 16px 10px; font-size: 0.85em; color: var(--muted); }
 @media (max-width: 640px) {
   .tg-hf[data-box="large"] { --tg-hf-cell: 92px; --tg-hf-gap: 8px; }
+  /* the title and × on the first line, Undo, Boxes and Thickness under them */
+  .tg-hf-top { row-gap: 8px; }
+  .tg-hf-top h2 { flex: 1 1 calc(100% - 60px); }
+  .tg-hf-top .tg-hf-icon, .tg-hf-top label { order: 2; }
+  .tg-hf-top label + label { margin-right: auto; }
   .tg-hf-help { font-size: 13px; }
   .tg-hf-sample { font-size: 21px; }
 }

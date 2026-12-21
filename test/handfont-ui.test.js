@@ -627,3 +627,28 @@ test('box size: Small, Medium or Large boxes on screen, kept on this device; the
     await browser.close();
   }
 });
+
+test('phone: the font maker header wraps, so × stays on screen', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true });
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.evaluate(() => TeXglassHandFont.open({ document }));
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    for (const name of ['Close the font maker', 'Undo']) {
+      const r = await maker.getByRole('button', { name }).boundingBox();
+      assert.ok(r.x >= 0 && r.x + r.width <= 375, name + ' on screen: ' + JSON.stringify(r));
+    }
+    for (const sel of ['[data-hf="box"]', '[data-hf="weight"]']) {
+      const r = await maker.locator(sel).boundingBox();
+      assert.ok(r.x + r.width <= 375, sel + ' on screen');
+    }
+    await maker.getByRole('button', { name: 'Close the font maker' }).tap();
+    assert.equal(await maker.count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
