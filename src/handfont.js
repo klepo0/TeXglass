@@ -72,8 +72,9 @@
   /**
    * Ramer–Douglas–Peucker on a flat [x, y, …] list: the corners that matter, the jitter gone.
    * With k = 3 the list is [x, y, w, …] (w the pen's width there, as a share of
-   * the thickness): a point also stays where the width strays from the straight
-   * run between its neighbours by more than eps once scaled by wScale.
+   * the thickness): a point also stays where the width strays from the width the
+   * piece between its neighbours has there (by distance along it) by more than
+   * eps once scaled by wScale.
    */
   function simplify(p, eps, k = 2, wScale = 0) {
     const n = p.length / k;
@@ -91,7 +92,10 @@
         // distance to the segment, not the line through it: a stroke that doubles back keeps its far end
         const u = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (len * len))) : 0;
         let d = Math.hypot(x - ax - u * dx, y - ay - u * dy);
-        if (k === 3) d = Math.max(d, Math.abs(p[k * i + 2] - (p[k * a + 2] + ((i - a) / (b - a)) * (p[k * b + 2] - p[k * a + 2]))) * wScale);
+        // the width the piece from a to b would have here: it changes with the distance
+        // along the piece (as taper draws it), not with the count of samples, which bunch
+        // up where the pen slows down
+        if (k === 3) d = Math.max(d, Math.abs(p[k * i + 2] - (p[k * a + 2] + (len ? u : (i - a) / (b - a)) * (p[k * b + 2] - p[k * a + 2]))) * wScale);
         if (d > worst) { worst = d; far = i; }
       }
       if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }

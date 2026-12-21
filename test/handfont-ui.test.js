@@ -564,8 +564,14 @@ test('pressure: the outline is thin where the pen presses lightly and wide where
   for (let i = 0; i <= 10; i++) { pts.push(500, 100 + 60 * i); pr.push(i * 10); }
   const even = H.outline([pts], 60), pressed = H.outline([pts.concat([pr])], 60);
   const widthAt = (g, y) => {
-    // the ink's width across font height y, from every contour's points near it
-    const xs = g.contours.flat().filter((q) => Math.abs(q.y - y) < 25).map((q) => q.x);
+    // the ink's width across font height y: where the contours' edges (points joined) cross it
+    const xs = [];
+    for (const c of g.contours) {
+      for (let i = 0; i < c.length; i++) {
+        const a = c[i], b = c[(i + 1) % c.length];
+        if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+      }
+    }
     return Math.max(...xs) - Math.min(...xs);
   };
   const top = 800 - 160, bottom = 800 - 640; // font y of box y 160 (light) and 640 (hard)
@@ -647,4 +653,25 @@ test('pressure: a pen writes with its pressure in the box; a finger at an even w
   } finally {
     await browser.close();
   }
+});
+
+test('pressure: unevenly spaced pen samples keep their width (a pen slowing down)', () => {
+  // the width a piece has at a point goes by the distance along it, as the outline draws it
+  assert.deepEqual(H.simplify([500, 0, 0.4, 500, 10, 1, 500, 100, 1.6], 1.5, 3, 33), [500, 0, 0.4, 500, 10, 1, 500, 100, 1.6]);
+  // samples bunched at the start (the pen slow), then spread out, with pressure rising evenly per sample
+  const ys = [100, 102, 104, 106, 108, 110, 115, 120, 130, 140, 150, 900];
+  const pts = [], pr = [];
+  ys.forEach((y, i) => { pts.push(500, y); pr.push(Math.round((i / (ys.length - 1)) * 100)); });
+  const r = 33;
+  const kept = H.simplify(H.smooth(ys.flatMap((y, i) => [500, y, 0.4 + 1.2 * pr[i] / 100]), 0.75, 3), 1.5, 3, r);
+  const full = H.smooth(ys.flatMap((y, i) => [500, y, 0.4 + 1.2 * pr[i] / 100]), 0.75, 3);
+  // everywhere along the stroke, the kept pieces give within 1.5 units of the full width
+  const at = (p, y) => {
+    for (let i = 0; i + 5 < p.length; i += 3) {
+      if (y >= p[i + 1] && y <= p[i + 4]) return p[i + 1] === p[i + 4] ? p[i + 2] : p[i + 2] + ((y - p[i + 1]) / (p[i + 4] - p[i + 1])) * (p[i + 5] - p[i + 2]);
+    }
+    return NaN;
+  };
+  for (let y = 100; y <= 900; y += 2.5) assert.ok(Math.abs(at(kept, y) - at(full, y)) * r <= 1.6, 'width at y=' + y + ': ' + at(kept, y) + ' vs ' + at(full, y));
+  assert.ok(H.outline([pts.concat([pr])], 66));
 });
