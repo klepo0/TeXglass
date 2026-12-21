@@ -1205,6 +1205,8 @@ chips at the top jump to **Small letters**, **Capitals**, **Digits** and
 - **Use for the handwritten look** writes the [handwritten notes
   look](#looks-themes-handwritten-notes-zoom) in your own handwriting, in this
   browser, whenever that look is on. Clear the tick to go back to Kalam.
+  Letters you add or change while the font maker is open reach the paper
+  (and other TeXglass tabs) when you close it, so writing stays quick.
 - **Download font (.ttf)** saves a TrueType font file under the **Name** you
   give it, to install on a computer (open the file) or on an iPad with a font
   app, and use in any program.
