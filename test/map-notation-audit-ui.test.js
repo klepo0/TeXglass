@@ -24,6 +24,9 @@ test('a range of results names every result in it', () => {
   assert.deepEqual(found('By Lemmas 2.2-2.4.'), ['Lemma 2.2', 'Lemma 2.3', 'Lemma 2.4']);
   // ends of different shapes: just the ends
   assert.deepEqual(found('By Lemmas 2.1–3.'), ['Lemma 2.1', 'Lemma 3']);
+  // padded numbers keep their spelling
+  const padded = new Map(['2.01', '2.02', '2.03', '2.1'].map((n) => [n, { name: 'Lemma ' + n }]));
+  assert.deepEqual(Insight.mentionsIn('By Lemmas 2.01–2.03.', padded, () => null).map((m) => m.node.name), ['Lemma 2.01', 'Lemma 2.02', 'Lemma 2.03']);
   const why = Insight.mentionsIn('By Lemmas 2.1–2.3 we are done.', byNumber, () => null).map((m) => m.why);
   assert.deepEqual(why, ['Lemmas 2.1–2.3', 'Lemmas 2.1–2.3', 'Lemmas 2.1–2.3']);
 });
@@ -42,7 +45,7 @@ Let $\beta$ denote the weight.
 \begin{proof}[Proof of {\cite[Theorem 2.1]{other}}]
 We reprove the cited theorem with Lemma~\ref{aux}.
 \end{proof}
-\begin{theorem}\label{late} A result proved at the end. \end{theorem}
+\begin{theorem}\label{late} A result proved at the end, with Lemma~\ref{aux}. \end{theorem}
 \appendix
 \section{Proofs}
 \begin{proof}[Proof of Theorem~\ref{late}]
@@ -82,7 +85,7 @@ test('the map and the notation read proofs, notes and section names as on the pa
     // a note with a formula reads as on the page, not with KaTeX's hidden TeX
     assert.equal(graph['Lemma 1.1'].note, 'L2 bound');
     assert.equal(graph['Lemma 1.1'].key, 'label:l2');
-    assert.deepEqual(graph['Theorem 2.2'].uses, ['Theorem 2.1']);
+    assert.deepEqual(graph['Theorem 2.2'].uses, ['Lemma 1.2', 'Theorem 2.1']);
 
     // Notation: the section with a formula in its title, and the appendix proof named after its result
     await page.evaluate(() => { if (document.getElementById('toc-pane').hidden) document.getElementById('toc-toggle').click(); });
@@ -106,9 +109,18 @@ test('the map and the notation read proofs, notes and section names as on the pa
     await page.locator('#toc-pane .dep-node', { hasText: 'Lemma 1.1' }).click();
     await page.click('#toc-pane [data-mhide="1"]');
     await page.waitForFunction((n) => document.querySelectorAll('#toc-pane .dep-node').length < n, before);
-    assert.notEqual(await page.evaluate(() => document.activeElement.tagName), 'BODY');
+    assert.ok(await page.evaluate(() => document.activeElement.matches('#toc-pane [data-undo]')), 'focus goes to Undo');
     await page.keyboard.press('Control+z');
     await page.waitForFunction((n) => document.querySelectorAll('#toc-pane .dep-node').length === n, before);
+
+    // × on one of two links: focus goes to Undo, never to the × of the other link
+    await page.locator('#toc-pane .dep-node', { hasText: 'Lemma 1.2' }).click();
+    await page.click('#toc-pane [data-link-edit]');
+    const xs = await page.locator('#toc-pane [data-unlink]').count();
+    assert.ok(xs >= 2, 'Lemma 1.2 has two links to take away');
+    await page.locator('#toc-pane [data-unlink]').first().click();
+    await page.waitForFunction((n) => document.querySelectorAll('#toc-pane [data-unlink]').length === n - 1, xs);
+    assert.ok(await page.evaluate(() => document.activeElement.matches('#toc-pane [data-undo]')), 'focus goes to Undo');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -687,7 +687,11 @@
     const from = +x[2];
     const to = +y[2];
     if (!(to > from) || to - from > 20) return [a, b];
-    return Array.from({ length: to - from + 1 }, (_, k) => x[1] + (from + k));
+    // "2.01–2.03": the ends as written, the numbers between padded the same way
+    const pad = x[2].length > 1 && x[2][0] === '0' ? x[2].length : 0;
+    if (pad && y[2].length !== pad) return [a, b];
+    const mid = Array.from({ length: to - from - 1 }, (_, k) => x[1] + String(from + k + 1).padStart(pad, '0'));
+    return [a, ...mid, b];
   }
 
   /** The text of an element as read on the page (KaTeX's hidden MathML left out). */
@@ -2061,7 +2065,8 @@
 
     /**
      * After a map control redrew the map (Hide from map, × on a link, Restore…), keep
-     * the keyboard in the view: on the same control drawn anew, else on Undo. Left on
+     * the keyboard in the view: on the same control drawn anew (same attribute and
+     * value), else on Undo. Left on
      * the page's body, Ctrl+Z and Tab would no longer reach the map.
      */
     function keepFocus(view, was) {
@@ -2074,8 +2079,8 @@
         let to = null;
         if (attr) {
           const v = was.getAttribute(attr);
-          const all = Array.from(view.body.querySelectorAll(`[${attr}]`)).filter((x) => !x.disabled && x.getClientRects().length);
-          to = all.find((x) => x.getAttribute(attr) === v) || all[0] || null;
+          // only the very same control: another one of its kind (the × of the next link) would act on something else
+          to = Array.from(view.body.querySelectorAll(`[${attr}]`)).find((x) => x.getAttribute(attr) === v && !x.disabled && x.getClientRects().length) || null;
         }
         if (!to) to = Array.from(view.body.querySelectorAll('[data-undo]')).find((x) => !x.disabled) || null;
         if (to) to.focus({ preventScroll: true });
