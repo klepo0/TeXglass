@@ -167,8 +167,8 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
 
     // the try-it line is written in the new font
-    await page.waitForFunction(() => document.fonts.check('20px "TeXglass My Hand Preview"', 'lo'));
-    assert.match(await maker.locator('.tg-hf-sample').evaluate((e) => e.style.fontFamily), /TeXglass My Hand Preview/);
+    await page.waitForFunction(() => /TeXglass My Hand Preview/.test(document.querySelector('.tg-hf-sample').style.fontFamily));
+    assert.ok(await page.evaluate(() => document.fonts.check('20px "TeXglass My Hand Preview"', 'lo')));
 
     // name it and download it: a TrueType file
     await maker.getByLabel('Name').fill('Pen Test');
@@ -184,7 +184,15 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     await maker.getByLabel('Use for the handwritten look').check();
     await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
     assert.ok(await page.evaluate(() => document.fonts.check('20px "TeXglass My Hand"', 'l')));
+    // while the maker is open, writing does not swap the font of the paper behind it
+    // (that lays the whole paper out again and made the Pencil lag); closing does
+    const gen = await page.evaluate(() => document.__tgHandFontGen);
+    await write('m', [[350, 790], [350, 400], [450, 340], [500, 420], [500, 790]]);
+    await maker.getByText('3 of ' + H.CHARS.length + ' written').waitFor();
+    await page.waitForTimeout(1200);
+    assert.equal(await page.evaluate(() => document.__tgHandFontGen), gen, 'the page font is left alone while writing');
     await maker.getByRole('button', { name: 'Close the font maker' }).tap();
+    await page.waitForFunction((g) => document.__tgHandFontGen > g && document.documentElement.dataset.hand === 'mine', gen);
     assert.equal(await maker.count(), 0);
     await page.tap('#hand-toggle');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.look), 'notes');
@@ -196,7 +204,7 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     await page.tap('#scratch');
     await panel.locator('.tg-sp-more summary').tap();
     await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
-    await maker.getByText('2 of ' + H.CHARS.length + ' written').waitFor();
+    await maker.getByText('3 of ' + H.CHARS.length + ' written').waitFor();
     assert.equal(await maker.getByLabel('Name').inputValue(), 'Pen Test');
     await maker.getByLabel('Use for the handwritten look').uncheck();
     await page.waitForFunction(() => document.documentElement.dataset.hand === 'kalam');
