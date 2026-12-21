@@ -161,6 +161,78 @@ test('Alt+click opens the block in a box, typing is sent, the box follows render
     await page.locator('.completion:not([hidden]) li', { hasText: 'euler1748' }).waitFor();
     await page.keyboard.press('Enter');
     assert.equal(await box.locator('textarea').inputValue(), now + ' \\cite{euler1748}');
+
+    // a snippet with one stop in two places keeps them in step: \begin{$1} … \end{$1}
+    await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input')); }, now);
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.keyboard.type(' \\begin');
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete' && /begin$/.test(m.text)));
+    const ask3 = (await sent('edit-complete')).filter((m) => /begin$/.test(m.text)).pop();
+    await post({ type: 'edit-completions', req: ask3.req, from: ask3.pos - 6, list: [{ name: 'begin', label: '\\begin', body: '\\begin{${1:}}\n\t$0\n\\end{${1:}}', detail: 'from VS Code', kind: 'vscode', from: ask3.pos - 6, to: ask3.pos }] });
+    const ours = page.locator('.completion:not([hidden]) li', { hasText: 'from VS Code' });
+    await ours.waitFor();
+    await ours.dispatchEvent('mousedown');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{}\n  \n\\end{}');
+    // no suggestions for the name: answer VS Code with none and close the box's own list
+    const calm = async () => {
+      for (const m of await sent('edit-complete')) await post({ type: 'edit-completions', req: m.req, from: m.pos, list: [] });
+      await page.waitForTimeout(50);
+      if (await page.locator('.completion:not([hidden])').count()) await page.keyboard.press('Escape');
+    };
+    await page.keyboard.type('equation');
+    await calm();
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{equation}\n  \n\\end{equation}');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('*');
+    await calm();
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{equati*}\n  \n\\end{equati*}');
+    // a click inside the name to fix a letter keeps them linked
+    const nameAt = (now + ' \\begin{').length;
+    await box.locator('textarea').evaluate((ta, k) => { ta.setSelectionRange(k, k + 1); ta.dispatchEvent(new MouseEvent('click', { bubbles: true })); }, nameAt + 1);
+    await page.keyboard.type('X');
+    await calm();
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{eXuati*}\n  \n\\end{eXuati*}');
+    // and so does a suggestion for the name: plain text, or a snippet
+    for (const [name, plain] of [['align', true], ['gather', false]]) {
+      await page.evaluate(() => { window.__sent.length = 0; });
+      await box.locator('textarea').evaluate((ta, k) => ta.setSelectionRange(k, k), nameAt); // as after Home in the name
+      await page.keyboard.press('Control+Space');
+      await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete'));
+      const ask4 = (await sent('edit-complete')).pop();
+      const value = await box.locator('textarea').inputValue();
+      const to = value.indexOf('}', nameAt);
+      await post({ type: 'edit-completions', req: ask4.req, from: nameAt, list: [{ name, label: name, detail: 'from VS Code', body: plain ? name : name + '$0', plain, kind: 'vscode', from: nameAt, to }] });
+      const item = page.locator('.completion:not([hidden]) li', { hasText: 'from VS Code' });
+      await item.waitFor();
+      await item.dispatchEvent('mousedown');
+      await calm();
+      assert.equal(await box.locator('textarea').inputValue(), now + ` \\begin{${name}}\n  \n\\end{${name}}`);
+    }
+    await page.keyboard.press('Tab'); // to $0, inside the environment
+    await page.keyboard.type('x');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\begin{gather}\n  x\n\\end{gather}');
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-change' && /x\n\\end\{gather\}$/.test(m.text)));
+
+    // a suggestion inside a stop of its own still opens its own stops: \frac{\sqrt{|}}{}
+    const suggest = async (typed, body) => {
+      await page.evaluate(() => { window.__sent.length = 0; });
+      await page.keyboard.type(typed);
+      await page.waitForFunction(() => window.__sent.some((m) => m.type === 'edit-complete'));
+      const a = (await sent('edit-complete')).pop();
+      const from = a.pos - typed.trim().length;
+      await post({ type: 'edit-completions', req: a.req, from, list: [{ name: body, label: body, detail: 'from VS Code', body, kind: 'vscode', from, to: a.pos }] });
+      const it = page.locator('.completion:not([hidden]) li', { hasText: 'from VS Code' });
+      await it.waitFor();
+      await it.dispatchEvent('mousedown');
+    };
+    await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input')); }, now);
+    await calm();
+    await suggest(' \\fra', '\\frac{${1:}}{${2:}}$0');
+    await suggest('\\sq', '\\sqrt{${1:}}$0');
+    await calm();
+    await page.keyboard.type('x');
+    assert.equal(await box.locator('textarea').inputValue(), now + ' \\frac{\\sqrt{x}}{}');
     await box.locator('textarea').evaluate((ta, v) => { ta.value = v; ta.dispatchEvent(new Event('input')); }, now);
 
     // Ctrl+S saves through the extension

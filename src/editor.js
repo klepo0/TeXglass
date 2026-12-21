@@ -332,6 +332,7 @@
       layer.scrollTop = textarea.scrollTop;
     };
     const refresh = () => { if (!frame) frame = requestAnimationFrame(paint); };
+    textarea.addEventListener('input', () => mirror()); // first, so the others see the mirrored text
     textarea.addEventListener('input', refresh);
     textarea.addEventListener('scroll', () => { layer.scrollTop = textarea.scrollTop; layer.scrollLeft = textarea.scrollLeft; }, { passive: true });
     if (window.ResizeObserver) new ResizeObserver(refresh).observe(textarea);
@@ -342,7 +343,10 @@
     let items = [];
     let active = 0;
     let replaceFrom = 0;
-    let stops = null; // tab stops of the last inserted snippet
+    // Tab stops of the last inserted snippet: groups[k] holds the places of
+    // stop k in Tab order, its first place is where the caret goes and the
+    // rest mirror it (\begin{$1} … \end{$1} keep the same name as it is typed).
+    let stops = null;
 
     const close = () => {
       items = [];
@@ -495,7 +499,7 @@
       if (it.plain) { // plain text from opts.extra: no tab stops ($1$ stays $1$)
         textarea.focus();
         textarea.setRangeText(it.body, from, to, 'end');
-        stops = null;
+        if (!inStop(from, to)) stops = null; // (inside the current stop, its other places follow)
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
         return;
       }
@@ -507,48 +511,131 @@
       const lineStart = value.lastIndexOf('\n', from - 1) + 1;
       const indent = /^[ \t]*/.exec(value.slice(lineStart))[0];
       body = body.replace(/\t/g, '  ').replace(/\n/g, '\n' + indent);
-      // Pull out the tab stops.
+      // Pull out the tab stops. A stop used more than once takes the first
+      // default given anywhere for it, in every place.
+      const re = /\$\{(\d+):([^}]*)\}|\$(\d+)/g;
+      const defaults = {};
+      let m;
+      while ((m = re.exec(body))) {
+        const n = Number(m[1] || m[3]);
+        if (!defaults[n] && m[2]) defaults[n] = m[2];
+      }
       let text = '';
       const found = {};
-      const re = /\$\{(\d+):([^}]*)\}|\$(\d+)/g;
       let last = 0;
-      let m;
+      re.lastIndex = 0;
       while ((m = re.exec(body))) {
         text += body.slice(last, m.index);
         const n = Number(m[1] || m[3]);
-        const def = m[2] || '';
-        found[n] = found[n] || [from + text.length, from + text.length + def.length];
+        const def = defaults[n] || '';
+        // ord: the place's order in the snippet, for places that meet ($0$1)
+        (found[n] = found[n] || []).push({ s: from + text.length, e: from + text.length + def.length, ord: m.index });
         text += def;
         last = m.index + m[0].length;
       }
       text += body.slice(last);
       textarea.focus();
+      if (inStop(from, to) && stops.groups[stops.idx].length > 1) {
+        // A suggestion inside a stop with other places (an environment's name)
+        // is typing in it: those places follow, and the caret goes to the
+        // suggestion's first stop. (In a stop of its own, a suggestion opens
+        // its own stops as usual: \frac{\sqrt{|}}{}.)
+        const cur = stops.groups[stops.idx][0];
+        const rel = from - cur.s;
+        const first = Object.keys(found).map(Number).filter((n) => n > 0).sort((a, b) => a - b)[0];
+        const at = first != null ? found[first][0] : found[0] && found[0][0];
+        const caret = (at ? at.s : from + text.length) - from;
+        textarea.setRangeText(text, from, to, 'end');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        if (stops) textarea.setSelectionRange(cur.s + rel + caret, cur.s + rel + caret);
+        return;
+      }
       textarea.setRangeText(text, from, to, 'end');
       const order = Object.keys(found).map(Number).filter((n) => n > 0).sort((a, b) => a - b);
       if (found[0]) order.push(0);
-      const list = order.map((n) => found[n]);
-      if (list.length) {
-        textarea.setSelectionRange(list[0][0], list[0][1]);
-        stops = list.length > 1 ? { list, idx: 0, len: textarea.value.length } : null;
+      const groups = order.map((n) => found[n]);
+      if (groups.length) {
+        textarea.setSelectionRange(groups[0][0].s, groups[0][0].e);
+        stops = groups.length > 1 || groups[0].length > 1
+          ? { groups, all: [].concat(...groups), idx: 0, len: textarea.value.length }
+          : null;
       } else stops = null;
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
+    /** Whether [from, to] lies in the current stop of a snippet. */
+    function inStop(from, to) {
+      if (!stops) return false;
+      const cur = stops.groups[stops.idx][0];
+      return from >= cur.s && to <= cur.e;
+    }
+
+    /**
+     * Text changed by `d` at the end `at` of place `except`: move the places
+     * after it. A place starting right there moves only if it comes later in
+     * the snippet ($0 in "$1 = $0$1" stays before the second x).
+     */
+    function shiftStops(at, d, except) {
+      for (const r of stops.all) {
+        if (r !== except && (r.s > at || (r.s === at && r.ord > except.ord))) { r.s += d; r.e += d; }
+      }
+    }
+
+    // What the reader's edit covered before it happened (typing just before
+    // the stop leaves the caret inside it, but is not typing in it).
+    let before = null;
+    textarea.addEventListener('beforeinput', (e) => {
+      let a = textarea.selectionStart;
+      let b = textarea.selectionEnd;
+      if (a === b && /^delete.*Backward$/.test(e.inputType)) a = Math.max(0, a - 1);
+      else if (a === b && /^delete.*Forward$/.test(e.inputType)) b++;
+      before = [a, b];
+    });
+    let held = false; // edit() mirrors once its own change is in
+
+    /**
+     * After an edit: the current stop grew or shrank by what was typed in it,
+     * and its other places get the same text. Typing outside it ends the snippet.
+     */
+    function mirror() {
+      const pre = before;
+      before = null;
+      if (!stops || held) return;
+      if (pre && !inStop(pre[0], pre[1])) { stops = null; return; }
+      const value = textarea.value;
+      const delta = value.length - stops.len;
+      const group = stops.groups[stops.idx];
+      const cur = group[0];
+      const pos = textarea.selectionStart;
+      if (pos < cur.s || pos > cur.e + delta || textarea.selectionEnd > cur.e + delta) { stops = null; return; }
+      const oldEnd = cur.e;
+      cur.e += delta;
+      shiftStops(oldEnd, delta, cur);
+      const typed = value.slice(cur.s, cur.e);
+      for (const r of group.slice(1)) {
+        if (textarea.value.slice(r.s, r.e) === typed) continue;
+        const d = typed.length - (r.e - r.s);
+        const end = r.e;
+        textarea.setRangeText(typed, r.s, r.e, 'preserve');
+        r.e = r.s + typed.length;
+        shiftStops(end, d, r);
+      }
+      stops.len = textarea.value.length;
+    }
+
     function nextStop() {
       if (!stops) return false;
-      const delta = textarea.value.length - stops.len;
-      const cur = stops.list[stops.idx];
+      mirror(); // (nothing to do when every edit came with an input event)
+      if (!stops) return false;
+      const cur = stops.groups[stops.idx][0];
       const pos = textarea.selectionStart;
       // Give up if the cursor has wandered away from the current stop.
-      if (pos < cur[0] || pos > cur[1] + delta) { stops = null; return false; }
-      for (let k = stops.idx + 1; k < stops.list.length; k++) {
-        stops.list[k] = [stops.list[k][0] + delta, stops.list[k][1] + delta];
-      }
+      if (pos < cur.s || pos > cur.e) { stops = null; return false; }
+      if (stops.idx >= stops.groups.length - 1) { stops = null; return false; }
       stops.idx++;
-      stops.len = textarea.value.length;
-      const next = stops.list[stops.idx];
-      textarea.setSelectionRange(next[0], next[1]);
-      if (stops.idx >= stops.list.length - 1) stops = null;
+      const group = stops.groups[stops.idx];
+      textarea.setSelectionRange(group[0].s, group[0].e);
+      if (stops.idx >= stops.groups.length - 1 && group.length < 2) stops = null;
       return true;
     }
 
@@ -558,14 +645,26 @@
     function edit(from, to, text, caretStart, caretEnd) {
       const expected = textarea.value.slice(0, from) + text + textarea.value.slice(to);
       textarea.setSelectionRange(from, to);
+      // A snippet's other places follow once the change is in (mirroring
+      // during the command would look like the command had failed).
+      if (stops && !inStop(from, to)) stops = null; // an edit outside the stop ends the snippet
+      held = !!stops;
       try {
         if (from !== to || text) document.execCommand(text ? 'insertText' : 'delete', false, text);
       } catch (err) { /* fall back below */ }
-      if (textarea.value !== expected) {
+      held = false;
+      before = null;
+      const done = textarea.value === expected;
+      if (!done) {
         textarea.value = expected;
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
       }
       textarea.setSelectionRange(caretStart, caretEnd == null ? caretStart : caretEnd);
+      if (done && stops) {
+        const was = textarea.value;
+        mirror();
+        if (textarea.value !== was) textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
 
     /** Is the character at `pos` preceded by an odd number of backslashes? */
@@ -683,7 +782,8 @@
       }
     }, true);
     textarea.addEventListener('blur', close);
-    textarea.addEventListener('click', () => { close(); stops = null; });
+    // a click inside the current stop (to fix a letter of the name) keeps the snippet
+    textarea.addEventListener('click', () => { close(); if (!inStop(textarea.selectionStart, textarea.selectionEnd)) stops = null; });
 
     return { refresh, close };
   }
