@@ -71,6 +71,8 @@ test('importPaper handles a tarball, a single gzipped file and PDF-only papers',
   assert.equal(single.name, 'arXiv-math-0211159.tex');
 
   await assert.rejects(A.importPaper('2301.00002', { fetch: respond('%PDF-1.4', 'application/pdf') }), /only a PDF/);
+  // a 1990s submission that holds only the PostScript dvips made: no TeX to show
+  await assert.rejects(A.importPaper('math/9501001', { fetch: respond(zlib.gzipSync('%!PS-Adobe-2.0\n%%Creator: dvips\n/TeXDict 250 dict def\n')) }), /only a PostScript file/);
   await assert.rejects(A.importPaper('nonsense'), /does not look like/);
 });
 

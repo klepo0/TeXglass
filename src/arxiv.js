@@ -65,6 +65,9 @@
     return files;
   }
 
+  /** Whether a single-file source is PostScript (%!PS…), as dvips writes it, rather than TeX. */
+  const isPostScript = (bytes) => bytes.length > 4 && new TextDecoder('latin1').decode(bytes.subarray(0, 4)) === '%!PS';
+
   const isTar = (bytes) => bytes.length > 262 && new TextDecoder('latin1').decode(bytes.subarray(257, 262)) === 'ustar';
 
   async function gunzip(bytes) {
@@ -329,6 +332,9 @@
     if (isTar(bytes)) raw = untar(bytes);
     else if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
       throw new Error(`${id} has no LaTeX source on arXiv: the authors uploaded only a PDF.`);
+    } else if (isPostScript(bytes)) {
+      // very old submissions sometimes hold only the dvips output, no TeX
+      throw new Error(`${id} has no LaTeX source on arXiv: the authors uploaded only a PostScript file.`);
     } else raw = { 'main.tex': bytes };
 
     let paper;
@@ -732,5 +738,5 @@
     throw lastError || new Error('Search failed.');
   }
 
-  return { parseId, baseId, versionOf, versions, versionsFromDataCite, untar, pickMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, parseSearchShortcuts, abstractFromIndex, latin1 };
+  return { parseId, baseId, isPostScript, versionOf, versions, versionsFromDataCite, untar, pickMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, parseSearchShortcuts, abstractFromIndex, latin1 };
 });

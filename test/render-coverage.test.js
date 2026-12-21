@@ -372,3 +372,24 @@ test('AMS-TeX blocks keep their places in the source (sourceMap)', () => {
   assert.deepEqual(blocks, ['Hello world.', '\\head 1. Start\\endhead', 'More text.',
     '\\proclaim{Theorem 1} Fine.\\endproclaim', '$$\\align a&=b\\tag 1\\endalign$$']);
 });
+
+test('commands that journal classes define work in formulas: gtart \\co, REVTeX 3 \\bbox, \\case, \\alt', () => {
+  const gt = TeXglass.render('\\documentclass{gtart}\n\\begin{document}\nA map $f\\co X\\to Y$.\n\\end{document}', {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  }).html;
+  clean(gt);
+  assert.match(gt, /:/);
+  const rev = TeXglass.render('\\documentstyle[prl,aps]{revtex}\n\\begin{document}\nThe field $\\bbox{v}$ has $\\case{1}{2}$ and $x\\alt 3$.\n\\end{document}', {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  }).html;
+  clean(rev);
+  assert.match(rev, /≲/);
+  // the paper's own definition wins over the class's
+  const own = TeXglass.render('\\documentclass{gtart}\n\\newcommand{\\co}{\\circ}\n\\begin{document}\n$f\\co g$\n\\end{document}', {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  }).html;
+  assert.match(own, /∘/);
+  // other classes leave \co alone
+  const plain = render('$f\\co g$');
+  assert.match(plain, /math-error|katex-error/);
+});

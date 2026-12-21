@@ -1870,6 +1870,21 @@
   MATH_MACROS['\\O'] = (ctx) => (ctx.mode === 'text' ? { tokens: [{ text: '\\O', noexpand: true }], numArgs: 0 } : '\\text{\u00d8}');
   MATH_MACROS['\\o'] = (ctx) => (ctx.mode === 'text' ? { tokens: [{ text: '\\o', noexpand: true }], numArgs: 0 } : '\\text{\u00f8}');
   MATH_MACROS['\\qedsymbol'] = mathIn('\\square');
+  /**
+   * Maths commands that a document class defines, set up when the paper loads
+   * that class: Geometry & Topology's gtart/agtart \co (a colon with a thin
+   * space after it, for maps f\co X\to Y) and REVTeX 3's \bbox (bold maths),
+   * \case (a small fraction) and \alt (less than or about).
+   */
+  const CLASS_MACROS = {
+    gtart: { co: { nargs: 0, body: '\\colon\\thinspace' } },
+    agtart: { co: { nargs: 0, body: '\\colon\\thinspace' } },
+    revtex: {
+      bbox: { nargs: 1, body: '\\boldsymbol{#1}' },
+      case: { nargs: 2, body: '{\\textstyle\\frac{#1}{#2}}' },
+      alt: { nargs: 0, body: '\\lesssim' },
+    },
+  };
   // the end-of-proof box of journal classes (gtart and others), for \tag*{\proofbox}
   MATH_MACROS['\\proofbox'] = mathIn('\\square');
   MATH_MACROS['\\qEd'] = mathIn('\\square'); // lmcs.cls
@@ -5264,6 +5279,7 @@
             : `<span class="graphic-placeholder">[image: ${escapeHtml(a.content.trim())}]</span>`;
           return res(html, a.end);
         }
+        case 'documentstyle':
         case 'documentclass': {
           const o = readOpt(src, i);
           const a = readArg(src, o ? o.end : i);
@@ -5276,6 +5292,13 @@
           // renderer has no such indent; keep the formula in its own column.
           if (a.content.trim() === 'iopart' && !this.macros.fl) {
             this.macros.fl = { nargs: 0, def: null, body: '' };
+            this._katexMacros = null;
+          }
+          // commands the class itself defines (the paper's own definitions,
+          // read later, still win)
+          const own = CLASS_MACROS[a.content.trim()];
+          if (own) {
+            for (const [key, m] of Object.entries(own)) if (!this.macros[key]) this.macros[key] = Object.assign({ def: null }, m);
             this._katexMacros = null;
           }
           if (/^(book|report|memoir|amsbook|scrbook|scrreprt)$/.test(a.content.trim())) {

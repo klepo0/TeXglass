@@ -349,7 +349,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
     const delta = before == null ? '' : Math.round((now - before) * 100);
     const deltaText = delta === '' ? '' : `<small class="${delta > 0 ? 'up' : delta < 0 ? 'down' : ''}">${delta > 0 ? '+' : ''}${delta} points since last run</small>`;
     $('tiles').innerHTML = `<div class="tile ok"><b>${pct(now)}</b><span>clean-render rate</span>${deltaText}</div>` +
-      [['ok', s.ok, 'render cleanly'], ['issues', s.issues, 'with issues'], ['broken', s.broken, 'broken or frozen'], ['', s.nosource, 'PDF only, skipped']]
+      [['ok', s.ok, 'render cleanly'], ['issues', s.issues, 'with issues'], ['broken', s.broken, 'broken or frozen'], ['', s.nosource, 'no LaTeX source, skipped']]
         .map(([c, n, t]) => `<div class="tile ${c}"><b>${n}</b><span>${t}</span></div>`).join('');
     trend(h);
     changes(data.changes || []);

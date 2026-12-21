@@ -25,7 +25,7 @@ function mathErrorKey(message) {
  */
 function classify(raw) {
   const p = { id: raw.id, ms: raw.ms == null ? null : Math.round(raw.ms), packages: raw.packages || [] };
-  if (raw.kind && raw.kind !== 'tex') return Object.assign(p, { status: 'nosource', why: raw.kind === 'pdf' ? 'PDF only' : 'not on arXiv', problems: {} });
+  if (raw.kind && raw.kind !== 'tex') return Object.assign(p, { status: 'nosource', why: raw.kind === 'pdf' ? 'PDF only' : raw.kind === 'ps' ? 'PostScript only' : 'not on arXiv', problems: {} });
   const problems = {};
   const add = (kind, key) => {
     problems[kind] = problems[kind] || {};
