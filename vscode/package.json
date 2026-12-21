@@ -306,6 +306,11 @@
         "category": "TeXglass"
       },
       {
+        "command": "texglass.useHandwritingFont",
+        "title": "Use My Handwriting Font…",
+        "category": "TeXglass"
+      },
+      {
         "command": "texglass.setting.previewTheme.auto",
         "title": "Theme: Follow VS Code",
         "category": "TeXglass"
@@ -493,6 +498,21 @@
       {
         "command": "texglass.setting.notes-handwriting.architects-daughter.current",
         "title": "✓ Hand: Architects Daughter",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.mine",
+        "title": "Hand: My Own",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.setting.notes-handwriting.mine.current",
+        "title": "✓ Hand: My Own",
+        "category": "TeXglass"
+      },
+      {
+        "command": "texglass.useHandwritingFont",
+        "title": "Use My Handwriting Font…",
         "category": "TeXglass"
       },
       {
@@ -1173,6 +1193,14 @@
           "when": "false"
         },
         {
+          "command": "texglass.setting.notes-handwriting.mine",
+          "when": "false"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.mine.current",
+          "when": "false"
+        },
+        {
           "command": "texglass.setting.notes-ink.ballpoint",
           "when": "false"
         },
@@ -1588,6 +1616,20 @@
           "command": "texglass.setting.notes-handwriting.architects-daughter.current",
           "when": "config.texglass.notes.handwriting == 'architects-daughter'",
           "group": "3_notes@4"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.mine",
+          "when": "config.texglass.notes.handwriting != 'mine'",
+          "group": "3_notes@5"
+        },
+        {
+          "command": "texglass.setting.notes-handwriting.mine.current",
+          "when": "config.texglass.notes.handwriting == 'mine'",
+          "group": "3_notes@5"
+        },
+        {
+          "command": "texglass.useHandwritingFont",
+          "group": "3_notes@6"
         },
         {
           "command": "texglass.setting.notes-ink.ballpoint",
@@ -2146,13 +2188,15 @@
             "kalam",
             "caveat",
             "patrick-hand",
-            "architects-daughter"
+            "architects-daughter",
+            "mine"
           ],
           "enumDescriptions": [
             "Kalam: neat, rounded handwriting.",
             "Caveat: quick, slanted script.",
             "Patrick Hand: upright print.",
-            "Architects Daughter: blocky draftsman lettering."
+            "Architects Daughter: blocky draftsman lettering.",
+            "Your own handwriting: the font you made in the TeXglass web viewer (synced through your notes gist) or a font file you picked with TeXglass: Use My Handwriting Font…. Characters it lacks come from Kalam."
           ],
           "default": "kalam",
           "description": "The handwriting of the handwritten notes look, for text and for the letters and digits in formulas."

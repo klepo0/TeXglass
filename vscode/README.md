@@ -123,7 +123,10 @@ lists all commands, settings and shortcuts.
 - **Contrast** from softer to higher (`texglass.contrast`, or the slider in the
   preview's Settings), in light, dark and the handwritten look.
 - **Handwritten notes look**: the document as notes in ink on squared paper,
-  or chalk on a board in dark mode, with a choice of paper, hand and pen.
+  or chalk on a board in dark mode, with a choice of paper, hand and pen. The
+  hand can be your own: **TeXglass: Use My Handwriting Font…** takes the font
+  you made in the web viewer from your notes gist, or a font file
+  ([guide](https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#your-handwriting-in-vs-code)).
 - **Zoom**, and drag the edge of the text to make the column **wider or
   narrower**. A tabbed side panel (Contents, Map, Notation) on either side.
 

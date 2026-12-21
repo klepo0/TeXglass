@@ -1181,6 +1181,20 @@
         if (settingsPanel && settingsPanel.isOpen()) settingsPanel.refresh();
         break;
       }
+      case 'my-hand': {
+        // the reader's own handwriting font (texglass.notes.handwriting "mine"), sent as CSS with the font inside
+        let style = document.getElementById('tg-my-hand');
+        if (!m.css) { if (style) style.remove(); delete document.documentElement.dataset.handHas; break; }
+        if (!style) {
+          style = document.createElement('style');
+          style.id = 'tg-my-hand';
+          document.head.appendChild(style);
+        }
+        if (style.textContent !== m.css) style.textContent = m.css;
+        if (m.has) document.documentElement.dataset.handHas = m.has;
+        else delete document.documentElement.dataset.handHas;
+        break;
+      }
       case 'print':
         window.print();
         break;
