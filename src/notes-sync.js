@@ -840,7 +840,10 @@
         if (!f.raw_url) throw new Error('GitHub did not provide the complete ' + name + '.');
         let res;
         try {
-          res = await doFetch(f.raw_url, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+          // No Authorization header: gist.githubusercontent.com refuses the CORS
+          // preflight a custom header needs (403), so the browser would fail the
+          // fetch outright. The raw URL of an unlisted gist needs no token.
+          res = await doFetch(f.raw_url, { cache: 'no-store' });
         } catch (e) {
           throw new Error('Could not reach GitHub. Check your connection.');
         }
