@@ -82,14 +82,14 @@
     return utf8.includes('\uFFFD') ? new TextDecoder('latin1').decode(bytes) : utf8;
   };
 
-  /** The main .tex file: the one with \documentclass (and \begin{document}), preferring common names. */
+  /** The main .tex file: the one with \documentclass or LaTeX 2.09's \documentstyle (and \begin{document}), preferring common names. */
   function pickMain(texFiles) {
     const names = Object.keys(texFiles);
     const strip = (t) => t.replace(/(^|[^\\])%.*$/gm, '$1');
     const scored = names.map((n) => {
       const t = strip(texFiles[n]);
       let score = 0;
-      if (/\\documentclass/.test(t)) score += 10;
+      if (/\\document(?:class|style)(?![A-Za-z@])/.test(t)) score += 10;
       if (/\\begin\{document\}/.test(t)) score += 5;
       if (/^(main|ms|paper|article|arxiv)\.tex$/i.test(n.split('/').pop())) score += 2;
       if (!n.includes('/')) score += 1;

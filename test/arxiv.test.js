@@ -34,6 +34,25 @@ test('parseId accepts links, prefixes and old-style ids', () => {
   assert.equal(A.parseId(''), null);
 });
 
+test('a LaTeX 2.09 paper (\\documentstyle) is the main file over a standalone figure, and its class commands render', () => {
+  const katex = require('katex');
+  const TeXglass = require('../src/texglass.js');
+  const enc = (t) => new TextEncoder().encode(t);
+  const raw = {
+    'paper.tex': enc('\\documentstyle[prl,aps]{revtex}\n\\begin{document}\nA field $\\bbox{v}$ with $\\case{1}{2}$ and $x\\alt 3$.\n\\end{document}\n'),
+    'figures/labels.tex': enc('\\documentclass{article}\n\\begin{document}\n$a$\n\\end{document}\n'),
+  };
+  const texFiles = { 'paper.tex': new TextDecoder().decode(raw['paper.tex']), 'figures/labels.tex': new TextDecoder().decode(raw['figures/labels.tex']) };
+  assert.equal(A.pickMain(texFiles), 'paper.tex');
+  const paper = A.fromFiles(raw);
+  assert.equal(paper.main, 'paper.tex');
+  const html = TeXglass.render(paper.source, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  }).html;
+  assert.doesNotMatch(html, /math-error|katex-error|color:#cc0000/);
+  assert.match(html, /≲/);
+});
+
 test('untar, pickMain and flatten build one document', () => {
   const files = A.untar(new Uint8Array(tar({
     'macros.tex': '\\newcommand{\\R}{\\mathbb{R}}',
