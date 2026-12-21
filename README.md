@@ -95,8 +95,8 @@ You type in that app and approve its access in TeXglass. See the
 
 Write each letter once and TeXglass turns your writing into a font. In the
 **scratch pad**, choose **⋯ → Make my handwriting font…**, write in the boxes
-with a pen (Apple Pencil pressure makes thin and wide strokes, like a fountain
-pen), a finger or the mouse, then tick **Use for the handwritten look**. The
+with a pen (a pressure-sensitive stylus makes thin and wide strokes, like a
+fountain pen), a finger or the mouse, then tick **Use for the handwritten look**. The
 handwritten notes look then writes the whole paper in your hand, maths
 included if you also fill in the optional Greek letters and maths symbols.
 
@@ -107,6 +107,11 @@ included if you also fill in the optional Greek letters and maths symbols.
 - **Take it with you**: tick **Also sync my handwriting font** when you sync
   notes through your GitHub Gist, and VS Code can use it too with
   **TeXglass: Use My Handwriting Font…**.
+  Pen pressure is new in the web viewer: the browser extension and VS Code
+  releases out now predate it. Until they catch up, change letters you wrote
+  with pressure only in the web viewer's font maker. Editing one in an older
+  font maker, even just adding the dot to an *i*, flattens that letter on
+  every synced device.
 
 <table>
   <tr>

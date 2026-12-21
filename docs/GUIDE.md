@@ -1223,8 +1223,8 @@ and maths ones you wrote.
 - **Thickness** (**Light**, **Regular**, **Bold**) sets how thick the pen
   lines of every letter are; you can change it at any time without writing
   again.
-- **Pen pressure**: with a pen that senses pressure (Apple Pencil, most
-  drawing tablets) the line follows how hard you press, thin where you press
+- **Pen pressure**: with a pen that senses pressure (most Apple Pencil
+  models, but not Apple Pencil (USB-C); most drawing tablets) the line follows how hard you press, thin where you press
   lightly and wide where you press hard, like a fountain pen, in the box and
   in the font. Thickness still sets the overall size. A finger or mouse
   writes at an even width.
@@ -1252,6 +1252,11 @@ and maths ones you wrote.
   maker. With encryption on, it is encrypted too; it is never sent to a public
   Gist. Without the tick, your writing stays in this browser: download the
   font to keep it.
+  Pen pressure is newer than the current browser extension and VS Code
+  releases. Until those catch up, change letters written with pressure only in
+  a font maker that has **Pen pressure** (the web viewer): an older one keeps
+  only the line, so editing a letter there, even adding the dot to an *i*,
+  flattens it on every synced device.
 
 #### Your handwriting in VS Code
 
