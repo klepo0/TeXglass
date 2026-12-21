@@ -367,3 +367,50 @@ test('a suggestion answer for a paper the preview has left is not sent', async (
   }
   assert.equal(sent.filter((m) => m.type === 'edit-completions').length, 0);
 });
+
+test('the next block opens right when a render lands while the last box is still writing', async () => {
+  const { p, sent } = makePreview({ [MAIN]: MAIN_TEXT, [PART]: 'From the part.\n' });
+  await p.openInPlace({ ...blockAt(p.project, 'A first paragraph\nover two lines.') });
+  const first = sent.find((m) => m.type === 'edit-source');
+  const second = blockAt(p.project, 'Second one with $x \\in \\R$.'); // offsets from the render on screen
+  p.changeInPlace({ id: first.id, text: 'A first paragraph, now much longer than it was before,\nover two lines.' });
+  const opening = p.openInPlace({ ...second });
+  await settle();
+  p.reassemble(); // a newer render arrives during the wait
+  await opening;
+  const box = sent.filter((m) => m.type === 'edit-source')[1];
+  assert.equal(box.text, 'Second one with $x \\in \\R$.');
+});
+
+test('VS Code snippets are put in the form the box reads', async () => {
+  const { p, sent } = makePreview({ [MAIN]: MAIN_TEXT, [PART]: 'From the part.\n' });
+  await p.openInPlace({ ...blockAt(p.project, 'Second one with $x \\in \\R$.') });
+  const box = sent.find((m) => m.type === 'edit-source');
+  const typed = box.text + ' \\fr';
+  completionAnswer = {
+    items: [
+      { label: '\\frac', insertText: { value: '\\\\frac{${1}}{${2:den}}' } },
+      { label: '\\begin', insertText: { value: '\\\\begin{${1|itemize,enumerate|}}' } },
+      { label: 'literal', insertText: { value: 'cost \\$1 ${1:x}' } },
+    ],
+  };
+  p.changeInPlace({ id: box.id, text: typed });
+  await p.completeInPlace({ id: box.id, req: 5, text: typed, pos: typed.length });
+  const answer = sent.filter((m) => m.type === 'edit-completions').pop();
+  const by = Object.fromEntries(answer.list.map((it) => [it.label, [it.body, !!it.plain]]));
+  assert.deepEqual(by['\\frac'], ['\\frac{$1}{${2:den}}$0', false]);
+  assert.deepEqual(by['\\begin'], ['\\begin{${1:itemize}}$0', false]);
+  assert.deepEqual(by.literal, ['cost $1 x', true]);
+});
+
+test('a render older than the box\'s last writes keeps the box and finds it', async () => {
+  const text = '\\begin{document}\nOnly paragraph.\n\\end{document}\n';
+  const { p, sent } = makePreview({ [MAIN]: text });
+  const older = p.project;
+  await p.openInPlace({ ...blockAt(older, 'Only paragraph.') });
+  const box = sent.find((m) => m.type === 'edit-source');
+  p.changeInPlace({ id: box.id, text: 'Only paragraph, ' + 'and a great deal more text pasted in. '.repeat(10) });
+  for (let k = 0; k < 5; k++) await settle();
+  // the render of `older` finishes now: the box is where it was in that text
+  assert.deepEqual(p.inPlaceRange(older), { id: box.id, ...blockAt(older, 'Only paragraph.\n\\end{document}\n') });
+});

@@ -215,6 +215,80 @@ function lineIndex(text) {
  * was clicked, else the clicked word nearest the same fraction of the way
  * through, else just that fraction.
  */
+/**
+ * A VS Code snippet (SnippetString value) in the form the box's editor reads
+ * (src/editor.js: $n and ${n:default} only): ${n} → $n, ${n|a,b|} → ${n:a},
+ * variables → their default or nothing, \$ \} \\ unescaped. When the result
+ * can't be said that way (a placeholder inside a default, a literal "$1" or
+ * "}" in one), { plain } is the text with each placeholder's default instead.
+ */
+function boxSnippet(value) {
+  let i = 0;
+  let safe = true;
+  let plainText = '';
+  // read up to `stop` ('}' or end); returns [snippet, plain]
+  function read(stop) {
+    let snip = '';
+    let plain = '';
+    while (i < value.length) {
+      const ch = value[i];
+      if (stop && ch === stop) return [snip, plain];
+      if (ch === '\\' && i + 1 < value.length && '$}\\,|'.includes(value[i + 1])) {
+        const lit = value[i + 1];
+        i += 2;
+        if (lit === '$' && /[\d{]/.test(value[i] || '')) safe = false;
+        if (lit === '}' && stop) safe = false;
+        snip += lit;
+        plain += lit;
+        continue;
+      }
+      if (ch === '$') {
+        let m = /^\$(\d+)/.exec(value.slice(i)) || /^\$\{(\d+)\}/.exec(value.slice(i));
+        if (m) { i += m[0].length; snip += '$' + m[1]; continue; }
+        m = /^\$\{(\d+)\|([^|]*)\|\}/.exec(value.slice(i));
+        if (m) {
+          i += m[0].length;
+          const first = m[2].split(/(?<!\\),/)[0].replace(/\\(.)/g, '$1');
+          if (/[}$]/.test(first)) safe = false;
+          snip += '${' + m[1] + ':' + first + '}';
+          plain += first;
+          continue;
+        }
+        m = /^\$\{(\d+):/.exec(value.slice(i));
+        if (m) {
+          i += m[0].length;
+          if (stop) safe = false; // a placeholder inside a default
+          const [inner, innerPlain] = read('}');
+          i++; // the closing }
+          if (/[$}]/.test(inner)) safe = false;
+          snip += '${' + m[1] + ':' + inner + '}';
+          plain += innerPlain;
+          continue;
+        }
+        m = /^\$\{([A-Za-z_]\w*)(?::)?/.exec(value.slice(i));
+        if (m) { // ${VAR} or ${VAR:default}: the default
+          i += m[0].length;
+          const [, innerPlain] = m[0].endsWith(':') ? read('}') : ['', ''];
+          while (i < value.length && value[i] !== '}') i++;
+          i++;
+          snip += innerPlain.replace(/\$/g, () => { safe = false; return '$'; });
+          plain += innerPlain;
+          continue;
+        }
+        m = /^\$[A-Za-z_]\w*/.exec(value.slice(i));
+        if (m) { i += m[0].length; continue; } // $VAR: nothing here
+      }
+      snip += ch;
+      plain += ch;
+      i++;
+    }
+    return [snip, plain];
+  }
+  const [snip, plain] = read(null);
+  plainText = plain;
+  return safe ? { body: snip } : { plain: plainText };
+}
+
 function findInBlock(text, m) {
   if (m.tex !== undefined) {
     for (const n of [30, 15, 8, 4]) {
@@ -1800,12 +1874,14 @@ ${INK_FILTERS}
     // last text first. It stays the open one unless the new block can be edited:
     // a refused Alt+click leaves the reader typing in it.
     const version = this.documentVersion;
+    // the render the webview's offsets come from (a newer one may land while we wait)
+    const project = this.project;
+    const since = project ? project.changesSeq || 0 : 0;
     const before = this.inPlace;
     if (before) {
       while (before.busy) await new Promise((r) => setTimeout(r, 20));
       if (before.want !== undefined) await this.flushInPlace(before);
     }
-    const project = this.project;
     if (!project || !this.isCurrentDocument(version)) return;
     const refuse = (text) => vscode.window.showInformationMessage(text);
     const span = sourceSpan(project, Number(m.s), Number(m.e));
@@ -1820,14 +1896,14 @@ ${INK_FILTERS}
       return refuse(`Could not open ${path.basename(name || '')}.`);
     }
     // another paper may have taken the preview meanwhile: this box is not for it
-    if (!this.isCurrentDocument(version) || this.project !== project) return;
+    if (!this.isCurrentDocument(version)) return;
     // The webview's offsets are from the last render; the file may have
     // changed since (in the editor, or by the box before this one). Carry the
     // block's range across those changes; a change inside it means the
     // preview shows something the file no longer has.
     const text = source.slice(span.from, span.to);
     const current = doc.getText().replace(/\r\n?/g, '\n');
-    const at = this.mapSpan(doc, source, span.from, span.to);
+    const at = this.mapSpan(doc, source, span.from, span.to, since);
     if (at < 0 || !text || current.slice(at, at + text.length) !== text) {
       return refuse('This block changed since the preview drew it. Alt+click it again once the preview has caught up.');
     }
@@ -1854,18 +1930,17 @@ ${INK_FILTERS}
     });
   }
 
-  /** A render now shows the document as it was after change number `seq`: forget the changes up to it. */
+  /** The render on screen shows the document as it was after change number `seq`. */
   renderedChanges(seq) {
-    this.renderedSeq = seq;
-    this.changeLog = (this.changeLog || []).filter((c) => c.seq > seq);
+    if (this.project) this.project.changesSeq = seq;
   }
 
   /**
-   * Where [from, to) of `source` (the file's text in the last render, \n line
+   * Where [from, to) of `source` (the file's text in a render, \n line
    * endings) is in `doc` now, as an offset in its \n text; -1 if a change
-   * since that render touched the range.
+   * after that render (number > `since`) touched the range.
    */
-  mapSpan(doc, source, from, to) {
+  mapSpan(doc, source, from, to, since) {
     const crlf = doc.eol === vscode.EndOfLine.CRLF;
     const line = lineIndex(source);
     // the changes count offsets in the document's own text (\r\n is two)
@@ -1873,7 +1948,7 @@ ${INK_FILTERS}
     let b = crlf ? to + line(to) : to;
     const key = doc.uri.toString();
     for (const entry of this.changeLog || []) {
-      if (entry.uri !== key) continue;
+      if (entry.uri !== key || entry.seq <= since) continue;
       for (const c of entry.changes) {
         const end = c.at + c.len;
         if (end < a || (end === a && c.len > 0)) { // before the block: it moves
@@ -2011,8 +2086,13 @@ ${INK_FILTERS}
         }
         if (from < 0) from = span.from;
         // plain text goes in as it is; only a SnippetString has tab stops
-        const plain = it.insertText == null || typeof it.insertText === 'string';
-        const insert = it.insertText == null ? label : plain ? it.insertText : it.insertText.value;
+        let plain = it.insertText == null || typeof it.insertText === 'string';
+        let insert = it.insertText == null ? label : plain ? it.insertText : it.insertText.value;
+        if (!plain) {
+          const snippet = boxSnippet(insert);
+          plain = snippet.body === undefined;
+          insert = plain ? snippet.plain : snippet.body;
+        }
         const detail = typeof it.label === 'object' && it.label.description ? it.label.description : it.detail || '';
         out.push({ name: it.filterText || label, label, detail: String(detail).split('\n')[0].slice(0, 60), body: plain || /\$0/.test(insert) ? insert : insert + '$0', plain, kind: 'vscode', from: span.from, to: span.to });
       }
@@ -2029,22 +2109,39 @@ ${INK_FILTERS}
     if (doc && doc.isDirty) await doc.save();
   }
 
-  /** The block being edited in place, as a range of the assembled text, for the webview's layout; or null. */
+  /**
+   * The block being edited in place, as a range of `project`'s assembled text,
+   * for the webview's layout; or null. The render may be older than the box's
+   * last writes, so the box's place now is carried back across the changes
+   * made since that render was read.
+   */
   inPlaceRange(project) {
     const session = this.inPlace;
     if (!session) return null;
     const file = project.files.indexOf(session.name);
     const source = file >= 0 ? project.texts[session.name] : null;
     if (source == null) return null;
-    let from = 0;
-    for (let l = 0; l < session.start.line; l++) {
-      const nl = source.indexOf('\n', from);
-      if (nl < 0) return null;
-      from = nl + 1;
+    let raw = session.at;
+    const key = session.uri.toString();
+    const log = (this.changeLog || []).filter((entry) => entry.uri === key && entry.seq > (project.changesSeq || 0));
+    for (let k = log.length - 1; k >= 0; k--) {
+      const changes = log[k].changes;
+      for (let j = changes.length - 1; j >= 0; j--) {
+        const c = changes[j];
+        if (raw >= c.at + c.text) raw += c.len - c.text;
+        else if (raw > c.at) raw = c.at;
+      }
     }
-    from += session.start.character;
+    // a raw offset (\r\n is two) to one in the render's \n text
+    let from = raw;
+    if (session.crlf) {
+      const line = lineIndex(source);
+      from = raw;
+      while (from > 0 && from + line(from) > raw) from--;
+    }
+    from = Math.min(from, source.length);
     const s = assembledOffset(project, file, from);
-    const e = assembledOffset(project, file, from + session.text.length);
+    const e = assembledOffset(project, file, Math.min(from + session.text.length, source.length));
     return s >= 0 && e >= s ? { id: session.id, s, e } : null;
   }
 
@@ -2109,7 +2206,7 @@ ${INK_FILTERS}
     // Each change, kept until a render includes it: the webview's block
     // offsets are from that render (see mapSpan).
     this.changeSeq = (this.changeSeq || 0) + 1;
-    this.changeLog = (this.changeLog || []).concat([{ seq: this.changeSeq, uri: uri.toString(), changes: (changes || []).map((c) => ({ at: c.rangeOffset, len: c.rangeLength, text: c.text.length })) }]).slice(-2000);
+    this.changeLog = (this.changeLog || []).concat([{ seq: this.changeSeq, uri: uri.toString(), changes: (changes || []).map((c) => ({ at: c.rangeOffset, len: c.rangeLength, text: c.text.length })) }]).slice(-5000);
     this.lastEdit = Date.now();
     this.editSeq = (this.editSeq || 0) + 1;
     this.editedUri = uri.toString();
