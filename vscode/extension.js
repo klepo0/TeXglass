@@ -709,10 +709,11 @@ async function fetchMyHand(context) {
   myHandFetched = Date.now();
   const all = await g.read(NotesSync.HANDFONT_FILE);
   const rec = all && all[HandFont.SYNC_KEY];
-  const font = rec ? HandFont.fromRecord(rec) : null;
   const kept = context.globalState.get(HANDFONT_STATE, null);
-  const has = font && Object.keys(font.glyphs).length;
-  if (!has) return kept ? 'same' : 'none'; // keep what came before: a read of an empty file never wipes it
+  // no record at all (the web viewer never synced a font): keep what came before. A record
+  // with no characters left (cleared on the web, its deletions kept) is applied like any other.
+  if (!rec) return kept ? 'same' : 'none';
+  const font = HandFont.fromRecord(rec);
   if (JSON.stringify(font) === JSON.stringify(kept)) return 'same';
   await context.globalState.update(HANDFONT_STATE, font);
   return 'changed';
@@ -724,7 +725,8 @@ async function postMyHand(context) {
   if (!preview) return;
   const f = myHandWanted() ? await myHandFont(context) : null;
   preview.post({ type: 'my-hand', css: f ? f.css : '', has: f ? f.has : '' });
-  if (myHandWanted() && !f && !myHandAsked) {
+  // only when there never was a font here (not when every character was cleared on the web)
+  if (myHandWanted() && !f && !myHandAsked && !context.globalState.get(HANDFONT_STATE, null) && !context.globalState.get(HANDFONT_FILE_STATE, null)) {
     myHandAsked = true;
     const pick = await vscode.window.showInformationMessage(
       'TeXglass: your handwriting font is not on this computer yet, so the notes use Kalam. Make it in the TeXglass web viewer (scratch pad ⋯ → Make my handwriting font…), then sync it through your notes gist or pick its .ttf file.',
@@ -1340,6 +1342,8 @@ class Preview {
         await gistDone(this.context, g);
         await this.takeNotes(rec, state);
         await recordSync(this.context, '');
+        // the handwriting font may have changed on the web too (throttled to once a minute)
+        if (myHandWanted()) refreshMyHand(this.context);
         if (loud) vscode.window.setStatusBarMessage('TeXglass: notes synced with GitHub', 3000);
       } catch (e) {
         await recordSync(this.context, String(e.message || e));

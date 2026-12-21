@@ -20,11 +20,12 @@ const H = require('../shared/handfont.js');
 const S = require('../shared/notes-sync.js');
 
 const files = new Map(); // a stand-in for vscode.workspace.fs
+const settings = {}; // texglass.* settings the tests set
 const vscode = {
-  window: {},
+  window: { setStatusBarMessage() {}, showWarningMessage() {}, showInformationMessage: async () => undefined },
   workspace: {
     isTrusted: true,
-    getConfiguration: () => ({ get: (k, d) => d, inspect: () => ({}) }),
+    getConfiguration: () => ({ get: (k, d) => (k in settings ? settings[k] : d), inspect: () => ({}) }),
     fs: {
       readFile: async (u) => { if (!files.has(u.path)) throw new Error('no file'); return files.get(u.path); },
       writeFile: async (u, b) => { files.set(u.path, b); },
@@ -40,7 +41,7 @@ Module._load = function (request, ...rest) {
   if (request === 'vscode') return vscode;
   return load.call(this, request, ...rest);
 };
-const { myHandFont, fetchMyHand } = require('../extension.js');
+const { myHandFont, fetchMyHand, Preview } = require('../extension.js');
 Module._load = load;
 
 function context(state = {}) {
@@ -138,6 +139,16 @@ test('the font from the notes gist: read only, built into a .ttf inside CSS, kep
     assert.deepEqual(Object.keys(c.kept.get('texglass.handFont').glyphs).sort(), ['a', '≠']);
     assert.notEqual((await myHandFont(c)).id, f.id);
 
+    // every character cleared on the web (Clear all): the record stays, with only deletions,
+    // and VS Code drops the old font too
+    const cleared = H.mergeFonts(later, { gone: { a: T(6), '≠': T(6) } });
+    assert.deepEqual(cleared.glyphs, {});
+    await web.sync(H.SYNC_KEY, H.toRecord(cleared), { privateOnly: true, file: S.HANDFONT_FILE });
+    assert.equal(await fetchMyHand(c), 'changed');
+    assert.deepEqual(c.kept.get('texglass.handFont').glyphs, {});
+    assert.equal(await myHandFont(c), null, 'no font left to draw with');
+    assert.equal(await fetchMyHand(c), 'same');
+
     // a gist without the font: nothing found, nothing kept is wiped
     const empty = fakeGitHub('t0k');
     globalThis.fetch = empty.fetch;
@@ -158,6 +169,30 @@ test('a font file the reader picked wins over the synced font', async () => {
   // the file is gone (deleted by hand): no font rather than a broken one
   files.delete('/storage/my-handwriting.woff2');
   assert.equal(await myHandFont(context({ 'texglass.handFontFile': { ext: 'woff2', name: 'x', stamp: 2 } })), null);
+});
+
+test('an ordinary background notes sync also brings a changed font (at most once a minute)', async (t) => {
+  const gh = fakeGitHub('t0k');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = gh.fetch;
+  Object.assign(settings, { previewStyle: 'handwritten', 'notes.handwriting': 'mine' });
+  try {
+    const web = S.gist('t0k', { fetch: gh.fetch });
+    await web.sync(H.SYNC_KEY, H.toRecord(FONT), { privateOnly: true, file: S.HANDFONT_FILE });
+    const c = context({ 'texglass.gistSync': true, 'texglass.gistId': web.id() });
+    // a preview whose paper's notes sync after an edit (Preview.syncGist), past the last font read
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 120000 });
+    const p = Object.create(Preview.prototype);
+    p.context = c;
+    p.paperKey = async () => 'tex:paper.tex';
+    p.takeNotes = async () => {};
+    await p.syncGist(false, { work: Promise.resolve(), record: S.empty('tex:paper.tex') });
+    for (let i = 0; i < 100 && !c.kept.get('texglass.handFont'); i++) await new Promise((r) => setImmediate(r));
+    assert.deepEqual(Object.keys(c.kept.get('texglass.handFont').glyphs).sort(), ['a', 'l', '≠']);
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const k of Object.keys(settings)) delete settings[k];
+  }
 });
 
 /** The webview page from extension.js html(), with file:// URLs and a recording acquireVsCodeApi. */
