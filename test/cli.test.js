@@ -86,6 +86,46 @@ See \cite{k}.
   assert.doesNotMatch(html, /wrong local chapter/);
 });
 
+test('an EPUB takes figures from inside the project folder only, links included', () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cli-'));
+  const dir = path.join(top, 'paper');
+  fs.mkdirSync(dir);
+  const svg = (label) => `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><title>${label}</title></svg>`;
+  fs.writeFileSync(path.join(top, 'outside.svg'), svg('OUTSIDE-BYTES'));
+  fs.writeFileSync(path.join(dir, 'inside.svg'), svg('INSIDE-BYTES'));
+  let linked = true;
+  fs.writeFileSync(path.join(top, 'target.svg'), svg('LINKED-OUTSIDE-BYTES'));
+  try { fs.symlinkSync(path.join(top, 'target.svg'), path.join(dir, 'sneaky.svg')); } catch (e) { linked = false; }
+  fs.writeFileSync(path.join(dir, 'p.tex'), String.raw`\documentclass{article}
+\begin{document}
+\includegraphics{inside}
+\includegraphics{../outside.svg}
+\includegraphics{sneaky.svg}
+\end{document}
+`);
+  const out = path.join(top, 'p.epub');
+  execFileSync(process.execPath, [CLI, path.join(dir, 'p.tex'), '--epub', '-o', out], { stdio: 'pipe' });
+  const zip = require('zlib');
+  const bytes = fs.readFileSync(out);
+  // the entries are stored or deflated: look for each figure's text in either form
+  const text = (() => {
+    let all = bytes.toString('latin1');
+    for (let i = 0; i < bytes.length - 30; i++) {
+      if (bytes.readUInt32LE(i) !== 0x04034b50) continue;
+      const method = bytes.readUInt16LE(i + 8);
+      const size = bytes.readUInt32LE(i + 18);
+      const start = i + 30 + bytes.readUInt16LE(i + 26) + bytes.readUInt16LE(i + 28);
+      if (method === 8) { try { all += zip.inflateRawSync(bytes.subarray(start, start + size)).toString('latin1'); } catch (e) { /* skip */ } }
+    }
+    return all;
+  })();
+  assert.match(text, /INSIDE-BYTES/);
+  assert.doesNotMatch(text, /OUTSIDE-BYTES/);
+  if (!linked) return;
+  // a link inside the folder that points outside it is outside too
+  assert.doesNotMatch(text, /LINKED-OUTSIDE-BYTES/);
+});
+
 test('-o without a file name says so instead of failing', () => {
   const dir = paper();
   const r = spawnSync(process.execPath, [CLI, path.join(dir, 'main.tex'), '-o'], { encoding: 'utf8' });

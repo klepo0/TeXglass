@@ -193,14 +193,25 @@ async function writeEpub() {
   const dir = project.dir;
   // A figure named without its extension, as LaTeX allows: the picture that is there.
   const find = figures(project, (p) => p);
+  // Only files inside the project go in the book: the file's real path (links followed)
+  // must lie in the project folder's real path. The ones that do are remembered for readImage.
+  const realBase = fs.realpathSync(project.base);
+  const approved = new Set();
+  const inProject = (f) => {
+    let real;
+    try { real = fs.realpathSync(path.resolve(dir, f)); } catch (e) { return false; }
+    const rel = path.relative(realBase, real);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    try { if (!fs.statSync(real).isFile()) return false; } catch (e) { return false; }
+    approved.add(real);
+    return true;
+  };
   const result = TeXglass.render(project.source, {
     renderMath: (tex, displayMode, macros) =>
       katex.renderToString(tex, { displayMode, macros, throwOnError: false, strict: 'ignore' }),
     resolveImage: (p) => {
       const f = find(p);
-      const abs = path.resolve(dir, f);
-      if (path.relative(project.base, abs).startsWith('..')) return null; // only files inside the project go in the book
-      try { return fs.statSync(abs).isFile() ? f : null; } catch (e) { return null; }
+      return inProject(f) ? f : null;
     },
   });
   const dist = path.dirname(require.resolve('katex/dist/katex.min.css'));
@@ -210,7 +221,12 @@ async function writeEpub() {
     toc: result.toc,
     katexCss: fs.readFileSync(path.join(dist, 'katex.min.css'), 'utf8'),
     readFont: (name) => new Uint8Array(fs.readFileSync(path.join(dist, 'fonts', name))),
-    readImage: (src) => ({ data: new Uint8Array(fs.readFileSync(path.resolve(dir, decodeURIComponent(src)))) }),
+    // only figures checked by inProject, by their real path
+    readImage: (src) => {
+      let real;
+      try { real = fs.realpathSync(path.resolve(dir, decodeURIComponent(src))); } catch (e) { return null; }
+      return approved.has(real) ? { data: new Uint8Array(fs.readFileSync(real)) } : null;
+    },
     // The book draws its diagrams in e-readers that run scripts (Apple Books, Thorium, Calibre).
     diagramsJs: fs.readFileSync(path.join(__dirname, '..', 'src', 'diagrams.js'), 'utf8'),
   });
