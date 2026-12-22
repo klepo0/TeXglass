@@ -1241,7 +1241,7 @@ and maths ones you wrote.
   they write at an even width, the brush with tapered ends.
 - **Letters that stand out** get a small **!** under their box: a small
   letter much taller or shorter than your other small letters (or a capital
-  than your other capitals, a digit than your other digits, b d h k l than
+  than your other capitals, a digit than your other digits, b d f h k l than
   each other), one that sits above or goes below the baseline, or one that
   leans more or less than the rest. Tap the **!** (or rest the pointer on it)
   to see why; a line above **Try it** names them all. Write them again, or:
@@ -1251,9 +1251,11 @@ and maths ones you wrote.
   the boxes keep what you wrote, and moving the slider back gives your
   letters exactly as written. The usual height and slant are those of your
   own letters (the middle value of each kind), so the font stays in your hand;
-  each kind needs three letters written before its height counts. g p q y
-  (and capitals or digits you write through the baseline, such as a J) keep
-  their tails, i and t only move onto the baseline, and punctuation, Greek
+  each kind needs three letters written before its height counts. f counts
+  with b d h k l. g p q y (and an f, capital or digit you write through the
+  baseline, such as a J) keep their tails and line up by their tops. i and t
+  only move onto the baseline, without being resized or straightened; j, whose
+  dot and tail reach no line, only leans with the rest. Punctuation, Greek
   letters and symbols stay as written. A letter far off is moved only part of
   the way, so it stays marked. The setting syncs with your font, and an
   older TeXglass that changes the name or thickness leaves it as it is.

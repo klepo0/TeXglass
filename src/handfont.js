@@ -382,11 +382,14 @@
   // ---------------------------------------------------------------------------
   // Only Latin letters and digits are measured and moved; punctuation, Greek and
   // symbols stay as written. The kind says which lines a letter reaches: x (small
-  // letters up to the x-height), asc (b d h k l, up past it), desc (g p q y: top at
-  // the x-height, tail free), cap, digit, and base (i t: only the baseline).
+  // letters up to the x-height), asc (b d f h k l, up past it; an f written through the
+  // baseline counts by its top only), desc (g p q y: top at the x-height, tail free),
+  // cap, digit, base (i t: only moved onto the baseline, neither resized nor
+  // straightened) and lean (j: its dot and its tail reach no line, so only its slant).
   const KIND = {};
   for (const c of 'acemnorsuvwxz') KIND[c] = 'x';
-  for (const c of 'bdhkl') KIND[c] = 'asc';
+  for (const c of 'bdfhkl') KIND[c] = 'asc';
+  KIND.j = 'lean';
   for (const c of 'gpqy') KIND[c] = 'desc';
   for (const c of 'it') KIND[c] = 'base';
   for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') KIND[c] = 'cap';
@@ -394,7 +397,7 @@
   // the tops each kind is measured against: x and desc share the x-height
   const GROUP = { x: 'x', desc: 'x', asc: 'asc', cap: 'cap', digit: 'digit' };
   const GUIDE_TOP = { x: ASC - XH, asc: ASC - CAP, cap: ASC - CAP, digit: ASC - CAP };
-  const GROUP_NAME = { x: 'small letters', asc: 'tall small letters (b d h k l)', cap: 'capitals', digit: 'digits' };
+  const GROUP_NAME = { x: 'small letters', asc: 'tall small letters (b d f h k l)', cap: 'capitals', digit: 'digits' };
   const EVEN_MIN = 3; // letters of a kind needed before their usual height counts
   const median = (a) => {
     const b = a.slice().sort((x, y) => x - y), n = b.length;
@@ -435,7 +438,7 @@
       const g = measure(glyphs[c]);
       if (!g) continue;
       // written through the baseline (a J, a Q's tail, a tailed 7): its top only, like g p q y
-      const through = g.bottom > ASC + 120 && kind !== 'desc' && kind !== 'base';
+      const through = g.bottom > ASC + 120 && !!GROUP[kind] && kind !== 'desc';
       info[c] = { kind, g, through };
       if (GROUP[kind]) tops[GROUP[kind]].push(g.top);
       if (g.slant != null) slants.push(g.slant);
@@ -467,15 +470,15 @@
         fy = (y) => y + oy;
         const span = ASC - T[gr];
         if (known[gr] && Math.abs(g.top + oy - T[gr]) > 0.2 * span) flags.push({ what: 'height', more: g.top + oy < T[gr], of: GROUP_NAME[gr] });
-      } else if (Math.abs(g.bottom - ASC) < 150) {
+      } else if (kind === 'base' && Math.abs(g.bottom - ASC) < 150) {
         // i, t: only onto the baseline
         const oy = k * (ASC - g.bottom);
         fy = (y) => y + oy;
         if (Math.abs(g.bottom + oy - ASC) > 50) flags.push({ what: 'baseline', more: g.bottom + oy > ASC });
       }
-      // slant: leaned towards the usual slant, about the baseline
+      // slant: leaned towards the usual slant, about the baseline (i and t only move)
       let d = 0;
-      if (lean != null && g.slant != null) {
+      if (lean != null && g.slant != null && kind !== 'base') {
         d = k * clamp(lean - g.slant, -0.5, 0.5);
         if (Math.abs(g.slant + d - lean) > 0.2) flags.push({ what: 'slant', more: g.slant + d > lean });
       }
@@ -1183,7 +1186,7 @@
     function marks() {
       const plan = evenPlan(font.glyphs, font.even);
       const odd = [];
-      for (const c of Object.keys(KIND)) {
+      for (const c of [...CHARS].filter((x) => KIND[x])) { // in the order of the boxes
         const cell = cellOf(c);
         const m = cell && cell.querySelector('.tg-hf-odd');
         if (!m) continue;

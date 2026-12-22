@@ -22,9 +22,11 @@ const font = () => ({
   m: L(150, 800), // much taller than the other small letters
   n: L(240, 720), // written above the baseline
   u: L(320, 800, 0.35), // leaning far more than the rest
-  b: L(100, 800), d: L(110, 800), h: L(90, 800),
+  b: L(100, 800), d: L(110, 800), h: L(90, 800), f: L(100, 800),
   A: L(100, 800), B: L(105, 800), C: L(95, 800),
-  p: L(330, 950), i: L(330, 790),
+  p: L(330, 950),
+  i: L(330, 790, 0.35), // tilted, a little above the baseline: only moved down
+  j: L(330, 960, 0.4), // leaning far more than the rest, tail below the line: only straightened
   '.': [[500, 790, 505, 795]], α: L(300, 820),
 });
 const ink = (strokes) => {
@@ -37,17 +39,17 @@ const flagsOf = (plan) => Object.fromEntries(Object.entries(plan).filter(([, v])
 test('even out: the odd letters are marked as written; very even puts them on the baseline at the usual height and slant', () => {
   const g = font();
   const before = JSON.stringify(g);
-  assert.deepEqual(flagsOf(H.evenPlan(g, 0)), { m: 'height+', n: 'baseline-', u: 'slant+' });
+  assert.deepEqual(flagsOf(H.evenPlan(g, 0)), { j: 'slant+', m: 'height+', n: 'baseline-', u: 'slant+' });
   const flags = H.evenPlan(g, 0);
   assert.match(JSON.stringify(flags.m.flags), /small letters/);
 
   const even = H.evenGlyphs(g, 100);
   assert.equal(JSON.stringify(g), before, 'what was written is left as it is');
   assert.deepEqual(flagsOf(H.evenPlan(g, 100)), {}, 'nothing stands out once very even');
-  for (const c of 'acemnosubdhABC') assert.ok(Math.abs(ink(even[c]).bottom - 800) <= 1, c + ' sits on the baseline');
+  for (const c of 'acemnosubdfhABC') assert.ok(Math.abs(ink(even[c]).bottom - 800) <= 1, c + ' sits on the baseline');
   // the small letters all reach about the same height (their median, 320), the tall ones theirs
   for (const c of 'acemnosu') assert.ok(Math.abs(ink(even[c]).top - 320) <= 2, c + ' is as tall as the other small letters: ' + ink(even[c]).top);
-  for (const c of 'bdh') assert.ok(Math.abs(ink(even[c]).top - 100) <= 2);
+  for (const c of 'bdfh') assert.ok(Math.abs(ink(even[c]).top - 100) <= 2);
   // the leaning u stands up like the rest
   const u = even.u[0];
   assert.ok(Math.abs(u[0] - u[2]) <= 2, 'u upright: ' + u);
@@ -56,6 +58,11 @@ test('even out: the odd letters are marked as written; very even puts them on th
   assert.ok(ink(even.p).bottom > 900);
   assert.ok(Math.abs(ink(even.i).bottom - 800) <= 1);
   assert.equal(ink(even.i).h, ink(g.i).h, 'i is moved, not resized');
+  assert.equal(even.i[0][0] - even.i[0][2], g.i[0][0] - g.i[0][2], 'i keeps its tilt: moved, not straightened');
+  assert.equal(even.i[0][0] - even.i[0][2], 161);
+  // j: straightened like the rest, but its dot and tail stay where they are
+  assert.ok(Math.abs(even.j[0][0] - even.j[0][2]) <= 2, 'j upright: ' + even.j[0]);
+  assert.deepEqual([ink(even.j).top, ink(even.j).bottom], [ink(g.j).top, ink(g.j).bottom]);
   // punctuation and Greek stay as written
   assert.equal(even['.'], g['.']);
   assert.equal(even.α, g.α);
@@ -77,6 +84,10 @@ test('even out: limits, pressure, too few letters, and the font file', () => {
   assert.equal(s.length, 7);
   assert.deepEqual(s[6], [20, 60, 90]);
   assert.equal(s[5], 800);
+  // an f written through the baseline lines up by its top, like g p q y, and keeps its tail
+  const tailF = { b: L(100, 800), d: L(100, 800), h: L(100, 800), f: L(160, 950) };
+  assert.deepEqual([ink(H.evenGlyphs(tailF, 100).f).top, ink(H.evenGlyphs(tailF, 100).f).bottom], [100, 890]);
+  assert.deepEqual(flagsOf(H.evenPlan(tailF, 0)), {}, 'within a fifth of the tall letters’ height: not marked');
   // fewer than three of a kind: no usual height to measure against, so no height marks, still the baseline
   const few = { a: L(200, 800), c: L(320, 740) };
   assert.deepEqual(flagsOf(H.evenPlan(few, 0)), { c: 'baseline-' });
@@ -139,8 +150,8 @@ test('font maker: marks the letters that stand out; Even out my letters clears t
     };
     let maker = await openMaker();
     const marked = () => page.$$eval('.tg-hf-cell', (cells) => cells.filter((c) => !c.querySelector('.tg-hf-odd')?.hidden && c.querySelector('.tg-hf-odd')).map((c) => c.dataset.char).sort().join(''));
-    assert.equal(await marked(), 'mnu');
-    assert.match(await maker.locator('.tg-hf-odd-sum').textContent(), /^3 letters stand out \(marked !\): m n u\./);
+    assert.equal(await marked(), 'jmnu');
+    assert.match(await maker.locator('.tg-hf-odd-sum').textContent(), /^4 letters stand out \(marked !\): j m n u\./);
     // a mark says why, by tap or by pointer
     const why = maker.locator('.tg-hf-cell[data-char="m"] .tg-hf-odd');
     assert.equal(await why.getAttribute('title'), 'Taller than your other small letters');
