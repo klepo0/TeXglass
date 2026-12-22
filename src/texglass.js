@@ -6653,12 +6653,27 @@
       let masked = '';
       let last = 0;
       const spans = literalSpans(body);
-      const begin = /\\begin\s*\{([^{}]+)\}/g;
-      for (let m; (m = begin.exec(body));) {
-        if (spans.some(([from, to]) => m.index >= from && m.index < to)) continue;
-        const end = findEnvEnd(body, begin.lastIndex, m[1].trim()).end;
-        spans.push([m.index, end]);
-        begin.lastIndex = Math.max(end, begin.lastIndex);
+      // read control sequences in order, so the \\ of a line break is not
+      // taken for the start of \begin; only an environment that ends is set aside
+      for (let i = 0; i < body.length; i++) {
+        if (body[i] !== '\\') continue;
+        const inLiteral = spans.find(([from, to]) => i >= from && i < to);
+        if (inLiteral) {
+          i = inLiteral[1] - 1;
+          continue;
+        }
+        const m = /^\\begin\s*\{([^{}]+)\}/.exec(body.slice(i, i + 200));
+        if (!m) {
+          i++; // the escaped character, so \\ is read as one pair
+          continue;
+        }
+        const e = findEnvEnd(body, i + m[0].length, m[1].trim());
+        if (e.contentEnd === body.length) {
+          i += m[0].length - 1;
+          continue;
+        }
+        spans.push([i, e.end]);
+        i = e.end - 1;
       }
       spans.sort((a, b) => a[0] - b[0]);
       for (const [from, to] of spans) {
