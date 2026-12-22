@@ -10,17 +10,23 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const map = fs.readFileSync(path.join(root, 'docs/CODE-MAP.md'), 'utf8');
 
-/** The .js files directly in a folder of the repository (relative paths). */
-const jsIn = (dir) =>
-  fs.readdirSync(path.join(root, dir))
-    .filter((f) => f.endsWith('.js'))
-    .map((f) => (dir === '.' ? f : `${dir}/${f}`));
+// Folders that hold no source of ours: dependencies, copies, builds, tests.
+const SKIP_DIRS = new Set(['node_modules', '.git', 'vendor', 'dist', 'test']);
+const SKIP_PATHS = new Set(['vscode/shared']); // copied from src/ by copy-shared
 
-const SOURCES = [
-  'app.js', 'sw.js', 'browser/build.js',
-  ...jsIn('src'), ...jsIn('bin'), ...jsIn('browser/src'),
-  ...jsIn('vscode'), ...jsIn('vscode/media'), ...jsIn('dashboard'),
-];
+/** Every .js file of the repository outside those folders (relative paths), found by walking it. */
+function sources(dir = '') {
+  const out = [];
+  for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const rel = dir ? `${dir}/${e.name}` : e.name;
+    if (e.isDirectory()) {
+      if (!SKIP_DIRS.has(e.name) && !SKIP_PATHS.has(rel)) out.push(...sources(rel));
+    } else if (e.name.endsWith('.js')) out.push(rel);
+  }
+  return out;
+}
+
+const SOURCES = sources();
 
 test('every source file is in docs/CODE-MAP.md', () => {
   const missing = SOURCES.filter((f) => !map.includes('`' + f + '`'));

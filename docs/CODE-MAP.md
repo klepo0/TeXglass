@@ -4,8 +4,10 @@ Where each part of TeXglass lives, so a function can be found and changed
 without reading whole files. The user guide is [GUIDE.md](GUIDE.md); how to
 build, test and release is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-`test/code-map.test.js` checks that every source file is listed here, and that
-long files stay split into named sections (see [Finding your way inside a
+`test/code-map.test.js` checks that every source file is listed here (every
+`.js` file outside dependencies, vendored code, builds, tests and
+`vscode/shared/`, found by walking the repository), and that long files stay
+split into named sections (see [Finding your way inside a
 file](#finding-your-way-inside-a-file)).
 
 ## Where to look for…
@@ -195,6 +197,17 @@ Other:
 - `vscode/settings-menu.js` — the preview's … menu of settings.
 - `vscode/ink.js` — SVG filters for the realistic ink look.
 - `vscode/vfs.js` — synchronous file code over github.dev's file system.
+
+Build scripts, run with `npm run …` inside `vscode/`:
+
+- `vscode/scripts/copy-shared.js` — copies the converter, stylesheet and
+  other shared files into `vscode/shared/`.
+- `vscode/scripts/build-web.js` — bundles the github.dev/vscode.dev version
+  into one file in `vscode/dist/`.
+- `vscode/scripts/package-dev.js` — `npm run package:dev`, a dev build named
+  `<version>-dev.<commit>`.
+- `vscode/scripts/settings-menu.js` — writes the … menu's settings submenus
+  from `vscode/settings-menu.js` into `package.json`.
 
 ## Browser extension
 
