@@ -4367,7 +4367,7 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf[data-box="large"] { --tg-hf-cell: 118px; --tg-hf-gap: 10px; }
 /* boxes stay near the chosen size: extra width makes more columns, not bigger boxes */
 .tg-hf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tg-hf-cell), calc(var(--tg-hf-cell) * 1.1))); gap: var(--tg-hf-gap); }
-.tg-hf[data-box="small"] .tg-hf-cell .tg-hf-x { width: 22px; height: 22px; font-size: 13px; right: 2px; top: 2px; }
+.tg-hf[data-box="small"] .tg-hf-cell .tg-hf-x { width: 22px; height: 22px; font-size: 13px; }
 .tg-hf-cell { position: relative; contain: layout paint; } /* a stroke repaints its own box only */
 .tg-hf-box { display: block; width: 100%; aspect-ratio: 1; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .tg-hf-guide { stroke: var(--rule); stroke-width: 4; }
@@ -4382,8 +4382,10 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf-ink path { fill: none; stroke: var(--ink); stroke-width: var(--tg-hf-w, 66); stroke-linecap: round; stroke-linejoin: round; }
 .tg-hf-ink path.tg-hf-pressed { fill: var(--ink); stroke: none; } /* a pen's pressure: the shape the font takes */
 .tg-hf-label { position: absolute; left: 7px; top: 4px; font-size: 12px; color: var(--muted); pointer-events: none; }
-.tg-hf-cell .tg-hf-x { position: absolute; right: 4px; top: 4px; min-height: 0; min-width: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
-.tg-hf-cell .tg-hf-x[hidden] { display: none; }
+/* × under its box, out of the writing area (in the corner a pen writing a tall
+   letter could tap it); the row is always there, so writing the first stroke moves nothing */
+.tg-hf-cell .tg-hf-x { display: block; margin: 3px 0 0 auto; min-height: 0; min-width: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
+.tg-hf-cell .tg-hf-x[hidden] { display: block; visibility: hidden; }
 .tg-hf-try { padding: 8px 16px 0; border-top: 1px solid var(--rule); }
 .tg-hf-try label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .tg-hf-try input { flex: 1 1 auto; min-width: 0; }
