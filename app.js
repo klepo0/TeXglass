@@ -7945,7 +7945,11 @@
       readerScrolls(600);
     });
     previewPane.addEventListener('pointerdown', (e) => {
-      if (e.target !== previewPane || e.offsetX < previewPane.clientWidth) return; // only the scroll bar
+      // only the scroll bar: its gutter, or the right edge where an overlay scroll bar (no gutter) appears
+      if (e.target !== previewPane) return;
+      const gutter = previewPane.offsetWidth - previewPane.clientWidth - 2 * previewPane.clientLeft;
+      const edge = previewPane.getBoundingClientRect().right - previewPane.clientLeft;
+      if (e.clientX < edge - (gutter || 16) || e.clientX > edge) return;
       readerHeld = true;
       readerScrolls(400);
     }, { passive: true });
