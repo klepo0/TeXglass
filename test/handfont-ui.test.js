@@ -766,7 +766,7 @@ test('phone: the font maker header wraps, so × stays on screen', { skip: !chrom
       const r = await maker.getByRole('button', { name }).boundingBox();
       assert.ok(r.x >= 0 && r.x + r.width <= 375, name + ' on screen: ' + JSON.stringify(r));
     }
-    for (const sel of ['[data-hf="box"]', '[data-hf="weight"]']) {
+    for (const sel of ['[data-hf="box"]', '[data-hf="pen"]', '[data-hf="weight"]']) {
       const r = await maker.locator(sel).boundingBox();
       assert.ok(r.x + r.width <= 375, sel + ' on screen');
     }
@@ -818,6 +818,112 @@ test('a box’s × sits under it, out of the writing area, and takes its space e
       await x.click();
       assert.equal(await cell.locator('.tg-hf-ink path').count(), 0, size + ': × clears it');
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('pens: each pen gives its own shape, wound like the rest; the fountain pen is the font as before', () => {
+  const area = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i], q = c[(i + 1) % c.length]; a += p.x * q.y - q.x * p.y; } return a / 2; };
+  const crossing = (g, y) => {
+    const xs = [];
+    for (const c of g.contours) for (let i = 0; i < c.length; i++) {
+      const a = c[i], b = c[(i + 1) % c.length];
+      if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+    }
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  const down = [500, 100, 500, 800], across = [100, 450, 900, 450];
+  const ink = (pen, s) => H.outline([s], 66, pen);
+  assert.deepEqual(H.PENS.map((p) => p[0]), ['ballpoint', 'fountain', 'nib', 'brush', 'marker']);
+  for (const [pen] of H.PENS) {
+    for (const s of [down, across, [400, 400], down.concat([[10, 90]])]) {
+      const g = ink(pen, s);
+      for (const c of g.contours) assert.ok(area(c) < 0, pen + ': clockwise in y-up units');
+      const xs = g.contours.flat().filter((q) => q.on).map((q) => q.x);
+      assert.ok(Math.min(...xs) >= 38, pen + ': the ink starts after the side bearing');
+    }
+  }
+  // the fountain pen (the pen before there was a choice) and no pen at all: the same font
+  for (const s of [down, down.concat([[10, 90]])]) assert.deepEqual(ink('fountain', s), H.outline([s], 66));
+  // marker: thicker than the pen; ballpoint: even under pressure, nearly
+  assert.ok(crossing(ink('marker', down), 350) > 1.5 * 66, 'marker is thick');
+  const bp = ink('ballpoint', down.concat([[10, 90]]));
+  assert.ok(crossing(bp, 650) / crossing(bp, 50) < 1.4, 'ballpoint stays nearly even');
+  // calligraphy nib: a down stroke and an across stroke differ in width, with no pressure at all
+  // (as much ink as the nib sweeps: a stroke along its edge, lower left to upper right, is a
+  // hairline; one across it is the nib's full width)
+  const swept = (st) => Math.abs(ink('nib', st).contours.reduce((t, c) => t + area(c), 0));
+  const along = swept([300, 700, 300 + 400 * Math.cos(35 * Math.PI / 180), 700 - 400 * Math.sin(35 * Math.PI / 180)]);
+  const athwart = swept([300, 300, 300 + 400 * Math.sin(35 * Math.PI / 180), 300 + 400 * Math.cos(35 * Math.PI / 180)]);
+  assert.ok(athwart > 5 * along, 'the nib is thick one way and thin the other: ' + athwart + ' vs ' + along);
+  // brush: tapered ends without pressure, and a wider range with it
+  const br = ink('brush', down);
+  assert.ok(crossing(br, 780 - 100) < 0.6 * crossing(br, 350), 'brush tapers at its ends');
+  const brp = ink('brush', down.concat([[100, 100]])), fp = ink('fountain', down.concat([[100, 100]]));
+  assert.ok(crossing(brp, 350) > crossing(fp, 350), 'brush pressed hard is wider than a fountain pen');
+  // the pen goes with the font: kept, merged and synced
+  const f = H.fromRecord(H.toRecord({ pen: 'nib', pt: '2026-12-22T01:00:00.000Z', glyphs: { l: [down] } }));
+  assert.equal(f.pen, 'nib');
+  assert.equal(H.mergeFonts({ pen: 'brush', pt: '2026-12-22T02:00:00.000Z' }, f).pen, 'brush', 'the later choice wins');
+  assert.equal(H.fromRecord(H.toRecord({ pen: 'quill' })).pen, 'fountain', 'an unknown pen falls back to the fountain pen');
+  const a = H.buildFont({ name: 'P', glyphs: { l: [down] }, weight: 'regular', pen: 'marker' });
+  const b = H.buildFont({ name: 'P', glyphs: { l: [down] }, weight: 'regular' });
+  assert.notDeepEqual(Buffer.from(a), Buffer.from(b), 'the font file is drawn with the pen');
+});
+
+test('pens: Pen menu redraws the boxes in the chosen pen and keeps it with the font', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.evaluate(() => TeXglassHandFont.open({ document }));
+    await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    const pen = maker.getByLabel('Pen');
+    assert.equal(await pen.inputValue(), 'fountain');
+    const box = await maker.locator('.tg-hf-cell[data-char="l"] .tg-hf-box').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.15);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.78, { steps: 6 });
+    await page.mouse.up();
+    const ink = maker.locator('.tg-hf-cell[data-char="l"] .tg-hf-ink path');
+    assert.equal(await ink.getAttribute('class'), null, 'the fountain pen with a mouse: a plain pen line');
+    const shapes = {};
+    for (const p of ['nib', 'marker', 'brush', 'ballpoint']) {
+      await pen.selectOption(p);
+      assert.equal(await ink.getAttribute('class'), 'tg-hf-pressed', p + ': drawn as the shape the font takes');
+      shapes[p] = await ink.getAttribute('d');
+    }
+    assert.equal(new Set(Object.values(shapes)).size, 4, 'each pen draws its own shape');
+    // the next stroke is drawn with the pen as it is written
+    const ob = await maker.locator('.tg-hf-cell[data-char="o"] .tg-hf-box').boundingBox();
+    await page.mouse.move(ob.x + ob.width * 0.4, ob.y + ob.height * 0.6);
+    await page.mouse.down();
+    await page.mouse.move(ob.x + ob.width * 0.6, ob.y + ob.height * 0.7, { steps: 4 });
+    assert.equal(await maker.locator('.tg-hf-cell[data-char="o"] .tg-hf-ink path').getAttribute('class'), 'tg-hf-pressed');
+    await page.mouse.up();
+    // a thickness change redraws the shapes
+    const before = await ink.getAttribute('d');
+    await maker.getByLabel('Thickness').selectOption('bold');
+    assert.notEqual(await ink.getAttribute('d'), before);
+    // a pen chosen on another device comes in and redraws
+    await page.evaluate(() => TeXglassHandFont.applyRecord(window, { paper: 'handfont', notes: [
+      { id: 'pen', kind: 'handfont-pen', anchor: { pen: 'marker' }, created: '2099-01-01T00:00:00.000Z', updated: '2099-01-01T00:00:00.000Z' }] }));
+    await page.waitForFunction(() => document.querySelector('[data-hf="pen"]').value === 'marker');
+    assert.notEqual(await ink.getAttribute('d'), before);
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+    const kept = await page.evaluate(() => new Promise((res) => {
+      const rq = indexedDB.open('texglass-handfont');
+      rq.onsuccess = () => { const g = rq.result.transaction('fonts').objectStore('fonts').get('mine'); g.onsuccess = () => res(g.result); };
+    }));
+    assert.equal(kept.pen, 'marker');
+    assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }

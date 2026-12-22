@@ -1224,11 +1224,20 @@ and maths ones you wrote.
 - **Thickness** (**Light**, **Regular**, **Bold**) sets how thick the pen
   lines of every letter are; you can change it at any time without writing
   again.
+- **Pen** sets what your writing is drawn with, in the boxes and in the font;
+  you can change it at any time without writing again:
+  - **Ballpoint**: a nearly even line.
+  - **Fountain pen** (the usual one): follows how hard you press.
+  - **Calligraphy nib**: a flat nib held at an angle, thick or thin by the
+    direction of the stroke, so it works with a finger or mouse too.
+  - **Brush**: a much wider thin-to-thick range, with tapered ends.
+  - **Marker**: thick and even, with round ends.
 - **Pen pressure**: with a pen that senses pressure (most Apple Pencil
-  models, but not Apple Pencil (USB-C); most drawing tablets) the line follows how hard you press, thin where you press
-  lightly and wide where you press hard, like a fountain pen, in the box and
-  in the font. Thickness still sets the overall size. A finger or mouse
-  writes at an even width.
+  models, but not Apple Pencil (USB-C); most drawing tablets) the fountain
+  pen and brush follow how hard you press, thin where you press lightly and
+  wide where you press hard, in the box and in the font (the ballpoint only
+  a little). Thickness still sets the overall size. With a finger or mouse
+  they write at an even width, the brush with tapered ends.
 - **Try it** shows a line of text in your font as you go. Characters you have
   not written yet come from the usual handwriting (Kalam), so you can start
   with a few letters and add the rest later.

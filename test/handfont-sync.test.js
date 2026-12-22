@@ -395,3 +395,32 @@ test('unticking font sync while the gist is being read: nothing goes up, nothing
     await browser.close();
   }
 });
+
+test('pens across viewers: a name or thickness changed on a viewer from before pens keeps the pen; choosing the fountain pen again goes everywhere', () => {
+  // a viewer from before pens writes the settings note without a pen and no pen note, and
+  // reads past a note kind it does not know: the same as this viewer with no pen time
+  const oldWrite = (font) => H.toRecord(Object.assign({}, font, { pen: undefined, pt: '' }));
+  const oldRead = (record) => { const f = H.fromRecord(Object.assign({}, record, { notes: record.notes.filter((n) => n.kind !== 'handfont-pen') })); delete f.pen; delete f.pt; return f; };
+  const l = [[500, 100, 500, 800]];
+  // a new viewer picks the brush and syncs
+  const mine = { name: 'Mine', weight: 'regular', pen: 'brush', pt: '2026-12-22T01:00:00.000Z', st: '2026-12-22T00:00:00.000Z', glyphs: { l }, t: { l: '2026-12-22T00:00:00.000Z' } };
+  let gist = S.merge(null, H.toRecord(mine));
+  // the old viewer takes it in, then changes only the thickness, and syncs (its record merged with the gist's)
+  const old = oldRead(gist);
+  old.weight = 'bold'; old.st = '2026-12-22T02:00:00.000Z';
+  gist = S.merge(gist, oldWrite(old));
+  // the new viewer takes in the gist: the thickness came over, the pen stayed
+  let back = H.mergeFonts(mine, H.fromRecord(gist));
+  assert.equal(back.weight, 'bold');
+  assert.equal(back.pen, 'brush', 'the old viewer left the pen alone');
+  // the new viewer goes back to the fountain pen on purpose: that reaches every new viewer, and the
+  // old viewer writing again does not undo it
+  back = Object.assign({}, back, { pen: 'fountain', pt: '2026-12-22T03:00:00.000Z' });
+  gist = S.merge(gist, H.toRecord(back));
+  assert.ok(gist.notes.some((n) => n.id === 'pen' && n.anchor.pen === 'fountain'), 'the reset is a note of its own');
+  const old2 = oldRead(gist); old2.name = 'Renamed'; old2.st = '2026-12-22T04:00:00.000Z';
+  gist = S.merge(gist, oldWrite(old2));
+  const other = H.mergeFonts({ pen: 'brush', pt: '2026-12-22T01:00:00.000Z' }, H.fromRecord(gist));
+  assert.equal(other.pen, 'fountain', 'the fountain pen chosen again wins over the older brush');
+  assert.equal(other.name, 'Renamed');
+});
