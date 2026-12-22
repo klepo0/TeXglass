@@ -194,3 +194,15 @@ test('\\counterwithin and \\counterwithout keep the look and the resets apart, a
 \numberwithin{table}{section}\begin{table}\caption{a}\label{t1}\end{table}\end{document}`,
   { r1: '1.A', r2: 'II', r3: '1.1', r4: '1.1', f1: '1', f2: '2', t1: '3.1' });
 });
+
+test('numbering commands count only where they run: \\iffalse, \\captionof*, \\gdef in a group', () => {
+  expect(String.raw`\documentclass{article}\usepackage{caption}\iffalse\captionsetup{figurewithin=section}\fi
+\begin{document}\section{A}\begin{figure}\caption{x}\label{f1}\end{figure}\section{B}\begin{figure}\caption{x}\label{f2}\end{figure}\end{document}`,
+  { f1: '1', f2: '2' });
+  const src = String.raw`\documentclass{article}\usepackage{caption}\begin{document}
+\captionof*{figure}{Unnumbered}\captionof{figure}{Numbered}\label{f}\end{document}`;
+  expect(src, { f: '1' });
+  assert.strictEqual((render(src).html.match(/Figure \d/g) || []).length, 1);
+  expect(String.raw`\begingroup\gdef\theequation{\Roman{equation}}\endgroup\begin{equation}x\label{g}\end{equation}`, { g: 'I' });
+  expect(String.raw`\begingroup\renewcommand\theequation{\Roman{equation}}\endgroup\begin{equation}x\label{l}\end{equation}`, { l: '1' });
+});

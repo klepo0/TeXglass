@@ -4288,12 +4288,6 @@
       this.packageDefs(src, pre);
       this.flow(pre, false); // preamble: definitions only, output discarded
       this.inPreamble = false;
-      // caption package: figurewithin=section (as a package option or in \captionsetup) numbers figures 2.1, 2.2
-      for (const m of pre.matchAll(/\b(figure|table)within\s*=\s*\{?\s*([A-Za-z]+)/g)) {
-        const c = this.counters[m[1]];
-        if (m[2] === 'none') Object.assign(c, { parent: null, resets: [] });
-        else if (this.counters[m[2]]) { c.parent = m[2]; delete c.zeroParent; }
-      }
       this.defineParams();
       this.trackDepth = this.depth + 1;
       this.trackBase = bodyStart;
@@ -4786,6 +4780,20 @@
         // book classes: chapters in the front and back matter have no number
         this.mainmatter = name === 'mainmatter';
         return res('', i);
+      }
+      if ((name === 'captionsetup' || name === 'usepackage' || name === 'RequirePackage') && !this.macros[name]) {
+        // caption package: figurewithin=section (as a package option or in \captionsetup) numbers
+        // figures 2.1, 2.2; read when the command runs, so one under \iffalse changes nothing
+        const o = readOpt(src, readStar(src, i).end);
+        const a = readArg(src, o ? o.end : readStar(src, i).end);
+        const opts = name === 'captionsetup' ? `${o ? o.content : ''},${a.content}`
+          : /(^|,)\s*(caption|subcaption)\s*(,|$)/.test(a.content) && o ? o.content : '';
+        for (const m of opts.matchAll(/\b(figure|table)within\s*=\s*\{?\s*([A-Za-z]+)/g)) {
+          const c = this.counters[m[1]];
+          if (m[2] === 'none') Object.assign(c, { parent: null, resets: [] });
+          else if (this.counters[m[2]]) { c.parent = m[2]; delete c.zeroParent; }
+        }
+        return res('', a.end);
       }
       if (NOOPS.has(name)) return res('', i);
 
@@ -5402,6 +5410,8 @@
           const a = readArg(src, o ? o.end : t.end);
           const kind = t.content.trim();
           if (!/^[A-Za-z]+$/.test(kind)) return res('', a.end);
+          // \captionof*: a caption with no number, nothing stepped, nothing to label
+          if (s.star) return res(`<div class="caption">${this.flow(a.content, true)}</div>`, a.end, { block: true });
           const saved = [this.floatKind, this.floatState, this.subFloat];
           this.floatKind = kind;
           this.floatState = null;
@@ -5626,6 +5636,10 @@
           if (TG_COMMANDS.has(nm.content.replace(/^\\/, '')) || this.lockedDef(nm.content.replace(/^\\/, ''))) return res('', body.end);
           this.macros[nm.content.replace(/^\\/, '')] = mac;
           if (nm.content === '\\arraystretch' && (name === 'gdef' || name === 'xdef')) this.arrayStretchGlobal = mac;
+          // a global \the… outlives the groups it is made in (see begingroup)
+          if ((name === 'gdef' || name === 'xdef') && this.groupStack) {
+            for (const saved of this.groupStack) saved[nm.content.replace(/^\\/, '')] = mac;
+          }
           this._katexMacros = null;
           return res('', body.end);
         }
@@ -7833,6 +7847,7 @@
       // (and the labels in them)
       const notes = this.footnotes.length;
       const symbols = this.fnSymbols ? this.fnSymbols.length : 0;
+      const fnCount = this.counters.footnote.value;
       const labels = Object.assign(Object.create(null), this.labels);
       // An arrow with no inline form, reached while KaTeX expands a cell, is
       // reported by a probe macro, not read from the drawn markup.
@@ -7858,6 +7873,8 @@
       if (!html && this.footnotes.length > notes) {
         this.footnotes.length = notes;
         if (this.fnSymbols) this.fnSymbols.length = Math.min(symbols, this.fnSymbols.length);
+        if (this.fnMarks) this.fnMarks.length = Math.min(notes, this.fnMarks.length);
+        this.counters.footnote.value = fnCount;
         for (const [key, k] of this.mathNotes || []) if (k > notes) this.mathNotes.delete(key);
         for (const key of Object.keys(this.labels)) if (!(key in labels)) delete this.labels[key];
         Object.assign(this.labels, labels);

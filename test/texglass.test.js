@@ -296,6 +296,8 @@ Text.\footnote{Visible note}\end{document}`);
   assert.match(html, /graphic-placeholder/);
   assert.doesNotMatch(html, /Diagram note<\/|id="fn-2"/);
   assert.match(html, /id="fnref-1"/);
+  // and its number: the visible note is 1
+  assert.match(html, /id="fnref-1"[^>]*>(?:<[^>]+>)*1</);
   // a label inside the discarded note is gone too
   const { html: ref } = realMath(String.raw`\usepackage{diagrams}\newarrow{Dotted}....>\begin{document}
 \begin{diagram} A\footnote{Hidden note\label{fn:hidden}} & \rTo & B\rDotted^f \end{diagram}
