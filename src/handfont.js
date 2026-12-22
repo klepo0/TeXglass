@@ -733,16 +733,19 @@
     if (!kept) return { ok: false, error: 'The font could not be kept in this browser (storage full or private browsing).' };
     lsOf(win).set(KEYS.use, '1');
     await useStored(doc);
+    // the font is put into the page last of all: a later load or remove may have come meanwhile
+    if (!still()) return gone;
     announce(win);
     return { ok: true, name };
   }
   /** Back to the font made here (or the usual hand): forgets the loaded file. */
   async function removeFile(doc) {
     const win = doc.defaultView;
-    fileTurn(win); // a load still under way gives way (see loadFile)
+    const op = fileTurn(win); // a load still under way gives way (see loadFile)
     await storage(win).removeFile();
     await useStored(doc);
     announce(win);
+    return win.__tgHandFontFileOp === op ? { ok: true } : { ok: false, superseded: true };
   }
   const fileTurn = (win) => (win.__tgHandFontFileOp = (win.__tgHandFontFileOp || 0) + 1);
   /** The loaded font file's name, or null. */
@@ -1184,8 +1187,8 @@
         : r.name + ' is used when the handwritten look is on (the pen button in the toolbar).');
     });
     wrap.querySelector('[data-hf="remove-file"]').addEventListener('click', async () => {
-      await removeFile(doc);
-      if (closed) return;
+      const r = await removeFile(doc);
+      if (closed || r.superseded) return; // a font file chosen meanwhile took over
       showFile(null);
       wrap.querySelector('[data-hf="load-file"]').focus();
       status(useIn.checked && written(font) ? 'The handwritten look uses the font you write here again.' : 'The font file is removed.');

@@ -914,7 +914,7 @@ test('font file: Load a font file… uses it for the handwritten look, in this b
   }
 });
 
-test('font file: a slow earlier load gives way to a later load or to Remove it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+test('font file: a slow earlier load (reading the file or putting it into the page) gives way to a later load or to Remove it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   let browser;
   try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
   try {
@@ -951,14 +951,30 @@ test('font file: a slow earlier load gives way to a later load or to Remove it',
       a2.release();
       const ra2 = await pa2;
       const afterRemove = await H.fileName(window);
-      return { rb, ra, afterLoad, ra2, afterRemove, hand: document.documentElement.dataset.hand || '' };
+      // A is stored, but putting it into the page is slow; B comes and finishes meanwhile
+      const load = FontFace.prototype.load;
+      let held = null;
+      FontFace.prototype.load = function () {
+        if (held || this.family.replace(/["']/g, '') !== 'TeXglass My Hand') return load.call(this);
+        return new Promise((res, rej) => { held = () => load.call(this).then(res, rej); });
+      };
+      const pa3 = H.loadFile(document, fast('A.ttf', fonts.a));
+      while (!held) await new Promise((r) => setTimeout(r, 10));
+      const rb3 = await H.loadFile(document, fast('B.ttf', fonts.b));
+      held();
+      const ra3 = await pa3;
+      const afterSlowFace = await H.fileName(window);
+      FontFace.prototype.load = load;
+      return { rb, ra, afterLoad, ra2, afterRemove, ra3, rb3, afterSlowFace, hand: document.documentElement.dataset.hand || '' };
     }, fonts);
     assert.deepEqual(result.rb, { ok: true, name: 'B.ttf' });
     assert.equal(result.ra.superseded, true, 'the earlier load gives way');
     assert.equal(result.afterLoad, 'B.ttf', 'the later choice stays');
     assert.equal(result.ra2.superseded, true);
     assert.equal(result.afterRemove, null, 'Remove it stays removed');
-    assert.notEqual(result.hand, 'mine', 'no font file (and none made) is in use');
+    assert.equal(result.rb3.ok, true);
+    assert.equal(result.ra3.superseded, true, 'A, slow to reach the page, does not report success over B');
+    assert.equal(result.afterSlowFace, 'B.ttf');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
