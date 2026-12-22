@@ -84,6 +84,14 @@ test('a host source pane: places round-trip, reader scrolls, host edits', { skip
     await page.locator('#preview p', { hasText: 'Words about part 31.' }).first().click({ position: { x: 40, y: 8 } });
     const at = (await page.evaluate('window.picks'))[0];
     const src = await page.evaluate(`${V}.source()`);
+    // while a host edit waits to render, the old blocks' offsets would point into the new text: no pick
+    await page.evaluate(() => { window.picks = []; const V = window.TeXglassViewer; V.setSource(V.source().replace('\\begin{document}\n', '\\begin{document}\nTwenty-one more chars\n\n')); });
+    await page.locator('#preview p', { hasText: 'Words about part 31.' }).first().click({ position: { x: 40, y: 8 } });
+    assert.deepEqual(await page.evaluate('window.picks'), []);
+    // once rendered, the same click lands in the same text, moved by the insertion
+    await page.locator('#preview p', { hasText: 'Twenty-one more chars' }).waitFor({ state: 'attached' });
+    await page.locator('#preview p', { hasText: 'Words about part 31.' }).first().click({ position: { x: 40, y: 8 } });
+    assert.equal((await page.evaluate('window.picks'))[0], at + 'Twenty-one more chars\n\n'.length);
     assert.ok(at >= src.indexOf('\\section{Part 31}') && at < src.indexOf('\\section{Part 32}'), `pick at ${at}`);
   } finally {
     await browser.close();

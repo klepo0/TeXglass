@@ -7963,6 +7963,8 @@
     // A click in the paper (in Preview, not on a link or control): where it is in the source.
     preview.addEventListener('click', (e) => {
       if (!hostListeners.pick.size || mode === 'edit' || String(window.getSelection())) return;
+      // The blocks' offsets belong to the rendered source: while a newer one waits to render they point elsewhere.
+      if (renderedDoc !== doc) return;
       if (e.target.closest('a, button, input, textarea, select, summary, .fold-toggle, [role="button"]')) return;
       const block = e.target.closest('#preview > .src-block');
       if (block) emit('pick', { at: Number(block.dataset.s) + caretFor(block, e) });
