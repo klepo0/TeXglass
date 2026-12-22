@@ -144,6 +144,14 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   figures and tables numbered the way LaTeX numbers them; `\ref`, `\eqref`,
   `\cref`, `\autoref`, `\nameref` resolve and are links; bibliographies from
   `.bbl`, `.bib` (BibTeX and biblatex) or amsrefs.
+- **Same numbers as the PDF**: numbers follow the document class (article,
+  amsart, book and report with `\frontmatter`/`\backmatter`, amsbook, memoir,
+  KOMA-Script, REVTeX's I, A, 1 and (A1), LNCS, elsarticle) and the paper's own
+  settings: `secnumdepth`, `\numberwithin`, `\counterwithin`, `\@addtoreset`,
+  `\newcounter[…]`, theorems sharing a counter, thmtools `\declaretheorem` and
+  `restatable`, `subequations` (2a, 2b), `\tag`, subfigure panels (1a) and
+  caption's `figurewithin`. A `\label` after an unnumbered heading, in an
+  unnumbered display or on a `\nonumber` row gives the number LaTeX gives it.
 - **Render warnings** open a list of issues. Select one to jump to its equation,
   figure or reference. For arXiv papers, **Open original PDF** appears beside the
   warnings and in the Open dialog if an import fails. On a phone, use the **…**

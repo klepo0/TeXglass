@@ -3483,6 +3483,10 @@
     u: '̆', v: '̌', H: '̋', c: '̧', r: '̊', k: '̨', d: '̣', b: '̱',
   };
 
+  const COUNTER_STYLES = {
+    arabic: (v) => String(v), roman: (v) => roman(v), Roman: (v) => roman(v, true), alph: (v) => alpha(v), Alph: (v) => alpha(v, true),
+  };
+
   const SECTIONS = { part: 0, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5, subparagraph: 6 };
 
   /**
@@ -3524,9 +3528,12 @@
     remark: ['Remark', 'remark'], rem: ['Remark', 'remark'], note: ['Note', 'remark'],
   };
 
+  // LNCS environments that the shared list above lacks
+  const LLNCS_THEOREMS = { case: ['Case', 'remark'], property: ['Property', 'remark'], solution: ['Solution', 'remark'] };
+
   const KIND_NAMES = {
     // [cref, Cref/autoref]
-    equation: ['eq.', 'Equation'], figure: ['fig.', 'Figure'], table: ['tab.', 'Table'],
+    equation: ['eq.', 'Equation'], figure: ['fig.', 'Figure'], table: ['tab.', 'Table'], algorithm: ['algorithm', 'Algorithm'], listing: ['listing', 'Listing'],
     section: ['section', 'Section'], subsection: ['section', 'Section'], subsubsection: ['section', 'Section'],
     chapter: ['chapter', 'Chapter'], part: ['part', 'Part'], item: ['item', 'Item'], footnote: ['footnote', 'Footnote'],
     appendix: ['appendix', 'Appendix'],
@@ -3567,13 +3574,18 @@
       this.theorems = Object.create(null);
       this.thmStyle = 'plain';
       this.counters = Object.create(null);
-      for (const c of ['part', 'chapter', 'section', 'subsection', 'subsubsection', 'equation', 'figure', 'table', 'footnote', '__thm']) {
+      for (const c of ['part', 'chapter', 'section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph', 'equation', 'figure', 'table', 'footnote', '__thm']) {
         this.newCounter(c, null);
       }
       this.counters.section.parent = null;
       this.counters.subsection.parent = 'section';
       this.counters.subsubsection.parent = 'subsection';
+      this.counters.paragraph.parent = 'subsubsection';
+      this.counters.subparagraph.parent = 'paragraph';
+      // headings deeper than this LaTeX level (section 1, subsection 2, …) get no number: \setcounter{secnumdepth}
+      this.counters.secnumdepth = { value: 3, parent: null };
       this.topLevel = 'section';
+      this.mainmatter = true; // book classes: \frontmatter and \backmatter chapters get no number
       this.appendix = false;
       this.target = null; // what a \label currently refers to
       this.ids = 0;
@@ -3600,6 +3612,11 @@
 
     // --- counters ----------------------------------------------------------
 
+    // aliascnt: \newaliascnt{lem}{thm} makes lem another name of the counter thm
+    counterName(name) {
+      return (this.counterAlias && this.counterAlias[name]) || name;
+    }
+
     newCounter(name, parent) {
       if (!this.counters[name]) this.counters[name] = { value: 0, parent: parent || null };
     }
@@ -3607,9 +3624,14 @@
     step(name) {
       this.newCounter(name, null);
       this.counters[name].value++;
+      // a counter is reset by the counter it is numbered within (parent, unless
+      // \counterwithout* kept only the look) and by those of \@addtoreset / \counterwithin*
+      const seen = new Set([name]);
       const reset = (p) => {
         for (const k in this.counters) {
-          if (this.counters[k].parent === p) {
+          const c = this.counters[k];
+          if (!seen.has(k) && ((c.parent === p && !c.keepValue) || (c.resets && c.resets.includes(p)))) {
+            seen.add(k);
             this.counters[k].value = 0;
             reset(k);
           }
@@ -3631,10 +3653,22 @@
           this.fmtDepth--;
         }
       }
-      let v = String(c.value);
+      // c.style: how the class writes this counter (REVTeX: sections I, II, subsections A, B)
+      let v = c.style ? COUNTER_STYLES[c.style](c.value) : String(c.value);
       if (this.appendix && name === this.topLevel) v = alpha(c.value, true);
-      if (name === 'part') v = roman(c.value, true);
-      return c.parent && this.counters[c.parent] ? this.fmt(c.parent) + '.' + v : v;
+      if (name === 'part' && !c.style) v = roman(c.value, true);
+      if (c.zeroParent === false && c.parent && this.counters[c.parent] && !this.counters[c.parent].value) return v;
+      return c.parent && this.counters[c.parent] ? this.fmt(c.parent) + (c.sep ?? '.') + v : v;
+    }
+
+    /**
+     * What \ref prints for a counter: its number, after the numbers of the levels above when
+     * the class puts them only in references (REVTeX: heading "A", reference "II A").
+     */
+    refNum(name) {
+      const c = this.counters[name];
+      if (!c || !c.refParent || !this.counters[c.refParent]) return this.fmt(name);
+      return this.refNum(c.refParent) + '\u2009' + this.fmt(name);
     }
 
     newId(prefix) {
@@ -3643,7 +3677,7 @@
 
     setLabel(key, info) {
       key = key.trim();
-      if (!key) return;
+      if (!key || this.noLabels) return;
       if (this.labels[key] && !this.known) this.warnings.push(`Label "${key}" is defined more than once.`);
       this.labels[key] = info;
     }
@@ -3666,7 +3700,7 @@
             if (this.known) this.warnings.push(`Undefined reference "${key}".`);
             return `<span class="ref ref-missing" title="Undefined label: ${escapeHtml(key)}">??</span>`;
           }
-          let text = info.refTex == null ? escapeHtml(info.num) : this.listRefHtml(info.refTex);
+          let text = info.refTex == null ? this.numHtml(info) : this.listRefHtml(info.refTex);
           if (cmd === 'eqref') text = `(${text})`;
           else if (cmd === 'nameref') text = info.name || text;
           else if (cmd === 'cref' || cmd === 'Cref' || cmd === 'autoref' || cmd === 'Autoref') {
@@ -3679,6 +3713,17 @@
           return `<a class="ref" href="#${info.id}" data-label="${escapeHtml(key)}"${eqNumAttr(info)}>${text}</a>`;
         })
         .join(', ');
+    }
+
+    /** A label's number as HTML: a \tag written in TeX (\tag{$\ast$}) is drawn as the PDF draws it. */
+    numHtml(info) {
+      if (!isTagTex(info) || (this.tagRefDepth || 0) >= 3) return escapeHtml(info.num);
+      this.tagRefDepth = (this.tagRefDepth || 0) + 1;
+      try {
+        return this.flow(info.num, true).replace(/<a\b[^>]*>|<\/a>/g, '');
+      } finally {
+        this.tagRefDepth--;
+      }
     }
 
     /** \hyperref[key]{html}: the given text as a link to the label's target. */
@@ -3699,6 +3744,16 @@
         if (!info && missing) missing.add(key.trim());
         // Let KaTeX expand a math-only marker in the actual mode at this site.
         if ((cmd === 'ref' || cmd === 'eqref') && listRefMath(info) != null) return original;
+        // a \tag written in TeX (\tag{$\ast$}, \tag{\ref{a}$'$}) is text-mode TeX, as amsmath sets it
+        if (info && info.refTex == null && isTagTex(info) && (this.tagRefDepth || 0) < 3) {
+          this.tagRefDepth = (this.tagRefDepth || 0) + 1;
+          try {
+            const inner = this.mathRefs(info.num);
+            return `\\text{${cmd === 'eqref' ? `(${inner})` : inner}}`;
+          } finally {
+            this.tagRefDepth--;
+          }
+        }
         let num = !info ? '??' : info.refTex == null ? info.num : listRefText(this.listRefHtml(info.refTex));
         if (cmd === 'eqref') num = `(${num})`;
         return `\\text{${num.replace(/([{}\\#$%&_^~])/g, '\\$1')}}`;
@@ -4254,6 +4309,7 @@
       this.holdAbstract = /\\documentclass\s*(?:\[[^\]]*\])?\s*\{\s*(?:ams(?:art|proc)|revtex4(?:-[12])?)\s*\}/.test(pre) && /\\maketitle\b/.test(body);
       this.heldAbstract = '';
       // cleveref's capitalise option: \cref says "Lemma 2.1", as \Cref does
+      this.enumitem = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*enumitem\s*(?:,[^{}]*)?\}/.test(pre);
       this.crefCap = /\\usepackage\s*\[[^\]]*\bcapitali[sz]e\b[^\]]*\]\s*\{[^}]*\bcleveref\b[^}]*\}/.test(pre);
       this.startParams(src);
       this.ulemEmph = /\\usepackage\s*(?:\[(?![^\]]*\bnormalem\b)[^\]]*\])?\s*\{[^}]*\bulem\b[^}]*\}/.test(pre);
@@ -4738,7 +4794,47 @@
         const base = a.content === '\\i' ? 'ı' : a.content === '\\j' ? 'ȷ' : a.content;
         return res(escapeHtml((base + ACCENTS[name]).normalize('NFC')), a.end);
       }
+      // \def\l{\label}: the paper's short name for \label or \ref wins over the symbol of that name (ł)
+      {
+        const mac = this.macros[name];
+        const alias = mac && !mac.nargs && !mac.delims && /^\s*\\(label|ref|eqref|cref|Cref)\s*$/.exec(mac.body);
+        if (alias && name !== alias[1]) return this.command(alias[1], src, i, inline);
+      }
       if (name in SYMBOLS) return res(SYMBOLS[name], i);
+      if ((name === 'begingroup' || name === 'endgroup') && !this.macros[name]) {
+        // \begingroup\renewcommand\thetheo{\Alph{theo}} … \endgroup: how counters look is set back
+        // at the end of the group (\the… commands only; counter values are global in LaTeX)
+        const stack = this.groupStack || (this.groupStack = []);
+        const theMacros = () => Object.keys(this.macros).filter((k) => /^the[A-Za-z@]/.test(k));
+        if (name === 'begingroup') stack.push(Object.fromEntries(theMacros().map((k) => [k, this.macros[k]])));
+        else if (stack.length) {
+          const saved = stack.pop();
+          for (const k of theMacros()) if (!(k in saved)) delete this.macros[k];
+          Object.assign(this.macros, saved);
+          this._katexMacros = null;
+        }
+        return res('', i);
+      }
+      if ((name === 'frontmatter' || name === 'mainmatter' || name === 'backmatter') && !this.macros[name]) {
+        // book classes: chapters in the front and back matter have no number
+        this.mainmatter = name === 'mainmatter';
+        if (name === 'mainmatter' && this.maxSecnum != null) this.counters.secnumdepth.value = this.maxSecnum;
+        return res('', i);
+      }
+      if ((name === 'captionsetup' || name === 'usepackage' || name === 'RequirePackage') && !this.macros[name]) {
+        // caption package: figurewithin=section (as a package option or in \captionsetup) numbers
+        // figures 2.1, 2.2; read when the command runs, so one under \iffalse changes nothing
+        const o = readOpt(src, readStar(src, i).end);
+        const a = readArg(src, o ? o.end : readStar(src, i).end);
+        const opts = name === 'captionsetup' ? `${o ? o.content : ''},${a.content}`
+          : /(^|,)\s*(caption|subcaption)\s*(,|$)/.test(a.content) && o ? o.content : '';
+        for (const m of opts.matchAll(/\b(figure|table)within\s*=\s*\{?\s*([A-Za-z]+)/g)) {
+          const c = this.counters[m[1]];
+          if (m[2] === 'none') Object.assign(c, { parent: null, resets: [] });
+          else if (this.counters[m[2]]) { c.parent = m[2]; delete c.zeroParent; }
+        }
+        return res('', a.end);
+      }
       if (NOOPS.has(name)) return res('', i);
 
       if (name in TEXT_STYLES) {
@@ -5019,7 +5115,7 @@
         case 'footnote': {
           const o = readOpt(src, i);
           const a = readArg(src, o ? o.end : i);
-          return res(this.footnote(a.content), a.end);
+          return res(this.footnote(a.content, false, o ? o.content : null), a.end);
         }
         case 'thanks': {
           const a = readArg(src, i);
@@ -5334,11 +5430,43 @@
         case 'appendix':
           this.appendix = true;
           this.counters[this.topLevel].value = 0;
+          if (this.revtexNumbers) {
+            // REVTeX: appendices A, B with subsections 1, 2 and subsubsections a, b; equations (A1), (A2) in each
+            for (const c of ['subsection', 'subsubsection']) this.counters[c].value = 0;
+            this.counters.subsection.style = 'arabic';
+            this.counters.subsubsection.style = 'alph';
+            Object.assign(this.counters.equation, { parent: 'section', sep: '' });
+          } else if (this.documentClass === 'elsarticle') {
+            // elsarticle: equations (A.1), (A.2) in each appendix
+            this.counters.equation.parent = 'section';
+          }
           return res('', i);
         case 'caption': {
           const o = readOpt(src, i);
           const a = readArg(src, o ? o.end : i);
           return res(this.caption(a.content), a.end, { block: true });
+        }
+        case 'captionof': {
+          // caption/capt-of: \captionof{figure}{…} outside a float, numbered as a figure
+          if (this.macros[name]) break;
+          const s = readStar(src, i);
+          const t = readArg(src, s.end);
+          const o = readOpt(src, t.end);
+          const a = readArg(src, o ? o.end : t.end);
+          const kind = t.content.trim();
+          if (!/^[A-Za-z]+$/.test(kind)) return res('', a.end);
+          // \captionof*: a caption with no number, nothing stepped, nothing to label
+          if (s.star) return res(`<div class="caption">${this.flow(a.content, true)}</div>`, a.end, { block: true });
+          const saved = [this.floatKind, this.floatState, this.subFloat];
+          this.floatKind = kind;
+          this.floatState = null;
+          this.subFloat = false;
+          this.newCounter(kind, null);
+          try {
+            return res(this.caption(a.content), a.end, { block: true });
+          } finally {
+            [this.floatKind, this.floatState, this.subFloat] = saved;
+          }
         }
         case 'includegraphics': {
           const s = readStar(src, i);
@@ -5370,6 +5498,28 @@
           const a = readArg(src, o ? o.end : i);
           this.documentClass = a.content.trim();
           this.revtex = /^revtex4(?:-[12])?$/.test(this.documentClass);
+          const classOpts = (o ? o.content : '').split(',').map((x) => x.trim());
+          if (this.revtex) {
+            if (classOpts.includes('prl')) this.counters.secnumdepth.value = -10; // PRL: no section numbers
+            else if (!classOpts.includes('secnumarabic')) {
+              // sections I, II; subsections A, B; subsubsections 1, 2; paragraphs a, b; \ref{…} "II A 1"
+              this.revtexNumbers = true;
+              this.counters.secnumdepth.value = 4;
+              const own = (c, style, up) => Object.assign(this.counters[c], { style, parent: null, resets: up ? [up] : [], refParent: up });
+              own('section', 'Roman', null);
+              own('subsection', 'Alph', 'section');
+              own('subsubsection', 'arabic', 'subsection');
+              own('paragraph', 'alph', 'subsubsection');
+            }
+            this.counters.table.style = 'Roman';
+          }
+          // amsart, amsproc and amsbook number parts 1, 2
+          if (/^ams(?:art|proc|book)$/.test(this.documentClass)) this.counters.part.style = 'arabic';
+          if (this.documentClass === 'llncs') {
+            // LNCS: theorem, lemma, … each counted on its own, unless envcountsame; envcountsect numbers them in sections
+            this.llncs = { same: classOpts.includes('envcountsame'), sect: classOpts.includes('envcountsect') };
+            this.counters.secnumdepth.value = 2;
+          }
           // REVTeX 4.2 no longer prints PACS even with showpacs.
           this.showPacs = this.revtex && this.documentClass !== 'revtex4-2' &&
             (o?.content.split(',').map((s) => s.trim()).filter((s) => s === 'showpacs' || s === 'noshowpacs').at(-1) === 'showpacs');
@@ -5387,9 +5537,23 @@
             this._katexMacros = null;
           }
           if (/^(book|report|memoir|amsbook|scrbook|scrreprt)$/.test(a.content.trim())) {
+            // book and report number down to subsections only (amsbook to subsubsections)
+            const cls = a.content.trim();
+            this.counters.secnumdepth.value = cls === 'amsbook' ? 3 : cls === 'memoir' ? 1 : 2;
+            if (cls === 'memoir') this.maxSecnum = 1; // memoir's \mainmatter sets the depth back to this
             this.topLevel = 'chapter';
             this.counters.section.parent = 'chapter';
-            for (const c of ['equation', 'figure', 'table']) this.counters[c].parent = 'chapter';
+            if (cls === 'amsbook') {
+              // amsbook: sections 1, 2 in each chapter; equations numbered through the book; figures,
+              // tables and footnotes start again in each chapter, without the chapter's number
+              this.counters.section = { value: 0, parent: null, resets: ['chapter'] };
+              this.counters.footnote.resets = ['chapter'];
+              for (const c of ['figure', 'table']) this.counters[c] = { value: 0, parent: null, resets: ['chapter'] };
+              return res('', a.end);
+            }
+            // equation 1.2, but 2 before the first chapter (\theequation tests \c@chapter)
+            for (const c of ['equation', 'figure', 'table']) Object.assign(this.counters[c], { parent: 'chapter', zeroParent: false });
+            this.counters.footnote.resets = ['chapter'];
           }
           return res('', a.end);
         }
@@ -5518,6 +5682,10 @@
           if (TG_COMMANDS.has(nm.content.replace(/^\\/, '')) || this.lockedDef(nm.content.replace(/^\\/, ''))) return res('', body.end);
           this.macros[nm.content.replace(/^\\/, '')] = mac;
           if (nm.content === '\\arraystretch' && (name === 'gdef' || name === 'xdef')) this.arrayStretchGlobal = mac;
+          // a global \the… outlives the groups it is made in (see begingroup)
+          if ((name === 'gdef' || name === 'xdef') && this.groupStack) {
+            for (const saved of this.groupStack) saved[nm.content.replace(/^\\/, '')] = mac;
+          }
           this._katexMacros = null;
           return res('', body.end);
         }
@@ -5740,7 +5908,8 @@
           let counter = null;
           if (!s.star) {
             if (shared) {
-              const sh = shared.content.trim();
+              let sh = shared.content.trim();
+              if (this.counterAlias && this.counterAlias[sh]) sh = this.counterAlias[sh];
               counter = this.theorems[sh] ? this.theorems[sh].counter : sh;
               this.newCounter(counter, null);
             } else {
@@ -5751,37 +5920,135 @@
           this.theorems[key] = { title: title.content, counter, style: this.thmStyle };
           return res('', j);
         }
+        case 'declaretheorem': {
+          // thmtools: \declaretheorem[name=…, numberwithin=section, sibling=theorem, numbered=no, style=…]{env},
+          // or the newer \declaretheorem{env}[…]
+          if (this.macros[name]) break;
+          let o = readOpt(src, i);
+          const a = readArg(src, o ? o.end : i);
+          let end = a.end;
+          if (!o) { o = readOpt(src, a.end); if (o) end = o.end; }
+          const opts = Object.create(null);
+          for (const part of splitTop(o ? o.content : '', (t, k) => (t[k] === ',' ? 1 : 0))) {
+            const eq = part.indexOf('=');
+            const k = (eq < 0 ? part : part.slice(0, eq)).trim();
+            const v = eq < 0 ? '' : part.slice(eq + 1).trim().replace(/^\{([\s\S]*)\}$/, '$1');
+            if (k) opts[k] = v;
+          }
+          for (const key of a.content.split(',').map((x) => x.trim()).filter(Boolean)) {
+            const title = opts.name ?? opts.title ?? opts.heading ?? key.charAt(0).toUpperCase() + key.slice(1);
+            const sibling = (opts.sibling ?? opts.numberlike ?? opts.sharenumber ?? '').trim();
+            const within = (opts.numberwithin ?? opts.parent ?? opts.within ?? '').trim();
+            let counter = null;
+            if (!/^(?:no|false)$/.test(opts.numbered ?? '')) {
+              if (sibling) {
+                counter = this.theorems[sibling] ? this.theorems[sibling].counter : sibling;
+                this.newCounter(counter, null);
+              } else {
+                counter = key;
+                this.counters[key] = { value: 0, parent: within || null };
+              }
+            }
+            const style = opts.style ? opts.style.trim() : this.thmStyle;
+            this.theorems[key] = { title, counter, style: /^(?:plain|definition|remark)$/.test(style) ? style : this.thmStyle, blankLabel: !counter };
+          }
+          return res('', end);
+        }
         case 'theoremstyle': {
           const a = readArg(src, i);
           this.thmStyle = a.content.trim();
           return res('', a.end);
         }
-        case 'numberwithin': {
-          const o = readOpt(src, i);
-          const a = readArg(src, o ? o.end : i);
+        case 'numberwithin': case 'counterwithin': case 'counterwithout': {
+          // As the LaTeX kernel (ltcounts) and amsmath do it, with what resets a counter and how
+          // it looks kept apart: \counterwithin[\Alph]{a}{b} adds b to a's resets and sets
+          // \thea to \theb.\Alph{a}; \counterwithout[\Roman]{a}{b} takes b out and sets \thea to
+          // \Roman{a}; the starred forms change only the resets. The format defaults to \arabic.
+          const st = name === 'numberwithin' ? { star: false, end: i } : readStar(src, i);
+          const star = st.star;
+          const o = readOpt(src, st.end);
+          const a = readArg(src, o ? o.end : st.end);
           const b = readArg(src, a.end);
-          this.newCounter(a.content.trim(), null);
-          this.counters[a.content.trim()].parent = b.content.trim();
+          const key = a.content.trim();
+          const within = b.content.trim();
+          this.newCounter(key, null);
+          const c = this.counters[key];
+          if (name === 'counterwithout') {
+            if (c.resets) c.resets = c.resets.filter((r) => r !== within);
+            if (c.parent === within) c.keepValue = true;
+          } else if (!(c.resets || (c.resets = [])).includes(within) && !(c.parent === within && !c.keepValue)) {
+            c.resets.push(within);
+          }
+          if (!star) {
+            const f = /^\s*\\(arabic|alph|Alph|roman|Roman)\s*$/.exec(o ? o.content : '');
+            const fmt = `\\${f ? f[1] : 'arabic'}{${key}}`;
+            this.macros['the' + key] = { nargs: 0, def: null, body: name === 'counterwithout' ? fmt : `\\the${within}.${fmt}` };
+            this._katexMacros = null;
+          }
+          return res('', b.end);
+        }
+        case '@addtoreset': case '@removefromreset': {
+          // \@addtoreset{equation}{section}: section resets equation; how it looks is \theequation's business
+          const a = readArg(src, i);
+          const b = readArg(src, a.end);
+          const key = a.content.trim();
+          const within = b.content.trim();
+          this.newCounter(key, null);
+          const c = this.counters[key];
+          if (name === '@addtoreset') (c.resets || (c.resets = [])).push(within);
+          else {
+            if (c.resets) c.resets = c.resets.filter((r) => r !== within);
+            if (c.parent === within) c.keepValue = true;
+          }
           return res('', b.end);
         }
         case 'newcounter': {
+          // \newcounter{foo}[section]: section resets foo, but \thefoo stays \arabic{foo}
           const a = readArg(src, i);
           const o = readOpt(src, a.end);
-          this.newCounter(a.content.trim(), o ? o.content.trim() : null);
+          const key = a.content.trim();
+          this.newCounter(key, null);
+          if (o && o.content.trim()) (this.counters[key].resets || (this.counters[key].resets = [])).push(o.content.trim());
           return res('', o ? o.end : a.end);
+        }
+        case 'newaliascnt': {
+          // aliascnt: \newaliascnt{lem}{thm}; \newtheorem{lem}[lem]{Lemma} then counts with thm
+          if (this.macros[name]) break;
+          const a = readArg(src, i);
+          const b = readArg(src, a.end);
+          let to = b.content.trim();
+          if (this.counterAlias && this.counterAlias[to]) to = this.counterAlias[to];
+          if (this.theorems[to] && this.theorems[to].counter) to = this.theorems[to].counter;
+          (this.counterAlias || (this.counterAlias = Object.create(null)))[a.content.trim()] = to;
+          return res('', b.end);
+        }
+        case 'aliascntresetthe': {
+          if (this.macros[name]) break;
+          return res('', readArg(src, i).end);
+        }
+        case 'setsecnumdepth': case 'maxsecnumdepth': {
+          // memoir: \setsecnumdepth{subsection}
+          if (this.macros[name]) break;
+          const a = readArg(src, i);
+          const v = a.content.trim();
+          const depth = v in SECTIONS ? SECTIONS[v] - 1 : v === 'all' ? 10 : v === 'none' ? -10 : null;
+          // \maxsecnumdepth is the depth \mainmatter brings back (and the depth now, in the main matter)
+          if (depth != null && name === 'maxsecnumdepth') this.maxSecnum = depth;
+          if (depth != null && (name === 'setsecnumdepth' || this.mainmatter)) this.counters.secnumdepth.value = depth;
+          return res('', a.end);
         }
         case 'setcounter': case 'addtocounter': {
           const a = readArg(src, i);
           const b = readArg(src, a.end);
           const v = parseInt(b.content, 10);
-          const key = a.content.trim();
+          const key = this.counterName(a.content.trim());
           this.newCounter(key, null);
           if (!isNaN(v)) this.counters[key].value = name === 'setcounter' ? v : this.counters[key].value + v;
           return res('', b.end);
         }
         case 'stepcounter': case 'refstepcounter': {
           const a = readArg(src, i);
-          const key = a.content.trim();
+          const key = this.counterName(a.content.trim());
           this.step(key);
           if (name === 'refstepcounter') this.target = { num: this.fmt(key), kind: key, id: this.newId(key) };
           return res(name === 'refstepcounter' ? `<span id="${this.target.id}"></span>` : '', a.end);
@@ -5856,6 +6123,13 @@
       // --- not in the switch: counters, user macros, lengths, unknown commands 
 
       if (name.startsWith('the') && this.counters[name.slice(3)]) return res(escapeHtml(this.fmt(name.slice(3))), i);
+
+      // a thmtools restatable theorem shown again: \name numbers it anew, \name* repeats the
+      // numbers of the last \name (or of the restatable environment), see restate
+      if (this.restated && this.restated[name] && !this.macros[name]) {
+        const star = readStar(src, i);
+        return res(this.restate(name, !star.star), star.end, { block: true });
+      }
 
       // A parameter's macro in text: its value, which a slider changes
       if (this.paramCs && this.paramCs.has(name) && !this.inPicture && this.macros[name] && !this.macros[name].nargs) {
@@ -6242,11 +6516,34 @@
      * A footnote; its mark is the next number, or for `symbol` (\thanks in the
      * title) the next of LaTeX's footnote symbols, which leave the numbers alone.
      */
-    footnote(text, symbol) {
+    footnote(text, symbol, given) {
       this.footnotes.push(null);
       const k = this.footnotes.length;
       if (symbol) (this.fnSymbols || (this.fnSymbols = []))[k - 1] = FN_SYMBOLS[this.fnSymbols.filter(Boolean).length % FN_SYMBOLS.length];
-      this.footnotes[k - 1] = this.flow(text, true);
+      else {
+        // the footnote counter (\setcounter{footnote}, reset by chapters in books,
+        // \thefootnote redefined); \footnote[7]{…} sets that number and steps nothing
+        if (given != null && /^\s*\d+\s*$/.test(given)) {
+          // \footnote[7]: that number in the look of \thefootnote, the counter left as it was
+          const c = this.counters.footnote;
+          const value = c.value;
+          c.value = parseInt(given, 10);
+          (this.fnMarks || (this.fnMarks = []))[k - 1] = this.fmt('footnote');
+          c.value = value;
+        }
+        else {
+          this.step('footnote');
+          (this.fnMarks || (this.fnMarks = []))[k - 1] = this.fmt('footnote');
+        }
+      }
+      // a \label in the note gives the note's number
+      const saved = this.target;
+      this.target = { num: this.fnLabel(k), kind: 'footnote', id: `fn-${k}`, name: '' };
+      try {
+        this.footnotes[k - 1] = this.flow(text, true);
+      } finally {
+        this.target = saved;
+      }
       return `<sup class="fn"><a href="#fn-${k}" id="fnref-${k}">${escapeHtml(this.fnLabel(k))}</a></sup>`;
     }
 
@@ -6254,6 +6551,7 @@
     fnLabel(k) {
       const syms = this.fnSymbols || [];
       if (syms[k - 1]) return syms[k - 1];
+      if (this.fnMarks && this.fnMarks[k - 1]) return this.fnMarks[k - 1];
       return String(k - syms.slice(0, k - 1).filter(Boolean).length);
     }
 
@@ -6368,31 +6666,58 @@
       const id = this.newId('sec');
       const level = SECTIONS[name];
       let num = '';
-      const numbered = !s.star && level <= 4 && (this.topLevel === 'chapter' || name !== 'chapter');
+      // LaTeX numbers a heading when its level (part -1, chapter 0, section 1, …) is at most
+      // secnumdepth; chapters only in \mainmatter, and only in classes that have them
+      const numbered = !s.star && level - 1 <= this.counters.secnumdepth.value &&
+        (name !== 'chapter' || (this.topLevel === 'chapter' && this.mainmatter));
+      let refNum = '';
       if (numbered) {
         this.step(name);
         num = this.fmt(name);
+        refNum = this.refNum(name);
+        // elsarticle: \ref to an appendix gives "Appendix A", as its heading says
+        if (this.appendix && this.documentClass === 'elsarticle' && name === 'section') num = refNum = 'Appendix ' + num;
       }
       const kind = this.appendix && name === this.topLevel ? 'appendix' : name;
-      this.target = { num, kind, id, name: stripTags(title) };
+      // an unnumbered heading sets no number: a \label after it gives the number before it, as in the PDF
+      const before = this.target;
+      this.target = numbered || !before ? { num: refNum, kind, id, name: stripTags(title) }
+        : Object.assign({}, before, { id, name: stripTags(title) });
       if (level >= 5) {
-        return { html: `<strong class="run-in" id="${id}">${title}</strong> `, end: a.end, parbreak: true };
+        const runNum = num ? `<span class="secnum">${escapeHtml(num)}</span>` : '';
+        return { html: `<strong class="run-in" id="${id}">${runNum}${title}</strong> `, end: a.end, parbreak: true };
       }
       // The contents entry is itself a link: links in the title (\eqref, \cite) become plain text,
       // since a link inside a link breaks the entry apart.
       const tocTitle = (o ? this.flow(o.content, true) : title).replace(/<a\b[^>]*>|<\/a>/g, '');
       if (!s.star || level <= 2) this.toc.push({ level, num, title: tocTitle, id });
       const tag = 'h' + Math.min(6, Math.max(1, level));
-      const prefix = num ? `<span class="secnum">${this.appendix && name === this.topLevel && name === 'chapter' ? 'Appendix ' : ''}${escapeHtml(num)}</span>` : '';
+      // "Appendix A", as the PDF heads book appendices and those of amsart, amsproc and REVTeX
+      const word = this.appendix && name === this.topLevel &&
+        (name === 'chapter' || this.revtex || /^ams(?:art|proc)$/.test(this.documentClass || '')) ? 'Appendix ' : '';
+      const prefix = num ? `<span class="secnum">${word}${escapeHtml(num)}</span>` : '';
       return { html: `<${tag} id="${id}" class="${name}">${prefix}${title}</${tag}>`, end: a.end, block: true };
     }
 
     caption(text) {
       const kind = this.floatKind || 'figure';
-      this.step(kind);
+      if (this.subFloat && this.floatState) {
+        // the float's own number, which its \caption (usually later) takes, then a, b, …
+        const c = this.counters[kind];
+        const letter = alpha(++this.floatState.sub);
+        // as subcaption does: the first subcaption steps the float's counter, its \caption then does not
+        if (!this.floatState.captioned && !this.floatState.reserved) { this.step(kind); this.floatState.reserved = true; }
+        const base = this.fmt(kind);
+        const id = this.newId(kind);
+        this.target = { num: base + letter, kind, id, name: '' };
+        return `<div class="caption subcaption" id="${id}"><span class="caption-head">(${letter})</span> ${this.flow(text, true)}</div>`;
+      }
+      const reserved = this.floatState && this.floatState.reserved && !this.floatState.captioned;
+      if (this.floatState) this.floatState.captioned = true;
+      if (!reserved) this.step(kind);
       const num = this.fmt(kind);
       const id = this.newId(kind);
-      const kindName = kind === 'table' ? 'Table' : 'Figure';
+      const kindName = { table: 'Table', algorithm: 'Algorithm', listing: 'Listing' }[kind] || 'Figure';
       this.target = { num, kind, id, name: '' };
       return `<div class="caption" id="${id}"><span class="caption-head">${kindName} ${escapeHtml(num)}.</span> ${this.flow(text, true)}</div>`;
     }
@@ -6493,6 +6818,57 @@
           return this.flow(body, false);
         case 'tghide': // texglass.sty: in the PDF only
           return '';
+        case 'empheq': {
+          // empheq: \begin{empheq}[left=\empheqlbrace]{align} … numbered as that environment
+          // (the box or brace around it is not drawn)
+          const o = readOpt(body, 0);
+          const a = readArg(body, o ? o.end : 0);
+          const m = /^\s*([A-Za-z]+\*?)\s*(?:=\s*(\d+))?\s*$/.exec(a.content);
+          if (!m || !MATH_ENVS.has(m[1])) break;
+          return this.displayMath(m[1], (m[2] ? `{${m[2]}}` : '') + body.slice(a.end));
+        }
+        case 'restatable': case 'restatable*': {
+          // thmtools: \begin{restatable}[note]{theorem}{name} … \end{restatable}, a theorem that
+          // \name* later shows again with the same numbers (\name: numbered again, as a new theorem);
+          // restatable* takes its numbers from a later \name
+          const o = readOpt(body, 0);
+          const env = readArg(body, o ? o.end : 0);
+          const mac = readArg(body, env.end);
+          const envName = env.content.trim();
+          const def = this.theoremDef(envName);
+          if (!def) break;
+          const content = (o ? `[${o.content}]` : '') + body.slice(mac.end);
+          const key = mac.content.trim().replace(/^\\/, '');
+          if (!/^[A-Za-z@]+$/.test(key)) return this.theorem(envName, def, content);
+          (this.restated || (this.restated = Object.create(null)))[key] = { envName, def, content };
+          return this.restate(key, !name.endsWith('*'));
+        }
+        case 'subequations': {
+          // amsmath: one equation number for the group, its rows numbered 3a, 3b, …;
+          // a \label before the first row names the whole group
+          // as amsmath does it: \theparentequation is the group's number, \theequation
+          // \theparentequation\alph{equation} (which the paper may change inside), the count starts again
+          this.step('equation');
+          const id = this.newId('eq');
+          const parent = this.fmt('equation');
+          const eq = this.counters.equation;
+          const saved = { value: eq.value, the: this.macros.theequation, parentMacro: this.macros.theparentequation };
+          this.macros.theparentequation = { nargs: 0, def: null, body: parent.replace(/([{}\\#$%&_^~])/g, '\\$1') };
+          this.macros.theequation = { nargs: 0, def: null, body: '\\theparentequation\\alph{equation}' };
+          eq.value = 0;
+          this._katexMacros = null;
+          this.target = { num: parent, kind: 'equation', id, name: parent };
+          try {
+            return `<div class="env env-subequations" id="${id}">${this.flow(body, false)}</div>`;
+          } finally {
+            eq.value = saved.value;
+            for (const [k, v] of [['theequation', saved.the], ['theparentequation', saved.parentMacro]]) {
+              if (v) this.macros[k] = v;
+              else delete this.macros[k];
+            }
+            this._katexMacros = null;
+          }
+        }
         case 'tgonly': // texglass.sty: in TeXglass only
           return this.flow(body, false);
         case 'frontmatter': {
@@ -6547,9 +6923,15 @@
           const alpha = /\\usepackage\s*\[[^\]]*\balphabetic\b[^\]]*\]\s*\{amsrefs\}/.test(this.preamble || '');
           return this.bibliography(Bib.amsrefsBibliography(body, alpha));
         }
-        case 'figure': case 'figure*': case 'table': case 'table*': case 'wrapfigure': {
+        case 'figure': case 'figure*': case 'table': case 'table*': case 'wrapfigure': case 'algorithm': case 'algorithm*':
+        case 'listing': case 'listing*': {
           const prev = this.floatKind;
-          this.floatKind = name.startsWith('table') ? 'table' : 'figure';
+          const prevFloat = this.floatState;
+          // algorithm floats (algorithm package) and minted's listing floats count on their own: Algorithm 1, Listing 1
+          this.floatKind = name.startsWith('table') ? 'table' : name.startsWith('algorithm') ? 'algorithm'
+            : name.startsWith('listing') ? 'listing' : 'figure';
+          this.newCounter(this.floatKind, null);
+          this.floatState = { captioned: false, sub: 0 };
           const kind = this.floatKind;
           const stretch = this.macros.arraystretch;
           const globalStretch = this.arrayStretchGlobal;
@@ -6564,8 +6946,20 @@
               this._katexMacros = null;
             }
             this.floatKind = prev;
+            this.floatState = prevFloat;
           }
           return `<figure class="float float-${kind}">${content}</figure>`;
+        }
+        case 'subfigure': case 'subtable': {
+          // subcaption: a panel whose \caption is (a), (b), … and whose \label gives 1a
+          if (!this.floatState) break;
+          const outer = this.subFloat;
+          this.subFloat = true;
+          try {
+            return `<div class="subfloat">${this.flow(body.replace(/^\s*\[[^\]]*\]/, '').replace(/^\s*\{[^{}]*\}/, ''), false)}</div>`;
+          } finally {
+            this.subFloat = outer;
+          }
         }
         case 'tabular': case 'tabular*': case 'tabularx': case 'array': case 'longtable':
           return this.tabular(name, body);
@@ -6603,28 +6997,75 @@
       return LAYOUT_ONLY_ENVS.has(name) && !this.envs[name] && !this.theoremDef(name);
     }
 
+    // --- theorems and lists ------------------------------------------------
+
     theoremDef(name) {
       if (this.theorems[name]) return this.theorems[name];
       const starred = name.endsWith('*');
       const base = starred ? name.slice(0, -1) : name;
-      const def = this.theorems[base] || (DEFAULT_THEOREMS[base] && {
-        title: DEFAULT_THEOREMS[base][0], counter: '__thm', style: DEFAULT_THEOREMS[base][1],
-      });
+      // a paper's own \newenvironment{remark} wins over the built-in theorem of that name
+      const known = this.envs[base] ? null : DEFAULT_THEOREMS[base] || (this.llncs && LLNCS_THEOREMS[base]);
+      let counter = '__thm';
+      if (known && this.llncs) {
+        // the class's own environments (see documentclass)
+        counter = this.llncs.same || base === 'theorem' ? 'theorem' : base;
+        if (base === 'claim') counter = null;
+        if (counter) this.newCounter(counter, this.llncs.sect ? 'section' : null);
+      }
+      const def = this.theorems[base] || (known && { title: known[0], counter, style: known[1] });
       if (!def) return null;
       return starred ? Object.assign({}, def, { counter: null }) : def;
     }
 
-    theorem(name, def, body) {
+    /**
+     * One showing of a thmtools restatable theorem. The one that counts (`own`: the
+     * restatable environment or \name) steps the counters, defines its labels and keeps the
+     * counters it started from; the others (restatable*, \name*) show the number and the
+     * equations of the last one that counted (from the first pass, as thmtools reads them
+     * from the .aux file), define no labels and leave the counters as they were.
+     */
+    restate(key, own) {
+      const r = this.restated[key];
+      const saved = this.target;
+      let html;
+      if (own) {
+        (this.restateData || (this.restateData = Object.create(null)))[key] =
+          Object.fromEntries(Object.entries(this.counters).map(([k, c]) => [k, c && c.value]));
+        html = this.theorem(r.envName, r.def, r.content);
+        (this.restateNums || (this.restateNums = Object.create(null)))[key] = (/data-number="([^"]*)"/.exec(html) || [])[1] || '';
+      } else {
+        const data = this.known?.restateData?.[key] || this.restateData?.[key];
+        const num = this.known?.restateNums?.[key] ?? this.restateNums?.[key] ?? '';
+        const values = Object.fromEntries(Object.entries(this.counters).map(([k, c]) => [k, c && c.value]));
+        if (data) for (const [k, v] of Object.entries(data)) if (this.counters[k] && v != null) this.counters[k].value = v;
+        const noLabels = this.noLabels;
+        this.noLabels = true;
+        try {
+          html = this.theorem(r.envName, r.def, r.content, num);
+        } finally {
+          this.noLabels = noLabels;
+          for (const [k, v] of Object.entries(values)) if (this.counters[k] && v != null) this.counters[k].value = v;
+        }
+      }
+      this.target = saved;
+      return html;
+    }
+
+    theorem(name, def, body, given) {
       const o = readOpt(body, 0);
       let num = '';
-      if (def.counter) {
+      if (given != null) num = given; // a restated theorem shows the number it had
+      else if (def.counter) {
         this.step(def.counter);
         num = this.fmt(def.counter);
       }
       const id = this.newId('thm');
       const titleHtml = this.flow(def.title, true);
       const note = o ? this.flow(o.content, true) : '';
-      this.target = { num, kind: name, kindName: stripTags(titleHtml), id, name: stripTags(note) || stripTags(titleHtml) + (num ? ' ' + num : '') };
+      // amsthm's \newtheorem*: a \label inside gives the number around it, as in the PDF
+      // (thmtools' numbered=no clears it)
+      const refNum = num || def.blankLabel || !this.target ? num : this.target.num;
+      this.target = { num: refNum, kind: name, kindName: stripTags(titleHtml), id, name: stripTags(note) || stripTags(titleHtml) + (num ? ' ' + num : '') };
       const head =
         `<span class="thm-head"><span class="thm-name">${titleHtml}${num ? ' ' + escapeHtml(num) : ''}</span>` +
         (note ? ` <span class="thm-note">(${note})</span>` : '') +
@@ -6716,12 +7157,15 @@
                   : legacy && /\\/.test(legacy) ? fill(legacy) : formatted.label;
             if ('label*' in keys && outer) frame.labelTex = '{' + outer.labelTex + '}' + frame.labelTex;
             label = this.flow(frame.labelTex, true);
+            // [(i)] with enumitem's shortlabels: \ref gives the whole label, as label= does
+            const shortLabel = legacy && formatted.counter != null && this.enumitem;
             frame.ownRef = 'ref' in keys ? fill(keys.ref)
-              : template != null ? frame.labelTex
+              : template != null || shortLabel ? frame.labelTex
                 : customRef && !customRef.nargs ? fill(customRef.body)
-                  : legacy && /\\/.test(legacy) ? frame.labelTex.replace(/\.$/, '') : formatted.ref;
+                  : legacy && /\\/.test(legacy) ? frame.labelTex.replace(/\.$/, '')
+                    : legacy && formatted.counter != null ? formatted.counter : formatted.ref;
             const parents = ancestors.map((f, i) => i === 1 ? '(' + f.ownRef + ')' : f.ownRef).join('');
-            const refTex = ('ref' in keys || template != null ? '' : parents) + frame.ownRef;
+            const refTex = ('ref' in keys || template != null || shortLabel ? '' : parents) + frame.ownRef;
             const num = listRefText(this.listRefHtml(refTex));
             lastNumbered = this.target = { num, refTex, kind: 'item', id, name: '' };
           } else if (io) {
@@ -6968,7 +7412,28 @@
 
     // --- display math with equation numbering -----------------------------
 
+    /**
+     * A display. A \label on a row without a number (\nonumber) goes to the next numbered row
+     * of the display, as in LaTeX; with none left, to the number around the display.
+     */
     displayMath(name, body) {
+      const outer = this.pendingEqLabels;
+      const outerPeek = this.eqnarrayPeek;
+      this.pendingEqLabels = [];
+      // LaTeX's eqnarray steps the equation counter before each row and takes it back after an
+      // unnumbered one, so a \label on such a row (or in eqnarray*) gives the next number
+      this.eqnarrayPeek = /^eqnarray\*?$/.test(name);
+      try {
+        return this.displayMathRows(name, body);
+      } finally {
+        const around = this.eqnarrayPeek ? this.peekEquation() : this.target ? this.target.num : '';
+        this.eqnarrayPeek = outerPeek;
+        for (const p of this.pendingEqLabels) this.setLabel(p.key, around ? { num: around, kind: 'equation', id: p.id, name: '', outer: true } : { num: '', kind: 'equation', id: p.id, name: '' });
+        this.pendingEqLabels = outer;
+      }
+    }
+
+    displayMathRows(name, body) {
       const psbox = /^\s*(?:\\hspace\*?\s*\{[^{}]*\}\s*)?(?:\\psannotate\s*\{\s*)?\\psboxto\s*\([^()]*\)\s*\{([^{}]+)\}\s*(?:\}\s*\{\s*\})?\s*$/.exec(body);
       if (name === 'displaymath' && psbox) return `<div class="math-display">${this.flow(`\\includegraphics{${psbox[1]}}`, true)}</div>`;
       const starred = name.endsWith('*') || name === 'displaymath';
@@ -7039,7 +7504,11 @@
           lead = `{${a.content}}`;
           body = body.slice(a.end);
         }
-        const rows = splitTop(body, rowSep);
+        // \intertext in the middle of a row ends that row first, as amsmath does
+        const rows = splitTop(body, rowSep).flatMap((row) => {
+          const m = /\\(?:short)?intertext\s*(?=\{)/.exec(row);
+          return m && row.slice(0, m.index).trim() ? [row.slice(0, m.index), row.slice(m.index)] : [row];
+        });
         const env = base === 'gather' ? 'gather*' : base === 'alignat' ? 'alignat*' : 'align*';
         // \intertext{…} between rows: end the display, put the text, start another.
         const parts = [];
@@ -7055,7 +7524,8 @@
             groupId = this.newId('eq');
             row = row.slice(a.end);
           }
-          if (!row.trim() && k === rows.length - 1) return;
+          // an empty last row: dropped, except in eqnarray, where LaTeX numbers it (a trailing \\)
+          if (!row.trim() && k === rows.length - 1 && (base !== 'eqnarray' || starred || k === 0)) return;
           if (base === 'eqnarray') {
             // a & = & b  ->  a &= {} b
             const cells = splitTop(row, cellSep);
@@ -7518,6 +7988,7 @@
       // (and the labels in them)
       const notes = this.footnotes.length;
       const symbols = this.fnSymbols ? this.fnSymbols.length : 0;
+      const fnCount = this.counters.footnote.value;
       const labels = Object.assign(Object.create(null), this.labels);
       // An arrow with no inline form, reached while KaTeX expands a cell, is
       // reported by a probe macro, not read from the drawn markup.
@@ -7543,6 +8014,8 @@
       if (!html && this.footnotes.length > notes) {
         this.footnotes.length = notes;
         if (this.fnSymbols) this.fnSymbols.length = Math.min(symbols, this.fnSymbols.length);
+        if (this.fnMarks) this.fnMarks.length = Math.min(notes, this.fnMarks.length);
+        this.counters.footnote.value = fnCount;
         for (const [key, k] of this.mathNotes || []) if (k > notes) this.mathNotes.delete(key);
         for (const key of Object.keys(this.labels)) if (!(key in labels)) delete this.labels[key];
         Object.assign(this.labels, labels);
@@ -7647,10 +8120,24 @@
       return row;
     }
 
+    /** The number the next equation will get. */
+    peekEquation() {
+      const c = this.counters.equation;
+      c.value++;
+      try { return this.fmt('equation'); } finally { c.value--; }
+    }
+
     /** Number one equation row, registering its labels. */
     numberRow(row, numbered, id) {
-      const labels = [];
+      let labels = [];
+      // the paper's own names for these: \def\lb{\label}, \def\no{\nonumber}, \newcommand{\nn}{\notag}
+      row = row.replace(/\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => {
+        const mac = this.macros[n];
+        const alias = mac && !mac.nargs && /^\s*\\(nonumber|notag|label)\s*$/.exec(mac.body);
+        return alias ? '\\' + alias[1] : m;
+      });
       row = row.replace(/\\label\s*(?:\[[^\]]*\]\s*)?\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, l) => { labels.push(l); return ''; });
+      const numberedEnv = numbered;
       if (/\\(nonumber|notag)\b/.test(row)) {
         numbered = false;
         row = row.replace(/\\(nonumber|notag)\b/g, '');
@@ -7677,7 +8164,17 @@
         num = this.fmt('equation');
         tag = `\\tag{${num}}`;
       }
-      for (const l of labels) this.setLabel(l, { num, kind: 'equation', id, name: num });
+      const pending = this.pendingEqLabels;
+      if (pending && !tag && numberedEnv) {
+        // \nonumber row in a numbered display: its \label waits for the next number (see displayMath)
+        for (const l of labels) pending.push({ key: l, id });
+        labels = [];
+      } else if (pending && tag && pending.length) {
+        for (const p of pending.splice(0)) this.setLabel(p.key, { num, kind: 'equation', id: p.id, name: num });
+      }
+      // a \label in an unnumbered display (equation*, \[…\]) gives the number around it, as in the PDF
+      const outer = tag ? null : this.eqnarrayPeek ? this.peekEquation() : this.target ? this.target.num : null;
+      for (const l of labels) this.setLabel(l, outer ? { num: outer, kind: 'equation', id, name: '', outer: true } : { num, kind: 'equation', id, name: num });
       return { tex: row, tag };
     }
   }
@@ -7691,8 +8188,13 @@
    * label finds the right row of an align from the page alone, whatever the
    * link says ("Equation 2", \hyperref text).
    */
+  /** An equation label whose number is a \tag holding TeX (a command or maths), not plain text. */
+  function isTagTex(info) {
+    return info.kind === 'equation' && /[\\$]/.test(info.num || '');
+  }
+
   function eqNumAttr(info) {
-    return info.kind === 'equation' && info.num ? ` data-num="${escapeHtml(info.num)}"` : '';
+    return info.kind === 'equation' && info.num && !info.outer ? ` data-num="${escapeHtml(info.num)}"` : '';
   }
 
   /**
@@ -8566,7 +9068,11 @@
         label = template.replace(/\\(alph|Alph|roman|Roman|arabic)\*?/g, (_, k) => map[k]);
       } else {
         // enumerate package style: [(a)], [i.], [A)]
-        label = template.replace(/\b([aAiI1])\b/, (k) => ({ a: map.alph, A: map.Alph, i: map.roman, I: map.Roman, 1: map.arabic })[k]);
+        let counter = null;
+        label = template.replace(/\b([aAiI1])\b/, (k) => (counter = ({ a: map.alph, A: map.Alph, i: map.roman, I: map.Roman, 1: map.arabic })[k]));
+        label = label.replace(/[{}]/g, '').replace(/\\/g, '');
+        // \ref gives the counter alone with the enumerate and paralist packages (i, 1a), the whole label with enumitem
+        return { label, ref: label.replace(/\.$/, ''), counter };
       }
       label = label.replace(/[{}]/g, '').replace(/\\/g, '');
       return { label, ref: label.replace(/\.$/, '') };
@@ -8710,7 +9216,7 @@
     const src = stripped.text;
     const first = new Renderer(options, null);
     first.run(src);
-    const known = { labels: first.labels, toc: first.toc, cites: first.cites };
+    const known = { labels: first.labels, toc: first.toc, cites: first.cites, restateNums: first.restateNums, restateData: first.restateData };
     const second = new Renderer(options, known);
     if (options.sourceMap) second.srcMap = stripped.map;
     const html = second.run(src);
