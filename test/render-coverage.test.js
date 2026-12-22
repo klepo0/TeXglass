@@ -393,3 +393,98 @@ test('commands that journal classes define work in formulas: gtart \\co, REVTeX 
   const plain = render('$f\\co g$');
   assert.match(plain, /math-error|katex-error/);
 });
+
+test('a tabbing environment is a borderless table: stops, \\kill, indents, flush right', () => {
+  const html = render(String.raw`\begin{tabbing}
+Step \= first \= second \kill
+1. \> set $x_0 = 0$ \> start \\
+\+ \> loop $x_{n+1} = f(x_n)$ \\
+\> stop \- \\
+\< back \> one \` \textit{(right)} \\
+done, with \a=o
+\end{tabbing}`);
+  clean(html);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 6);
+  // the \kill line keeps its widths but is hidden
+  assert.match(rows[0], /^<tr style="visibility:collapse" aria-hidden="true">/);
+  assert.match(rows[0], />Step<.*>first<.*>second</);
+  assert.match(rows[1], /^<tr><td[^>]*>1\.<\/td><td[^>]*>set <span class="math/);
+  // \+ indents the lines after it by one stop, \- outdents the ones after it
+  assert.match(rows[2], /^<tr><td[^>]*>.*loop/);
+  assert.match(rows[3], /^<tr><td colspan="1"><\/td>/);
+  // \< starts the line one stop left; \` sets the rest flush right
+  assert.match(rows[4], /^<tr><td[^>]*>back<\/td><td[^>]*>one<\/td><td colspan="\d+" style="text-align:right/);
+  // \a= is the macron accent
+  assert.match(rows[5], /done, with (ō|o\u0304)/);
+  assert.doesNotMatch(html, /\\[=>`]/);
+});
+
+test('tab controls inside \\verb in a tabbing line stay literal text', () => {
+  const html = render(String.raw`\begin{tabbing}
+Next \> \verb|\kill| stays \\
+Then \> \verb|\>| and \verb|\+| \\
+Last \> line
+\end{tabbing}`);
+  clean(html);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 3);
+  for (const row of rows) assert.match(row, /^<tr>/); // none collapsed
+  assert.match(rows[0], /<code[^>]*>\\kill<\/code> stays/);
+  assert.equal((rows[1].match(/<td/g) || []).length, 2);
+  assert.match(rows[1], /<code[^>]*>\\&gt;<\/code> and <code[^>]*>\\\+<\/code>/);
+  // \+ inside \verb did not indent the next line
+  assert.match(rows[2], /^<tr><td[^>]*>Last<\/td>/);
+});
+
+test('tabbing keeps blank lines and sets flush-right text at the right margin', () => {
+  const html = render(String.raw`\begin{tabbing}
+first \= column \\ \\
+second \> column \\
+left \` right \> more
+\end{tabbing}`);
+  clean(html);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 4);
+  // \\ \\ leaves a blank line between the two
+  assert.match(rows[1], /^<tr><td colspan="\d+" style="padding:0">&nbsp;<\/td><\/tr>$/);
+  // the table spans the line; a filler column takes the spare width
+  assert.match(html, /<table class="tabbing" style="[^"]*width:100%/);
+  assert.match(rows[2], /style="width:100%;padding:0"><\/td><\/tr>$/);
+  // everything after \` sits right-aligned in the last cell
+  assert.match(rows[3], /<td[^>]*>left<\/td><td colspan="2" style="text-align:right[^"]*width:100%">right more<\/td>/);
+});
+
+test('a tabbing inside a tabbing cell keeps its own indents', () => {
+  const html = render(String.raw`\begin{tabbing}
+Outer \> \begin{minipage}{5cm}\begin{tabbing}in \= x \+ \\ deeper\end{tabbing}\end{minipage} \\
+next \> line
+\end{tabbing}`);
+  clean(html);
+  const outer = html.match(/<table class="tabbing"[^>]*><tbody>(.*)<\/tbody><\/table><\/div>$/s);
+  assert.ok(outer);
+  // the inner \+ indents the inner "deeper" line, not the outer "next" line
+  assert.match(html, /<tr><td colspan="1"><\/td><td[^>]*>deeper<\/td><\/tr>/);
+  assert.match(html, /<tr><td[^>]*>next<\/td><td[^>]*>line<\/td><\/tr>/);
+});
+
+test('a tabbing line break followed by the word begin is still a line break', () => {
+  const html = render(String.raw`\begin{tabbing}
+first \= value \\begin{here} \> next \\
+last \> row
+\end{tabbing}`);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 3);
+  assert.match(rows[1], /begin.*here.*<\/td><td[^>]*>next<\/td>/);
+  assert.match(rows[2], /<td[^>]*>last<\/td><td[^>]*>row<\/td>/);
+});
+
+test('a tabbing line break followed by the word verb is still a line break', () => {
+  const html = render(String.raw`\begin{tabbing}
+first \= value \\verb \> next \\ last \> row
+\end{tabbing}`);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 3);
+  assert.match(rows[1], /verb<\/td><td[^>]*>next<\/td>/);
+  assert.match(rows[2], /<td[^>]*>last<\/td><td[^>]*>row<\/td>/);
+});

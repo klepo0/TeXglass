@@ -1474,6 +1474,15 @@
     }
     const menus = [addMenu, moreMenu, thickMenu];
     const closeMenus = (but) => { for (const m of menus) if (m !== but) m.open = false; };
+    // A choice closes its menu; the focus goes back to the menu's button, not to the
+    // page (the chosen item is hidden), so a keyboard user and dialogs opened from it
+    // (the font maker gives the focus back on closing) find their place again.
+    const closeMenu = (m) => {
+      const s = m.querySelector('summary');
+      const had = m.contains(doc.activeElement) && doc.activeElement !== s;
+      m.open = false;
+      if (had) s.focus({ preventScroll: true });
+    };
     addMenu.addEventListener('toggle', () => { if (addMenu.open) { closeMenus(addMenu); fillAddMenu(); } });
     moreMenu.addEventListener('toggle', () => { if (moreMenu.open) closeMenus(moreMenu); });
     const thickSummary = thickMenu.querySelector('summary');
@@ -1537,7 +1546,7 @@
       const pin = e.target.closest('[data-sp-pin]');
       if (pin) {
         const p = addMenu.querySelector('.tg-sp-menu')._pins?.[+pin.dataset.spPin];
-        addMenu.open = false;
+        closeMenu(addMenu);
         const c = p && p.card();
         if (!c) status('That item is not on screen in this paper.');
         else add(c);
@@ -1550,19 +1559,19 @@
       if (what === 'close') close();
       else if (what === 'undo' || what === 'undo-status') undo();
       else if (what === 'export') exportImage();
-      else if (what === 'export-all') { moreMenu.open = false; exportAll(); }
+      else if (what === 'export-all') { closeMenu(moreMenu); exportAll(); }
       else if (what === 'prev') stepPage(-1);
       else if (what === 'next') stepPage(1);
       else if (what === 'add-page') addPage();
       else if (what === 'del-page') deletePage();
       else if (what === 'note') saveAsNote(false);
-      else if (what === 'note-new') { moreMenu.open = false; saveAsNote(true); }
+      else if (what === 'note-new') { closeMenu(moreMenu); saveAsNote(true); }
       else if (what === 'share-ready') shareReady();
-      else if (what === 'hand-font') { moreMenu.open = false; win.TeXglassHandFont.open({ document: doc }); }
-      else if (what === 'hand-font-file') { moreMenu.open = false; win.TeXglassHandFont.open({ document: doc, pickFile: true }); }
-      else if (what === 'side') { setSide(side() === 'left' ? 'right' : 'left'); moreMenu.open = false; }
+      else if (what === 'hand-font') { closeMenu(moreMenu); win.TeXglassHandFont.open({ document: doc }); }
+      else if (what === 'hand-font-file') { closeMenu(moreMenu); win.TeXglassHandFont.open({ document: doc, pickFile: true }); }
+      else if (what === 'side') { setSide(side() === 'left' ? 'right' : 'left'); closeMenu(moreMenu); }
       else if (what === 'clear') {
-        moreMenu.open = false;
+        closeMenu(moreMenu);
         if (exporting) return;
         if (!pageStrokes().length && !pageItems().length) return;
         remember();
@@ -1570,8 +1579,8 @@
         changed();
         draw();
         status((pages().length > 1 ? 'Page' : 'Board') + ' cleared. Undo brings it back.');
-      } else if (what === 'paste') { addMenu.open = false; pasteFromClipboard(); }
-      else if (what === 'image') { addMenu.open = false; fileDest = here(); fileInput.click(); }
+      } else if (what === 'paste') { closeMenu(addMenu); pasteFromClipboard(); }
+      else if (what === 'image') { closeMenu(addMenu); fileDest = here(); fileInput.click(); }
     });
     // Hold the eraser button down with a finger (the other hand) and the pen
     // rubs out until the finger lets go: a stand-in for the Pencil's

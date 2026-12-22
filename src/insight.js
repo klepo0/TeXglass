@@ -5796,6 +5796,19 @@
       const b = e.target.closest('button[data-side-tab]');
       if (b) show(b.dataset.sideTab);
     });
+    // A tab list: ← → (and Home, End) move to the neighbouring tab and show it.
+    tabs.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step && e.key !== 'Home' && e.key !== 'End') return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const list = Array.from(tabs.querySelectorAll('button[data-side-tab]')).filter((b) => !b.hidden && b.getClientRects().length);
+      const at = list.indexOf(e.target);
+      if (at < 0 || !list.length) return;
+      e.preventDefault();
+      const next = e.key === 'Home' ? list[0] : e.key === 'End' ? list[list.length - 1] : list[(at + step + list.length) % list.length];
+      next.focus();
+      show(next.dataset.sideTab);
+    });
 
     // The divider: drag the panel's inner edge.
     const grip = doc.createElement('div');

@@ -4405,7 +4405,7 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
   .tg-hf-top { row-gap: 8px; }
   .tg-hf-top h2 { flex: 1 1 calc(100% - 60px); }
   .tg-hf-top .tg-hf-icon, .tg-hf-top label { order: 2; }
-  .tg-hf-top label + label { margin-right: auto; }
+  .tg-hf-top label:last-of-type { margin-right: auto; }
   .tg-hf-help { font-size: 13px; }
   .tg-hf-sample { font-size: 21px; }
 }
