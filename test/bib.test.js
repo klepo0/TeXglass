@@ -246,4 +246,9 @@ test('author-year letters go only to the same people in the same year', () => {
   assert.match(text, /\\bibitem\[\{Smith\(2019\)Smith\}\]\{p\}/);
   assert.match(text, /\\bibitem\[\{Smith\(2020a\)Smith\}\]\{q\}/);
   assert.match(text, /\\bibitem\[\{Smith\(2020b\)Smith\}\]\{r\}/);
+  // different coauthors, the same "Smith et al." and year: still told apart (sorted by the full list, as plainnat)
+  const etal = B.makeBibliography(B.parseBib(`@article{s, author={Smith, A. and Jones, B. and Lee, C.}, title={S}, year=2020}
+@article{t, author={Smith, A. and Brown, D. and Green, E.}, title={T}, year=2020}`), ['s', 't'], 'plainnat').text;
+  assert.match(etal, /\{Smith et~al\.\(2020b\)Smith, Jones, and Lee\}/);
+  assert.match(etal, /\{Smith et~al\.\(2020a\)Smith, Brown, and Green\}/);
 });

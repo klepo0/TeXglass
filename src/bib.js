@@ -305,7 +305,9 @@ function makeBibliography(entries, cited, style, opts) {
       if (ay) {
         year = ay.year;
         label = ay.short + '\u0000' + ay.long;
-        used[label + '\u0000' + year] = (used[label + '\u0000' + year] || 0) + 1;
+        // plainnat's letters go by the label as shown: the short names and the year
+        const shown = ay.short + '\u0000' + year;
+        used[shown] = (used[shown] || 0) + 1;
       }
     }
     return { k, label, year };
@@ -316,7 +318,7 @@ function makeBibliography(entries, cited, style, opts) {
     for (const it of items) {
       if (!it.label.includes('\u0000')) continue;
       const [short, long] = it.label.split('\u0000');
-      const same = it.label + '\u0000' + it.year; // the same people and the same year
+      const same = short + '\u0000' + it.year; // the same short names and the same year
       let year = it.year;
       if (used[same] > 1) {
         count[same] = (count[same] || 0) + 1;
