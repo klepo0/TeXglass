@@ -94,11 +94,12 @@ You type in that app and approve its access in TeXglass. See the
 ## Notes in your own handwriting
 
 Write each letter once and TeXglass turns your writing into a font. In the
-**scratch pad**, choose **⋯ → Make my handwriting font…**, write in the boxes
+**…** menu, choose **Make my handwriting font…**, write in the boxes
 with a pen (a pressure-sensitive stylus makes thin and wide strokes, like a
 fountain pen), a finger or the mouse, then tick **Use for the handwritten look**. The
 handwritten notes look then writes the whole paper in your hand, maths
-included if you also fill in the optional Greek letters and maths symbols.
+included if you also fill in the optional Greek letters and maths symbols. Already have a handwriting font? **… → Load a font file…** uses it
+instead, in that browser only.
 
 - **Start small**: letters you have not written yet come from the usual
   handwriting, and **Try it** shows a line in your font as you go.

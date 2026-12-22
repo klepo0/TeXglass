@@ -60,7 +60,9 @@ test('iPad: the scratch pad and the font maker do not zoom the page', { skip: !c
 
     await panel.locator('.tg-sp-more summary').tap();
     assert.deepEqual(await loose(panel), [], 'menu controls Safari can double-tap zoom on');
-    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
+    await panel.locator('.tg-sp-more summary').tap();
+    await page.tap('#more');
+    await page.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
     const maker = page.locator('.tg-hf');
     await maker.waitFor();
     assert.ok(!/auto|pinch-zoom|manipulation/.test(await action('.tg-hf')), 'font maker lets Safari zoom');
