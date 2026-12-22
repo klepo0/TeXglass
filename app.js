@@ -6805,6 +6805,8 @@
     statusTimer = null;
     if (dirty) {
       showStatus('Save your TeX edits before refreshing from GitHub.', true);
+      // held for a while: the render of those edits would otherwise clear it at once
+      statusTimer = setTimeout(() => { statusTimer = null; showStatus(''); }, 4000);
       return;
     }
     const before = doc;
