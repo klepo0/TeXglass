@@ -2507,7 +2507,7 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   (capitalised with cleveref's `capitalise` option), `\Cref`, `\autoref`,
   `\nameref`.
 - **Structure**: `\maketitle`, abstract (placed under the title in `amsart`, as LaTeX does), lists, footnotes, `tabular`,
-  `verbatim`, links, ulem underlines.
+  `tabbing` (tab stops as columns), `verbatim`, links, ulem underlines.
 - **Bibliographies**: `thebibliography`, `.bbl` (BibTeX or biber), `.bib`
   files (BibTeX and biblatex) and amsrefs records
   (`\begin{bibdiv}…\bib{key}{article}{…}`).

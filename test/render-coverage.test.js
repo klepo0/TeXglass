@@ -393,3 +393,29 @@ test('commands that journal classes define work in formulas: gtart \\co, REVTeX 
   const plain = render('$f\\co g$');
   assert.match(plain, /math-error|katex-error/);
 });
+
+test('a tabbing environment is a borderless table: stops, \\kill, indents, flush right', () => {
+  const html = render(String.raw`\begin{tabbing}
+Step \= first \= second \kill
+1. \> set $x_0 = 0$ \> start \\
+\+ \> loop $x_{n+1} = f(x_n)$ \\
+\> stop \- \\
+\< back \> one \` \textit{(right)} \\
+done, with \a=o
+\end{tabbing}`);
+  clean(html);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 6);
+  // the \kill line keeps its widths but is hidden
+  assert.match(rows[0], /^<tr style="visibility:collapse" aria-hidden="true">/);
+  assert.match(rows[0], />Step<.*>first<.*>second</);
+  assert.match(rows[1], /^<tr><td[^>]*>1\.<\/td><td[^>]*>set <span class="math/);
+  // \+ indents the lines after it by one stop, \- outdents the ones after it
+  assert.match(rows[2], /^<tr><td[^>]*>.*loop/);
+  assert.match(rows[3], /^<tr><td colspan="1"><\/td>/);
+  // \< starts the line one stop left; \` sets the rest flush right
+  assert.match(rows[4], /^<tr><td[^>]*>back<\/td><td[^>]*>one<\/td><td colspan="\d+" style="text-align:right/);
+  // \a= is the macron accent
+  assert.match(rows[5], /done, with (ō|o\u0304)/);
+  assert.doesNotMatch(html, /\\[=>`]/);
+});

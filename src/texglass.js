@@ -6432,6 +6432,8 @@
         }
         case 'tabular': case 'tabular*': case 'tabularx': case 'array': case 'longtable':
           return this.tabular(name, body);
+        case 'tabbing':
+          return this.tabbing(body);
         case 'center':
           return `<div class="center">${this.flow(body, false)}</div>`;
         case 'flushleft': case 'flushright':
@@ -6630,6 +6632,73 @@
       this.inBibliography = wasInBibliography;
       const heading = this.topLevel === 'chapter' ? 'Bibliography' : 'References';
       return `<section class="bibliography"><h2>${heading}</h2><ol>${out.join('')}</ol></section>`;
+    }
+
+    /**
+     * LaTeX's tabbing environment as a borderless table: \= and \> move to the
+     * next tab stop (a column), \\ ends a line, a line ended by \kill only
+     * sets the stops (kept as a collapsed row, so its widths still count),
+     * \+ and \- indent or outdent the lines after it by a stop, \< starts a
+     * line one stop further left, and \` sets the rest of the line flush
+     * right. \a=, \a' and \a` are the accents \=, \' and \` that tabbing
+     * takes over. Columns are as wide as their widest entry, not measured
+     * stops, and \' (text flush right before a stop) is left as written.
+     */
+    tabbing(body) {
+      const stop = (s, i) => (s[i] === '\\' && (s[i + 1] === '=' || s[i + 1] === '>' || s[i + 1] === '`') ? 2 : 0);
+      // lines end at \\ or at \kill, which drops the line it ends
+      const killed = [];
+      const rows = splitTop(body, (s, i) => {
+        const n = rowSep(s, i);
+        if (n) {
+          killed.push(false);
+          return n;
+        }
+        if (s.startsWith('\\kill', i) && !isLetter(s[i + 5])) {
+          killed.push(true);
+          return 5;
+        }
+        return 0;
+      });
+      let indent = 0;
+      const lines = [];
+      for (let [r, row] of rows.entries()) {
+        let at = indent;
+        const lead = /^\s*\\<\s*/.exec(row);
+        if (lead) {
+          at = Math.max(0, at - 1);
+          row = row.slice(lead[0].length);
+        }
+        row = row.replace(/\\([+-])/g, (m, sign) => {
+          indent = Math.max(0, indent + (sign === '+' ? 1 : -1));
+          return '';
+        });
+        if (!row.trim() && !killed[r]) continue;
+        let flush = -1;
+        let k = 0;
+        const cells = splitTop(row, (s, i) => {
+          const n = stop(s, i);
+          if (n && s[i + 1] === '`' && flush < 0) flush = k + 1;
+          if (n) k++;
+          return n;
+        }).map((part) => part.replace(/\\a([='`])/g, '\\$1'));
+        lines.push({ at, cells, flush, kill: killed[r] });
+      }
+      const width = Math.max(1, ...lines.map((l) => l.at + (l.flush >= 0 ? l.flush : l.cells.length))) + (lines.some((l) => l.flush >= 0) ? 1 : 0);
+      const trs = lines.map((l) => {
+        const tds = [];
+        if (l.at) tds.push(`<td colspan="${l.at}"></td>`);
+        l.cells.forEach((cell, c) => {
+          const html = this.flow(cell.trim(), true);
+          if (l.flush >= 0 && c === l.flush) {
+            const span = width - (l.at + c);
+            tds.push(`<td${span > 1 ? ` colspan="${span}"` : ''} style="text-align:right;padding:0">${html}</td>`);
+          } else if (l.flush < 0 || c < l.flush) tds.push(`<td style="text-align:left;padding:0 1em 0 0;white-space:nowrap">${html}</td>`);
+        });
+        // a \kill line keeps its widths (the tab stops) but is not shown
+        return l.kill ? `<tr style="visibility:collapse" aria-hidden="true">${tds.join('')}</tr>` : `<tr>${tds.join('')}</tr>`;
+      });
+      return `<div class="table-wrap"><table class="tabbing" style="border-collapse:collapse;margin:0.5em 0"><tbody>${trs.join('')}</tbody></table></div>`;
     }
 
     tabular(name, body, mathCells) {
