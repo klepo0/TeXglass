@@ -887,9 +887,10 @@ test('the More menu scrolls on a short laptop screen and groups file formats und
     assert.equal(await page.isVisible('#more-menu'), false);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'more');
 
-    // A click outside closes it (below and right of the menu, which reaches about y=540).
+    // A click outside closes it (beside the menu, wherever the toolbar puts …).
     await page.click('#more');
-    await page.mouse.click(1000, 300);
+    const box = await page.locator('#more-menu').boundingBox();
+    await page.mouse.click(box.x + box.width + 40 < 1100 ? box.x + box.width + 40 : box.x - 40, 300);
     assert.equal(await page.isVisible('#more-menu'), false);
 
     // Keyboard navigation opens the format group and collapses it without closing More.
