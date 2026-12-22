@@ -241,3 +241,15 @@ test('restatable* in one section, \\name in the next: both show the later equati
   expect(src, { mr: '1', e2: '2.1', e3: '2.2' });
   assert.deepStrictEqual(render(src).html.match(/\\tag\{[^}]*\}/g), ['\\tag{2.1}', '\\tag{2.1}', '\\tag{2.2}']);
 });
+
+test('shared counter in \\name, aliascnt counter commands, \\footnote[n] look, memoir \\maxsecnumdepth', () => {
+  expect(String.raw`\documentclass{article}\usepackage{amsmath,amsthm,thmtools,aliascnt}
+\newtheorem{thm}[equation]{Theorem}\newtheorem{ta}{TT}\newaliascnt{lem}{ta}\newtheorem{lem}[lem]{Lemma}\aliascntresetthe{lem}
+\begin{document}\begin{restatable}{thm}{foo}\label{r1}x\end{restatable}\begin{equation}a\label{q1}\end{equation}
+\foo\begin{equation}a\label{q2}\end{equation}
+\setcounter{lem}{9}\begin{ta}\label{a1}x\end{ta}\begin{lem}\label{a2}x\end{lem}
+\renewcommand{\thefootnote}{\roman{footnote}}x\footnote[7]{Note\label{f}} y\footnote{N\label{g}}\end{document}`,
+  { r1: '3', q1: '2', q2: '4', a1: '10', a2: '11', f: 'vii', g: 'i' });
+  expect(String.raw`\documentclass{memoir}\maxsecnumdepth{subsection}\begin{document}\setsecnumdepth{none}\mainmatter
+\chapter{One}\label{c}\section{First}\label{s}\subsection{Detail}\label{ss}\end{document}`, { c: '1', s: '1.1', ss: '1.1.1' });
+});

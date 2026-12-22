@@ -3612,6 +3612,11 @@
 
     // --- counters ----------------------------------------------------------
 
+    // aliascnt: \newaliascnt{lem}{thm} makes lem another name of the counter thm
+    counterName(name) {
+      return (this.counterAlias && this.counterAlias[name]) || name;
+    }
+
     newCounter(name, parent) {
       if (!this.counters[name]) this.counters[name] = { value: 0, parent: parent || null };
     }
@@ -4813,6 +4818,7 @@
       if ((name === 'frontmatter' || name === 'mainmatter' || name === 'backmatter') && !this.macros[name]) {
         // book classes: chapters in the front and back matter have no number
         this.mainmatter = name === 'mainmatter';
+        if (name === 'mainmatter' && this.maxSecnum != null) this.counters.secnumdepth.value = this.maxSecnum;
         return res('', i);
       }
       if ((name === 'captionsetup' || name === 'usepackage' || name === 'RequirePackage') && !this.macros[name]) {
@@ -5534,6 +5540,7 @@
             // book and report number down to subsections only (amsbook to subsubsections)
             const cls = a.content.trim();
             this.counters.secnumdepth.value = cls === 'amsbook' ? 3 : cls === 'memoir' ? 1 : 2;
+            if (cls === 'memoir') this.maxSecnum = 1; // memoir's \mainmatter sets the depth back to this
             this.topLevel = 'chapter';
             this.counters.section.parent = 'chapter';
             if (cls === 'amsbook') {
@@ -6025,21 +6032,23 @@
           const a = readArg(src, i);
           const v = a.content.trim();
           const depth = v in SECTIONS ? SECTIONS[v] - 1 : v === 'all' ? 10 : v === 'none' ? -10 : null;
-          if (depth != null) this.counters.secnumdepth.value = depth;
+          // \maxsecnumdepth is the depth \mainmatter brings back (and the depth now, in the main matter)
+          if (depth != null && name === 'maxsecnumdepth') this.maxSecnum = depth;
+          if (depth != null && (name === 'setsecnumdepth' || this.mainmatter)) this.counters.secnumdepth.value = depth;
           return res('', a.end);
         }
         case 'setcounter': case 'addtocounter': {
           const a = readArg(src, i);
           const b = readArg(src, a.end);
           const v = parseInt(b.content, 10);
-          const key = a.content.trim();
+          const key = this.counterName(a.content.trim());
           this.newCounter(key, null);
           if (!isNaN(v)) this.counters[key].value = name === 'setcounter' ? v : this.counters[key].value + v;
           return res('', b.end);
         }
         case 'stepcounter': case 'refstepcounter': {
           const a = readArg(src, i);
-          const key = a.content.trim();
+          const key = this.counterName(a.content.trim());
           this.step(key);
           if (name === 'refstepcounter') this.target = { num: this.fmt(key), kind: key, id: this.newId(key) };
           return res(name === 'refstepcounter' ? `<span id="${this.target.id}"></span>` : '', a.end);
@@ -6514,7 +6523,14 @@
       else {
         // the footnote counter (\setcounter{footnote}, reset by chapters in books,
         // \thefootnote redefined); \footnote[7]{…} sets that number and steps nothing
-        if (given != null && /^\s*\d+\s*$/.test(given)) (this.fnMarks || (this.fnMarks = []))[k - 1] = given.trim();
+        if (given != null && /^\s*\d+\s*$/.test(given)) {
+          // \footnote[7]: that number in the look of \thefootnote, the counter left as it was
+          const c = this.counters.footnote;
+          const value = c.value;
+          c.value = parseInt(given, 10);
+          (this.fnMarks || (this.fnMarks = []))[k - 1] = this.fmt('footnote');
+          c.value = value;
+        }
         else {
           this.step('footnote');
           (this.fnMarks || (this.fnMarks = []))[k - 1] = this.fmt('footnote');
