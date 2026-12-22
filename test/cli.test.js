@@ -57,16 +57,18 @@ test('the command line keeps verbatim examples, ignores another paper\'s .bbl an
 \begin{verbatim}
 \input{example}
 \end{verbatim}
-See \cite{k}.
+See \cite{k} and \cite{s}.
 \input{../common}
 \bibliographystyle{plain}
-\bibliography{b}
+\bibliography{b,../shared}
 \end{document}
 `);
   fs.writeFileSync(path.join(dir, 'example.tex'), 'The example file was put in.\n');
   fs.writeFileSync(path.join(top, 'common.tex'), 'The shared chapter from the folder above.\n');
   fs.writeFileSync(path.join(dir, 'common.tex'), 'The wrong local chapter.\n');
   fs.writeFileSync(path.join(dir, 'b.bib'), '@article{k, author={Ann Smith}, title={The Right Reference}, year=2020}\n');
+  fs.writeFileSync(path.join(top, 'shared.bib'), '@article{s, author={Bo Lee}, title={The Shared Reference}, year=2021}\n');
+  fs.writeFileSync(path.join(dir, 'shared.bib'), '@article{s, author={Bo Lee}, title={The Local Decoy}, year=2021}\n');
   fs.writeFileSync(path.join(dir, 'a.bbl'), '\\begin{thebibliography}{1}\\bibitem{z} The other paper\'s reference.\\end{thebibliography}\n');
   // by default nothing above the paper's folder is read
   execFileSync(process.execPath, [CLI, path.join(dir, 'b.tex'), '-o', path.join(dir, 'own.html')], { stdio: 'pipe' });
@@ -83,6 +85,8 @@ See \cite{k}.
   assert.doesNotMatch(html, /other paper/);
   assert.match(html, /<img class="graphic" src="\.\.\/plot\.svg"/);
   assert.match(html, /shared chapter from the folder above/);
+  assert.match(html, /The Shared Reference/);
+  assert.doesNotMatch(html, /Local Decoy/);
   assert.doesNotMatch(html, /wrong local chapter/);
 });
 

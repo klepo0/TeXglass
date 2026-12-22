@@ -159,7 +159,7 @@
    * the .bib files the document names (or, failing that, any in the source) are
    * read and the cited entries listed.
    */
-  function bibliographyFor(mainPath, texFiles, text) {
+  function bibliographyFor(mainPath, texFiles, text, keepParents) {
     if (/\\begin\s*\{(thebibliography|bibdiv|biblist)\}/.test(text)) return '';
     const asks = /\\(bibliography|printbibliography|addbibresource)\b/.test(text.replace(/(^|[^\\])%.*$/gm, '$1'));
     const base = mainPath.replace(/\.[^./]+$/, '');
@@ -177,7 +177,7 @@
     const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
     const bibs = [];
     for (const name of Bib.bibResources(text)) {
-      const found = resolvePath(texFiles, dirOf(mainPath), name, ['.bib', '']);
+      const found = resolvePath(texFiles, dirOf(mainPath), name, ['.bib', ''], keepParents);
       if (found && !bibs.includes(found)) bibs.push(found);
     }
     if (!bibs.length) bibs.push(...Object.keys(texFiles).filter((n) => /\.bib$/i.test(n)));
@@ -270,7 +270,7 @@
       const kept = [];
       let inlined = '';
       for (const name of pkgs.split(',').map((n) => n.trim()).filter(Boolean)) {
-        const found = !NATIVE_PACKAGES.has(name) && resolvePath(texFiles, mainDir, name, ['.sty']);
+        const found = !NATIVE_PACKAGES.has(name) && resolvePath(texFiles, mainDir, name, ['.sty'], !!(opts && opts.keepParents));
         if (found && !seen.has(found)) inlined += `\n\\makeatletter\n${load(found)}\n\\makeatother\n`;
         else if (!found) kept.push(name);
       }
@@ -278,7 +278,7 @@
       return (kept.length ? m.replace(/\{[^}]*\}$/, `{${kept.join(',')}}`) : '') + inlined;
     };
     let text = expand(mainPath, 0, true);
-    const bib = bibliographyFor(mainPath, texFiles, text);
+    const bib = bibliographyFor(mainPath, texFiles, text, !!(opts && opts.keepParents));
     if (bib) {
       let used = false;
       text = text.replace(/\\bibliography\s*\{[^}]*\}|\\printbibliography(\[[^\]]*\])?/, () => {
