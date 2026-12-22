@@ -252,3 +252,9 @@ test('author-year letters go only to the same people in the same year', () => {
   assert.match(etal, /\{Smith et~al\.\(2020b\)Smith, Jones, and Lee\}/);
   assert.match(etal, /\{Smith et~al\.\(2020a\)Smith, Brown, and Green\}/);
 });
+
+test('author-year labels keep accented surnames; \\Citet and \\Citeauthor count as citations', () => {
+  const text = B.makeBibliography(B.parseBib('@article{m, author={M{\\"u}ller, Ann}, title={T}, year=2020}'), ['m'], 'plainnat').text;
+  assert.match(text, /\\bibitem\[\{M\{\\"u\}ller\(2020\)M\{\\"u\}ller\}\]\{m\}/);
+  assert.deepEqual(B.citedKeys(String.raw`\Citet{a}, \Citeauthor{b}, \Citep[p.~2]{c}`), ['a', 'b', 'c']);
+});

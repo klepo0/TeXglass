@@ -4229,7 +4229,7 @@
         !!(cls && (/\b(?:numbers|super)\b/.test(cls[1] || '') || /^revtex/.test(cls[2]) || (cls[2] === 'elsarticle' && !/\bauthoryear\b/.test(cls[1] || ''))));
       // natbib loaded, by the paper or by its class: its \bibitem[Jones et al.(2019)…] labels give names and years
       this.natbib = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\bnatbib\b/.test(pre) ||
-        !!(cls && /^(?:revtex\w*|elsarticle|aa|mnras|agujournal\w*|jss|copernicus|cas-sc|cas-dc)$/.test(cls[2])) ||
+        !!(cls && /^(?:revtex[\w-]*|elsarticle|aa|mnras|agujournal\w*|jss|copernicus|cas-sc|cas-dc)$/.test(cls[2])) ||
         // biblatex's author-year styles cite the same way (\textcite, \parencite)
         /\\usepackage\s*\[[^\]]*\b(?:bib)?style\s*=\s*(?:authoryear|apa)[^\]]*\]\s*\{\s*biblatex\s*\}/.test(pre);
       this.enumShortLabels = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\bshortlabels\b[^\]]*\]\s*\{[^{}]*\benumitem\b[^{}]*\}/.test(pre);

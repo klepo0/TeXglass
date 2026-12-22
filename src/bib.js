@@ -232,7 +232,8 @@ function authorYearParts(e) {
   const ns = names(e.fields.author).length ? names(e.fields.author) : names(e.fields.editor);
   const year = plain(e.fields.year || '');
   if (!ns.length || !year) return null;
-  const last = ns.map((p) => plain(p.last));
+  // the surnames as TeX (M{\\"u}ller): the label is drawn by the converter, so accents survive
+  const last = ns.map((p) => String(p.last || '').trim());
   const short = last.length === 1 ? last[0] : last.length === 2 ? `${last[0]} and ${last[1]}` : `${last[0]} et~al.`;
   const long = last.length <= 2 ? short : `${last.slice(0, -1).join(', ')}, and ${last[last.length - 1]}`;
   return { short, long, year };
@@ -612,7 +613,7 @@ function styleOf(text) {
 function citedKeys(text) {
   const cited = [];
   const noComments = String(text || '').replace(/(?<!\\)%.*$/gm, '');
-  const re = /\\(?:[a-zA-Z]*cite[a-zA-Z]*|nocite)\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^}]*)\}/g;
+  const re = /\\(?:[a-zA-Z]*[cC]ite[a-zA-Z]*|nocite)\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^}]*)\}/g;
   for (const m of noComments.matchAll(re)) for (const k of m[1].split(',')) if (k.trim()) cited.push(k.trim());
   return cited;
 }

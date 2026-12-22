@@ -543,6 +543,8 @@ ${bib}`, '\\usepackage[numbers]{natbib}');
   const plain = render(String.raw`\cite{b}. ${bib}`);
   assert.match(plain, /\[<a href="#bib-\d+">Jones et al\., 2019a<\/a>\]/);
   assert.match(plain, /<span class="bib-label">\[Jones et al\., 2019a\]<\/span>/);
+  // REVTeX 4.1/4.2 load natbib in numbers mode
+  assert.match(renderDoc(String.raw`\documentclass{revtex4-2}\begin{document}\citet{b}. ${bib}\end{document}`), /\[<a href="#bib-\d+">2<\/a>\]/);
 });
 
 test('a title with formulas is plain text for the page title and file names, not KaTeX markup read as text', () => {
