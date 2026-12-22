@@ -1,0 +1,91 @@
+'use strict';
+// The API for a host's own source pane beside the preview (FlexTeX): places,
+// scroll events, edits from the host and sources the host did not give.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+let chromium = null;
+try { ({ chromium } = require('playwright')); } catch (e) { /* not installed */ }
+
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json' };
+
+const DOC = '\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n' +
+  Array.from({ length: 60 }, (_, k) => `\\section{Part ${k + 1}}\n` + `Words about part ${k + 1}. `.repeat(40 + (k % 5) * 30) + '\n\n\\[ x_{' + k + '} = \\sum_{n} a_n \\]\n').join('\n') +
+  '\\end{document}\n';
+
+test('a host source pane: places round-trip, reader scrolls, host edits', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.route('http://texglass.test/**', (route) => {
+      const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+      const file = path.join(ROOT, p);
+      if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+    });
+    await page.addInitScript((doc) => { localStorage.setItem('texglass:last', doc); localStorage.setItem('texglass:coach', 'done'); }, DOC);
+    await page.goto('http://texglass.test/index.html');
+    await page.locator('#preview h2', { hasText: 'Part 60' }).waitFor({ state: 'attached' });
+    const V = 'window.TeXglassViewer';
+    assert.equal(await page.evaluate(`${V}.version`), 2);
+
+    const starts = await page.evaluate(`${V}.blockStarts()`);
+    assert.ok(starts.length >= 60, 'a block per section at least');
+    assert.deepEqual(starts, [...starts].sort((a, b) => a - b));
+
+    // showPlace then placeAt gives the same place back, far down too (estimated heights on the way)
+    for (const [k, f] of [[10, 0.25], [45, 0.5], [3, 0]]) {
+      await page.evaluate(([at, f]) => window.TeXglassViewer.showPlace(at, f), [starts[k], f]);
+      await page.waitForTimeout(150);
+      const p = await page.evaluate(`${V}.placeAt()`);
+      assert.equal(p.at, starts[k], `block ${k}`);
+      assert.ok(Math.abs(p.f - f) < 0.02, `fraction ${p.f} for ${f}`);
+    }
+    // toEnd 1 is the very end
+    await page.evaluate(([at]) => window.TeXglassViewer.showPlace(at, 0, 1), [starts[20]]);
+    await page.waitForTimeout(150);
+    assert.equal((await page.evaluate(`${V}.placeAt()`)).rest, 0);
+
+    // scroll events: the host's own moves are not the reader's, a wheel is
+    await page.evaluate(() => { window.seen = []; window.TeXglassViewer.on('scroll', (e) => window.seen.push(e.reader)); });
+    await page.evaluate(([at]) => window.TeXglassViewer.showPlace(at, 0), [starts[5]]);
+    await page.waitForTimeout(150);
+    assert.ok((await page.evaluate('window.seen')).length > 0);
+    assert.ok((await page.evaluate('window.seen')).every((r) => r === false));
+    await page.evaluate(() => { window.seen = []; });
+    await page.mouse.move(500, 400);
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(200);
+    assert.ok((await page.evaluate('window.seen')).some((r) => r === true));
+
+    // the host's edits render and mark the file unsaved, and do not come back as 'source'
+    await page.evaluate(() => { window.sources = []; window.TeXglassViewer.on('source', (s) => window.sources.push(s)); });
+    await page.evaluate((doc) => window.TeXglassViewer.setSource(doc.replace('Part 1}', 'Opening part}')), DOC);
+    await page.locator('#preview h2', { hasText: 'Opening part' }).waitFor({ state: 'attached' });
+    assert.equal(await page.evaluate(`${V}.dirty()`), true);
+    assert.equal((await page.evaluate('window.sources')).length, 0);
+
+    // an edit made in the page reaches the host
+    await page.click('#mode-edit');
+    await page.locator('#preview h2', { hasText: 'Opening part' }).click();
+    await page.fill('#inline-source', '\\section{Edited in the page}');
+    await page.waitForFunction(() => window.sources.length > 0);
+    assert.ok((await page.evaluate('window.sources'))[0].includes('Edited in the page'));
+    await page.click('#mode-preview');
+
+    // a click in the paper says where it is in the source
+    await page.evaluate(() => { window.picks = []; window.TeXglassViewer.on('pick', (e) => window.picks.push(e.at)); });
+    await page.evaluate(([at]) => window.TeXglassViewer.showPlace(at, 0), [starts[30]]);
+    await page.waitForTimeout(150);
+    await page.locator('#preview p', { hasText: 'Words about part 31.' }).first().click({ position: { x: 40, y: 8 } });
+    const at = (await page.evaluate('window.picks'))[0];
+    const src = await page.evaluate(`${V}.source()`);
+    assert.ok(at >= src.indexOf('\\section{Part 31}') && at < src.indexOf('\\section{Part 32}'), `pick at ${at}`);
+  } finally {
+    await browser.close();
+  }
+});

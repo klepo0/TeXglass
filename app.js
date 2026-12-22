@@ -71,6 +71,10 @@
   let lastModified = 0;
   let watcher = null; // { check: async () => new source or null }: live reload of a folder or a file:// document
   let renderTimer = null;
+  // A host's own source pane (FlexTeX), see hostPlace below: its listeners and the source it knows.
+  const hostListeners = { source: new Set(), render: new Set(), scroll: new Set(), pick: new Set() };
+  const emit = (type, arg) => hostListeners[type].forEach((fn) => { try { fn(arg); } catch (e) { console.error(e); } });
+  let hostDoc = null; // the source the host last gave or was told about
   let saveTimer = null;
   let statusTimer = null;
   let parserWarnings = [];
@@ -352,6 +356,7 @@
 
   function runRender() {
     busy = true;
+    hostSourceChanged();
     const source = doc;
     const opening = opened;
     const done = waiters;
@@ -419,6 +424,7 @@
     if (comparing) markChanges(blocks, source); // comparing two versions: what changed since the older one
     if (texFallback) texFallback.refresh(); // the host's LaTeX, for what TeXglass could not draw
     updateRenderWarnings();
+    if (hostListeners.render.size) emit('render'); // a host's source pane measures again
   }
 
   function warningFor(el) {
@@ -7841,8 +7847,147 @@
     texFallback.refresh();
   }
 
+  // --- a host's own source pane beside the preview (FlexTeX) ---------------------
+  // The host keeps the source in its own editor and scrolls it with the
+  // preview. Places are given as a top-level block (by where it starts in the
+  // source) and how far the top of the pane is through it, from its top to the
+  // next block's top, so they never rest on blocks far off screen, whose
+  // heights are only estimated (content-visibility).
+  // (hostListeners, emit and hostDoc are near the top: rendering starts before this point)
+
+  /** The top-level blocks the preview shows, in source order (folded ones left out). */
+  function hostBlocks() {
+    const list = [];
+    let last = -1;
+    for (const b of preview.querySelectorAll(':scope > .src-block')) {
+      const s = Number(b.dataset.s);
+      if (!(s > last) || !b.getClientRects().length) continue; // running backwards, or hidden
+      list.push(b);
+      last = s;
+    }
+    return list;
+  }
+
+  /** Where the top of the preview is: { at, f, rest, height } (see placeAt in the API). */
+  function hostPlace() {
+    const paneTop = previewPane.getBoundingClientRect().top;
+    const rest = Math.max(0, previewPane.scrollHeight - previewPane.clientHeight - previewPane.scrollTop);
+    const height = previewPane.clientHeight;
+    const blocks = hostBlocks();
+    if (!blocks.length) return { at: 0, f: 0, rest, height };
+    const tops = (k) => (k < blocks.length ? blocks[k].getBoundingClientRect().top : paneTop + previewPane.scrollHeight - previewPane.scrollTop);
+    const first = tops(0);
+    // above the first block: the part of the source before it (the preamble, say)
+    if (paneTop < first) return { at: -1, f: Math.max(0, previewPane.scrollTop / Math.max(1, previewPane.scrollTop + first - paneTop)), rest, height };
+    let lo = 0;
+    let hi = blocks.length - 1;
+    while (lo < hi) { // the last block whose top is at or above the pane's top
+      const mid = (lo + hi + 1) >> 1;
+      if (tops(mid) <= paneTop + 0.5) lo = mid; // (scrollTop is whole pixels)
+      else hi = mid - 1;
+    }
+    const top = tops(lo);
+    const next = tops(lo + 1);
+    return { at: Number(blocks[lo].dataset.s), f: next > top ? Math.max(0, Math.min(1, (paneTop - top) / (next - top))) : 0, rest, height };
+  }
+
+  let hostAim = 0;
+  /** Scroll the preview to a place given as hostPlace() gives it; toEnd (0…1) leans it towards the end. */
+  function hostShow(at, f, toEnd) {
+    cancelAnimationFrame(hostAim);
+    readerQuiet();
+    const max = () => Math.max(0, previewPane.scrollHeight - previewPane.clientHeight);
+    const dest = () => {
+      const blocks = hostBlocks();
+      const paneTop = previewPane.getBoundingClientRect().top;
+      let y;
+      if (!blocks.length) y = 0;
+      else if (at < 0) y = (blocks[0].getBoundingClientRect().top - paneTop + previewPane.scrollTop) * f;
+      else {
+        let k = blocks.findIndex((b) => Number(b.dataset.s) > at) - 1;
+        if (k === -2) k = blocks.length - 1;
+        if (k < 0) k = 0;
+        const top = blocks[k].getBoundingClientRect().top - paneTop + previewPane.scrollTop;
+        const next = k + 1 < blocks.length ? blocks[k + 1].getBoundingClientRect().top - paneTop + previewPane.scrollTop : previewPane.scrollHeight;
+        y = top + (next - top) * f;
+      }
+      const t = Math.max(0, Math.min(1, toEnd || 0));
+      return Math.max(0, Math.min(max(), y + (max() - y) * t));
+    };
+    previewPane.scrollTop = dest();
+    // A block brought on screen gets its real height: aim again for a few frames.
+    let n = 0;
+    const again = () => {
+      if (readerActive()) return;
+      const y = dest();
+      if (Math.abs(y - previewPane.scrollTop) >= 1) { readerQuiet(); previewPane.scrollTop = y; }
+      if (++n < 4) hostAim = requestAnimationFrame(again);
+    };
+    hostAim = requestAnimationFrame(again);
+  }
+
+  // The reader scrolling the preview themselves (wheel, scroll keys, a swipe,
+  // the scroll bar), as against the preview moving on its own (a host
+  // following its editor, blocks getting their real height, a re-render).
+  let readerUntil = 0;
+  let readerHeld = false;
+  const readerActive = () => readerHeld || Date.now() < readerUntil;
+  const readerScrolls = (ms) => { readerUntil = Math.max(readerUntil, Date.now() + ms); cancelAnimationFrame(hostAim); };
+  function readerQuiet() { readerUntil = 0; readerHeld = false; }
+  {
+    const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+    previewPane.addEventListener('wheel', (e) => { if (e.deltaY && !e.ctrlKey && !e.metaKey) readerScrolls(400); }, { passive: true });
+    previewPane.addEventListener('touchmove', () => readerScrolls(800), { passive: true });
+    previewPane.addEventListener('keydown', (e) => {
+      if (!SCROLL_KEYS.has(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      readerScrolls(600);
+    });
+    previewPane.addEventListener('pointerdown', (e) => {
+      if (e.target !== previewPane || e.offsetX < previewPane.clientWidth) return; // only the scroll bar
+      readerHeld = true;
+      readerScrolls(400);
+    }, { passive: true });
+    window.addEventListener('pointerup', () => {
+      if (!readerHeld) return;
+      readerHeld = false;
+      readerUntil = Date.now() + 200;
+    }, { passive: true });
+    previewPane.addEventListener('scroll', () => {
+      if (!hostListeners.scroll.size) return;
+      const reader = readerActive();
+      if (reader) readerUntil = Math.max(readerUntil, Date.now() + 150); // a glide after the input carries on
+      emit('scroll', { reader });
+    }, { passive: true });
+    // A click in the paper (in Preview, not on a link or control): where it is in the source.
+    preview.addEventListener('click', (e) => {
+      if (!hostListeners.pick.size || mode === 'edit' || String(window.getSelection())) return;
+      if (e.target.closest('a, button, input, textarea, select, summary, .fold-toggle, [role="button"]')) return;
+      const block = e.target.closest('#preview > .src-block');
+      if (block) emit('pick', { at: Number(block.dataset.s) + caretFor(block, e) });
+    });
+  }
+
+  /** The host's editor changed the source: show it (dirty, rendered after a pause). */
+  function hostSetSource(text) {
+    text = String(text).replace(/\r\n?/g, '\n');
+    if (text === doc) return;
+    closeEditor(false);
+    hostDoc = doc = text;
+    setDirty(true);
+    rememberSoon();
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(render, 120);
+  }
+  /** Tell the host about a source it did not give (opened, reloaded, edited in the page), before it renders. */
+  function hostSourceChanged() {
+    if (doc === hostDoc || !hostListeners.source.size) return;
+    hostDoc = doc;
+    emit('source', doc);
+  }
+
   window.TeXglassViewer = Object.freeze({
-    version: 1,
+    version: 2, // 2: a host's own source pane (setSource, on, placeAt, showPlace…)
     openHandle: (handle) => openHandle(handle),
     save: () => save(),
     dirty: () => dirty,
@@ -7868,6 +8013,37 @@
      */
     setTexFallback: (fn) => setTexFallback(fn),
     /** Render a piece of LaTeX with the document's preamble: a promise of HTML. */
+    /**
+     * For a host that keeps the source in its own editor beside the preview:
+     * setSource(text) shows its edits (marked unsaved, rendered after a pause);
+     * on('source', fn) hears of a source it did not give (a file opened or
+     * reloaded, an edit in the page), on('render', fn) of each new rendering,
+     * on('scroll', fn({ reader })) of the preview scrolling, reader true when
+     * the reader scrolled it themselves, and on('pick', fn({ at })) of a click
+     * in the paper, at its offset in the source. on() returns a function that
+     * stops listening.
+     */
+    setSource: (text) => hostSetSource(text),
+    on: (type, fn) => {
+      const set = hostListeners[type];
+      if (!set || typeof fn !== 'function') throw new Error(`TeXglassViewer.on: no event "${type}"`);
+      if (type === 'source') hostDoc = doc;
+      set.add(fn);
+      return () => set.delete(fn);
+    },
+    /** Where each top-level block of the preview starts in the source, in order (folded ones left out). */
+    blockStarts: () => hostBlocks().map((b) => Number(b.dataset.s)),
+    /**
+     * Where the top of the preview is: the block (by blockStarts' offset, -1
+     * above the first block) and how far through it, f from its top (0) to the
+     * next block's top (1); rest is how far the preview can still scroll down,
+     * height the height of the pane.
+     */
+    placeAt: () => hostPlace(),
+    /** Scroll the preview to a place as placeAt gives it; toEnd (0…1) leans it towards the end. Not the reader's scroll. */
+    showPlace: (at, f, toEnd) => hostShow(Number(at), Math.max(0, Math.min(1, Number(f) || 0)), Number(toEnd) || 0),
+    /** The viewer's syntax colouring and completion (src/editor.js) on a host's textarea: { refresh(), close() }. */
+    editorAids: (textarea) => (window.TeXglassEditor ? TeXglassEditor.attach(textarea, editorOptions) : { refresh() {}, close() {} }),
     renderTex: (tex) => {
       const at = doc.indexOf('\\begin{document}');
       const preamble = at >= 0 ? doc.slice(0, at) : '';
