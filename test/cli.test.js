@@ -44,6 +44,36 @@ test('the command line puts in \\input files, builds the bibliography and finds 
   assert.match(html, /<img class="graphic" src="\.\.\/figs\/plot\.svg"/);
 });
 
+test('the command line keeps verbatim examples, ignores another paper\'s .bbl and follows ../ figure paths', () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cli-'));
+  const dir = path.join(top, 'paper');
+  fs.mkdirSync(dir);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+  fs.writeFileSync(path.join(top, 'plot.svg'), svg);
+  fs.writeFileSync(path.join(dir, 'plot.svg'), svg);
+  fs.writeFileSync(path.join(dir, 'b.tex'), String.raw`\documentclass{article}
+\begin{document}
+\includegraphics{../plot.svg}
+\begin{verbatim}
+\input{example}
+\end{verbatim}
+See \cite{k}.
+\bibliographystyle{plain}
+\bibliography{b}
+\end{document}
+`);
+  fs.writeFileSync(path.join(dir, 'example.tex'), 'The example file was put in.\n');
+  fs.writeFileSync(path.join(dir, 'b.bib'), '@article{k, author={Ann Smith}, title={The Right Reference}, year=2020}\n');
+  fs.writeFileSync(path.join(dir, 'a.bbl'), '\\begin{thebibliography}{1}\\bibitem{z} The other paper\'s reference.\\end{thebibliography}\n');
+  execFileSync(process.execPath, [CLI, path.join(dir, 'b.tex'), '-o', path.join(dir, 'b.html')], { stdio: 'pipe' });
+  const html = fs.readFileSync(path.join(dir, 'b.html'), 'utf8');
+  assert.match(html, /\\input\{example\}/);
+  assert.doesNotMatch(html, /example file was put in/);
+  assert.match(html, /The Right Reference/);
+  assert.doesNotMatch(html, /other paper/);
+  assert.match(html, /<img class="graphic" src="\.\.\/plot\.svg"/);
+});
+
 test('-o without a file name says so instead of failing', () => {
   const dir = paper();
   const r = spawnSync(process.execPath, [CLI, path.join(dir, 'main.tex'), '-o'], { encoding: 'utf8' });

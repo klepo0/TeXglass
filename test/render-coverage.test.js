@@ -539,6 +539,10 @@ ${bib}`, '\\usepackage[numbers]{natbib}');
   assert.match(numbered, /<span class="bib-label">\[2\]<\/span>/);
   // without natbib the label is shown as written
   assert.match(render(String.raw`\cite{a}. ${bib}`), /\[<a href="#bib-\d+">Smith\(2020\)<\/a>\]/);
+  // ... except the full natbib form a .bib with apalike gives, shown as apalike prints it
+  const plain = render(String.raw`\cite{b}. ${bib}`);
+  assert.match(plain, /\[<a href="#bib-\d+">Jones et al\., 2019a<\/a>\]/);
+  assert.match(plain, /<span class="bib-label">\[Jones et al\., 2019a\]<\/span>/);
 });
 
 test('a title with formulas is plain text for the page title and file names, not KaTeX markup read as text', () => {
@@ -548,4 +552,8 @@ test('a title with formulas is plain text for the page title and file names, not
   assert.equal(title(String.raw`On the $L^2$ norm of $\mathbb{R}^n$`), 'On the L² norm of ℝⁿ');
   assert.equal(title(String.raw`Rock \& Roll $<$ Jazz: $\alpha_1$-stable laws`), 'Rock & Roll < Jazz: α₁-stable laws');
   assert.equal(title(String.raw`Bounds of order $\mathcal{O}(n \log n)$`), 'Bounds of order O(n log n)');
+  // the paper's own macros are written out first
+  const own = (pre, t) => TeXglass.render(`\\documentclass{article}${pre}\\title{${t}}\\begin{document}x\\end{document}`, {}).title;
+  assert.equal(own(String.raw`\newcommand{\rate}{\alpha}`, String.raw`Estimating $\rate$`), 'Estimating α');
+  assert.equal(own(String.raw`\newcommand{\nrm}[1]{\|#1\|}\newcommand{\Sp}[1][H]{L^2(#1)}`, String.raw`$\nrm{f}$ in $\Sp$`), '‖f‖ in L²(H)');
 });

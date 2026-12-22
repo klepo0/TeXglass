@@ -2563,7 +2563,8 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   biblatex `authoryear`), `\citet` reads "Jones et al. (2019)", `\citep`
   "(Jones et al., 2019)", with `\citealt`, `\citealp`, `\citeauthor`,
   `\citeyear`, `\citeyearpar` and starred forms; with natbib's `numbers`
-  option the list is numbered, as in LaTeX.
+  option the list is numbered, as in LaTeX. A `.bib` with an author-year style
+  but without natbib (`apalike`, say) cites as "[Jones et al., 2019]".
 - **Figures**: PNG, JPEG, SVG, GIF and WebP, with `\graphicspath`. `.eps`
   figures (common in older papers) are drawn as SVG by a small PostScript
   interpreter. PDF figures and single-raster EPS from Ghostscript or Cairo

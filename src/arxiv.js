@@ -236,9 +236,10 @@
       if (depth > 20 || seen.has(path)) return '';
       seen.add(path);
       const text = texFiles[path];
-      const out = text.replace(/(^|[^\\])(%.*$)|\\(input|include|subfile)\s*\{([^}]*)\}|\\(?:sub)?import\s*\{([^}]*)\}\s*\{([^}]*)\}|\\input\s+([^\s{}\\]+)|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}|\\begin\s*\{(document)\}/gm,
-        (m, pre, comment, cmd, arg, impDir, impFile, bare, pkgs, beginDocument) => {
-          if (comment !== undefined) return m;
+      // verbatim blocks and \verb|…| are copied as they are: an \input shown there is an example
+      const out = text.replace(/\\begin\s*\{((?:verbatim|Verbatim|BVerbatim|lstlisting|minted|alltt)\*?)\}[\s\S]*?\\end\s*\{\1\}|\\(?:verb|lstinline)\*?([^\sA-Za-z*{[])[^\n]*?\2|(^|[^\\])(%.*$)|\\(input|include|subfile)\s*\{([^}]*)\}|\\(?:sub)?import\s*\{([^}]*)\}\s*\{([^}]*)\}|\\input\s+([^\s{}\\]+)|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}|\\begin\s*\{(document)\}/gm,
+        (m, verbatimEnv, verbDelim, pre, comment, cmd, arg, impDir, impFile, bare, pkgs, beginDocument) => {
+          if (verbatimEnv !== undefined || verbDelim !== undefined || comment !== undefined) return m;
           if (beginDocument) { inPreamble = false; return m; }
           if (pkgs !== undefined) return localPackages(m, pkgs, (found) => expand(found, depth + 1, inPreamble));
           const name = arg !== undefined ? arg : impFile !== undefined ? impDir.replace(/\/?$/, '/') + impFile : bare;

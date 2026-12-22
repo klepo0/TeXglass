@@ -80,6 +80,7 @@ function readProject(file) {
   const texFiles = {};
   const images = [];
   let count = 0;
+  const mainBbl = path.basename(file).replace(/\.[^.]+$/, '') + '.bbl';
   const walk = (rel, depth) => {
     let entries = [];
     try { entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch (e) { return; }
@@ -88,6 +89,8 @@ function readProject(file) {
       const p = rel ? rel + '/' + e.name : e.name;
       if (e.isDirectory()) { if (depth < 4) walk(p, depth + 1); continue; }
       count++;
+      // a .bbl left by another paper in the same folder is not this paper's bibliography
+      if (/\.bbl$/i.test(e.name) && p !== mainBbl) continue;
       if (TEXT_EXT.test(e.name)) {
         try { if (fs.statSync(path.join(dir, p)).size < 8e6) texFiles[p] = fs.readFileSync(path.join(dir, p), 'utf8'); } catch (err) { /* unreadable */ }
       } else if (IMAGE_EXT.test(e.name)) images.push(p);
@@ -104,7 +107,15 @@ function figures(project, to) {
   const urls = {};
   for (const p of project.images) urls[p] = to(p);
   const find = TeXglassArxiv.imageResolver(urls, project.source);
-  return (name) => find(name) || to(name);
+  // a path that names a file as it stands (../plot.svg, figs/a.png) is that file, as for TeX
+  const isFile = (p) => { try { return fs.statSync(path.resolve(project.dir, p)).isFile(); } catch (e) { return false; } };
+  const exact = (name) => ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp']
+    .map((ext) => name + ext)
+    .find((p) => IMAGE_EXT.test(p) && isFile(p));
+  return (name) => {
+    const here = typeof name === 'string' && name.trim() ? exact(name.trim()) : null;
+    return (here && to(here)) || find(name) || to(name);
+  };
 }
 
 (async () => {

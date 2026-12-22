@@ -6765,9 +6765,13 @@
         const id = this.newId('bib');
         // natbib's author-year labels, \bibitem[Jones et al.(2019)Jones, Smith, and Lee]{key}:
         // the short names, the year and the full names
-        const ay = o && this.natbib ? /^\s*([^()]*?\S)\s*\(([^()]*)\)\s*([\s\S]*?)\s*$/.exec(label) : null;
+        const ay = o ? /^\s*([^()]*?\S)\s*\(([^()]*)\)\s*([\s\S]*?)\s*$/.exec(label) : null;
         const entry = { label, id };
-        if (ay && /\d{4}|n\.\s?d\.|in press|forthcoming|submitted|preprint/i.test(ay[2])) {
+        const year = ay && /\d{4}|n\.\s?d\.|in press|forthcoming|submitted|preprint/i.test(ay[2]);
+        if (year && !this.natbib && ay[3]) {
+          // the same labels without natbib (a .bib with apalike, say): "Jones et al., 2019", as apalike prints them
+          entry.label = label = `${ay[1]}, ${ay[2]}`;
+        } else if (year && this.natbib) {
           Object.assign(entry, { author: ay[1], year: ay[2], longAuthor: ay[3] || ay[1] });
           // natbib in numbers mode numbers the list; \citeauthor and \citeyear still read the names
           if (this.natbibNumbers) entry.numeric = true;
@@ -8635,9 +8639,37 @@
   const TITLE_SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', n: 'ⁿ', '+': '⁺', '-': '⁻' };
   const TITLE_SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
   /** A formula as plain text: L^2 → L², \mathbb{R}^n → ℝⁿ, \alpha → α; anything else loses its backslashes and braces. */
+  /** The paper's own macros (Renderer.macros: name -> { nargs, body }) written out in a formula, a few rounds deep. */
+  function expandTitleMacros(tex, macros) {
+    if (!macros) return tex;
+    for (let round = 0; round < 8; round++) {
+      let changed = false;
+      tex = tex.replace(/\\([A-Za-z@]+)((?:\s*\{(?:[^{}]|\{[^{}]*\})*\})*)/g, (m, name, rest) => {
+        const mac = Object.prototype.hasOwnProperty.call(macros, name) ? macros[name] : null;
+        if (!mac || mac.delims || mac.let || typeof mac.body !== 'string') return m;
+        const n = mac.nargs || 0;
+        const args = mac.def != null && n ? [String(mac.def)] : []; // an optional first argument: its default
+        const re = /\s*\{((?:[^{}]|\{[^{}]*\})*)\}/y;
+        let at = 0;
+        while (args.length < n) {
+          re.lastIndex = at;
+          const a = re.exec(rest);
+          if (!a) return m;
+          args.push(a[1]);
+          at = re.lastIndex;
+        }
+        changed = true;
+        return '{' + mac.body.replace(/#(\d)/g, (x, d) => args[d - 1] ?? '') + '}' + rest.slice(at);
+      });
+      if (!changed) break;
+    }
+    return tex;
+  }
+
   function mathPlain(tex) {
     const script = (map) => (m, a, b) => { const t = a ?? b; return [...t].every((c) => map[c]) ? [...t].map((c) => map[c]).join('') : m; };
     return String(tex)
+      .replace(/\\\|/g, '‖')
       .replace(/\\mathbb\s*\{?\s*([A-Z])\s*\}?/g, (m, c) => TITLE_DOUBLE[c] || c)
       .replace(/\\([A-Za-z]+)/g, (m, w) => TITLE_SYMBOLS[w] ?? (/^(math\w+|text\w*|operatorname|boldsymbol|bm|left|right|big+l?r?|Big+l?r?|displaystyle|,|;|!|quad|qquad)$/.test(w) ? '' : w))
       .replace(/\^\s*\{([^{}]*)\}|\^\s*([0-9n+-])/g, script(TITLE_SUP))
@@ -8647,7 +8679,7 @@
   /** The title's text, with each formula in it as mathPlain gives it (not KaTeX's markup read as text). */
   function plainTitle(renderer, title) {
     const draw = renderer.renderMathFn;
-    renderer.renderMathFn = (tex) => escapeHtml(mathPlain(tex));
+    renderer.renderMathFn = (tex) => escapeHtml(mathPlain(expandTitleMacros(tex, renderer.macros)));
     try { return stripTags(renderer.flow(title, true)).replace(/\s+/g, ' ').trim(); } finally { renderer.renderMathFn = draw; }
   }
 
