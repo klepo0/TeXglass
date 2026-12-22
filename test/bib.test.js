@@ -224,3 +224,39 @@ test('amsrefs records become a bibliography that citations link to', () => {
   const numbered = TeXglass.render(AMSREFS.replace('abbrev,msc-links,alphabetic', 'abbrev'));
   assert.match(numbered.html, /\[<a href="#bib-\d+">1<\/a>\]/);
 });
+
+test('natbib author-year styles label entries with names and years, 2019a and 2019b for a repeat', () => {
+  const entries = B.parseBib(`@article{a, author={Smith, Ann}, title={T}, year={2020}}
+@article{b, author={Jones, B. and Smith, C. and Lee, D.}, title={U}, year=2019}
+@article{c, author={Jones, B. and Smith, C. and Lee, D.}, title={V}, year=2019}
+@book{d, author={Dam, C. and Ng, E.}, title={W}, year=2018}`);
+  const text = B.makeBibliography(entries, ['a', 'b', 'c', 'd'], 'plainnat').text;
+  assert.match(text, /\\bibitem\[\{Jones et~al\.\(2019a\)Jones, Smith, and Lee\}\]\{b\}/);
+  assert.match(text, /\\bibitem\[\{Jones et~al\.\(2019b\)Jones, Smith, and Lee\}\]\{c\}/);
+  assert.match(text, /\\bibitem\[\{Smith\(2020\)Smith\}\]\{a\}/);
+  assert.match(text, /\\bibitem\[\{Dam and Ng\(2018\)Dam and Ng\}\]\{d\}/);
+  assert.doesNotMatch(B.makeBibliography(entries, ['a'], 'plain').text, /\\bibitem\[/);
+});
+
+test('author-year letters go only to the same people in the same year', () => {
+  const entries = B.parseBib(`@article{p, author={Smith, A.}, title={P}, year=2019}
+@article{q, author={Smith, A.}, title={Q}, year=2020}
+@article{r, author={Smith, A.}, title={R}, year=2020}`);
+  const text = B.makeBibliography(entries, ['p', 'q', 'r'], 'plainnat').text;
+  assert.match(text, /\\bibitem\[\{Smith\(2019\)Smith\}\]\{p\}/);
+  assert.match(text, /\\bibitem\[\{Smith\(2020a\)Smith\}\]\{q\}/);
+  assert.match(text, /\\bibitem\[\{Smith\(2020b\)Smith\}\]\{r\}/);
+  // different coauthors, the same "Smith et al." and year: still told apart (sorted by the full list, as plainnat)
+  const etal = B.makeBibliography(B.parseBib(`@article{s, author={Smith, A. and Jones, B. and Lee, C.}, title={S}, year=2020}
+@article{t, author={Smith, A. and Brown, D. and Green, E.}, title={T}, year=2020}`), ['s', 't'], 'plainnat').text;
+  assert.match(etal, /\{Smith et~al\.\(2020b\)Smith, Jones, and Lee\}/);
+  assert.match(etal, /\{Smith et~al\.\(2020a\)Smith, Brown, and Green\}/);
+});
+
+test('author-year labels keep accented surnames; \\Citet and \\Citeauthor count as citations', () => {
+  const text = B.makeBibliography(B.parseBib('@article{m, author={M{\\"u}ller, Ann}, title={T}, year=2020}'), ['m'], 'plainnat').text;
+  assert.match(text, /\\bibitem\[\{M\{\\"u\}ller\(2020\)M\{\\"u\}ller\}\]\{m\}/);
+  assert.deepEqual(B.citedKeys(String.raw`\Citet{a}, \Citeauthor{b}, \Citep[p.~2]{c}`), ['a', 'b', 'c']);
+  // a % in an address on the same line is no comment
+  assert.deepEqual(B.citedKeys(String.raw`\url{https://e.org/a%20b} \cite{a} % \cite{hidden}`), ['a']);
+});

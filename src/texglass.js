@@ -552,12 +552,29 @@
   }
 
   /**
+   * Where the {…} group at `at` ends, if it closes on the same line: the index
+   * just past its closing brace, else -1. \{ and \} are not braces.
+   */
+  function closeOnLine(src, at) {
+    if (src[at] !== '{') return -1;
+    let depth = 0;
+    for (let i = at; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\n' || (c === '\\' && src[i + 1] === '\n')) return -1;
+      if (c === '\\') i++;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) return i + 1;
+    }
+    return -1;
+  }
+
+  /**
    * Remove % comments, keeping \% and literal code intact.
    * Returns the stripped text and, for each character, its original offset.
    */
   function stripCommentsMap(src) {
     const verbatim = new Set(VERBATIM_ENVS);
-    const commands = /\\(?:(begin)\s*\{([^{}]+)\}|(verb|lstinline)(?![A-Za-z@])\*?|(newtcblisting)(?![A-Za-z@]))/y;
+    const commands = /\\(?:(begin)\s*\{([^{}]+)\}|(verb|lstinline)(?![A-Za-z@])\*?|(newtcblisting)(?![A-Za-z@])|(url|nolinkurl|href)(?![A-Za-z@])\s*(?=\{))/y;
     const out = [];
     const map = [];
     const copy = (from, to) => {
@@ -583,6 +600,12 @@
           const opt = readOpt(src, start);
           const name = readArg(src, opt ? opt.end : start).content.trim();
           if (/^[\w*-]+$/.test(name)) verbatim.add(name);
+        } else if (m && m[5]) {
+          // \url{…}, and the address of \href{…}{text}, read % and # as part of the
+          // address (url.sty, hyperref): the % of …/a%20b starts no comment. Only an
+          // address that closes on its own line, so a stray brace eats no more than that.
+          const close = closeOnLine(src, commands.lastIndex);
+          if (close > 0) end = close;
         }
         copy(i, end);
         i = end;
@@ -4248,6 +4271,17 @@
 
     setPreamble(pre) {
       this.preamble = pre;
+      // natbib set to numbers (\usepackage[numbers]{natbib}, \setcitestyle{numbers}, or a class
+      // that loads it so, as elsarticle does unless told authoryear): bracketed labels, not names
+      const cls = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{\s*([^{}]*?)\s*\}/.exec(pre);
+      this.natbibNumbers = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\b(?:numbers|super)\b[^\]]*\]\s*\{[^{}]*\bnatbib\b/.test(pre) ||
+        /\\setcitestyle\s*\{[^{}]*\b(?:numbers|super)\b/.test(pre) ||
+        !!(cls && (/\b(?:numbers|super)\b/.test(cls[1] || '') || /^revtex/.test(cls[2]) || (cls[2] === 'elsarticle' && !/\bauthoryear\b/.test(cls[1] || ''))));
+      // natbib loaded, by the paper or by its class: its \bibitem[Jones et al.(2019)…] labels give names and years
+      this.natbib = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\bnatbib\b/.test(pre) ||
+        !!(cls && /^(?:revtex[\w-]*|elsarticle|aa|mnras|agujournal\w*|jss|copernicus|cas-sc|cas-dc)$/.test(cls[2])) ||
+        // biblatex's author-year styles cite the same way (\textcite, \parencite)
+        /\\usepackage\s*\[[^\]]*\b(?:bib)?style\s*=\s*(?:authoryear|apa)[^\]]*\]\s*\{\s*biblatex\s*\}/.test(pre);
       this.enumShortLabels = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\bshortlabels\b[^\]]*\]\s*\{[^{}]*\benumitem\b[^{}]*\}/.test(pre);
       this.taylorDiagrams = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*diagrams\s*(?:,[^{}]*)?\}|\\input(?:\s*\{\s*(?:\.\/)*diagrams(?:\.tex)?\s*\}|\s+(?:\.\/)*diagrams(?:\.tex)?(?=\s|$))/.test(pre);
     }
@@ -5006,14 +5040,19 @@
           const cmd = name === 'pageref' || name === 'cpageref' ? 'ref' : name === 'vref' ? 'ref' : name;
           return res(this.refHtml(cmd, a.content), a.end);
         }
-        case 'cite': case 'citep': case 'citet': case 'citealp': case 'citeauthor': case 'citeyear': case 'parencite':
+        case 'cite': case 'citep': case 'citet': case 'citealp': case 'citealt': case 'citeauthor': case 'citeyear': case 'citeyearpar':
+        case 'Citep': case 'Citet': case 'Citealp': case 'Citealt': case 'Citeauthor': case 'parencite':
         case 'textcite': case 'autocite': {
-          let j = readStar(src, i).end;
+          const star = readStar(src, i);
+          let j = star.end;
           const opts = [];
           let o;
           while ((o = readOpt(src, j))) { opts.push(o.content); j = o.end; }
           const a = readArg(src, j);
-          return res(this.citeHtml(a.content, opts[opts.length - 1]), a.end);
+          const named = this.citeAuthorYear(name, star.star, a.content, opts[opts.length - 1], opts.length > 1 ? opts[0] : '');
+          if (named) return res(named, a.end);
+          // natbib and biblatex: \cite[post]{k}, or \cite[pre][post]{k} with a note before as well
+          return res(this.citeHtml(a.content, opts[opts.length - 1], opts.length > 1 ? opts[0] : ''), a.end);
         }
         case 'cites': case 'parencites': case 'textcites': case 'autocites': case 'citeps': {
           // amsrefs \cites{a,b} and biblatex \cites[pre][post]{a}[post]{b}: one bracket of citations.
@@ -6507,7 +6546,47 @@
       return String(k - syms.slice(0, k - 1).filter(Boolean).length);
     }
 
-    citeHtml(keys, note) {
+    /**
+     * natbib's author-year forms when every key has an author-year label (see
+     * bibliography): \citet "Jones et al. (2019)", \citep "(Jones et al., 2019)",
+     * \citealt, \citealp without the parentheses, \citeauthor, \citeyear,
+     * \citeyearpar; a star gives the full list of names, a capital the first
+     * letter up. \cite is \citet, \parencite and \autocite are \citep. null otherwise.
+     */
+    citeAuthorYear(name, star, keys, note, pre) {
+      const table = this.known ? this.known.cites : this.cites;
+      const list = keys.split(',').map((k) => k.trim()).filter(Boolean);
+      if (!list.length || !list.every((k) => table[k] && table[k].year)) return null;
+      const form = { cite: 't', citet: 't', textcite: 't', citep: 'p', parencite: 'p', autocite: 'p', citealt: 'alt', citealp: 'alp',
+        citeauthor: 'author', citeyear: 'year', citeyearpar: 'yearpar' }[name.toLowerCase()];
+      if (list.some((k) => table[k].numeric) && !['author', 'year', 'yearpar'].includes(form)) return null;
+      const up = /^[A-Z]/.test(name);
+      const who = (c, k) => {
+        const n = escapeHtml(star && c.longAuthor ? c.longAuthor : c.author);
+        return up && k === 0 ? n.charAt(0).toUpperCase() + n.slice(1) : n;
+      };
+      const post = note && note.trim() ? this.flow(note, true) : '';
+      const before = pre && pre.trim() ? this.flow(pre, true) + ' ' : '';
+      const link = (c, text) => `<a href="#${c.id}">${text}</a>`;
+      const last = list.length - 1;
+      const parts = list.map((k, n) => {
+        const c = table[k];
+        const year = escapeHtml(c.year);
+        switch (form) {
+          case 't': return n === last && post ? `${link(c, who(c, n))} (${year}, ${post})` : link(c, `${who(c, n)} (${year})`);
+          case 'alt': return link(c, `${who(c, n)} ${year}`);
+          case 'author': return link(c, who(c, n));
+          case 'year': case 'yearpar': return link(c, year);
+          default: return link(c, `${who(c, n)}, ${year}`);
+        }
+      });
+      const tail = post && form !== 't' ? `, ${post}` : '';
+      const body = parts.join(form === 'author' || form === 'year' || form === 'yearpar' ? ', ' : '; ');
+      const out = form === 'p' || form === 'yearpar' ? `(${before}${body}${tail})` : `${before}${body}${tail}`;
+      return `<span class="cite">${out}</span>`;
+    }
+
+    citeHtml(keys, note, pre) {
       const table = this.known ? this.known.cites : this.cites;
       const parts = keys.split(',').map((k) => k.trim()).filter(Boolean).map((k) => {
         const c = table[k];
@@ -6517,8 +6596,9 @@
         }
         return `<a href="#${c.id}">${escapeHtml(c.label)}</a>`;
       });
-      if (note) parts.push(this.flow(note, true));
-      return `<span class="cite">[${parts.join(', ')}]</span>`;
+      if (note && note.trim()) parts.push(this.flow(note, true));
+      const before = pre && pre.trim() ? this.flow(pre, true) + ' ' : '';
+      return `<span class="cite">[${before}${parts.join(', ')}]</span>`;
     }
 
     titleBlock() {
@@ -7079,9 +7159,24 @@
         k++;
         const o = readOpt(item, 0);
         const key = readArg(item, o ? o.end : 0);
-        const label = o ? stripTags(this.flow(o.content, true)) : String(k);
+        let label = o ? stripTags(this.flow(o.content, true)) : String(k);
         const id = this.newId('bib');
-        this.cites[key.content.trim()] = { label, id };
+        // natbib's author-year labels, \bibitem[Jones et al.(2019)Jones, Smith, and Lee]{key}:
+        // the short names, the year and the full names
+        const ay = o ? /^\s*([^()]*?\S)\s*\(([^()]*)\)\s*([\s\S]*?)\s*$/.exec(label) : null;
+        const entry = { label, id };
+        const year = ay && /\d{4}|n\.\s?d\.|in press|forthcoming|submitted|preprint/i.test(ay[2]);
+        if (year && !this.natbib && ay[3]) {
+          // the same labels without natbib (a .bib with apalike, say): "Jones et al., 2019", as apalike prints them
+          entry.label = label = `${ay[1]}, ${ay[2]}`;
+        } else if (year && this.natbib) {
+          Object.assign(entry, { author: ay[1], year: ay[2], longAuthor: ay[3] || ay[1] });
+          // natbib in numbers mode numbers the list; \citeauthor and \citeyear still read the names
+          if (this.natbibNumbers) entry.numeric = true;
+          entry.label = label = this.natbibNumbers ? String(k) : `${ay[1]} (${ay[2]})`;
+        }
+        this.cites[key.content.trim()] = entry;
+        if (entry.year && !entry.numeric) return `<li id="${id}"><span class="bib-label">${escapeHtml(label)}</span><div class="bib-body">${this.flow(item.slice(key.end), true)}</div></li>`;
         return `<li id="${id}"><span class="bib-label">[${escapeHtml(label)}]</span><div class="bib-body">${this.flow(item.slice(key.end), true)}</div></li>`;
       });
       this.inBibliography = wasInBibliography;
@@ -8994,6 +9089,79 @@
    * `blocks`: the top-level blocks whose HTML, joined by newlines, is `html`
    * (the viewer uses them to update only the blocks that changed).
    */
+  // --- the title as plain text (the page's <title>, file names, e-book metadata) ---
+  const TITLE_SYMBOLS = { langle: '⟨', rangle: '⟩', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ',
+    iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'φ',
+    varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ',
+    Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', infty: '∞', partial: '∂', nabla: '∇', times: '×', le: '≤', leq: '≤', ge: '≥', geq: '≥',
+    ne: '≠', neq: '≠', to: '→', rightarrow: '→', in: '∈', subset: '⊂', cdot: '·', pm: '±', ell: 'ℓ', sim: '∼', approx: '≈',
+    // more of the symbols titles use, so no command name shows as a word
+    varpi: 'ϖ', varrho: 'ϱ', varsigma: 'ς', Upsilon: 'Υ', digamma: 'ϝ', aleph: 'ℵ', beth: 'ℶ', hbar: 'ℏ', hslash: 'ℏ', imath: 'ı', jmath: 'ȷ',
+    wp: '℘', Re: 'ℜ', Im: 'ℑ', emptyset: '∅', varnothing: '∅', forall: '∀', exists: '∃', nexists: '∄', neg: '¬', lnot: '¬',
+    land: '∧', wedge: '∧', lor: '∨', vee: '∨', cap: '∩', cup: '∪', bigcap: '⋂', bigcup: '⋃', setminus: '∖', notin: '∉', ni: '∋',
+    subseteq: '⊆', supset: '⊃', supseteq: '⊇', subsetneq: '⊊', oplus: '⊕', otimes: '⊗', bigoplus: '⨁', bigotimes: '⨂', odot: '⊙',
+    circ: '∘', bullet: '•', ast: '∗', star: '⋆', dagger: '†', ddagger: '‡', div: '÷', mp: '∓', cong: '≅', equiv: '≡', simeq: '≃',
+    propto: '∝', ll: '≪', gg: '≫', prec: '≺', succ: '≻', preceq: '⪯', succeq: '⪰', lesssim: '≲', gtrsim: '≳', perp: '⊥', parallel: '∥',
+    mid: '∣', vdash: '⊢', models: '⊨', top: '⊤', bot: '⊥', leftarrow: '←', gets: '←', leftrightarrow: '↔', Rightarrow: '⇒',
+    Leftarrow: '⇐', Leftrightarrow: '⇔', implies: '⟹', iff: '⟺', mapsto: '↦', longrightarrow: '⟶', longmapsto: '⟼', hookrightarrow: '↪',
+    uparrow: '↑', downarrow: '↓', sum: '∑', prod: '∏', coprod: '∐', int: '∫', oint: '∮', iint: '∬', sqrt: '√', surd: '√',
+    dots: '…', ldots: '…', cdots: '⋯', vdots: '⋮', ddots: '⋱', prime: '′', angle: '∠', triangle: '△', square: '□', Box: '□',
+    lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', lVert: '‖', rVert: '‖', Vert: '‖', vert: '|', lvert: '|', rvert: '|',
+    flat: '♭', natural: '♮', sharp: '♯', degree: '°', S: '§', P: '¶', copyright: '©', dag: '†', ddag: '‡', colon: ':' };
+  const TITLE_DOUBLE = { C: 'ℂ', H: 'ℍ', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', Z: 'ℤ' };
+  const TITLE_SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', n: 'ⁿ', '+': '⁺', '-': '⁻' };
+  const TITLE_SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
+  /** A formula as plain text: L^2 → L², \mathbb{R}^n → ℝⁿ, \alpha → α; anything else loses its backslashes and braces. */
+  /** The paper's own macros (Renderer.macros: name -> { nargs, body }) written out in a formula, a few rounds deep. */
+  function expandTitleMacros(tex, macros) {
+    if (!macros) return tex;
+    for (let round = 0; round < 8; round++) {
+      let changed = false;
+      tex = tex.replace(/\\([A-Za-z@]+)((?:\s*\[[^\]]*\])?(?:\s*\{(?:[^{}]|\{[^{}]*\})*\})*)/g, (m, name, rest) => {
+        const mac = Object.prototype.hasOwnProperty.call(macros, name) ? macros[name] : null;
+        if (!mac || mac.delims || mac.let || typeof mac.body !== 'string') return m;
+        const n = mac.nargs || 0;
+        const args = [];
+        const re = /\s*\{((?:[^{}]|\{[^{}]*\})*)\}/y;
+        let at = 0;
+        if (mac.def != null && n) {
+          // an optional first argument: the one given, else its default
+          const opt = readOpt(rest, 0);
+          args.push(opt ? opt.content : String(mac.def));
+          if (opt) at = opt.end;
+        }
+        while (args.length < n) {
+          re.lastIndex = at;
+          const a = re.exec(rest);
+          if (!a) return m;
+          args.push(a[1]);
+          at = re.lastIndex;
+        }
+        changed = true;
+        return '{' + mac.body.replace(/#(\d)/g, (x, d) => args[d - 1] ?? '') + '}' + rest.slice(at);
+      });
+      if (!changed) break;
+    }
+    return tex;
+  }
+
+  function mathPlain(tex) {
+    const script = (map) => (m, a, b) => { const t = a ?? b; return [...t].every((c) => map[c]) ? [...t].map((c) => map[c]).join('') : m; };
+    return String(tex)
+      .replace(/\\\|/g, '‖')
+      .replace(/\\mathbb\s*\{?\s*([A-Z])\s*\}?/g, (m, c) => TITLE_DOUBLE[c] || c)
+      .replace(/\\([A-Za-z]+)/g, (m, w) => TITLE_SYMBOLS[w] ?? (/^(math\w+|text\w*|operatorname|boldsymbol|bm|left|right|big+l?r?|Big+l?r?|displaystyle|,|;|!|quad|qquad)$/.test(w) ? '' : w))
+      .replace(/\^\s*\{([^{}]*)\}|\^\s*([0-9n+-])/g, script(TITLE_SUP))
+      .replace(/_\s*\{([^{}]*)\}|_\s*([0-9])/g, script(TITLE_SUB))
+      .replace(/\\([{}$%&#_])/g, '$1').replace(/[{}]/g, '').replace(/~/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  /** The title's text, with each formula in it as mathPlain gives it (not KaTeX's markup read as text). */
+  function plainTitle(renderer, title) {
+    const draw = renderer.renderMathFn;
+    renderer.renderMathFn = (tex) => escapeHtml(mathPlain(expandTitleMacros(tex, renderer.macros)));
+    try { return stripTags(renderer.flow(title, true)).replace(/\s+/g, ' ').trim(); } finally { renderer.renderMathFn = draw; }
+  }
+
   function render(source, options) {
     options = options || {};
     const comments = stripCommentsMap(String(source).replace(/\r\n?/g, '\n'));
@@ -9010,7 +9178,7 @@
     return {
       html,
       blocks: options.sourceMap ? second.blocks || [] : undefined,
-      title: second.meta.title ? stripTags(second.flow(second.meta.title, true)).trim() : null,
+      title: second.meta.title ? plainTitle(second, second.meta.title) : null,
       labels: second.labels,
       toc: second.toc,
       // Math definitions for the notation index (src/insight.js) and renderSnippets.

@@ -5990,7 +5990,7 @@
   }
   handButton.addEventListener('click', () => setHandwritten(rootEl.dataset.look !== 'notes', true));
   setHandwritten(store.get('texglass:look') === 'notes', false);
-  // The reader's own handwriting font (src/handfont.js, made from the scratch pad's ⋯ menu),
+  // The reader's own handwriting font (src/handfont.js, made in the font maker, … → Your handwriting),
   // when chosen, writes the handwritten look in place of Kalam (data-hand="mine").
   if (window.TeXglassHandFont) {
     // … → Your handwriting: the font maker, or straight to its file picker (still inside the tap)
@@ -8158,7 +8158,6 @@
      * src/texfallback-node.js's draw() in a desktop app. null turns it off.
      */
     setTexFallback: (fn) => setTexFallback(fn),
-    /** Render a piece of LaTeX with the document's preamble: a promise of HTML. */
     /**
      * For a host that keeps the source in its own editor beside the preview:
      * setSource(text) shows its edits (marked unsaved, rendered after a pause);
@@ -8190,6 +8189,7 @@
     showPlace: (at, f, toEnd) => hostShow(Number(at), Math.max(0, Math.min(1, Number(f) || 0)), Number(toEnd) || 0),
     /** The viewer's syntax colouring and completion (src/editor.js) on a host's textarea: { refresh(), close() }. */
     editorAids: (textarea) => (window.TeXglassEditor ? TeXglassEditor.attach(textarea, editorOptions) : { refresh() {}, close() {} }),
+    /** Render a piece of LaTeX with the document's preamble: a promise of HTML. */
     renderTex: (tex) => {
       const at = doc.indexOf('\\begin{document}');
       const preamble = at >= 0 ? doc.slice(0, at) : '';
