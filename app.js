@@ -7868,17 +7868,18 @@
     return list;
   }
 
-  /** Where the top of the preview is: { at, f, rest, height } (see placeAt in the API). */
+  /** Where the top of the preview is: { at, f, top, rest, height } (see placeAt in the API). */
   function hostPlace() {
     const paneTop = previewPane.getBoundingClientRect().top;
     const rest = Math.max(0, previewPane.scrollHeight - previewPane.clientHeight - previewPane.scrollTop);
     const height = previewPane.clientHeight;
+    const top = previewPane.scrollTop;
     const blocks = hostBlocks();
-    if (!blocks.length) return { at: 0, f: 0, rest, height };
+    if (!blocks.length) return { at: -1, f: 0, top, rest, height };
     const tops = (k) => (k < blocks.length ? blocks[k].getBoundingClientRect().top : paneTop + previewPane.scrollHeight - previewPane.scrollTop);
     const first = tops(0);
     // above the first block: the part of the source before it (the preamble, say)
-    if (paneTop < first) return { at: -1, f: Math.max(0, previewPane.scrollTop / Math.max(1, previewPane.scrollTop + first - paneTop)), rest, height };
+    if (paneTop < first) return { at: -1, f: Math.max(0, top / Math.max(1, top + first - paneTop)), top, rest, height };
     let lo = 0;
     let hi = blocks.length - 1;
     while (lo < hi) { // the last block whose top is at or above the pane's top
@@ -7886,9 +7887,9 @@
       if (tops(mid) <= paneTop + 0.5) lo = mid; // (scrollTop is whole pixels)
       else hi = mid - 1;
     }
-    const top = tops(lo);
-    const next = tops(lo + 1);
-    return { at: Number(blocks[lo].dataset.s), f: next > top ? Math.max(0, Math.min(1, (paneTop - top) / (next - top))) : 0, rest, height };
+    const y0 = tops(lo);
+    const y1 = tops(lo + 1);
+    return { at: Number(blocks[lo].dataset.s), f: y1 > y0 ? Math.max(0, Math.min(1, (paneTop - y0) / (y1 - y0))) : 0, top, rest, height };
   }
 
   let hostAim = 0;
@@ -8036,8 +8037,8 @@
     /**
      * Where the top of the preview is: the block (by blockStarts' offset, -1
      * above the first block) and how far through it, f from its top (0) to the
-     * next block's top (1); rest is how far the preview can still scroll down,
-     * height the height of the pane.
+     * next block's top (1); top is how far the preview is scrolled, rest how
+     * far it can still scroll down, height the height of the pane.
      */
     placeAt: () => hostPlace(),
     /** Scroll the preview to a place as placeAt gives it; toEnd (0…1) leans it towards the end. Not the reader's scroll. */
