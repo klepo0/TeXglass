@@ -557,7 +557,7 @@
    */
   function stripCommentsMap(src) {
     const verbatim = new Set(VERBATIM_ENVS);
-    const commands = /\\(?:(begin)\s*\{([^{}]+)\}|(verb|lstinline)(?![A-Za-z@])\*?|(newtcblisting)(?![A-Za-z@]))/y;
+    const commands = /\\(?:(begin)\s*\{([^{}]+)\}|(verb|lstinline)(?![A-Za-z@])\*?|(newtcblisting)(?![A-Za-z@])|(url|nolinkurl|href)(?![A-Za-z@])\s*(?=\{))/y;
     const out = [];
     const map = [];
     const copy = (from, to) => {
@@ -583,6 +583,13 @@
           const opt = readOpt(src, start);
           const name = readArg(src, opt ? opt.end : start).content.trim();
           if (/^[\w*-]+$/.test(name)) verbatim.add(name);
+        } else if (m && m[5]) {
+          // \url{…}, and the address of \href{…}{text}, read % and # as part of the
+          // address (url.sty, hyperref): the % of …/a%20b starts no comment. Only an
+          // address that closes on its own line, so a stray brace eats no more than that.
+          const g = readGroup(src, commands.lastIndex);
+          const nl = src.indexOf('\n', commands.lastIndex);
+          if (g.end <= (nl < 0 ? src.length : nl + 1) && src[g.end - 1] === '}') end = g.end;
         }
         copy(i, end);
         i = end;
@@ -4923,7 +4930,8 @@
           let o;
           while ((o = readOpt(src, j))) { opts.push(o.content); j = o.end; }
           const a = readArg(src, j);
-          return res(this.citeHtml(a.content, opts[opts.length - 1]), a.end);
+          // natbib and biblatex: \cite[post]{k}, or \cite[pre][post]{k} with a note before as well
+          return res(this.citeHtml(a.content, opts[opts.length - 1], opts.length > 1 ? opts[0] : ''), a.end);
         }
         case 'cites': case 'parencites': case 'textcites': case 'autocites': case 'citeps': {
           // amsrefs \cites{a,b} and biblatex \cites[pre][post]{a}[post]{b}: one bracket of citations.
@@ -6218,7 +6226,7 @@
       return String(k - syms.slice(0, k - 1).filter(Boolean).length);
     }
 
-    citeHtml(keys, note) {
+    citeHtml(keys, note, pre) {
       const table = this.known ? this.known.cites : this.cites;
       const parts = keys.split(',').map((k) => k.trim()).filter(Boolean).map((k) => {
         const c = table[k];
@@ -6228,8 +6236,9 @@
         }
         return `<a href="#${c.id}">${escapeHtml(c.label)}</a>`;
       });
-      if (note) parts.push(this.flow(note, true));
-      return `<span class="cite">[${parts.join(', ')}]</span>`;
+      if (note && note.trim()) parts.push(this.flow(note, true));
+      const before = pre && pre.trim() ? this.flow(pre, true) + ' ' : '';
+      return `<span class="cite">[${before}${parts.join(', ')}]</span>`;
     }
 
     titleBlock() {

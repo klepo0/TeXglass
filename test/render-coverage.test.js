@@ -488,3 +488,22 @@ first \= value \\verb \> next \\ last \> row
   assert.match(rows[1], /verb<\/td><td[^>]*>next<\/td>/);
   assert.match(rows[2], /<td[^>]*>last<\/td><td[^>]*>row<\/td>/);
 });
+
+test('a % inside \\url{…} or the address of \\href is part of the address, not a comment', () => {
+  const html = render(String.raw`See \url{https://x.org/a_b%20c#top} and \href{https://y.org/?q=a%3Db}{the 50\% page}. After the links.
+% a real comment that stays hidden
+Next line.`);
+  assert.match(html, /<a class="url" href="https:\/\/x\.org\/a_b%20c#top">https:\/\/x\.org\/a_b%20c#top<\/a>/);
+  assert.match(html, /href="https:\/\/y\.org\/\?q=a%3Db">the 50% page<\/a>\. After the links\./);
+  assert.match(html, /Next line\./);
+  assert.ok(!/real comment/.test(html));
+});
+
+test('\\cite[pre][post]{key} keeps the note before the citation; an empty note adds no comma', () => {
+  const html = render(String.raw`\cite[see][Thm.~2]{a}, \citep[cf.][]{a}, \cite[][p.~4]{a}, \cite[]{a}.
+\begin{thebibliography}{9}\bibitem{a} A. Author, Title.\end{thebibliography}`);
+  assert.match(html, /<span class="cite">\[see <a href="#bib-\d+">1<\/a>, Thm\.&nbsp;2\]<\/span>/);
+  assert.match(html, /<span class="cite">\[cf\. <a href="#bib-\d+">1<\/a>\]<\/span>/);
+  assert.match(html, /<span class="cite">\[<a href="#bib-\d+">1<\/a>, p\.&nbsp;4\]<\/span>/);
+  assert.match(html, /<span class="cite">\[<a href="#bib-\d+">1<\/a>\]<\/span>\./);
+});
