@@ -234,6 +234,9 @@ body {
 .support-link { display: inline-flex; align-items: center; gap: 4px; margin: 0 4px 0 -4px; padding: 3px 9px; border: 1px solid var(--rule); border-radius: 999px; color: var(--muted); font-size: 12.5px; text-decoration: none; white-space: nowrap; }
 .support-link:hover, .support-link:focus-visible { color: var(--ink); border-color: var(--accent); background: var(--accent-soft); outline: none; }
 .toolbar .more-menu .more-support { display: none; }
+/* No room on one row (app.js fitToolbar): the pill gives way, the menu keeps the link */
+.toolbar.toolbar-fit-support .support-link { display: none; }
+.toolbar.toolbar-fit-support .more-menu .more-support { display: flex; }
 
 .toolbar button {
   font: inherit;
@@ -3364,6 +3367,10 @@ del.diff-del { background: var(--diff-del-bg); text-decoration: line-through; te
 .toolbar .more-compact .mode-switch button:last-child,
 .toolbar .more-compact .zoom-group button:last-child { border-radius: 0 6px 6px 0; }
 .toolbar .more-compact button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+/* The single buttons sit two to a row, in even columns, instead of wherever they happen to wrap */
+.toolbar .more-compact > :is(button, .tb-iconic):not([hidden]) { flex: 0 0 calc(50% - 4px); min-width: 0; }
+.toolbar .more-compact > :is(button, .tb-iconic) svg { flex: none; }
+.toolbar .more-compact > :is(button, .tb-iconic) { padding-inline: 8px; }
 .more-compact .mode-switch, .more-compact .zoom-group { flex: 1 0 100%; display: flex; }
 .more-compact .mode-switch button, .more-compact .zoom-group button { flex: 1; }
 .more-compact .gh-link { padding: 8px 4px; }

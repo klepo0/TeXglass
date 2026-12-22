@@ -1905,6 +1905,20 @@ and **Sets**.
 - At the very end, **Show me around** (the [first-run tour](#first-run-tour-show-me-around)
   of the controls) and **Take the tour** (see above).
 
+**The toolbar, left to right**: Preview/Edit and **Open**; then finding your
+way (**Contents**, **Navigate**, **Pinned**); how the paper looks (zoom,
+**Hide proofs**); what you do with it (**Scratch pad**, **Add to library**,
+**Share**); and **…**. The file name follows, and **Settings**, **Handwritten
+notes** and the theme sit at the right end.
+
+**One row on any width.** When the window is too narrow for every button (a
+laptop, a tablet, or a long file name), the least used ones move to the top of
+the **…** menu instead of wrapping onto a second row: first **☕ Support** (it
+is at the end of **…** anyway), then **Handwritten notes**, zoom, **Hide
+proofs**, **Share**, **Add to library**, **Scratch pad**, the theme and
+Preview/Edit. They come back as the window widens. Windows up to 760px wide get
+the [compact toolbar](#on-phones-and-tablets).
+
 **☕ Support** beside the TeXglass name in the toolbar opens its
 [Buy Me a Coffee](https://buymeacoffee.com/texglass) page (on a phone, where the
 name is hidden, it is **Support TeXglass ☕** at the end of the **…** menu).
@@ -2271,9 +2285,9 @@ GitHub or Files. **Contents** opens this paper's outline when it has
 sections. **Find** opens Navigate (Find, Go to, and Uses), and **Pins**
 opens your pins and Pin sets.
 
-**Settings**, the theme, and **Share** are at the top of **…**. Preview/Edit,
-zoom, **Hide proofs**, **Add to library**, **Edit on GitHub**,
-and **Handwritten notes** are there too. The controls move back on a wider
+**Settings** and the theme are at the top of **…**, two buttons to a row,
+then Preview/Edit, zoom, **Share**, **Add to library**, **Hide proofs**,
+**Scratch pad**, **Handwritten notes** and **Edit on GitHub**. The controls move back on a wider
 screen. Keyboard shortcuts still work.
 
 **Drawers you swipe in.** On a narrow screen the side panel and the margin notes

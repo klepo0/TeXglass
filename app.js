@@ -2058,8 +2058,9 @@
   // The reader's four frequent actions stay in reach on a phone.
   // Move the rest into More and restore their original desktop order.
   const compact = $('more-compact');
-  const COMPACT_MOVES = ['#settings', '#theme-toggle', '#share', '.mode-switch', '.zoom-group', '#fold-proofs',
-    '#bookmark', '#scratch', '#gh-link', '#hand-toggle', '#render-actions', '#file-name']
+  // In pairs, as the menu shows them two to a row: Settings and theme, then the paper's actions.
+  const COMPACT_MOVES = ['#settings', '#theme-toggle', '.mode-switch', '.zoom-group', '#share', '#bookmark',
+    '#fold-proofs', '#scratch', '#hand-toggle', '#gh-link', '#render-actions', '#file-name']
     .map((sel) => document.querySelector('.toolbar ' + sel))
     .filter(Boolean)
     .map((el) => ({ el, parent: el.parentNode, next: el.nextSibling }));
@@ -2067,6 +2068,7 @@
   const moreNext = moreGroup.nextSibling;
   const compactMenuItems = [$('settings'), $('theme-toggle'), $('share'), $('scratch'), warningButton, originalPdf].filter(Boolean);
   function setCompact(on) {
+    if (fitted.length) unfitToolbar();
     if (on) {
       for (const m of COMPACT_MOVES) compact.appendChild(m.el);
       // Keep keyboard order and visual order the same.
@@ -2084,7 +2086,56 @@
     compact.hidden = !on || !COMPACT_MOVES.some((m) => !m.el.hidden);
     document.body.classList.toggle('compact', on);
     if (pinsButton) pinsButton.refresh();
+    if (!on) fitSoon();
   }
+  // --- laptop widths: keep the toolbar on one row -------------------------------
+  // Between the phone layout and a wide screen the toolbar used to wrap to a second
+  // row, wherever the browser broke it. Instead, the least used controls move into
+  // the top of the "…" menu, one by one, until the rest fits; they come back as the
+  // window widens. The phone layout above does its own moves.
+  const toolbarEl = moreBtn.closest('.toolbar');
+  const FIT_MOVES = ['#hand-toggle', '.zoom-group', '#fold-proofs', '#share', '#save-offline', '#bookmark',
+    '#scratch', '#theme-toggle', '.mode-switch']
+    .map((sel) => toolbarEl.querySelector(':scope > ' + sel))
+    .filter(Boolean)
+    .map((el) => ({ el, parent: el.parentNode, next: el.nextSibling, order: [...toolbarEl.children].indexOf(el) }));
+  const fitMenuItems = [$('theme-toggle'), $('share'), $('scratch'), $('fold-proofs'), $('bookmark'), $('save-offline'), $('hand-toggle')].filter(Boolean);
+  let fitted = [];
+  const toolbarWraps = () => {
+    const kids = [...toolbarEl.children].filter((el) => el.getClientRects().length && !el.classList.contains('status'));
+    if (!kids.length) return false;
+    const top = Math.min(...kids.map((el) => el.offsetTop));
+    return kids.some((el) => el.offsetTop > top + 8);
+  };
+  function unfitToolbar() {
+    for (const m of fitted.slice().reverse()) m.parent.insertBefore(m.el, m.next && m.next.parentNode === m.parent ? m.next : null);
+    fitted = [];
+    for (const item of fitMenuItems) item.removeAttribute('role');
+    toolbarEl.classList.remove('toolbar-fit-support');
+  }
+  function fitToolbar() {
+    if (document.body.classList.contains('compact')) return;
+    unfitToolbar();
+    if (toolbarWraps()) toolbarEl.classList.add('toolbar-fit-support'); // the Support pill gives way first (it is in the menu too)
+    for (const m of FIT_MOVES) {
+      if (!toolbarWraps()) break;
+      if (m.el.hidden) continue;
+      compact.appendChild(m.el);
+      fitted.push(m);
+    }
+    fitted.sort((a, b) => a.order - b.order).forEach((m) => compact.appendChild(m.el)); // menu order = toolbar order
+    for (const item of fitMenuItems) if (item.parentNode === compact) item.setAttribute('role', 'menuitem');
+    const none = !fitted.some((m) => !m.el.hidden);
+    if (compact.hidden !== none) compact.hidden = none;
+  }
+  let fitFrame = 0;
+  const fitSoon = () => { if (!fitFrame) fitFrame = requestAnimationFrame(() => { fitFrame = 0; fitToolbar(); }); };
+  window.addEventListener('resize', fitSoon);
+  // a button shown or hidden (Save offline, Edit on GitHub, render warnings) or a new file name
+  new MutationObserver((records) => { if (records.some((r) => r.target !== compact)) fitSoon(); }).observe(toolbarEl, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+  new MutationObserver(fitSoon).observe(fileName, { childList: true, characterData: true, subtree: true });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSoon);
+
   // in the menu, those buttons close it once used (zooming keeps it open, to zoom again)
   compact.addEventListener('click', (e) => {
     const b = e.target.closest('button, a');
