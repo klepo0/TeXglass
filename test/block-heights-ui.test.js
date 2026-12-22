@@ -181,6 +181,30 @@ test('positioned paper content cannot extend the frozen scroll range', { skip: !
   } finally { await browser.close(); }
 });
 
+test('the end is followed when a figure near it grows well after release', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const s = await open(t, 1000, { scrollbars: true });
+  if (!s) return;
+  const { browser, page, errors } = s;
+  try {
+    await dragToEnd(page);
+    // Far more than a few frames later, as a figure loading from the network would
+    const grow = (px) => page.evaluate((h) => {
+      const late = document.createElement('div');
+      late.style.height = h + 'px';
+      document.getElementById('preview').append(late);
+    }, px);
+    for (const wait of [150, 350]) {
+      await page.waitForTimeout(wait);
+      const before = await state(page);
+      await grow(16000);
+      await frames(page);
+      const after = await state(page);
+      assert.ok(after.height >= before.height + 16000 && after.gap <= 2 && !after.frozen, JSON.stringify({ wait, before, after }));
+    }
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
 test('a new user scroll cancels end following', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
   const s = await open(t, 1000, { scrollbars: true });
   if (!s) return;
