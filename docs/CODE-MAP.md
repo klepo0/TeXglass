@@ -18,6 +18,7 @@ file](#finding-your-way-inside-a-file)).
 | A maths macro KaTeX lacks (`\abs`, `\SI`, `\llbracket`…) | `src/texglass.js`, `MATH_MACROS` and the "KaTeX macros" sections |
 | tikzcd, xymatrix, diagrams.sty, TikZ, pgfplots, `picture` | `src/tikz.js` (parsing), `src/diagrams.js` (layout and drawing in the page) |
 | A toolbar button, dialog or menu of the web viewer | `index.html` (markup), `app.js` (behaviour), `styles.css` |
+| Which toolbar buttons move into the … menu (phones; one row on laptops) | `app.js` ("phones and tablets", "laptop widths: keep the toolbar on one row") |
 | The notation hover, notation index, dependency map | `src/insight.js` |
 | Margin notes, highlights, the selection bar | `src/margin.js` |
 | Pins, pin sets, Read pinned items | `src/pins.js`, `src/pick.js`, pin sets in `src/insight.js` |
