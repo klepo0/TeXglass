@@ -206,3 +206,21 @@ test('numbering commands count only where they run: \\iffalse, \\captionof*, \\g
   expect(String.raw`\begingroup\gdef\theequation{\Roman{equation}}\endgroup\begin{equation}x\label{g}\end{equation}`, { g: 'I' });
   expect(String.raw`\begingroup\renewcommand\theequation{\Roman{equation}}\endgroup\begin{equation}x\label{l}\end{equation}`, { l: '1' });
 });
+
+test('the first subcaption steps the figure counter; restatable* takes the number of its later \\name', () => {
+  expect(String.raw`\documentclass{article}\usepackage{subcaption}\begin{document}
+\begin{figure}\begin{subfigure}{.3\textwidth}x\caption{a}\label{s1}\end{subfigure}\end{figure}
+\begin{figure}\begin{subfigure}{.3\textwidth}x\caption{a}\label{s2}\end{subfigure}\caption{main}\label{m}\end{figure}\end{document}`,
+  { s1: '1a', s2: '2a', m: '2' });
+  const src = String.raw`\documentclass{article}\usepackage{amsthm,thmtools}\newtheorem{theorem}{Theorem}\begin{document}
+\begin{theorem}\label{t0}x\end{theorem}\begin{restatable*}{theorem}{mainresult}\label{mr}Main.\end{restatable*}
+\begin{theorem}\label{t1}x\end{theorem}\mainresult\begin{theorem}\label{t2}x\end{theorem}\end{document}`;
+  expect(src, { t0: '1', mr: '3', t1: '2', t2: '4' });
+  assert.deepStrictEqual(render(src).html.match(/Theorem \d/g), ['Theorem 1', 'Theorem 3', 'Theorem 2', 'Theorem 3', 'Theorem 4']);
+});
+
+test('report: figures and tables before the first chapter have no 0. prefix either', () => {
+  expect(String.raw`\documentclass{report}\begin{document}\begin{figure}\caption{Before}\label{f}\end{figure}
+\begin{table}\caption{Before}\label{t}\end{table}\chapter{A}\begin{figure}\caption{x}\label{f2}\end{figure}\end{document}`,
+  { f: '1', t: '1', f2: '1.1' });
+});

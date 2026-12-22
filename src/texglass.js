@@ -6124,6 +6124,13 @@
           const saved = this.target;
           const html = this.theorem(r.envName, r.def, r.content);
           this.target = saved;
+          if (r.deferred && !r.numbered) {
+            // the number a restatable* left open: its own heading and labels take it
+            r.numbered = true;
+            const num = (/data-number="([^"]*)"/.exec(html) || [])[1] || '';
+            (this.restateNums || (this.restateNums = Object.create(null)))[name] = num;
+            for (const k of r.labelKeys) if (this.labels[k]) this.labels[k].num = num;
+          }
           return res(html, star.end, { block: true });
         }
         return res(r.html.replace(/ id="[^"]*"/g, '').replace(/ data-label="[^"]*"/g, ''), star.end, { block: true });
@@ -6696,15 +6703,16 @@
         // the float's own number, which its \caption (usually later) takes, then a, b, …
         const c = this.counters[kind];
         const letter = alpha(++this.floatState.sub);
-        let base;
-        if (this.floatState.captioned) base = this.fmt(kind);
-        else { c.value++; base = this.fmt(kind); c.value--; }
+        // as subcaption does: the first subcaption steps the float's counter, its \caption then does not
+        if (!this.floatState.captioned && !this.floatState.reserved) { this.step(kind); this.floatState.reserved = true; }
+        const base = this.fmt(kind);
         const id = this.newId(kind);
         this.target = { num: base + letter, kind, id, name: '' };
         return `<div class="caption subcaption" id="${id}"><span class="caption-head">(${letter})</span> ${this.flow(text, true)}</div>`;
       }
+      const reserved = this.floatState && this.floatState.reserved && !this.floatState.captioned;
       if (this.floatState) this.floatState.captioned = true;
-      this.step(kind);
+      if (!reserved) this.step(kind);
       const num = this.fmt(kind);
       const id = this.newId(kind);
       const kindName = { table: 'Table', algorithm: 'Algorithm', listing: 'Listing' }[kind] || 'Figure';
@@ -6823,13 +6831,18 @@
           const o = readOpt(body, 0);
           const env = readArg(body, o ? o.end : 0);
           const mac = readArg(body, env.end);
-          const envName = env.content.trim() + (name.endsWith('*') ? '*' : '');
+          // restatable*: the number is left to the later \name (thmtools), taken from the first pass
+          const envName = env.content.trim();
           const def = this.theoremDef(envName);
           if (!def) break;
           const content = (o ? `[${o.content}]` : '') + body.slice(mac.end);
-          const html = this.theorem(envName, def, content);
           const key = mac.content.trim().replace(/^\\/, '');
-          if (/^[A-Za-z@]+$/.test(key)) (this.restated || (this.restated = Object.create(null)))[key] = { html, envName, def, content };
+          const deferred = name.endsWith('*');
+          const before = new Set(Object.keys(this.labels));
+          const html = this.theorem(envName, def, content,
+            deferred ? (this.known?.restateNums?.[key] ?? '') : undefined);
+          const labelKeys = Object.keys(this.labels).filter((k) => !before.has(k));
+          if (/^[A-Za-z@]+$/.test(key)) (this.restated || (this.restated = Object.create(null)))[key] = { html, envName, def, content, deferred, labelKeys };
           return html;
         }
         case 'subequations': {
@@ -7006,10 +7019,11 @@
       return starred ? Object.assign({}, def, { counter: null }) : def;
     }
 
-    theorem(name, def, body) {
+    theorem(name, def, body, given) {
       const o = readOpt(body, 0);
       let num = '';
-      if (def.counter) {
+      if (given != null) num = given; // restatable*: the number its later \name takes
+      else if (def.counter) {
         this.step(def.counter);
         num = this.fmt(def.counter);
       }
@@ -9170,7 +9184,7 @@
     const src = stripped.text;
     const first = new Renderer(options, null);
     first.run(src);
-    const known = { labels: first.labels, toc: first.toc, cites: first.cites };
+    const known = { labels: first.labels, toc: first.toc, cites: first.cites, restateNums: first.restateNums };
     const second = new Renderer(options, known);
     if (options.sourceMap) second.srcMap = stripped.map;
     const html = second.run(src);
