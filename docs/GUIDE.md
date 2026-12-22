@@ -2174,7 +2174,11 @@ npx texglass paper.tex -o paper.html
 ```
 
 Requires Node.js 18 or later, not a TeX installation. This writes a
-standalone HTML page, like the reader's HTML export. Keep linked figure
+standalone HTML page, like the reader's HTML export. A paper in several files
+works as in the web viewer: its `\input`, `\include`, `\subfile` and `\import`
+files and its own `.sty` packages are read from its folder, the bibliography
+comes from its `.bbl` or `.bib` files, and figures are found without their
+extension and through `\graphicspath`. Keep linked figure
 files beside the exported page at the same relative paths when sharing it. `--link-katex` loads KaTeX's
 stylesheet and fonts from a CDN instead of embedding them (about 350 KB).
 `-h` or `--help` prints the usage. `npx texglass --sty` copies

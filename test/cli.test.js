@@ -1,0 +1,67 @@
+'use strict';
+// The command line, bin/texglass.js: a paper in several files becomes one page
+// (\input files, the bibliography from its .bib, figures named without their
+// extension), and the npm package carries every file the command loads.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const CLI = path.join(ROOT, 'bin/texglass.js');
+
+function paper() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cli-'));
+  fs.mkdirSync(path.join(dir, 'chapters'));
+  fs.mkdirSync(path.join(dir, 'figs'));
+  fs.writeFileSync(path.join(dir, 'main.tex'), String.raw`\documentclass{article}
+\graphicspath{{figs/}}
+\begin{document}
+\input{chapters/intro}
+See \cite{k}.
+\includegraphics{plot}
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}
+`);
+  fs.writeFileSync(path.join(dir, 'chapters/intro.tex'), 'The included chapter says hello.\n');
+  fs.writeFileSync(path.join(dir, 'refs.bib'), '@article{k, author={Ann Smith}, title={A Made-up Title}, year=2020}\n');
+  fs.writeFileSync(path.join(dir, 'figs/plot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>');
+  return dir;
+}
+
+test('the command line puts in \\input files, builds the bibliography and finds figures without an extension', () => {
+  const dir = paper();
+  fs.mkdirSync(path.join(dir, 'out'));
+  // options may come before the file
+  execFileSync(process.execPath, [CLI, '-o', path.join(dir, 'out/page.html'), path.join(dir, 'main.tex')], { stdio: 'pipe' });
+  const html = fs.readFileSync(path.join(dir, 'out/page.html'), 'utf8');
+  assert.match(html, /The included chapter says hello\./);
+  assert.match(html, /<span class="cite">\[<a href="#bib-\d+">1<\/a>\]<\/span>/);
+  assert.match(html, /A Made-up Title/);
+  assert.match(html, /<img class="graphic" src="\.\.\/figs\/plot\.svg"/);
+});
+
+test('-o without a file name says so instead of failing', () => {
+  const dir = paper();
+  const r = spawnSync(process.execPath, [CLI, path.join(dir, 'main.tex'), '-o'], { encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /-o needs a file name/);
+});
+
+test('the npm package holds every source file the command line and its modules load', () => {
+  const files = new Set(require('../package.json').files);
+  const seen = new Set();
+  const visit = (rel) => {
+    if (seen.has(rel)) return;
+    seen.add(rel);
+    assert.ok(files.has(rel), rel + ' is loaded but not in package.json "files"');
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const m of text.matchAll(/require\('(\.{1,2}\/[^']+)'\)/g)) {
+      visit(path.relative(ROOT, path.resolve(path.dirname(path.join(ROOT, rel)), m[1])).split(path.sep).join('/'));
+    }
+  };
+  visit('bin/texglass.js');
+});
