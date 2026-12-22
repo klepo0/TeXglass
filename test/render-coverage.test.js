@@ -527,3 +527,12 @@ ${bib}`, '\\usepackage[numbers]{natbib}');
   // without natbib the label is shown as written
   assert.match(render(String.raw`\cite{a}. ${bib}`), /\[<a href="#bib-\d+">Smith\(2020\)<\/a>\]/);
 });
+
+test('a title with formulas is plain text for the page title and file names, not KaTeX markup read as text', () => {
+  const title = (t) => TeXglass.render(`\\documentclass{article}\\title{${t}}\\begin{document}\\maketitle x\\end{document}`, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: false }),
+  }).title;
+  assert.equal(title(String.raw`On the $L^2$ norm of $\mathbb{R}^n$`), 'On the L² norm of ℝⁿ');
+  assert.equal(title(String.raw`Rock \& Roll $<$ Jazz: $\alpha_1$-stable laws`), 'Rock & Roll < Jazz: α₁-stable laws');
+  assert.equal(title(String.raw`Bounds of order $\mathcal{O}(n \log n)$`), 'Bounds of order O(n log n)');
+});

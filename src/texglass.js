@@ -8609,6 +8609,32 @@
    * `blocks`: the top-level blocks whose HTML, joined by newlines, is `html`
    * (the viewer uses them to update only the blocks that changed).
    */
+  // --- the title as plain text (the page's <title>, file names, e-book metadata) ---
+  const TITLE_SYMBOLS = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ',
+    iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'φ',
+    varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ',
+    Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', infty: '∞', partial: '∂', nabla: '∇', times: '×', le: '≤', leq: '≤', ge: '≥', geq: '≥',
+    ne: '≠', neq: '≠', to: '→', rightarrow: '→', in: '∈', subset: '⊂', cdot: '·', pm: '±', ell: 'ℓ', sim: '∼', approx: '≈' };
+  const TITLE_DOUBLE = { C: 'ℂ', H: 'ℍ', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', Z: 'ℤ' };
+  const TITLE_SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', n: 'ⁿ', '+': '⁺', '-': '⁻' };
+  const TITLE_SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
+  /** A formula as plain text: L^2 → L², \mathbb{R}^n → ℝⁿ, \alpha → α; anything else loses its backslashes and braces. */
+  function mathPlain(tex) {
+    const script = (map) => (m, a, b) => { const t = a ?? b; return [...t].every((c) => map[c]) ? [...t].map((c) => map[c]).join('') : m; };
+    return String(tex)
+      .replace(/\\mathbb\s*\{?\s*([A-Z])\s*\}?/g, (m, c) => TITLE_DOUBLE[c] || c)
+      .replace(/\\([A-Za-z]+)/g, (m, w) => TITLE_SYMBOLS[w] ?? (/^(math\w+|text\w*|operatorname|boldsymbol|bm|left|right|big+l?r?|Big+l?r?|displaystyle|,|;|!|quad|qquad)$/.test(w) ? '' : w))
+      .replace(/\^\s*\{([^{}]*)\}|\^\s*([0-9n+-])/g, script(TITLE_SUP))
+      .replace(/_\s*\{([^{}]*)\}|_\s*([0-9])/g, script(TITLE_SUB))
+      .replace(/\\([{}$%&#_])/g, '$1').replace(/[{}]/g, '').replace(/~/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  /** The title's text, with each formula in it as mathPlain gives it (not KaTeX's markup read as text). */
+  function plainTitle(renderer, title) {
+    const draw = renderer.renderMathFn;
+    renderer.renderMathFn = (tex) => escapeHtml(mathPlain(tex));
+    try { return stripTags(renderer.flow(title, true)).replace(/\s+/g, ' ').trim(); } finally { renderer.renderMathFn = draw; }
+  }
+
   function render(source, options) {
     options = options || {};
     const comments = stripCommentsMap(String(source).replace(/\r\n?/g, '\n'));
@@ -8625,7 +8651,7 @@
     return {
       html,
       blocks: options.sourceMap ? second.blocks || [] : undefined,
-      title: second.meta.title ? stripTags(second.flow(second.meta.title, true)).trim() : null,
+      title: second.meta.title ? plainTitle(second, second.meta.title) : null,
       labels: second.labels,
       toc: second.toc,
       // Math definitions for the notation index (src/insight.js) and renderSnippets.
