@@ -474,4 +474,12 @@ test('a suggestion without a range replaces the whole key around the caret, digi
   await p.completeInPlace({ id: box.id, req: 13, text: typed2, pos: caret2 });
   const answer2 = sent.filter((m) => m.type === 'edit-completions').pop();
   assert.deepEqual(answer2.list.map((it) => [it.from, it.to]), [[caret2 - 5, caret2]]);
+  // an expl3 name keeps its _ and : (\cs|_set:Npn)
+  const typed3 = 'Second one with $x \\in \\R$. \\cs_set:Npn';
+  const caret3 = typed3.indexOf('\\cs') + 3;
+  completionAnswer = { items: [{ label: '\\cs_set:Npn' }] };
+  p.changeInPlace({ id: box.id, text: typed3 });
+  await p.completeInPlace({ id: box.id, req: 14, text: typed3, pos: caret3 });
+  const answer3 = sent.filter((m) => m.type === 'edit-completions').pop();
+  assert.deepEqual(answer3.list.map((it) => [it.from, it.to]), [[caret3 - 3, typed3.length]]);
 });
