@@ -1213,7 +1213,7 @@ square roots and brackets that stretch stay as KaTeX draws them. The count
 at the bottom shows the 94 basic characters and, separately, how many Greek
 and maths ones you wrote.
 
-- **Fix a character**: **×** in its corner clears it to write again; **Undo**
+- **Fix a character**: **×** under its box clears it to write again; **Undo**
   (or <kbd>Ctrl+Z</kbd>) takes back the last stroke, clear or **Clear all**.
   Once a pen has written, fingers only scroll the boxes, as on the board.
 - **Boxes** (**Small**, **Medium**, **Large**) sets how big the writing boxes

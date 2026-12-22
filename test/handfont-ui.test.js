@@ -787,3 +787,38 @@ test('pressure: smoothing keeps a swell in width on a straight run', () => {
   const kept = H.simplify(sm, 1.5, 3, 33);
   assert.ok(kept.length > 6, 'the swell is kept: ' + kept);
 });
+
+test('a box’s × sits under it, out of the writing area, and takes its space even before anything is written', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1194, height: 834 } });
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.evaluate(() => TeXglassHandFont.open({ document }));
+    await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    for (const size of ['small', 'medium', 'large']) {
+      await maker.locator('[data-hf="box"]').selectOption(size);
+      const cell = maker.locator('.tg-hf-cell[data-char="a"]');
+      const box = await cell.locator('.tg-hf-box').boundingBox();
+      const before = await cell.boundingBox();
+      // write a stroke right into the top-right corner, where the × used to be
+      await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.97, box.y + box.height * 0.04, { steps: 6 });
+      await page.mouse.up();
+      const x = cell.getByRole('button', { name: 'Clear a' });
+      assert.ok(await x.isVisible(), size + ': × shown once written');
+      const xb = await x.boundingBox();
+      assert.ok(xb.y >= box.y + box.height, size + ': × below the box');
+      assert.deepEqual(await cell.boundingBox(), before, size + ': writing moved nothing');
+      assert.equal(await cell.locator('.tg-hf-ink path').count(), 1, size + ': the corner stroke is ink');
+      await x.click();
+      assert.equal(await cell.locator('.tg-hf-ink path').count(), 0, size + ': × clears it');
+    }
+  } finally {
+    await browser.close();
+  }
+});
