@@ -69,7 +69,7 @@
       hint: 'Notes on squared paper, or chalk on a board in the dark theme. Also the pen button.',
       key: 'texglass:look', yes: 'notes', no: 'standard', vscode: 'previewStyle' },
     { id: 'handFont', section: 'reading', label: 'In my own handwriting', needs: 'handwriting', web: true, off: true,
-      hint: 'Write the handwritten look in the handwriting font you made in the scratch pad (⋯ → Make my handwriting font…). Characters you have not written, or all of them until you make one, stay in the usual hand.',
+      hint: 'Write the handwritten look in the handwriting font you made in the scratch pad (⋯ → Make my handwriting font…), or in a font file you loaded there (⋯ → Load a font file…). Characters you have not written, or all of them until you make one, stay in the usual hand.',
       key: 'texglass:hand-font', yes: '1', no: '0' },
 
     { id: 'notes', section: 'notes', label: 'Highlights and notes',

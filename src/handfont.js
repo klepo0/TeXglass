@@ -60,6 +60,10 @@
   const ON_AXIS = MATHS + '+=<>';
   const WHOLE = ['≠', '∉'];
   const DB = 'texglass-handfont', STORE = 'fonts', SLOT = 'mine';
+  // a font file the reader loaded (Load a font file…): its own slot, kept on this device only, never synced
+  const FILE_SLOT = 'file';
+  const FILE_TYPES = ['.ttf', '.otf', '.woff', '.woff2'];
+  const FILE_MAX = 10 * 1024 * 1024;
   const FAMILY = 'TeXglass My Hand'; // the name the viewer uses for it (the download carries the reader's own name)
   const PREVIEW_FAMILY = 'TeXglass My Hand Preview';
   const KEYS = { use: 'texglass:hand-font', pen: 'texglass:scratch-pen', finger: 'texglass:scratch-finger', box: 'texglass:hand-font-box' };
@@ -481,6 +485,9 @@
     };
     return {
       get: () => run('readonly', (s) => s.get(SLOT)),
+      getFile: () => run('readonly', (s) => s.get(FILE_SLOT)),
+      putFile: (v) => run('readwrite', (s) => s.put(v, FILE_SLOT)),
+      removeFile: () => run('readwrite', (s) => s.delete(FILE_SLOT)),
       put: (v) => run('readwrite', (s) => s.put(v, SLOT)),
       /** Reads, changes (apply(old) → new) and writes in one transaction: no other tab's write is lost in between. */
       async update(apply) {
@@ -673,6 +680,15 @@
     const current = () => doc.__tgHandFontGen === gen && lsOf(win).get(KEYS.use) === '1';
     const off = () => { if (html.dataset.hand === 'mine') html.dataset.hand = 'kalam'; delete html.dataset.handHas; return false; };
     if (!current()) return off();
+    // a loaded font file, while there is one, is used instead of the font made here
+    const file = await storage(win).getFile();
+    if (doc.__tgHandFontGen !== gen) return false;
+    if (file && file.bytes) {
+      if (!(await addFace(doc, FAMILY, new Uint8Array(file.bytes), current))) return false;
+      html.dataset.hand = 'mine';
+      delete html.dataset.handHas; // which whole ≠ ∉ it has is not known: KaTeX's own stay
+      return true;
+    }
     const f = given || normalize(await storage(win).get());
     if (doc.__tgHandFontGen !== gen) return false;
     if (!current() || !written(f)) return off();
@@ -683,6 +699,42 @@
     html.dataset.handHas = WHOLE.filter((c) => (f.glyphs[c] || []).length).join(' ');
     return true;
   }
+  /**
+   * Load a font file (.ttf, .otf, .woff, .woff2) for the handwritten look. It is
+   * checked by loading it, kept in this browser only (not synced: the gist has a
+   * size limit, and fonts often may not be shared), and used instead of the font
+   * made here until it is removed. Returns { ok, name } or { ok: false, error }.
+   */
+  async function loadFile(doc, file) {
+    const win = doc.defaultView;
+    const name = String((file && file.name) || 'font');
+    if (!FILE_TYPES.some((x) => name.toLowerCase().endsWith(x))) return { ok: false, error: 'That is not a font file. Pick a .ttf, .otf, .woff or .woff2 file.' };
+    if (file.size > FILE_MAX) return { ok: false, error: 'That font file is too big (over 10 MB).' };
+    let bytes;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) { return { ok: false, error: 'The file could not be read.' }; }
+    if (win.FontFace) {
+      try { await new win.FontFace('TeXglass font check', bytes.slice().buffer).load(); } catch (e) { return { ok: false, error: 'This browser could not read “' + name + '” as a font.' }; }
+    }
+    const kept = await storage(win).putFile({ name, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), added: new Date().toISOString() });
+    if (!kept) return { ok: false, error: 'The font could not be kept in this browser (storage full or private browsing).' };
+    lsOf(win).set(KEYS.use, '1');
+    await useStored(doc);
+    announce(win);
+    return { ok: true, name };
+  }
+  /** Back to the font made here (or the usual hand): forgets the loaded file. */
+  async function removeFile(doc) {
+    const win = doc.defaultView;
+    await storage(win).removeFile();
+    await useStored(doc);
+    announce(win);
+  }
+  /** The loaded font file's name, or null. */
+  async function fileName(win) {
+    const f = await storage(win).getFile();
+    return f && f.bytes ? f.name : null;
+  }
+
   /** Other tabs pick up a changed font. */
   function listen(doc) {
     const win = doc.defaultView;
@@ -753,7 +805,7 @@
   let openOne = null;
   function open(o) {
     const doc = o.document;
-    if (openOne) { openOne.focus(); return openOne; }
+    if (openOne) { openOne.focus(); if (o.pickFile) openOne.pickFile(); return openOne; }
     const win = doc.defaultView;
     const store = storage(win);
     const ls = lsOf(win);
@@ -807,7 +859,11 @@
         '<label class="tg-hf-use"><input type="checkbox" data-hf="use"> Use for the handwritten look</label>' +
         '<button type="button" data-hf="download">Download font (.ttf)</button>' +
         '<button type="button" data-hf="clear-all">Clear all</button>' +
+        '<button type="button" data-hf="load-file" title="Use a font file you have (.ttf, .otf, .woff, .woff2) for the handwritten look instead; it stays in this browser and is not synced">Load a font file…</button>' +
       '</div>' +
+      '<p class="tg-hf-file" hidden><span></span> <button type="button" data-hf="remove-file">Remove it</button></p>' +
+      // outside the parts kept inert while the writing loads, so ⋯ → Load a font file… can open it at once
+      '<input type="file" data-hf="file" accept="' + FILE_TYPES.join(',') + '" hidden>' +
       '<p class="tg-hf-status" role="status" aria-live="polite"></p>' +
       (syncHooks ? '<p class="tg-hf-sync">' + (syncHooks.on() ? 'Your font syncs to your other devices when you close this.'
         : 'To have this font on your other devices too, sync your notes with GitHub (⋯ menu) and tick “Also sync my handwriting font”.') + '</p>' : '');
@@ -1088,6 +1144,36 @@
           : 'Write some characters first; the handwritten look uses them as soon as there are some.');
       } else status('The handwritten look is back to its usual hand.');
     });
+    // a font file of the reader's own, used for the handwritten look instead of this writing
+    const fileIn = wrap.querySelector('[data-hf="file"]');
+    const fileLine = wrap.querySelector('.tg-hf-file');
+    const showFile = (name) => {
+      fileLine.hidden = !name;
+      fileLine.firstChild.textContent = name ? 'The handwritten look uses your font file “' + name + '” instead of what you write here. It is kept in this browser only.' : '';
+    };
+    const fileShown = fileName(win).then((n) => { if (!closed) showFile(n); });
+    wrap.querySelector('[data-hf="load-file"]').addEventListener('click', () => fileIn.click());
+    fileIn.addEventListener('change', async () => {
+      const file = fileIn.files && fileIn.files[0];
+      fileIn.value = '';
+      if (!file) return;
+      status('Loading ' + file.name + '…');
+      const r = await loadFile(doc, file);
+      if (closed) return;
+      if (!r.ok) { status(r.error); return; }
+      pageStale = false;
+      useIn.checked = true;
+      showFile(r.name);
+      status(doc.documentElement.dataset.look === 'notes' ? 'The handwritten look now uses ' + r.name + '.'
+        : r.name + ' is used when the handwritten look is on (the pen button in the toolbar).');
+    });
+    wrap.querySelector('[data-hf="remove-file"]').addEventListener('click', async () => {
+      await removeFile(doc);
+      if (closed) return;
+      showFile(null);
+      wrap.querySelector('[data-hf="load-file"]').focus();
+      status(useIn.checked && written(font) ? 'The handwritten look uses the font you write here again.' : 'The font file is removed.');
+    });
     function onKey(e) {
       if (e.key === 'Escape') { e.preventDefault(); close(); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input')) { e.preventDefault(); if (loaded) undo(); }
@@ -1141,7 +1227,9 @@
       preview();
     });
     wrap.querySelector('.tg-hf-close').focus();
-    openOne = { focus: () => wrap.querySelector('.tg-hf-close').focus(), close, ready, el: wrap, took: (v) => { if (loaded) took(v); } };
+    // opened from ⋯ → Load a font file…: straight to the file picker (still inside the tap)
+    if (o.pickFile) fileIn.click();
+    openOne = { focus: () => wrap.querySelector('.tg-hf-close').focus(), close, ready, el: wrap, fileShown, pickFile: () => fileIn.click(), took: (v) => { if (loaded) took(v); } };
     return openOne;
   }
 
@@ -1151,5 +1239,5 @@
    */
   function connectSync(hooks) { syncHooks = hooks || null; }
 
-  return { open, useStored, listen, announce, buildFont, outline, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, BASIC, GROUPS, WEIGHTS, FAMILY, KEYS };
+  return { open, useStored, loadFile, removeFile, fileName, listen, announce, buildFont, outline, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, BASIC, GROUPS, WEIGHTS, FAMILY, KEYS };
 });

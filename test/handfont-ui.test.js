@@ -822,3 +822,94 @@ test('a box’s × sits under it, out of the writing area, and takes its space e
     await browser.close();
   }
 });
+
+test('font file: Load a font file… uses it for the handwritten look, in this browser only, until Remove it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.addInitScript(() => { if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('texglass:look', 'notes'); localStorage.setItem('texglass:hand-font', '1'); } });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    // a font made here has only an l; the font file (made-up, built the same way) has only an x
+    await page.evaluate((v) => new Promise((res) => {
+      const open = indexedDB.open('texglass-handfont');
+      open.onupgradeneeded = () => open.result.createObjectStore('fonts');
+      open.onsuccess = () => { const tx = open.result.transaction('fonts', 'readwrite'); tx.objectStore('fonts').put(v, 'mine'); tx.oncomplete = () => { open.result.close(); res(); }; };
+    }), { v: 1, name: 'Mine', weight: 'regular', glyphs: { l: [[500, 120, 500, 790]] } });
+    await page.evaluate(() => TeXglassHandFont.useStored(document));
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-font-'));
+    const good = path.join(dir, 'Cross Hand.ttf');
+    fs.writeFileSync(good, H.buildFont({ name: 'Cross Hand', weight: 'bold', glyphs: { x: [[200, 400, 800, 800], [800, 400, 200, 800]] } }));
+    const bad = path.join(dir, 'broken.ttf');
+    fs.writeFileSync(bad, Buffer.from('not a font at all, just some words'));
+    // whether the handwriting face has its own x (else the fallback draws it, as wide as in the fallback alone)
+    const hasX = () => page.evaluate(async () => {
+      await document.fonts.ready;
+      const c = document.createElement('canvas').getContext('2d');
+      c.font = '60px "TeXglass My Hand", monospace'; const a = c.measureText('xxxx').width;
+      c.font = '60px monospace'; const b = c.measureText('xxxx').width;
+      return Math.abs(a - b) > 1;
+    });
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.equal(await hasX(), false, 'the font made here has no x');
+
+    // ⋯ → Load a font file… opens the font maker and its file picker at once
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.locator('.tg-sp-more summary').click();
+    let chooser = page.waitForEvent('filechooser');
+    await panel.getByRole('menuitem', { name: 'Load a font file…' }).click();
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    // not a font: said so, nothing kept
+    await (await chooser).setFiles(bad);
+    await page.waitForFunction(() => /could not read “broken.ttf” as a font/.test(document.querySelector('.tg-hf-status').textContent));
+    assert.equal(await maker.locator('.tg-hf-file').isHidden(), true);
+    assert.equal(await hasX(), false);
+    // a font: used for the handwritten look, and the maker says so
+    chooser = page.waitForEvent('filechooser');
+    await maker.getByRole('button', { name: 'Load a font file…' }).click();
+    await (await chooser).setFiles(good);
+    await page.waitForFunction(() => /now uses Cross Hand\.ttf/.test(document.querySelector('.tg-hf-status').textContent));
+    assert.match(await maker.locator('.tg-hf-file').textContent(), /your font file “Cross Hand\.ttf”.*this browser only/);
+    assert.equal(await hasX(), true, 'the file is the handwriting now');
+    assert.equal(await maker.getByLabel('Use for the handwritten look').isChecked(), true);
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+
+    // not part of what syncs: the gist record is the font made here
+    const record = await page.evaluate(async () => {
+      const db = await new Promise((res) => { const r = indexedDB.open('texglass-handfont'); r.onsuccess = () => res(r.result); });
+      const mine = await new Promise((res) => { const r = db.transaction('fonts').objectStore('fonts').get('mine'); r.onsuccess = () => res(r.result); });
+      db.close();
+      return TeXglassHandFont.toRecord(mine);
+    });
+    assert.ok(record.notes.some((n) => n.id === 'g' + 'l'.charCodeAt(0)));
+    assert.ok(!JSON.stringify(record).includes('Cross Hand'));
+
+    // kept after a reload; clearing the tick stops using it, ticking again brings it back
+    await page.reload();
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.equal(await hasX(), true);
+    await page.click('#scratch');
+    await panel.locator('.tg-sp-more summary').click();
+    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
+    await page.waitForFunction(() => !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
+    await maker.getByLabel('Use for the handwritten look').uncheck();
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'kalam');
+    await maker.getByLabel('Use for the handwritten look').check();
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.equal(await hasX(), true);
+    // Remove it: back to the font made here
+    await maker.getByRole('button', { name: 'Remove it' }).click();
+    await page.waitForFunction(() => document.querySelector('.tg-hf-file').hidden);
+    assert.equal(await hasX(), false, 'back to the font made here');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.hand), 'mine');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
