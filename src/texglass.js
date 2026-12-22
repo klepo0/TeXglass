@@ -6647,10 +6647,22 @@
     tabbing(body) {
       // literal code (\verb|\>|, verbatim) is set aside first, so the tab
       // controls inside it stay text
+      // so are environments inside (a minipage holding another tabbing): their
+      // own renderer reads their tab controls
       const literal = [];
       let masked = '';
       let last = 0;
-      for (const [from, to] of literalSpans(body)) {
+      const spans = literalSpans(body);
+      const begin = /\\begin\s*\{([^{}]+)\}/g;
+      for (let m; (m = begin.exec(body));) {
+        if (spans.some(([from, to]) => m.index >= from && m.index < to)) continue;
+        const end = findEnvEnd(body, begin.lastIndex, m[1].trim()).end;
+        spans.push([m.index, end]);
+        begin.lastIndex = Math.max(end, begin.lastIndex);
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      for (const [from, to] of spans) {
+        if (from < last) continue;
         masked += body.slice(last, from) + `\u0002${literal.length}\u0002`;
         literal.push(body.slice(from, to));
         last = to;

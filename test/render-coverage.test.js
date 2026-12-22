@@ -454,3 +454,16 @@ left \` right \> more
   // everything after \` sits right-aligned in the last cell
   assert.match(rows[3], /<td[^>]*>left<\/td><td colspan="2" style="text-align:right[^"]*width:100%">right more<\/td>/);
 });
+
+test('a tabbing inside a tabbing cell keeps its own indents', () => {
+  const html = render(String.raw`\begin{tabbing}
+Outer \> \begin{minipage}{5cm}\begin{tabbing}in \= x \+ \\ deeper\end{tabbing}\end{minipage} \\
+next \> line
+\end{tabbing}`);
+  clean(html);
+  const outer = html.match(/<table class="tabbing"[^>]*><tbody>(.*)<\/tbody><\/table><\/div>$/s);
+  assert.ok(outer);
+  // the inner \+ indents the inner "deeper" line, not the outer "next" line
+  assert.match(html, /<tr><td colspan="1"><\/td><td[^>]*>deeper<\/td><\/tr>/);
+  assert.match(html, /<tr><td[^>]*>next<\/td><td[^>]*>line<\/td><\/tr>/);
+});
