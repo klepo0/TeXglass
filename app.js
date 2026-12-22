@@ -402,6 +402,7 @@
     if (comparing) comparing.view.clear(); // marks come off before the blocks change, and go back on below
     if (!lazy) lazy = lazyWanted(blocks);
     patchPreview(blocks);
+    if (reflowNear) patched.removed.forEach((n) => { if (n.nodeType === 1) reflowNear.unobserve(n); });
     if (lazy || lazyNear) lazyPatched(patched);
     swapPdfFigures(); // a render that started before a PDF figure was drawn
     applyFolds();
@@ -658,6 +659,7 @@
   function clearPreview() {
     if (texFallback) texFallback.reset();
     if (lazyNear) { lazyNear.disconnect(); lazyFar.disconnect(); lazyNear = lazyFar = null; }
+    if (reflowNear) { reflowNear.disconnect(); reflowNear = null; }
     lazy = false;
     preview.replaceChildren();
     shown = [];
