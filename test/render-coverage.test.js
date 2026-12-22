@@ -478,3 +478,13 @@ last \> row
   assert.match(rows[1], /begin.*here.*<\/td><td[^>]*>next<\/td>/);
   assert.match(rows[2], /<td[^>]*>last<\/td><td[^>]*>row<\/td>/);
 });
+
+test('a tabbing line break followed by the word verb is still a line break', () => {
+  const html = render(String.raw`\begin{tabbing}
+first \= value \\verb \> next \\ last \> row
+\end{tabbing}`);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 3);
+  assert.match(rows[1], /verb<\/td><td[^>]*>next<\/td>/);
+  assert.match(rows[2], /<td[^>]*>last<\/td><td[^>]*>row<\/td>/);
+});

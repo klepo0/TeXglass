@@ -7610,6 +7610,10 @@
     const spans = [];
     const re = /\\(?:begin\s*\{([^{}]+)\}|(verb|lstinline)(?![A-Za-z@])\*?|newtcblisting(?![A-Za-z@])\s*(?:\[[^\]]*\]\s*)?\{([\w*-]+)\})/g;
     for (let m; (m = re.exec(text));) {
+      // the second backslash of \\ (a line break) starts no command
+      let slashes = 0;
+      while (m.index - slashes > 0 && text[m.index - slashes - 1] === '\\') slashes++;
+      if (slashes % 2) { re.lastIndex = m.index + 1; continue; }
       if (m[3]) { verbatim.add(m[3]); continue; }
       if (m[1] && verbatim.has(m[1].trim())) {
         const closing = '\\end{' + m[1].trim() + '}';
