@@ -140,7 +140,11 @@ test('the CLI prints the prompt; the viewer, the npm package and the offline cac
   assert.equal(out, PROMPT + '\n');
   assert.ok(require('../package.json').files.includes('latex/AI-PROMPT.md'));
   assert.ok(require('../sw.js').PRECACHE.includes('latex/AI-PROMPT.md'));
-  assert.match(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), /id="ai-prompt"[^>]*>Copy AI prompt for authors</);
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.match(html, /id="ai-prompt"[^>]*>Copy AI prompt for authors</);
+  // in the … menu it sits with Slides… under Present & export (no section of its own)
+  assert.match(html, /<button id="outline-open"[^\n]*\n\s*<button id="ai-prompt"/);
+  assert.doesNotMatch(html, />For authors</);
   assert.match(fs.readFileSync(path.join(ROOT, 'browser/build.js'), 'utf8'), /latex\/AI-PROMPT\.md/);
   assert.match(fs.readFileSync(path.join(ROOT, 'docs/GUIDE.md'), 'utf8'), /Copy AI prompt for authors/);
 });

@@ -1893,8 +1893,10 @@ and **Sets**.
 
 - **Papers**: **AI preprints…**, **My library…** (your papers and sets, see above) and **Compare versions…** (see [Comparing versions](#comparing-versions)).
 - **Save**: save changes to the source (<kbd>Ctrl+S</kbd>).
-- **Present & export**: open **Slides…** (the slide builder, with **Slides
-  and tools for authors** on in Settings), print the full paper or save
+- **Present & export**: open **Slides…** (the slide builder) or **Copy AI
+  prompt for authors** (see [Let an AI chatbot suggest the
+  hints](#let-an-ai-chatbot-suggest-the-hints)), both with **Slides and tools
+  for authors** on in Settings; print the full paper or save
   it as a PDF, or open **Export as…** for HTML, HTML with reading tools, EPUB,
   or **Convert to .tex** (TeXmark only). These options use the full paper,
   even while reading a pin set. Use the reading view's **Export handout**
@@ -1904,8 +1906,6 @@ and **Sets**.
 - **Your handwriting**: **Make my handwriting font…** (see [Make a font of
   your handwriting](#make-a-font-of-your-handwriting)) and **Load a font
   file…** (see [Use a font file you already have](#use-a-font-file-you-already-have)).
-- **For authors** (with **Slides and tools for authors** on in Settings): **Copy AI prompt for authors** (see
-  [Let an AI chatbot suggest the hints](#let-an-ai-chatbot-suggest-the-hints)).
 - **Sign-ins and keys…**: Settings, at [the list of every sign-in](#sign-ins-and-keys).
 - At the very end, **Show me around** (the [first-run tour](#first-run-tour-show-me-around)
   of the controls) and **Take the tour** (see above).
