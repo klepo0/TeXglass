@@ -1268,6 +1268,22 @@ and maths ones you wrote.
   only the line, so editing a letter there, even adding the dot to an *i*,
   flattens it on every synced device.
 
+#### Use a font file you already have
+
+**⋯ → Load a font file…** in the scratch pad (also **Load a font file…** at
+the bottom of the font maker) lets you pick a `.ttf`, `.otf`, `.woff` or
+`.woff2` font, such as the one **Download font (.ttf)** saved or any
+handwriting font you have, and writes the handwritten look in it, in place
+of the font you write in the boxes. It also ticks **Use for the handwritten
+look**. Characters the font lacks come from Kalam.
+
+The file is kept in this browser only. It is not synced, even with **Also
+sync my handwriting font** ticked: many fonts may not be shared, and the Gist
+has a size limit. Load it again on each device where you want it. The font
+maker says which file is in use; **Remove it** goes back to the font you
+write there (or to Kalam). Clearing the tick, or turning off **In my own
+handwriting** in **Settings**, stops using it without forgetting it.
+
 #### Your handwriting in VS Code
 
 VS Code has no font maker of its own; it uses the font you made in the web
@@ -1599,7 +1615,7 @@ rarely changed ones.
 | | Step through proofs | The **Step through** button by each proof. |
 | | AI assistant | The droid button and its chat (web viewer and browser extension only). Off hides the button. |
 | | Handwritten notes look | Same as the pen button. |
-| | In my own handwriting | Writes the handwritten look in the [font you made of your handwriting](#make-a-font-of-your-handwriting), the same choice as **Use for the handwritten look** in the font maker (web viewer and browser extension; in VS Code, [**Use My Handwriting Font…**](#your-handwriting-in-vs-code)). Dimmed while the handwritten look is off. Until you make a font, or for characters you have not written, the usual hand stays. |
+| | In my own handwriting | Writes the handwritten look in the [font you made of your handwriting](#make-a-font-of-your-handwriting), the same choice as **Use for the handwritten look** in the font maker (web viewer and browser extension; in VS Code, [**Use My Handwriting Font…**](#your-handwriting-in-vs-code)). Dimmed while the handwritten look is off. Until you make a font, or for characters you have not written, the usual hand stays. A [font file you loaded](#use-a-font-file-you-already-have) is used instead while there is one. |
 | Notes and sync | Highlights and notes | Select text to highlight it or write a note. |
 | | Pins | The **Pinned** button and the Pins tab (web viewer and browser extension only). While off, they still appear once something in the paper is pinned. |
 | | Reading progress | The marker by each result. |

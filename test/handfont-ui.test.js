@@ -823,6 +823,164 @@ test('a box’s × sits under it, out of the writing area, and takes its space e
   }
 });
 
+test('font file: Load a font file… uses it for the handwritten look, in this browser only, until Remove it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.addInitScript(() => { if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('texglass:look', 'notes'); localStorage.setItem('texglass:hand-font', '1'); } });
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    // a font made here has only an l; the font file (made-up, built the same way) has only an x
+    await page.evaluate((v) => new Promise((res) => {
+      const open = indexedDB.open('texglass-handfont');
+      open.onupgradeneeded = () => open.result.createObjectStore('fonts');
+      open.onsuccess = () => { const tx = open.result.transaction('fonts', 'readwrite'); tx.objectStore('fonts').put(v, 'mine'); tx.oncomplete = () => { open.result.close(); res(); }; };
+    }), { v: 1, name: 'Mine', weight: 'regular', glyphs: { l: [[500, 120, 500, 790]] } });
+    await page.evaluate(() => TeXglassHandFont.useStored(document));
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-font-'));
+    const good = path.join(dir, 'Cross Hand.ttf');
+    fs.writeFileSync(good, H.buildFont({ name: 'Cross Hand', weight: 'bold', glyphs: { x: [[200, 400, 800, 800], [800, 400, 200, 800]] } }));
+    const bad = path.join(dir, 'broken.ttf');
+    fs.writeFileSync(bad, Buffer.from('not a font at all, just some words'));
+    // whether the handwriting face has its own x (else the fallback draws it, as wide as in the fallback alone)
+    const hasX = () => page.evaluate(async () => {
+      await document.fonts.ready;
+      const c = document.createElement('canvas').getContext('2d');
+      c.font = '60px "TeXglass My Hand", monospace'; const a = c.measureText('xxxx').width;
+      c.font = '60px monospace'; const b = c.measureText('xxxx').width;
+      return Math.abs(a - b) > 1;
+    });
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.equal(await hasX(), false, 'the font made here has no x');
+
+    // ⋯ → Load a font file… opens the font maker and its file picker at once
+    await page.click('#scratch');
+    const panel = page.getByRole('region', { name: 'Scratch pad' });
+    await panel.locator('.tg-sp-more summary').click();
+    let chooser = page.waitForEvent('filechooser');
+    await panel.getByRole('menuitem', { name: 'Load a font file…' }).click();
+    const maker = page.getByRole('dialog', { name: 'My handwriting font' });
+    // not a font: said so, nothing kept
+    await (await chooser).setFiles(bad);
+    await page.waitForFunction(() => /could not read “broken.ttf” as a font/.test(document.querySelector('.tg-hf-status').textContent));
+    assert.equal(await maker.locator('.tg-hf-file').isHidden(), true);
+    assert.equal(await hasX(), false);
+    // a font: used for the handwritten look, and the maker says so
+    chooser = page.waitForEvent('filechooser');
+    await maker.getByRole('button', { name: 'Load a font file…' }).click();
+    await (await chooser).setFiles(good);
+    await page.waitForFunction(() => /now uses Cross Hand\.ttf/.test(document.querySelector('.tg-hf-status').textContent));
+    assert.match(await maker.locator('.tg-hf-file').textContent(), /your font file “Cross Hand\.ttf”.*this browser only/);
+    assert.equal(await hasX(), true, 'the file is the handwriting now');
+    assert.equal(await maker.getByLabel('Use for the handwritten look').isChecked(), true);
+    await maker.getByRole('button', { name: 'Close the font maker' }).click();
+
+    // not part of what syncs: the gist record is the font made here
+    const record = await page.evaluate(async () => {
+      const db = await new Promise((res) => { const r = indexedDB.open('texglass-handfont'); r.onsuccess = () => res(r.result); });
+      const mine = await new Promise((res) => { const r = db.transaction('fonts').objectStore('fonts').get('mine'); r.onsuccess = () => res(r.result); });
+      db.close();
+      return TeXglassHandFont.toRecord(mine);
+    });
+    assert.ok(record.notes.some((n) => n.id === 'g' + 'l'.charCodeAt(0)));
+    assert.ok(!JSON.stringify(record).includes('Cross Hand'));
+
+    // kept after a reload; clearing the tick stops using it, ticking again brings it back
+    await page.reload();
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.equal(await hasX(), true);
+    await page.click('#scratch');
+    await panel.locator('.tg-sp-more summary').click();
+    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
+    await page.waitForFunction(() => !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
+    await maker.getByLabel('Use for the handwritten look').uncheck();
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'kalam');
+    await maker.getByLabel('Use for the handwritten look').check();
+    await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
+    assert.equal(await hasX(), true);
+    // Remove it: back to the font made here
+    await maker.getByRole('button', { name: 'Remove it' }).click();
+    await page.waitForFunction(() => document.querySelector('.tg-hf-file').hidden);
+    assert.equal(await hasX(), false, 'back to the font made here');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.hand), 'mine');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('font file: a slow earlier load (reading the file or putting it into the page) gives way to a later load or to Remove it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    const fonts = {
+      a: [...H.buildFont({ name: 'A', weight: 'regular', glyphs: { x: [[200, 400, 800, 800]] } })],
+      b: [...H.buildFont({ name: 'B', weight: 'regular', glyphs: { o: [[300, 500, 700, 500]] } })],
+    };
+    const result = await page.evaluate(async (fonts) => {
+      // a file whose read waits until released, as a big file or a slow disk would
+      const slow = (name, bytes) => {
+        let release;
+        const held = new Promise((res) => { release = res; });
+        return { file: { name, size: bytes.length, arrayBuffer: () => held.then(() => new Uint8Array(bytes).buffer) }, release };
+      };
+      const fast = (name, bytes) => ({ name, size: bytes.length, arrayBuffer: async () => new Uint8Array(bytes).buffer });
+      const H = TeXglassHandFont;
+      // start A, choose B, B finishes, then A's read comes in
+      const a = slow('A.ttf', fonts.a);
+      const pa = H.loadFile(document, a.file);
+      const rb = await H.loadFile(document, fast('B.ttf', fonts.b));
+      a.release();
+      const ra = await pa;
+      const afterLoad = await H.fileName(window);
+      // start A again, Remove it, then A's read comes in
+      const a2 = slow('A.ttf', fonts.a);
+      const pa2 = H.loadFile(document, a2.file);
+      await H.removeFile(document);
+      a2.release();
+      const ra2 = await pa2;
+      const afterRemove = await H.fileName(window);
+      // A is stored, but putting it into the page is slow; B comes and finishes meanwhile
+      const load = FontFace.prototype.load;
+      let held = null;
+      FontFace.prototype.load = function () {
+        if (held || this.family.replace(/["']/g, '') !== 'TeXglass My Hand') return load.call(this);
+        return new Promise((res, rej) => { held = () => load.call(this).then(res, rej); });
+      };
+      const pa3 = H.loadFile(document, fast('A.ttf', fonts.a));
+      while (!held) await new Promise((r) => setTimeout(r, 10));
+      const rb3 = await H.loadFile(document, fast('B.ttf', fonts.b));
+      held();
+      const ra3 = await pa3;
+      const afterSlowFace = await H.fileName(window);
+      FontFace.prototype.load = load;
+      return { rb, ra, afterLoad, ra2, afterRemove, ra3, rb3, afterSlowFace, hand: document.documentElement.dataset.hand || '' };
+    }, fonts);
+    assert.deepEqual(result.rb, { ok: true, name: 'B.ttf' });
+    assert.equal(result.ra.superseded, true, 'the earlier load gives way');
+    assert.equal(result.afterLoad, 'B.ttf', 'the later choice stays');
+    assert.equal(result.ra2.superseded, true);
+    assert.equal(result.afterRemove, null, 'Remove it stays removed');
+    assert.equal(result.rb3.ok, true);
+    assert.equal(result.ra3.superseded, true, 'A, slow to reach the page, does not report success over B');
+    assert.equal(result.afterSlowFace, 'B.ttf');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('pens: each pen gives its own shape, wound like the rest; the fountain pen is the font as before', () => {
   const area = (c) => { let a = 0; for (let i = 0; i < c.length; i++) { const p = c[i], q = c[(i + 1) % c.length]; a += p.x * q.y - q.x * p.y; } return a / 2; };
   const crossing = (g, y) => {

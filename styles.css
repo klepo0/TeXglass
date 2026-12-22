@@ -4395,6 +4395,8 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
 .tg-hf-name { display: flex; align-items: center; gap: 6px; }
 .tg-hf-name input { width: 11em; }
 .tg-hf-use { display: flex; align-items: center; gap: 6px; }
+.tg-hf-file { margin: 0; padding: 0 16px 8px; font-size: .9em; }
+.tg-hf-file button { margin-left: 4px; }
 .tg-hf-status { margin: 0; padding: 0 16px 8px; min-height: 1.4em; color: var(--muted); }
 .tg-hf-sync { margin: 0; padding: 0 16px 10px; font-size: 0.85em; color: var(--muted); }
 @media (max-width: 640px) {
