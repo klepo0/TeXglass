@@ -816,7 +816,7 @@ async function postMyHand(context) {
   if (myHandWanted() && !f && !myHandAsked && !context.globalState.get(HANDFONT_STATE, null) && !context.globalState.get(HANDFONT_FILE_STATE, null)) {
     myHandAsked = true;
     const pick = await vscode.window.showInformationMessage(
-      'TeXglass: your handwriting font is not on this computer yet, so the notes use Kalam. Make it in the TeXglass web viewer (scratch pad ⋯ → Make my handwriting font…), then sync it through your notes gist or pick its .ttf file.',
+      'TeXglass: your handwriting font is not on this computer yet, so the notes use Kalam. Make it in the TeXglass web viewer (… menu → Make my handwriting font…), then sync it through your notes gist or pick its .ttf file.',
       'Get My Handwriting Font…');
     if (pick) vscode.commands.executeCommand('texglass.useHandwritingFont');
   }

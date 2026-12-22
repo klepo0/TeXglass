@@ -99,17 +99,17 @@
     return scored.length ? scored[0].n : null;
   }
 
-  function resolvePath(files, base, name, exts) {
+  function resolvePath(files, base, name, exts, keepParents) {
     const clean = name.trim().replace(/^\.\//, '');
     const dirs = [base, ''];
     for (const d of dirs) {
-      const p = normalize((d ? d + '/' : '') + clean);
+      const p = normalize((d ? d + '/' : '') + clean, keepParents);
       for (const ext of exts) if (files[p + ext] != null) return p + ext;
     }
     // \usepackage{AKstyle} for AKStyle.sty: a case-insensitive file system finds it
     const names = Object.keys(files);
     for (const d of dirs) {
-      const p = normalize((d ? d + '/' : '') + clean).toLowerCase();
+      const p = normalize((d ? d + '/' : '') + clean, keepParents).toLowerCase();
       for (const ext of exts) {
         const found = names.filter((n) => n.toLowerCase() === p + ext.toLowerCase());
         if (found.length === 1 && files[found[0]] != null) return found[0];
@@ -159,7 +159,7 @@
    * the .bib files the document names (or, failing that, any in the source) are
    * read and the cited entries listed.
    */
-  function bibliographyFor(mainPath, texFiles, text) {
+  function bibliographyFor(mainPath, texFiles, text, keepParents) {
     if (/\\begin\s*\{(thebibliography|bibdiv|biblist)\}/.test(text)) return '';
     const asks = /\\(bibliography|printbibliography|addbibresource)\b/.test(text.replace(/(^|[^\\])%.*$/gm, '$1'));
     const base = mainPath.replace(/\.[^./]+$/, '');
@@ -177,10 +177,13 @@
     const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
     const bibs = [];
     for (const name of Bib.bibResources(text)) {
-      const found = resolvePath(texFiles, dirOf(mainPath), name, ['.bib', '']);
+      const found = resolvePath(texFiles, dirOf(mainPath), name, ['.bib', ''], keepParents);
       if (found && !bibs.includes(found)) bibs.push(found);
     }
-    if (!bibs.length) bibs.push(...Object.keys(texFiles).filter((n) => /\.bib$/i.test(n)));
+    // an archive often renames its .bib: any .bib will do, unless (keepParents, a local project)
+    // the paper named its files and none is there, when another .bib would be the wrong one
+    const named = Bib.bibResources(text).length > 0;
+    if (!bibs.length && !(keepParents && named)) bibs.push(...Object.keys(texFiles).filter((n) => /\.bib$/i.test(n)));
     if (!bibs.length) return '';
     const entries = {};
     for (const b of bibs) Object.assign(entries, Bib.parseBib(texFiles[b]));
@@ -236,9 +239,11 @@
       if (depth > 20 || seen.has(path)) return '';
       seen.add(path);
       const text = texFiles[path];
-      const out = text.replace(/(^|[^\\])(%.*$)|\\(input|include|subfile)\s*\{([^}]*)\}|\\(?:sub)?import\s*\{([^}]*)\}\s*\{([^}]*)\}|\\input\s+([^\s{}\\]+)|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}|\\begin\s*\{(document)\}/gm,
-        (m, pre, comment, cmd, arg, impDir, impFile, bare, pkgs, beginDocument) => {
-          if (comment !== undefined) return m;
+      // verbatim blocks and \verb|…| are copied as they are: an \input shown there is an example;
+      // so are \url{…} addresses, whose % is not a comment (…/a%20b)
+      const out = text.replace(/\\begin\s*\{((?:verbatim|Verbatim|BVerbatim|lstlisting|minted|alltt)\*?)\}[\s\S]*?\\end\s*\{\1\}|\\(?:verb|lstinline)\*?([^\sA-Za-z*{[])[^\n]*?\2|(\\(?:url|nolinkurl|href)\s*\{[^{}\n]*\})|(^|[^\\])(%.*$)|\\(input|include|subfile)\s*\{([^}]*)\}|\\(?:sub)?import\s*\{([^}]*)\}\s*\{([^}]*)\}|\\input\s+([^\s{}\\]+)|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}|\\begin\s*\{(document)\}/gm,
+        (m, verbatimEnv, verbDelim, address, pre, comment, cmd, arg, impDir, impFile, bare, pkgs, beginDocument) => {
+          if (verbatimEnv !== undefined || verbDelim !== undefined || address !== undefined || comment !== undefined) return m;
           if (beginDocument) { inPreamble = false; return m; }
           if (pkgs !== undefined) return localPackages(m, pkgs, (found) => expand(found, depth + 1, inPreamble));
           const name = arg !== undefined ? arg : impFile !== undefined ? impDir.replace(/\/?$/, '/') + impFile : bare;
@@ -246,7 +251,8 @@
           // by TeX on top: the picture itself is shown
           if ((cmd === 'input' || bare !== undefined) && /\.(?:pdf|eps|ps)_tex$/i.test(name.trim())) return `\\includegraphics{${name.trim().replace(/_tex$/i, '')}}`;
           if (cmd === 'include' && only && !only.has(includeName(name))) return '\n';
-          const found = resolvePath(texFiles, mainDir, name, ['', '.tex', '.ltx']);
+          // keepParents: files outside the folder (\input{../common}) are given as ../common.tex, not matched to common.tex
+          const found = resolvePath(texFiles, mainDir, name, ['', '.tex', '.ltx'], !!(opts && opts.keepParents));
           if (!found || found === path) return m;
           // The plain-TeX form of the diagrams package also has a native renderer.
           // An author's own diagrams.tex (macros, say) is still inlined.
@@ -268,7 +274,7 @@
       const kept = [];
       let inlined = '';
       for (const name of pkgs.split(',').map((n) => n.trim()).filter(Boolean)) {
-        const found = !NATIVE_PACKAGES.has(name) && resolvePath(texFiles, mainDir, name, ['.sty']);
+        const found = !NATIVE_PACKAGES.has(name) && resolvePath(texFiles, mainDir, name, ['.sty'], !!(opts && opts.keepParents));
         if (found && !seen.has(found)) inlined += `\n\\makeatletter\n${load(found)}\n\\makeatother\n`;
         else if (!found) kept.push(name);
       }
@@ -276,7 +282,7 @@
       return (kept.length ? m.replace(/\{[^}]*\}$/, `{${kept.join(',')}}`) : '') + inlined;
     };
     let text = expand(mainPath, 0, true);
-    const bib = bibliographyFor(mainPath, texFiles, text);
+    const bib = bibliographyFor(mainPath, texFiles, text, !!(opts && opts.keepParents));
     if (bib) {
       let used = false;
       text = text.replace(/\\bibliography\s*\{[^}]*\}|\\printbibliography(\[[^\]]*\])?/, () => {

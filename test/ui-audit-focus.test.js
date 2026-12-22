@@ -2,7 +2,7 @@
 // Keyboard focus checks from a second UI audit of the web viewer (skipped where Playwright
 // is not installed). After a dialog or panel closes, the focus goes back to what opened it,
 // not to the page's body: a dialog opened from the … menu (whose item is hidden by then),
-// the first-run tour, the font maker opened from the scratch pad's ⋯ menu, and a paragraph
+// the first-run tour, the font maker opened from the … menu, and a paragraph
 // being edited in Edit mode (the paper takes it). The side panel's tabs follow the arrow keys.
 const test = require('node:test');
 const assert = require('node:assert/strict');

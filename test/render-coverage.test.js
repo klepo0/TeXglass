@@ -488,3 +488,76 @@ first \= value \\verb \> next \\ last \> row
   assert.match(rows[1], /verb<\/td><td[^>]*>next<\/td>/);
   assert.match(rows[2], /<td[^>]*>last<\/td><td[^>]*>row<\/td>/);
 });
+
+test('a % inside \\url{…} or the address of \\href is part of the address, not a comment', () => {
+  const html = render(String.raw`See \url{https://x.org/a_b%20c#top} and \href{https://y.org/?q=a%3Db}{the 50\% page}. After the links.
+% a real comment that stays hidden
+Next line.`);
+  assert.match(html, /<a class="url" href="https:\/\/x\.org\/a_b%20c#top">https:\/\/x\.org\/a_b%20c#top<\/a>/);
+  assert.match(html, /href="https:\/\/y\.org\/\?q=a%3Db">the 50% page<\/a>\. After the links\./);
+  assert.match(html, /Next line\./);
+  assert.ok(!/real comment/.test(html));
+});
+
+test('a \\url{… still being typed (no closing brace on its line) leaves the rest of the paper alone', () => {
+  const html = render(String.raw`Draft \url{https://x.org/a%20b
+% a real comment that stays hidden
+Next line. A closed one: \url{https://x.org/c\}d}.`);
+  assert.ok(!/real comment/.test(html));
+  assert.match(html, /Next line\./);
+  let draft = '';
+  for (let i = 0; i < 2000; i++) draft += 'see \\url{https://x.org/a%20b\nmore text\n';
+  const t = Date.now();
+  render(draft);
+  assert.ok(Date.now() - t < 3000, 'many unfinished links render quickly');
+});
+
+test('\\cite[pre][post]{key} keeps the note before the citation; an empty note adds no comma', () => {
+  const html = render(String.raw`\cite[see][Thm.~2]{a}, \citep[cf.][]{a}, \cite[][p.~4]{a}, \cite[]{a}.
+\begin{thebibliography}{9}\bibitem{a} A. Author, Title.\end{thebibliography}`);
+  assert.match(html, /<span class="cite">\[see <a href="#bib-\d+">1<\/a>, Thm\.&nbsp;2\]<\/span>/);
+  assert.match(html, /<span class="cite">\[cf\. <a href="#bib-\d+">1<\/a>\]<\/span>/);
+  assert.match(html, /<span class="cite">\[<a href="#bib-\d+">1<\/a>, p\.&nbsp;4\]<\/span>/);
+  assert.match(html, /<span class="cite">\[<a href="#bib-\d+">1<\/a>\]<\/span>\./);
+});
+
+test('natbib author-year citations: \\citet, \\citep, \\citealt, \\citealp, \\citeauthor, \\citeyear', () => {
+  const bib = String.raw`\begin{thebibliography}{9}
+\bibitem[Smith(2020)]{a} A. Smith, Title, 2020.
+\bibitem[{Jones et~al.(2019a)Jones, Smith, and Lee}]{b} B. Jones, Other, 2019.
+\end{thebibliography}`;
+  const html = render(String.raw`\citet{a}; \citet[Thm.~2]{a}; \citep{a,b}; \citep[see][p.~3]{b}; \citealt{a}; \citealp{a}; \citeauthor{b}; \citeauthor*{b}; \Citeauthor{a}; \citeyear{b}; \citeyearpar{a}; \cite{a}.
+${bib}`, '\\usepackage{natbib}');
+  const cites = [...html.matchAll(/<span class="cite">([\s\S]*?)<\/span>/g)].map((m) => m[1].replace(/<a href="#bib-\d+">/g, '<').replace(/<\/a>/g, '>'));
+  assert.deepEqual(cites, ['<Smith (2020)>', '<Smith> (2020, Thm.&nbsp;2)', '(<Smith, 2020>; <Jones et al., 2019a>)', '(see <Jones et al., 2019a>, p.&nbsp;3)',
+    '<Smith 2020>', '<Smith, 2020>', '<Jones et al.>', '<Jones, Smith, and Lee>', '<Smith>', '<2019a>', '(<2020>)', '<Smith (2020)>']);
+  assert.match(html, /<span class="bib-label">Jones et al\. \(2019a\)<\/span>/);
+  // set to numbers, natbib numbers the list
+  const numbered = render(String.raw`\citet{b}, \citeauthor{b}.
+${bib}`, '\\usepackage[numbers]{natbib}');
+  assert.match(numbered, /<span class="cite">\[<a href="#bib-\d+">2<\/a>\]<\/span>, <span class="cite"><a href="#bib-\d+">Jones et al\.<\/a><\/span>/);
+  assert.match(numbered, /<span class="bib-label">\[2\]<\/span>/);
+  // without natbib the label is shown as written
+  assert.match(render(String.raw`\cite{a}. ${bib}`), /\[<a href="#bib-\d+">Smith\(2020\)<\/a>\]/);
+  // ... except the full natbib form a .bib with apalike gives, shown as apalike prints it
+  const plain = render(String.raw`\cite{b}. ${bib}`);
+  assert.match(plain, /\[<a href="#bib-\d+">Jones et al\., 2019a<\/a>\]/);
+  assert.match(plain, /<span class="bib-label">\[Jones et al\., 2019a\]<\/span>/);
+  // REVTeX 4.1/4.2 load natbib in numbers mode
+  assert.match(renderDoc(String.raw`\documentclass{revtex4-2}\begin{document}\citet{b}. ${bib}\end{document}`), /\[<a href="#bib-\d+">2<\/a>\]/);
+});
+
+test('a title with formulas is plain text for the page title and file names, not KaTeX markup read as text', () => {
+  const title = (t) => TeXglass.render(`\\documentclass{article}\\title{${t}}\\begin{document}\\maketitle x\\end{document}`, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: false }),
+  }).title;
+  assert.equal(title(String.raw`On the $L^2$ norm of $\mathbb{R}^n$`), 'On the L² norm of ℝⁿ');
+  assert.equal(title(String.raw`Rock \& Roll $<$ Jazz: $\alpha_1$-stable laws`), 'Rock & Roll < Jazz: α₁-stable laws');
+  assert.equal(title(String.raw`Bounds of order $\mathcal{O}(n \log n)$`), 'Bounds of order O(n log n)');
+  assert.equal(title(String.raw`The $\hbar$ expansion on $\emptyset$: $f\colon X\to Y$`), 'The ℏ expansion on ∅: f: X→ Y');
+  // the paper's own macros are written out first
+  const own = (pre, t) => TeXglass.render(`\\documentclass{article}${pre}\\title{${t}}\\begin{document}x\\end{document}`, {}).title;
+  assert.equal(own(String.raw`\newcommand{\rate}{\alpha}`, String.raw`Estimating $\rate$`), 'Estimating α');
+  assert.equal(own(String.raw`\newcommand{\nrm}[1]{\|#1\|}\newcommand{\Sp}[1][H]{L^2(#1)}`, String.raw`$\nrm{f}$ in $\Sp$`), '‖f‖ in L²(H)');
+  assert.equal(own(String.raw`\newcommand{\Sp}[1][H]{L^2(#1)}\newcommand{\Pair}[2][H]{\langle{#2}\rangle_#1}`, String.raw`$\Sp[V]$, $\Pair[V]{x}$, $\Pair{y}$`), 'L²(V), ⟨x⟩_V, ⟨y⟩_H');
+});

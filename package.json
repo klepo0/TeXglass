@@ -32,6 +32,8 @@
     "bin/texglass.js",
     "src/texglass.js",
     "src/bib.js",
+    "src/arxiv.js",
+    "src/eps.js",
     "src/tikz.js",
     "src/export.js",
     "src/epub.js",

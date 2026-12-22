@@ -125,6 +125,12 @@
   const isNote = (a) => a && typeof a.id === 'string' && a.anchor && typeof a.anchor === 'object';
   const when = (a) => Date.parse((a && (a.updated || a.created)) || '') || 0;
   const same = (a, b) => JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+  /**
+   * Whether version b should replace a: the later one wins, and two different
+   * versions stamped the same moment are settled the same way on every device,
+   * so two devices never keep swapping them.
+   */
+  const newer = (b, a, time) => time(b) > time(a) || (time(b) === time(a) && JSON.stringify(b) > JSON.stringify(a));
   /** A note without its 'updated' stamp, for comparing contents. */
   function strip(a) {
     const o = Object.assign({}, a);
@@ -161,7 +167,7 @@
     const out = cleanProgress(a);
     for (const [k, m] of Object.entries(cleanProgress(b))) {
       const had = out[k];
-      if (!had || (Date.parse(m.t || '') || 0) > (Date.parse(had.t || '') || 0)) out[k] = m;
+      if (!had || newer(m, had, (x) => Date.parse(x.t || '') || 0)) out[k] = m;
     }
     return out;
   }
@@ -199,6 +205,17 @@
     },
   };
 
+  /**
+   * Whether map entry e should replace had: the later one wins. On the same
+   * moment a deleted pin set ({ p: null }) wins, as a deleted note does, so a
+   * set removed on one device never comes back; other ties go by content.
+   */
+  function laterEntry(part, e, had) {
+    const time = (x) => Date.parse(x.t || '') || 0;
+    if (part === 'view' && time(e) === time(had) && (e.p === null) !== (had.p === null)) return e.p === null;
+    return newer(e, had, time);
+  }
+
   /** The map's changes with only well-formed entries: { pos, pin, hide, link, view, note }, parts left out when empty. */
   function cleanMap(m) {
     const out = {};
@@ -228,7 +245,7 @@
       const into = out[part] || (out[part] = {});
       for (const [k, e] of Object.entries(other[part])) {
         const had = into[k];
-        if (!had || (Date.parse(e.t || '') || 0) > (Date.parse(had.t || '') || 0)) into[k] = e;
+        if (!had || laterEntry(part, e, had)) into[k] = e;
       }
     }
     return out;
@@ -421,7 +438,7 @@
     for (const n of [...(a.notes || []), ...(b.notes || [])].filter(isNote)) {
       const had = byId.get(n.id);
       if (!had) order.push(n.id);
-      if (!had || when(n) > when(had)) byId.set(n.id, n);
+      if (!had || newer(n, had, when)) byId.set(n.id, n);
     }
     const notes = [];
     for (const id of order) {

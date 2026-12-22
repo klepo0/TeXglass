@@ -2174,7 +2174,14 @@ npx texglass paper.tex -o paper.html
 ```
 
 Requires Node.js 18 or later, not a TeX installation. This writes a
-standalone HTML page, like the reader's HTML export. Keep linked figure
+standalone HTML page, like the reader's HTML export. A paper in several files
+works as in the web viewer: its `\input`, `\include`, `\subfile` and `\import`
+files and its own `.sty` packages are read from its folder, the bibliography
+comes from its `.bbl` or `.bib` files, and figures are found without their
+extension and through `\graphicspath`. Only the paper's own folder is
+read; if the paper reads files above it (`\input{../common}`), name the
+project folder with `--root`, as in `npx texglass chapters/paper.tex --root .`.
+Keep linked figure
 files beside the exported page at the same relative paths when sharing it. `--link-katex` loads KaTeX's
 stylesheet and fonts from a CDN instead of embedding them (about 350 KB).
 `-h` or `--help` prints the usage. `npx texglass --sty` copies
@@ -2555,7 +2562,12 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `tabbing` (tab stops as columns), `verbatim`, links, ulem underlines.
 - **Bibliographies**: `thebibliography`, `.bbl` (BibTeX or biber), `.bib`
   files (BibTeX and biblatex) and amsrefs records
-  (`\begin{bibdiv}…\bib{key}{article}{…}`).
+  (`\begin{bibdiv}…\bib{key}{article}{…}`). With natbib's author-year styles (or
+  biblatex `authoryear`), `\citet` reads "Jones et al. (2019)", `\citep`
+  "(Jones et al., 2019)", with `\citealt`, `\citealp`, `\citeauthor`,
+  `\citeyear`, `\citeyearpar` and starred forms; with natbib's `numbers`
+  option the list is numbered, as in LaTeX. A `.bib` with an author-year style
+  but without natbib (`apalike`, say) cites as "[Jones et al., 2019]".
 - **Figures**: PNG, JPEG, SVG, GIF and WebP, with `\graphicspath`. `.eps`
   figures (common in older papers) are drawn as SVG by a small PostScript
   interpreter. PDF figures and single-raster EPS from Ghostscript or Cairo

@@ -224,6 +224,21 @@ function formatEntry(e) {
   return text;
 }
 
+// natbib author-year .bst files, and biblatex's author-year styles
+const AUTHOR_YEAR = /^(?:plainnat|abbrvnat|unsrtnat|apalike|apa\w*|agsm|dcu|kluwer|chicago\w*|harvard|named|jss|ecta|aer|aea|elsarticle-harv|spbasic|mnras|aa|agu\w*|ametsoc\w*|authoryear\S*)\b/i;
+
+/** The names and year of an author-year label: { short: "Jones et al.", long: "Jones, Smith, and Lee", year }, or null. */
+function authorYearParts(e) {
+  const ns = names(e.fields.author).length ? names(e.fields.author) : names(e.fields.editor);
+  const year = plain(e.fields.year || '');
+  if (!ns.length || !year) return null;
+  // the surnames as TeX (M{\\"u}ller): the label is drawn by the converter, so accents survive
+  const last = ns.map((p) => String(p.last || '').trim());
+  const short = last.length === 1 ? last[0] : last.length === 2 ? `${last[0]} and ${last[1]}` : `${last[0]} et~al.`;
+  const long = last.length <= 2 ? short : `${last.slice(0, -1).join(', ')}, and ${last[last.length - 1]}`;
+  return { short, long, year };
+}
+
 /** An alpha-style label such as Lur09 or BHS19. */
 function alphaLabel(e) {
   const ns = names(e.fields.author).length ? names(e.fields.author) : names(e.fields.editor);
@@ -275,15 +290,44 @@ function makeBibliography(entries, cited, style, opts) {
     keys.sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : sortKey(a) > sortKey(b) ? 1 : 0));
   }
   const alpha = /alpha/.test(s);
+  // natbib's author-year styles (and biblatex authoryear): labels as natbib's .bbl writes them,
+  // Jones et al.(2019)Jones, Smith, and Lee, which the converter shows as names and years
+  // (or numbers, when the paper sets natbib to numbers)
+  const authorYear = !alpha && AUTHOR_YEAR.test(s);
   const used = {};
   const items = keys.map((k) => {
     let label = use[k].label || '';
+    let year = '';
     if (!label && alpha) {
       label = alphaLabel(use[k]);
       used[label] = (used[label] || 0) + 1;
+    } else if (!label && authorYear) {
+      const ay = authorYearParts(use[k]);
+      if (ay) {
+        year = ay.year;
+        label = ay.short + '\u0000' + ay.long;
+        // plainnat's letters go by the label as shown: the short names and the year
+        const shown = ay.short + '\u0000' + year;
+        used[shown] = (used[shown] || 0) + 1;
+      }
     }
-    return { k, label };
+    return { k, label, year };
   });
+  if (authorYear) {
+    // Two papers by the same people in one year become 2019a, 2019b.
+    const count = {};
+    for (const it of items) {
+      if (!it.label.includes('\u0000')) continue;
+      const [short, long] = it.label.split('\u0000');
+      const same = short + '\u0000' + it.year; // the same short names and the same year
+      let year = it.year;
+      if (used[same] > 1) {
+        count[same] = (count[same] || 0) + 1;
+        year += String.fromCharCode(96 + count[same]);
+      }
+      it.label = `{${short}(${year})${long}}`;
+    }
+  }
   if (alpha) {
     // Two entries with the same label become Lur09a, Lur09b.
     const count = {};
@@ -568,8 +612,9 @@ function styleOf(text) {
 /** The keys a document cites, in order; '*' for \nocite{*}. */
 function citedKeys(text) {
   const cited = [];
-  const noComments = String(text || '').replace(/(?<!\\)%.*$/gm, '');
-  const re = /\\(?:[a-zA-Z]*cite[a-zA-Z]*|nocite)\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^}]*)\}/g;
+  // a one-line \url{…} or \href{…} address keeps its % (…/a%20b): it starts no comment
+  const noComments = String(text || '').replace(/\\(?:url|nolinkurl|href)\s*\{[^{}\n]*\}/g, '\\url{}').replace(/(?<!\\)%.*$/gm, '');
+  const re = /\\(?:[a-zA-Z]*[cC]ite[a-zA-Z]*|nocite)\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^}]*)\}/g;
   for (const m of noComments.matchAll(re)) for (const k of m[1].split(',')) if (k.trim()) cited.push(k.trim());
   return cited;
 }
