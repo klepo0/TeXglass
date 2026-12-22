@@ -4458,6 +4458,8 @@
       return body._nodes[Number(s)];
     };
 
+    // --- picking in the map: highlighting, the detail, its lists -------------
+
     /**
      * Light up these on a map: { sel, up: Set, down: Set }, results or cited works,
      * as drawn. With `direct`, only the links that touch sel light up (its own
@@ -4859,6 +4861,8 @@
       document_.querySelectorAll('.insight-hover input').forEach((b) => { b.checked = hoverOn; });
       if (fromUi && opts.onHoverChange) opts.onHoverChange(hoverOn);
     }
+
+    // --- the large map dialog (M opens and closes it) ------------------------
 
     // The large dialog, for a map too big for the side panel.
     let dialog = null;
