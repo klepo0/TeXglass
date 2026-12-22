@@ -237,3 +237,13 @@ test('natbib author-year styles label entries with names and years, 2019a and 20
   assert.match(text, /\\bibitem\[\{Dam and Ng\(2018\)Dam and Ng\}\]\{d\}/);
   assert.doesNotMatch(B.makeBibliography(entries, ['a'], 'plain').text, /\\bibitem\[/);
 });
+
+test('author-year letters go only to the same people in the same year', () => {
+  const entries = B.parseBib(`@article{p, author={Smith, A.}, title={P}, year=2019}
+@article{q, author={Smith, A.}, title={Q}, year=2020}
+@article{r, author={Smith, A.}, title={R}, year=2020}`);
+  const text = B.makeBibliography(entries, ['p', 'q', 'r'], 'plainnat').text;
+  assert.match(text, /\\bibitem\[\{Smith\(2019\)Smith\}\]\{p\}/);
+  assert.match(text, /\\bibitem\[\{Smith\(2020a\)Smith\}\]\{q\}/);
+  assert.match(text, /\\bibitem\[\{Smith\(2020b\)Smith\}\]\{r\}/);
+});

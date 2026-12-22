@@ -552,6 +552,23 @@
   }
 
   /**
+   * Where the {…} group at `at` ends, if it closes on the same line: the index
+   * just past its closing brace, else -1. \{ and \} are not braces.
+   */
+  function closeOnLine(src, at) {
+    if (src[at] !== '{') return -1;
+    let depth = 0;
+    for (let i = at; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\n' || (c === '\\' && src[i + 1] === '\n')) return -1;
+      if (c === '\\') i++;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) return i + 1;
+    }
+    return -1;
+  }
+
+  /**
    * Remove % comments, keeping \% and literal code intact.
    * Returns the stripped text and, for each character, its original offset.
    */
@@ -587,9 +604,8 @@
           // \url{…}, and the address of \href{…}{text}, read % and # as part of the
           // address (url.sty, hyperref): the % of …/a%20b starts no comment. Only an
           // address that closes on its own line, so a stray brace eats no more than that.
-          const g = readGroup(src, commands.lastIndex);
-          const nl = src.indexOf('\n', commands.lastIndex);
-          if (g.end <= (nl < 0 ? src.length : nl + 1) && src[g.end - 1] === '}') end = g.end;
+          const close = closeOnLine(src, commands.lastIndex);
+          if (close > 0) end = close;
         }
         copy(i, end);
         i = end;

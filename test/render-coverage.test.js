@@ -499,6 +499,19 @@ Next line.`);
   assert.ok(!/real comment/.test(html));
 });
 
+test('a \\url{… still being typed (no closing brace on its line) leaves the rest of the paper alone', () => {
+  const html = render(String.raw`Draft \url{https://x.org/a%20b
+% a real comment that stays hidden
+Next line. A closed one: \url{https://x.org/c\}d}.`);
+  assert.ok(!/real comment/.test(html));
+  assert.match(html, /Next line\./);
+  let draft = '';
+  for (let i = 0; i < 2000; i++) draft += 'see \\url{https://x.org/a%20b\nmore text\n';
+  const t = Date.now();
+  render(draft);
+  assert.ok(Date.now() - t < 3000, 'many unfinished links render quickly');
+});
+
 test('\\cite[pre][post]{key} keeps the note before the citation; an empty note adds no comma', () => {
   const html = render(String.raw`\cite[see][Thm.~2]{a}, \citep[cf.][]{a}, \cite[][p.~4]{a}, \cite[]{a}.
 \begin{thebibliography}{9}\bibitem{a} A. Author, Title.\end{thebibliography}`);
