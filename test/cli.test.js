@@ -90,6 +90,25 @@ See \cite{k} and \cite{s}.
   assert.doesNotMatch(html, /wrong local chapter/);
 });
 
+test('a .bib named above the paper\'s folder is not swapped for a local one when --root is not given', () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cli-'));
+  const dir = path.join(top, 'paper');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(top, 'shared.bib'), '@article{s, author={Bo Lee}, title={The Shared Reference}, year=2021}\n');
+  fs.writeFileSync(path.join(dir, 'decoy.bib'), '@article{s, author={Bo Lee}, title={The Local Decoy}, year=2021}\n');
+  fs.writeFileSync(path.join(dir, 'p.tex'), String.raw`\documentclass{article}
+\begin{document}
+See \cite{s}.
+\bibliographystyle{plain}
+\bibliography{../shared}
+\end{document}
+`);
+  execFileSync(process.execPath, [CLI, path.join(dir, 'p.tex'), '-o', path.join(dir, 'p.html')], { stdio: 'pipe' });
+  const html = fs.readFileSync(path.join(dir, 'p.html'), 'utf8');
+  assert.doesNotMatch(html, /Local Decoy/);
+  assert.doesNotMatch(html, /Shared Reference/);
+});
+
 test('an EPUB takes figures from inside the project folder only, links included', () => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cli-'));
   const dir = path.join(top, 'paper');

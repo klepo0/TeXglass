@@ -180,7 +180,10 @@
       const found = resolvePath(texFiles, dirOf(mainPath), name, ['.bib', ''], keepParents);
       if (found && !bibs.includes(found)) bibs.push(found);
     }
-    if (!bibs.length) bibs.push(...Object.keys(texFiles).filter((n) => /\.bib$/i.test(n)));
+    // an archive often renames its .bib: any .bib will do, unless (keepParents, a local project)
+    // the paper named its files and none is there, when another .bib would be the wrong one
+    const named = Bib.bibResources(text).length > 0;
+    if (!bibs.length && !(keepParents && named)) bibs.push(...Object.keys(texFiles).filter((n) => /\.bib$/i.test(n)));
     if (!bibs.length) return '';
     const entries = {};
     for (const b of bibs) Object.assign(entries, Bib.parseBib(texFiles[b]));
