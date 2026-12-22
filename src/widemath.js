@@ -105,7 +105,7 @@
       for (const r of records) {
         for (const n of r.addedNodes) {
           if (n.nodeType !== 1) continue;
-          const host = n.closest('.math-display');
+          const host = n.parentElement && n.parentElement.closest('.math-display');
           if (host) { changed.add(host); later(); } // new content inside a formula
           else if (n.matches('.math-display') || n.querySelector('.math-display')) { pending.add(n); later(); }
         }
