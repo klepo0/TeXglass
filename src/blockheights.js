@@ -15,11 +15,11 @@
   if (!doc || global.TeXglassBlockHeights || !global.ResizeObserver) return;
 
   const END_TOLERANCE = 2; // scrollTop can be fractional, scrollHeight cannot
-  const END_QUIET_FRAMES = 4;
-  const END_MAX_MS = 500;
+  // Figures, fonts and diagrams near the end can finish well after release.
+  const END_MAX_MS = 1500;
   let preview;
   let held = null;
-  let endFrame = 0;
+  let stopEnd = null;
 
   const isBlock = (el) => el.nodeType === 1 && el.parentNode === preview && el.classList.contains('src-block');
   const gap = (sc) => sc.scrollHeight - sc.clientHeight - sc.scrollTop;
@@ -72,24 +72,36 @@
   }
 
   function cancelEnd() {
-    if (endFrame) global.cancelAnimationFrame(endFrame);
-    endFrame = 0;
+    if (stopEnd) stopEnd();
   }
 
+  // Keep the reader at the end while the last blocks settle. Follow every
+  // height change of the paper (ResizeObserver runs after layout, before
+  // paint, so nothing jumps) until the time cap, any new input, or a scroll
+  // that leaves the end without the paper growing (an app jump, say).
   function stayAtEnd(sc) {
-    const started = global.performance.now();
-    let lastMax = -1, quiet = 0;
-    const follow = () => {
-      endFrame = 0;
-      const max = sc.scrollHeight - sc.clientHeight;
-      if (gap(sc) > END_TOLERANCE) sc.scrollTop = max;
-      quiet = max === lastMax && gap(sc) <= END_TOLERANCE ? quiet + 1 : 0;
-      lastMax = max;
-      if (quiet < END_QUIET_FRAMES && global.performance.now() - started < END_MAX_MS) {
-        endFrame = global.requestAnimationFrame(follow);
-      }
+    cancelEnd();
+    let pinned = sc.scrollTop;
+    const pin = () => {
+      if (gap(sc) > END_TOLERANCE) sc.scrollTop = sc.scrollHeight - sc.clientHeight;
+      pinned = sc.scrollTop;
     };
-    follow();
+    const onScroll = () => {
+      if (gap(sc) <= END_TOLERANCE) pinned = sc.scrollTop;
+      else if (sc.scrollTop < pinned - END_TOLERANCE) cancelEnd();
+    };
+    const grow = new global.ResizeObserver(pin);
+    const target = sc === doc.scrollingElement || sc === doc.documentElement ? global : sc;
+    const timer = global.setTimeout(cancelEnd, END_MAX_MS);
+    stopEnd = () => {
+      stopEnd = null;
+      grow.disconnect();
+      target.removeEventListener('scroll', onScroll);
+      global.clearTimeout(timer);
+    };
+    grow.observe(preview);
+    target.addEventListener('scroll', onScroll, { passive: true });
+    pin();
   }
 
   function freeze(e) {
