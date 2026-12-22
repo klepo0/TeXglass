@@ -102,15 +102,13 @@ test('focus comes back after dialogs, the tour, the font maker and the block edi
         await page.keyboard.press('Home');
         assert.equal(await page.evaluate(() => document.querySelector('[data-side-tab="toc"]').getAttribute('aria-selected')), 'true');
 
-        // the font maker, opened from the scratch pad's ⋯ menu: Esc gives the focus to ⋯
-        await page.click('#scratch');
-        await page.click('.tg-sp-more > summary');
-        await page.click('[data-sp="hand-font"]');
+        // the font maker, opened from the … menu: Esc gives the focus to …
+        await page.click('#more');
+        await page.click('#hand-font-open');
         await page.waitForSelector('.tg-hf-close:focus');
         await page.keyboard.press('Escape');
         await page.waitForSelector('.tg-hf', { state: 'detached' });
-        assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('.tg-sp-more > summary')), true, 'focus on ⋯ after the font maker');
-        await page.click('[data-sp="close"]');
+        assert.equal(await page.evaluate(() => document.activeElement === document.getElementById('more')), true, 'focus on … after the font maker');
 
         // Edit mode: Esc after editing a paragraph leaves the focus on the paper
         await page.click('#mode-edit');

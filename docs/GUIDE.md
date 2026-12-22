@@ -1193,7 +1193,8 @@ Pencil and works with any pen, a finger or a mouse.
 
 ### Make a font of your handwriting
 
-**⋯ → Make my handwriting font…** in the scratch pad opens a sheet of boxes,
+**… → Make my handwriting font…** (in the toolbar's **…** menu, under **Your
+handwriting**) opens a sheet of boxes,
 one for each small letter, capital, digit and punctuation mark (94 in all), and optional boxes for Greek letters and maths symbols.
 Write each character once in its box with the pen (or a finger or the mouse),
 standing on the baseline: small letters up to the dotted line, capitals and
@@ -1270,8 +1271,8 @@ and maths ones you wrote.
 
 #### Use a font file you already have
 
-**⋯ → Load a font file…** in the scratch pad (also **Load a font file…** at
-the bottom of the font maker) lets you pick a `.ttf`, `.otf`, `.woff` or
+**… → Load a font file…** (under **Your handwriting**, also **Load a font
+file…** at the bottom of the font maker) lets you pick a `.ttf`, `.otf`, `.woff` or
 `.woff2` font, such as the one **Download font (.ttf)** saved or any
 handwriting font you have, and writes the handwritten look in it, in place
 of the font you write in the boxes. It also ticks **Use for the handwritten
@@ -1540,7 +1541,8 @@ one you last switched to, clicked or typed in).
   Toggle Handwritten Notes Look**, plus settings for the paper, hand, pen and
   realistic ink, which only VS Code has (see [VS Code settings](#settings)). Print and HTML export keep the look.
   The look can be written in your own handwriting: [make a font of
-  it](#make-a-font-of-your-handwriting) in the scratch pad, then tick **In my
+  it](#make-a-font-of-your-handwriting) (**…** menu → **Make my handwriting
+  font…**), then tick **In my
   own handwriting** in [Settings](#settings-switching-features-on-or-off) (web
   viewer and browser extension), or run **TeXglass: Use My Handwriting Font…**
   in VS Code ([how](#your-handwriting-in-vs-code)).
@@ -1899,6 +1901,9 @@ and **Sets**.
   or **Handout & share** menu for a scoped handout.
 - **Your notes**: **All my notes**, **Sync notes with GitHub…** (**Syncing with GitHub…** once
   signed in), **Export notes** and **Import notes…**.
+- **Your handwriting**: **Make my handwriting font…** (see [Make a font of
+  your handwriting](#make-a-font-of-your-handwriting)) and **Load a font
+  file…** (see [Use a font file you already have](#use-a-font-file-you-already-have)).
 - **For authors** (with **Slides and tools for authors** on in Settings): **Copy AI prompt for authors** (see
   [Let an AI chatbot suggest the hints](#let-an-ai-chatbot-suggest-the-hints)).
 - **Sign-ins and keys…**: Settings, at [the list of every sign-in](#sign-ins-and-keys).
