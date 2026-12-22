@@ -44,7 +44,7 @@ test('the command line puts in \\input files, builds the bibliography and finds 
   assert.match(html, /<img class="graphic" src="\.\.\/figs\/plot\.svg"/);
 });
 
-test('the command line keeps verbatim examples, ignores another paper\'s .bbl and follows ../ figure and \\input paths', () => {
+test('the command line keeps verbatim examples, ignores another paper\'s .bbl and follows ../ paths only inside --root', () => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cli-'));
   const dir = path.join(top, 'paper');
   fs.mkdirSync(dir);
@@ -68,7 +68,14 @@ See \cite{k}.
   fs.writeFileSync(path.join(dir, 'common.tex'), 'The wrong local chapter.\n');
   fs.writeFileSync(path.join(dir, 'b.bib'), '@article{k, author={Ann Smith}, title={The Right Reference}, year=2020}\n');
   fs.writeFileSync(path.join(dir, 'a.bbl'), '\\begin{thebibliography}{1}\\bibitem{z} The other paper\'s reference.\\end{thebibliography}\n');
-  execFileSync(process.execPath, [CLI, path.join(dir, 'b.tex'), '-o', path.join(dir, 'b.html')], { stdio: 'pipe' });
+  // by default nothing above the paper's folder is read
+  execFileSync(process.execPath, [CLI, path.join(dir, 'b.tex'), '-o', path.join(dir, 'own.html')], { stdio: 'pipe' });
+  const own = fs.readFileSync(path.join(dir, 'own.html'), 'utf8');
+  assert.doesNotMatch(own, /shared chapter from the folder above/);
+  assert.doesNotMatch(own, /wrong local chapter/);
+  assert.match(own, /<img class="graphic" src="\.\.\/plot\.svg"/);
+  // --root names the project folder the paper may read from
+  execFileSync(process.execPath, [CLI, path.join(dir, 'b.tex'), '--root', top, '-o', path.join(dir, 'b.html')], { stdio: 'pipe' });
   const html = fs.readFileSync(path.join(dir, 'b.html'), 'utf8');
   assert.match(html, /\\input\{example\}/);
   assert.doesNotMatch(html, /example file was put in/);

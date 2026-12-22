@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Convert a .tex file to a standalone HTML page or an EPUB e-book:
- * texglass paper.tex [-o paper.html] [--reader] [--link-katex] [--epub]
+ * texglass paper.tex [-o paper.html] [--root folder] [--reader] [--link-katex] [--epub]
  * texglass --sty  (copies texglass.sty, the optional LaTeX package, here)
  * texglass --ai-prompt  (prints the prompt that asks an AI chatbot for texglass.sty hints)
  * texglass mcp  (an MCP server for AI apps on this computer, src/mcp-cli.js) */
@@ -21,10 +21,12 @@ const TeXglassArxiv = require('../src/arxiv.js');
 
 const args = process.argv.slice(2);
 if (!args.length || args.includes('-h') || args.includes('--help')) {
-  console.log('Usage: texglass <file.tex> [-o out.html] [--reader] [--link-katex] [--epub]\n' +
+  console.log('Usage: texglass <file.tex> [-o out.html] [--root folder] [--reader] [--link-katex] [--epub]\n' +
     '       texglass --sty\n' +
     '       texglass --ai-prompt\n' +
     '       texglass mcp\n\n' +
+    '  --root        the project folder, if the paper reads files above its own folder (\\input{../common});\n' +
+    '                by default only the paper\'s folder is read\n' +
     '  --reader      add the reading tools: reference previews, notation on hover, the side panel\n' +
     '                (contents, map, notation index), Navigate (Ctrl+F, Ctrl+G) and Back\n' +
     '  --link-katex  load KaTeX\'s stylesheet and fonts from a CDN instead of putting them in the page\n' +
@@ -57,13 +59,23 @@ if (o >= 0 && (!args[o + 1] || args[o + 1].startsWith('-'))) {
   console.error('-o needs a file name: texglass paper.tex -o paper.html');
   process.exit(1);
 }
-// the .tex file: the first argument that is not an option (flags may come first)
-const input = args.find((a, i) => !a.startsWith('-') && !(o >= 0 && i === o + 1));
+const r = args.indexOf('--root');
+if (r >= 0 && (!args[r + 1] || args[r + 1].startsWith('-'))) {
+  console.error('--root needs a folder: texglass chapters/paper.tex --root .');
+  process.exit(1);
+}
+// the .tex file: the first argument that is not an option or an option's value (flags may come first)
+const input = args.find((a, i) => !a.startsWith('-') && !(o >= 0 && i === o + 1) && !(r >= 0 && i === r + 1));
 if (!input) {
   console.error('Which .tex file? texglass paper.tex [-o paper.html]');
   process.exit(1);
 }
 const epub = args.includes('--epub');
+const root = r >= 0 ? path.resolve(args[r + 1]) : null;
+if (root && path.relative(root, path.resolve(input)).startsWith('..')) {
+  console.error('--root must be a folder that holds the paper.');
+  process.exit(1);
+}
 const output = o >= 0 ? args[o + 1] : input.replace(/\.[^.\/]+$/, '') + (epub ? '.epub' : '.html');
 
 const IMAGE_EXT = /\.(png|jpe?g|svg|gif|webp)$/i; // what a browser or e-reader shows as it is
@@ -75,44 +87,40 @@ const TEXT_EXT = /\.(tex|ltx|latex|bbl|bib|sty|cls|def)$/i;
  * and the bibliography built from its .bbl or .bib files (src/arxiv.js flatten).
  * Also the figures beside it, as paths relative to its folder.
  */
-function readProject(file) {
+/**
+ * The paper and the files it may read: text files and figures in its folder,
+ * or in `top` (--root) when the paper reads files above its folder. Nothing
+ * outside that folder is read. Keys are relative to the paper's folder
+ * (../common.tex for a file above it).
+ */
+function readProject(file, top) {
   const dir = path.dirname(path.resolve(file));
+  const base = top || dir;
   const texFiles = {};
   const images = [];
   let count = 0;
   const mainBbl = path.basename(file).replace(/\.[^.]+$/, '') + '.bbl';
   const walk = (rel, depth) => {
     let entries = [];
-    try { entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch (e) { return; }
+    try { entries = fs.readdirSync(path.join(base, rel), { withFileTypes: true }); } catch (e) { return; }
     for (const e of entries) {
       if (count > 5000 || e.name.startsWith('.') || e.name === 'node_modules') continue;
-      const p = rel ? rel + '/' + e.name : e.name;
-      if (e.isDirectory()) { if (depth < 4) walk(p, depth + 1); continue; }
+      const abs = path.join(base, rel, e.name);
+      const p = path.relative(dir, abs).split(path.sep).join('/');
+      if (e.isDirectory()) { if (depth < 4) walk(rel ? rel + '/' + e.name : e.name, depth + 1); continue; }
+      if (!e.isFile()) continue;
       count++;
       // a .bbl left by another paper in the same folder is not this paper's bibliography
       if (/\.bbl$/i.test(e.name) && p !== mainBbl) continue;
       if (TEXT_EXT.test(e.name)) {
-        try { if (fs.statSync(path.join(dir, p)).size < 8e6) texFiles[p] = fs.readFileSync(path.join(dir, p), 'utf8'); } catch (err) { /* unreadable */ }
+        try { if (fs.statSync(abs).size < 8e6) texFiles[p] = fs.readFileSync(abs, 'utf8'); } catch (err) { /* unreadable */ }
       } else if (IMAGE_EXT.test(e.name)) images.push(p);
     }
   };
   walk('', 0);
   const main = path.basename(file);
   texFiles[main] = fs.readFileSync(file, 'utf8');
-  // files above the paper's folder (\input{../common}), keyed as ../common.tex
-  for (let found = true, rounds = 0; found && rounds < 10; rounds++) {
-    found = false;
-    for (const text of Object.values(texFiles)) {
-      for (const m of text.matchAll(/\\(?:input|include|subfile)\s*\{([^}]*\.\.\/[^}]*)\}/g)) {
-        for (const name of [m[1].trim(), m[1].trim() + '.tex']) {
-          const rel = path.relative(dir, path.resolve(dir, name)).split(path.sep).join('/');
-          if (texFiles[rel] != null || !rel.startsWith('../')) continue;
-          try { if (fs.statSync(path.resolve(dir, name)).isFile()) { texFiles[rel] = fs.readFileSync(path.resolve(dir, name), 'utf8'); found = true; } } catch (e) { /* not there */ }
-        }
-      }
-    }
-  }
-  return { dir, source: TeXglassArxiv.flatten(main, texFiles, { keepParents: true }), images };
+  return { dir, base, source: TeXglassArxiv.flatten(main, texFiles, { keepParents: true }), images };
 }
 
 /** resolveImage for the converter: \includegraphics{fig} finds fig.png beside the paper (also in \graphicspath); `to(rel)` turns its path into the link. */
@@ -121,11 +129,18 @@ function figures(project, to) {
   for (const p of project.images) urls[p] = to(p);
   const find = TeXglassArxiv.imageResolver(urls, project.source);
   // a path that names a file as it stands (../plot.svg, figs/a.png) is that file, as for TeX
-  const isFile = (p) => { try { return fs.statSync(path.resolve(project.dir, p)).isFile(); } catch (e) { return false; } };
+  const isFile = (p) => {
+    const abs = path.resolve(project.dir, p);
+    if (path.relative(project.base, abs).startsWith('..')) return false; // outside the project: not read
+    try { return fs.statSync(abs).isFile(); } catch (e) { return false; }
+  };
   const exact = (name) => ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp']
     .map((ext) => name + ext)
     .find((p) => IMAGE_EXT.test(p) && isFile(p));
+  const outside = (p) => path.relative(project.base, path.resolve(project.dir, p)).startsWith('..');
   return (name) => {
+    // above the project folder: linked as written, never matched to a file of the same name inside it
+    if (typeof name === 'string' && name.trim() && outside(name.trim())) return to(name.trim());
     const here = typeof name === 'string' && name.trim() ? exact(name.trim()) : null;
     return (here && to(here)) || find(name) || to(name);
   };
@@ -133,7 +148,7 @@ function figures(project, to) {
 
 (async () => {
   if (epub) return writeEpub();
-  const project = readProject(input);
+  const project = readProject(input, root);
   const result = TeXglass.render(project.source, {
     renderMath: (tex, displayMode, macros) =>
       katex.renderToString(tex, { displayMode, macros, throwOnError: false, strict: 'ignore' }),
@@ -174,7 +189,7 @@ function figures(project, to) {
 
 /** --epub: the document as an EPUB 3 book (src/epub.js), figures and KaTeX's fonts inside it. */
 async function writeEpub() {
-  const project = readProject(input);
+  const project = readProject(input, root);
   const dir = project.dir;
   // A figure named without its extension, as LaTeX allows: the picture that is there.
   const find = figures(project, (p) => p);
@@ -183,7 +198,9 @@ async function writeEpub() {
       katex.renderToString(tex, { displayMode, macros, throwOnError: false, strict: 'ignore' }),
     resolveImage: (p) => {
       const f = find(p);
-      try { return fs.statSync(path.resolve(dir, f)).isFile() ? f : null; } catch (e) { return null; }
+      const abs = path.resolve(dir, f);
+      if (path.relative(project.base, abs).startsWith('..')) return null; // only files inside the project go in the book
+      try { return fs.statSync(abs).isFile() ? f : null; } catch (e) { return null; }
     },
   });
   const dist = path.dirname(require.resolve('katex/dist/katex.min.css'));

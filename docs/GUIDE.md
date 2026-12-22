@@ -2178,7 +2178,10 @@ standalone HTML page, like the reader's HTML export. A paper in several files
 works as in the web viewer: its `\input`, `\include`, `\subfile` and `\import`
 files and its own `.sty` packages are read from its folder, the bibliography
 comes from its `.bbl` or `.bib` files, and figures are found without their
-extension and through `\graphicspath`. Keep linked figure
+extension and through `\graphicspath`. Only the paper's own folder is
+read; if the paper reads files above it (`\input{../common}`), name the
+project folder with `--root`, as in `npx texglass chapters/paper.tex --root .`.
+Keep linked figure
 files beside the exported page at the same relative paths when sharing it. `--link-katex` loads KaTeX's
 stylesheet and fonts from a CDN instead of embedding them (about 350 KB).
 `-h` or `--help` prints the usage. `npx texglass --sty` copies
