@@ -84,6 +84,11 @@ test('even out: limits, pressure, too few letters, and the font file', () => {
   assert.equal(s.length, 7);
   assert.deepEqual(s[6], [20, 60, 90]);
   assert.equal(s[5], 800);
+  // an i or t ending far from the baseline is still marked and moved onto it
+  const lowT = { a: L(320, 800), c: L(320, 800), e: L(320, 800), t: L(200, 600) };
+  assert.deepEqual(flagsOf(H.evenPlan(lowT, 0)), { t: 'baseline-' });
+  assert.equal(ink(H.evenGlyphs(lowT, 100).t).bottom, 800);
+  assert.equal(ink(H.evenGlyphs(lowT, 100).t).h, ink(lowT.t).h, 'moved, not resized');
   // an f written through the baseline lines up by its top, like g p q y, and keeps its tail
   const tailF = { b: L(100, 800), d: L(100, 800), h: L(100, 800), f: L(160, 950) };
   assert.deepEqual([ink(H.evenGlyphs(tailF, 100).f).top, ink(H.evenGlyphs(tailF, 100).f).bottom], [100, 890]);
@@ -178,6 +183,11 @@ test('font maker: marks the letters that stand out; Even out my letters clears t
     assert.equal(await maker.getByLabel('Even out my letters').inputValue(), '100');
     await maker.getByLabel('Even out my letters').fill('50');
     assert.equal(await maker.getByLabel('Even out my letters').getAttribute('aria-valuetext'), '50 percent even');
+    // a newer setting from another device, while the maker is open: the value read out follows it
+    await page.evaluate(() => TeXglassHandFont.applyRecord(window, { paper: 'handfont', notes: [
+      { id: 'even', kind: 'handfont-even', anchor: { even: 100 }, created: '2099-01-01T00:00:00.000Z', updated: '2099-01-01T00:00:00.000Z' }] }));
+    await page.waitForFunction(() => document.querySelector('[data-hf="even"]').value === '100');
+    assert.equal(await maker.getByLabel('Even out my letters').getAttribute('aria-valuetext'), 'very even');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

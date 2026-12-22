@@ -470,8 +470,8 @@
         fy = (y) => y + oy;
         const span = ASC - T[gr];
         if (known[gr] && Math.abs(g.top + oy - T[gr]) > 0.2 * span) flags.push({ what: 'height', more: g.top + oy < T[gr], of: GROUP_NAME[gr] });
-      } else if (kind === 'base' && Math.abs(g.bottom - ASC) < 150) {
-        // i, t: only onto the baseline
+      } else if (kind === 'base') {
+        // i, t: only onto the baseline, however far off they end
         const oy = k * (ASC - g.bottom);
         fy = (y) => y + oy;
         if (Math.abs(g.bottom + oy - ASC) > 50) flags.push({ what: 'baseline', more: g.bottom + oy > ASC });
@@ -1246,6 +1246,7 @@
       weightIn.value = font.weight;
       penIn.value = font.pen;
       evenIn.value = String(font.even);
+      evenIn.setAttribute('aria-valuetext', evenWord(font.even));
       setWidth();
       // a pressed letter's shape (or any other pen's) has the thickness in it, so a new
       // thickness redraws those too; a new pen redraws every letter
