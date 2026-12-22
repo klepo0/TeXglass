@@ -183,12 +183,114 @@
    * A stroke as [x, y, w, …] (w from widthAt) for one written with pressure, smoothed
    * the same way as the points (r, the pen's radius, scales the width's share of the error); null for a stroke written at an even width.
    */
-  function widthLine(s, err, r) {
-    const pr = pressOf(s);
-    if (!pr) return null;
-    const pts = pointsOf(s), out = [];
-    for (let i = 0; i * 2 + 1 < pts.length; i++) out.push(pts[2 * i], pts[2 * i + 1], widthAt(pr[Math.min(i, pr.length - 1)]));
+  // --- pens ---
+  // How each pen shapes a stroke (outline and boxes alike): press turns the pen's
+  // pressure (0–100) into a width (a share of the thickness), base is the width with
+  // no pressure, ends tapers each end over that many box units, nib is a flat nib.
+  const PENS = [['ballpoint', 'Ballpoint'], ['fountain', 'Fountain pen'], ['nib', 'Calligraphy nib'], ['brush', 'Brush'], ['marker', 'Marker']];
+  const PEN_DEFAULT = 'fountain'; // the pen before there was a choice: pressure, no tapered ends
+  const PEN_SPEC = {
+    ballpoint: { press: (pr) => 0.85 + 0.3 * pr / 100 },
+    fountain: { press: widthAt },
+    nib: { nib: true },
+    brush: { press: (pr) => 0.15 + 2.05 * pr / 100, ends: 140 },
+    marker: { base: 1.6 },
+  };
+  const penOf = (id) => PEN_SPEC[id] || PEN_SPEC[PEN_DEFAULT];
+  // the flat nib: held at 35° (lower left to upper right, box units y down), 3 radii across,
+  // with a hairline of a fifth of a radius when it moves along its own edge
+  const NIB = { dx: Math.cos(35 * Math.PI / 180), dy: -Math.sin(35 * Math.PI / 180), half: 1.5, hair: 0.2 };
+  /**
+   * A stroke as [x, y, w, …] (w a share of the thickness: from the pen's pressure, or
+   * the pen's own width, and its tapered ends), smoothed the same way as the points
+   * (r, the pen's radius, scales the width's share of the error); null when the pen
+   * draws it at one even width.
+   */
+  function widthLine(s, err, r, pen = PEN_SPEC[PEN_DEFAULT]) {
+    const pr = pen.press ? pressOf(s) : null;
+    if (!pr && !pen.ends) return null;
+    let pts = pointsOf(s), prs = pr;
+    if (pen.ends) {
+      // points close enough together for the taper to show along a long straight piece
+      const q = [pts[0], pts[1]], qp = pr ? [pr[0]] : null, gap = pen.ends / 4;
+      for (let i = 2; i + 1 < pts.length; i += 2) {
+        const m = Math.ceil(Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]) / gap);
+        for (let j = 1; j <= m; j++) {
+          const t = j / m;
+          q.push(pts[i - 2] + t * (pts[i] - pts[i - 2]), pts[i - 1] + t * (pts[i + 1] - pts[i - 1]));
+          if (qp) { const a = pr[Math.min(i / 2 - 1, pr.length - 1)], b = pr[Math.min(i / 2, pr.length - 1)]; qp.push(a + t * (b - a)); }
+        }
+      }
+      pts = q; prs = qp;
+    }
+    const n = pts.length / 2, out = [];
+    // how far along the stroke each point is, for the tapered ends
+    const along = [0];
+    for (let i = 1; i < n; i++) along.push(along[i - 1] + Math.hypot(pts[2 * i] - pts[2 * i - 2], pts[2 * i + 1] - pts[2 * i - 1]));
+    const total = along[n - 1];
+    for (let i = 0; i < n; i++) {
+      let w = prs ? pen.press(prs[Math.min(i, prs.length - 1)]) : pen.base || 1;
+      if (pen.ends) w *= 0.25 + 0.75 * Math.min(1, Math.min(along[i], total - along[i]) / pen.ends);
+      out.push(pts[2 * i], pts[2 * i + 1], w);
+    }
     return smooth(out, err, 3, r);
+  }
+  /** Convex hull of points [{x, y}], clockwise in y-up units (as capsule), rounded. */
+  function hull(ps) {
+    const q = ps.map((v) => ({ x: Math.round(v.x), y: Math.round(v.y) })).sort((a, b) => a.x - b.x || a.y - b.y);
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lo = [], hi = [];
+    for (const v of q) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], v) <= 0) lo.pop(); lo.push(v); }
+    for (const v of q.slice().reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], v) <= 0) hi.pop(); hi.push(v); }
+    const ccw = lo.slice(0, -1).concat(hi.slice(0, -1)); // anticlockwise in y-up
+    return ccw.reverse().map((v) => ({ x: v.x, y: v.y, on: true }));
+  }
+  /**
+   * A stroke ready to draw with a pen: its smoothed, thinned-out line and how far the
+   * ink reaches either side of it (left, right, in box units). Null when there is no ink.
+   */
+  function penLine(s, r, pen) {
+    if (!Array.isArray(s) || s.length < 2) return null;
+    // smoothed, then thinned out only where that keeps within 1.5 units (0.15% of the em) of it
+    if (pen.nib) {
+      const p = simplify(smooth(pointsOf(s), 0.75), 1.5);
+      if (p.length < 2) return null;
+      const reach = (Math.abs(NIB.dx) * NIB.half + Math.abs(NIB.dy) * NIB.hair) * r;
+      let left = Infinity, right = -Infinity;
+      for (let i = 0; i < p.length; i += 2) { left = Math.min(left, p[i] - reach); right = Math.max(right, p[i] + reach); }
+      return { k: 'nib', p, left, right };
+    }
+    const wl = widthLine(s, 0.75, r, pen);
+    const k = wl ? 3 : 2, rr = r * (pen.base || 1);
+    const p = wl ? simplify(wl, 1.5, 3, r) : simplify(smooth(pointsOf(s), 0.75), 1.5);
+    if (p.length < k) return null;
+    let left = Infinity, right = -Infinity;
+    for (let i = 0; i < p.length; i += k) {
+      const w = k === 3 ? p[i + 2] * r : rr;
+      left = Math.min(left, p[i] - w); right = Math.max(right, p[i] + w);
+    }
+    return { k, p, rr, left, right };
+  }
+  /** The contours of a pen line, its points placed by X(x, y) and Y(x, y). */
+  function penContours(L, r, X, Y) {
+    const { k, p } = L, out = [];
+    if (k === 'nib') {
+      // each piece is the flat nib dragged straight from one point to the next
+      const hx = NIB.dx * NIB.half * r, hy = NIB.dy * NIB.half * r, tx = -NIB.dy * NIB.hair * r, ty = NIB.dx * NIB.hair * r;
+      const corners = (x, y) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => ({ x: X(x + a * hx + b * tx, y + a * hy + b * ty), y: Y(x + a * hx + b * tx, y + a * hy + b * ty) }));
+      if (p.length === 2) { out.push(hull(corners(p[0], p[1]))); return out; }
+      for (let i = 0; i + 3 < p.length; i += 2) out.push(hull(corners(p[i], p[i + 1]).concat(corners(p[i + 2], p[i + 3]))));
+      return out;
+    }
+    const at = (i) => [X(p[i], p[i + 1]), Y(p[i], p[i + 1])];
+    if (k === 3) {
+      if (p.length === 3) { const [x, y] = at(0); out.push(taper(x, y, p[2] * r, x, y, p[2] * r)); return out; }
+      for (let i = 0; i + 5 < p.length; i += 3) { const [ax, ay] = at(i), [bx, by] = at(i + 3); out.push(taper(ax, ay, p[i + 2] * r, bx, by, p[i + 5] * r)); }
+      return out;
+    }
+    if (p.length === 2) { const [x, y] = at(0); out.push(capsule(x, y, x, y, L.rr)); return out; }
+    for (let i = 0; i + 3 < p.length; i += 2) { const [ax, ay] = at(i), [bx, by] = at(i + 2); out.push(capsule(ax, ay, bx, by, L.rr)); }
+    return out;
   }
 
   // a quarter turn of a circle as one quadratic: on-curve, off-curve (the corner), on-curve
@@ -253,40 +355,23 @@
    * font units (y up), placed so the ink starts SIDE after the origin, and the
    * width to move on by. Null when there is no ink.
    */
-  function outline(strokes, width) {
-    const r = width / 2;
-    let minX = Infinity, maxX = -Infinity;
+  function outline(strokes, width, penId) {
+    const r = width / 2, pen = penOf(penId);
     const lines = [];
     let left = Infinity, right = -Infinity; // the ink's own edges (a pressed stroke is wider than r there)
     for (const s of strokes || []) {
-      if (!Array.isArray(s) || s.length < 2) continue;
-      // smoothed, then thinned out only where that keeps within 1.5 units (0.15% of the em) of it
-      const wl = widthLine(s, 0.75, r);
-      const k = wl ? 3 : 2;
-      const p = wl ? simplify(wl, 1.5, 3, r) : simplify(smooth(pointsOf(s), 0.75), 1.5);
-      if (p.length < k) continue;
-      lines.push([p, k]);
-      for (let i = 0; i < p.length; i += k) {
-        const w = k === 3 ? p[i + 2] * r : r;
-        minX = Math.min(minX, p[i]); maxX = Math.max(maxX, p[i]);
-        left = Math.min(left, p[i] - w); right = Math.max(right, p[i] + w);
-      }
+      const L = penLine(s, r, pen);
+      if (!L) continue;
+      lines.push(L);
+      left = Math.min(left, L.left); right = Math.max(right, L.right);
     }
     if (!lines.length) return null;
     const shift = SIDE - left;
     const contours = [];
-    for (const [p, k] of lines) {
-      const X = (i) => p[i] + shift, Y = (i) => ASC - p[i + 1];
-      if (k === 3) {
-        if (p.length === 3) { contours.push(taper(X(0), Y(0), p[2] * r, X(0), Y(0), p[2] * r)); continue; }
-        for (let i = 0; i + 5 < p.length; i += 3) contours.push(taper(X(i), Y(i), p[i + 2] * r, X(i + 3), Y(i + 3), p[i + 5] * r));
-        continue;
-      }
-      if (p.length === 2) { contours.push(capsule(X(0), Y(0), X(0), Y(0), r)); continue; }
-      for (let i = 0; i + 3 < p.length; i += 2) contours.push(capsule(X(i), Y(i), X(i + 2), Y(i + 2), r));
-    }
+    for (const L of lines) contours.push(...penContours(L, r, (x) => x + shift, (x, y) => ASC - y));
     return { contours, advance: Math.round(right - left + 2 * SIDE) };
   }
+
 
   // ---------------------------------------------------------------------------
   // The font file (TrueType outlines in an OpenType wrapper)
@@ -330,7 +415,7 @@
     const glyphs = [{ code: -1, advance: 500, contours: [] }, { code: 32, advance: SPACE, contours: [] }];
     const chars = Object.keys(o.glyphs || {}).filter((c) => c.length === 1 && c !== ' ').sort((a, b) => a.charCodeAt(0) - b.charCodeAt(0));
     for (const c of chars) {
-      const g = outline(o.glyphs[c], weight[2]);
+      const g = outline(o.glyphs[c], weight[2], o.pen);
       if (g) glyphs.push({ code: c.charCodeAt(0), advance: g.advance, contours: g.contours });
     }
 
@@ -503,7 +588,7 @@
   // A font as kept: { v, name, weight, glyphs: { char: strokes }, t: { char: when written },
   // gone: { char: when cleared }, st: when the name or thickness changed }. The times
   // let two devices' fonts merge character by character (mergeFonts): the later change wins.
-  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', glyphs: {}, t: {}, gone: {}, st: '' });
+  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', pen: PEN_DEFAULT, glyphs: {}, t: {}, gone: {}, st: '' });
   const LEGACY_TIME = '2000-01-01T00:00:00.000Z';
   const isTime = (x) => typeof x === 'string' && !Number.isNaN(Date.parse(x));
   const ms = (x) => (isTime(x) ? Date.parse(x) : 0);
@@ -534,6 +619,7 @@
     if (!f || typeof f !== 'object') return out;
     if (typeof f.name === 'string') out.name = clampName(f.name, out.name);
     if (WEIGHTS.some((x) => x[0] === f.weight)) out.weight = f.weight;
+    if (PENS.some((x) => x[0] === f.pen)) out.pen = f.pen;
     if (f.glyphs && typeof f.glyphs === 'object') {
       for (const c of Object.keys(f.glyphs)) {
         const s = cleanStrokes(f.glyphs[c]);
@@ -546,7 +632,7 @@
     if (isTime(f.st)) out.st = f.st;
     // a font kept before syncing (no st) whose name or thickness was set: those count
     // from a fixed old time, so they reach other devices yet lose to any real change
-    else if (out.name !== empty().name || out.weight !== empty().weight) out.st = LEGACY_TIME;
+    else if (out.name !== empty().name || out.weight !== empty().weight || out.pen !== empty().pen) out.st = LEGACY_TIME;
     return out;
   }
   /**
@@ -559,7 +645,7 @@
     // on a tie, b: what came in (a sync) or what was just done (the maker saving), so
     // every device ends up with what the gist holds
     const ns = ms(b.st) >= ms(a.st) ? b : a;
-    out.name = ns.name; out.weight = ns.weight; out.st = ns.st;
+    out.name = ns.name; out.weight = ns.weight; out.pen = ns.pen; out.st = ns.st;
     const chars = new Set([...Object.keys(a.glyphs), ...Object.keys(a.gone), ...Object.keys(b.glyphs), ...Object.keys(b.gone)]);
     for (const c of chars) {
       // a copy's say on c: when it last wrote or cleared it (a glyph without a time is the oldest)
@@ -589,7 +675,7 @@
       const t = f.t[c] || new Date(0).toISOString();
       notes.push({ id: gid(c), kind: 'glyph', anchor: { c, s: f.glyphs[c] }, created: t, updated: t });
     }
-    if (f.st) notes.push({ id: 'settings', kind: 'handfont', anchor: { name: f.name, weight: f.weight }, created: f.st, updated: f.st });
+    if (f.st) notes.push({ id: 'settings', kind: 'handfont', anchor: { name: f.name, weight: f.weight, pen: f.pen }, created: f.st, updated: f.st });
     const deleted = {};
     for (const [c, t] of Object.entries(f.gone)) deleted[gid(c)] = t;
     return { paper: SYNC_KEY, title: 'My handwriting font', notes, deleted, progress: {} };
@@ -602,7 +688,7 @@
       if (n.kind === 'glyph' && typeof a.c === 'string' && a.c.length === 1 && n.id === gid(a.c)) {
         f.glyphs[a.c] = a.s; if (isTime(n.updated)) f.t[a.c] = n.updated;
       } else if (n.kind === 'handfont' && n.id === 'settings') {
-        f.name = a.name; f.weight = a.weight; f.st = n.updated;
+        f.name = a.name; f.weight = a.weight; f.pen = a.pen; f.st = n.updated;
       }
     }
     for (const [id, t] of Object.entries((r && r.deleted) || {})) {
@@ -717,12 +803,10 @@
    * A stroke written with pressure as drawn in its box: the outline the font takes
    * (the same tapered pieces, in box units), filled. r is half the thickness.
    */
-  const inkD = (s, r) => {
-    let p = simplify(widthLine(s, 0.75, r), 1.5, 3, r);
-    if (p.length === 3) p = p.concat(p);
+  const inkD = (s, r, pen) => {
+    const L = penLine(s, r, pen);
     let d = '';
-    for (let i = 0; i + 5 < p.length; i += 3) {
-      const c = taper(p[i], p[i + 1], p[i + 2] * r, p[i + 3], p[i + 4], p[i + 5] * r);
+    for (const c of L ? penContours(L, r, (x) => x, (x, y) => y) : []) {
       d += 'M' + c[0].x + ' ' + c[0].y;
       for (let j = 1; j <= c.length; j++) {
         const q = c[j % c.length];
@@ -733,9 +817,11 @@
     }
     return d;
   };
+
   /** A stroke as a path element in its box: a pen line, or a filled shape when written with pressure. */
-  const strokeEl = (doc, el, s, r) => {
-    if (pressOf(s)) { el.setAttribute('d', inkD(s, r)); el.setAttribute('class', 'tg-hf-pressed'); }
+  const strokeEl = (doc, el, s, r, penId) => {
+    // the usual pen without pressure is a plain pen line; anything else, the shape the font takes
+    if (pressOf(s) || (penId && penId !== PEN_DEFAULT)) { el.setAttribute('d', inkD(s, r, penOf(penId))); el.setAttribute('class', 'tg-hf-pressed'); }
     else { el.setAttribute('d', pathD(pointsOf(s))); el.removeAttribute('class'); }
     return el;
   };
@@ -775,6 +861,7 @@
         '<h2>My handwriting font</h2>' +
         '<button type="button" class="tg-hf-icon" data-hf="undo" aria-label="Undo" title="Undo the last stroke (Ctrl+Z)" disabled>↶</button>' +
         '<label class="tg-hf-weight">Boxes <select data-hf="box" title="How big the writing boxes are on screen; it changes nothing in the font">' + BOX_SIZES.map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('') + '</select></label>' +
+        '<label class="tg-hf-weight">Pen <select data-hf="pen">' + PENS.map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('') + '</select></label>' +
         '<label class="tg-hf-weight">Thickness <select data-hf="weight">' + WEIGHTS.map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join('') + '</select></label>' +
         '<button type="button" class="tg-hf-close" data-hf="close" aria-label="Close the font maker" title="Close (Esc)">×</button>' +
       '</div>' +
@@ -819,6 +906,9 @@
     const sampleIn = wrap.querySelector('[data-hf="sample"]');
     const nameIn = wrap.querySelector('[data-hf="name"]');
     const weightIn = wrap.querySelector('[data-hf="weight"]');
+    const penIn = wrap.querySelector('[data-hf="pen"]');
+    // drawn as the shape the font takes (not a plain pen line), so the thickness is in its shape
+    const drawnAsShape = (c) => (font.glyphs[c] || []).length > 0 && (font.pen !== PEN_DEFAULT || font.glyphs[c].some(pressOf));
     const boxIn = wrap.querySelector('[data-hf="box"]');
     const setBox = (v) => {
       const size = BOX_SIZES.some((x) => x[0] === v) ? v : BOX_DEFAULT;
@@ -838,7 +928,7 @@
       const g = cell.querySelector('.tg-hf-ink');
       g.textContent = '';
       const strokes = font.glyphs[c] || [];
-      for (const s of strokes) g.append(strokeEl(doc, doc.createElementNS(NS, 'path'), s, radius()));
+      for (const s of strokes) g.append(strokeEl(doc, doc.createElementNS(NS, 'path'), s, radius(), font.pen));
       cell.classList.toggle('tg-hf-done', strokes.length > 0);
       if (strokes.length) { const more = cell.closest('details'); if (more) more.open = true; }
       cell.querySelector('.tg-hf-x').hidden = !strokes.length;
@@ -893,11 +983,13 @@
       if (sameFont(before, font)) return;
       nameIn.value = font.name;
       weightIn.value = font.weight;
+      penIn.value = font.pen;
       setWidth();
-      // a pressed letter's shape has the thickness in it, so a new thickness redraws those too
-      const thicker = before.weight !== font.weight;
+      // a pressed letter's shape (or any other pen's) has the thickness in it, so a new
+      // thickness redraws those too; a new pen redraws every letter
+      const thicker = before.weight !== font.weight, newPen = before.pen !== font.pen;
       for (const c of CHARS) {
-        if (JSON.stringify(before.glyphs[c] || null) !== JSON.stringify(font.glyphs[c] || null) || (thicker && (font.glyphs[c] || []).some(pressOf))) drawCell(c);
+        if (JSON.stringify(before.glyphs[c] || null) !== JSON.stringify(font.glyphs[c] || null) || newPen || (thicker && drawnAsShape(c))) drawCell(c);
       }
       count();
       pageStale = true;
@@ -932,7 +1024,7 @@
       if (!act || act.scroll) return;
       // only where the pen has been: a predicted point runs straight on along the tangent,
       // which on a curve draws a straight line out of it
-      strokeEl(doc, act.path, act.pr ? act.p.concat([act.pr]) : act.p, radius());
+      strokeEl(doc, act.path, act.pr ? act.p.concat([act.pr]) : act.p, radius(), font.pen);
     }
     // the pen's pressure (0–100), steadied a little: a pen reports it noisily, and as 0
     // at the first touch in some browsers (then the last one stands)
@@ -955,7 +1047,7 @@
       const pt = at(rect, e);
       // a pen writes with its pressure; a finger or mouse at an even width
       const pr = e.pointerType === 'pen' ? [pressAt(e, null)] : null;
-      const path = strokeEl(doc, doc.createElementNS(NS, 'path'), pr ? pt.concat([pr]) : pt, radius());
+      const path = strokeEl(doc, doc.createElementNS(NS, 'path'), pr ? pt.concat([pr]) : pt, radius(), font.pen);
       svg.querySelector('.tg-hf-ink').append(path);
       act = { id: e.pointerId, c, svg, rect, path, p: pt, pr, t: e.timeStamp };
       try { svg.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
@@ -1073,7 +1165,8 @@
         status('Cleared. Undo brings it back.');
       }
     });
-    weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; font.st = new Date().toISOString(); setWidth(); for (const c of CHARS) if ((font.glyphs[c] || []).some(pressOf)) drawCell(c); changed(); });
+    weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; font.st = new Date().toISOString(); setWidth(); for (const c of CHARS) if (drawnAsShape(c)) drawCell(c); changed(); });
+    penIn.addEventListener('change', () => { if (!loaded) return; font.pen = penIn.value; font.st = new Date().toISOString(); for (const c of CHARS) drawCell(c); changed(); });
     nameIn.addEventListener('change', () => { if (!loaded) return; font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; font.st = new Date().toISOString(); changed(); });
     sampleIn.addEventListener('input', () => { sample.textContent = sampleIn.value; });
     useIn.addEventListener('change', async () => {
@@ -1131,6 +1224,7 @@
       font = normalize(saved);
       nameIn.value = font.name;
       weightIn.value = font.weight;
+      penIn.value = font.pen;
       setWidth();
       for (const c of CHARS) drawCell(c);
       count();
@@ -1151,5 +1245,5 @@
    */
   function connectSync(hooks) { syncHooks = hooks || null; }
 
-  return { open, useStored, listen, announce, buildFont, outline, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, BASIC, GROUPS, WEIGHTS, FAMILY, KEYS };
+  return { open, useStored, listen, announce, buildFont, outline, PENS, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, BASIC, GROUPS, WEIGHTS, FAMILY, KEYS };
 });
