@@ -2115,6 +2115,7 @@
   }
   function fitToolbar() {
     if (document.body.classList.contains('compact')) return;
+    const focused = document.activeElement; // moving a focused button out and back loses focus
     unfitToolbar();
     if (toolbarWraps()) toolbarEl.classList.add('toolbar-fit-support'); // the Support pill gives way first (it is in the menu too)
     for (const m of FIT_MOVES) {
@@ -2127,12 +2128,15 @@
     for (const item of fitMenuItems) if (item.parentNode === compact) item.setAttribute('role', 'menuitem');
     const none = !fitted.some((m) => !m.el.hidden);
     if (compact.hidden !== none) compact.hidden = none;
+    if (focused && focused !== document.activeElement && toolbarEl.contains(focused) && focused.getClientRects().length) focused.focus({ preventScroll: true });
   }
   let fitFrame = 0;
   const fitSoon = () => { if (!fitFrame) fitFrame = requestAnimationFrame(() => { fitFrame = 0; fitToolbar(); }); };
   window.addEventListener('resize', fitSoon);
   // a button shown or hidden (Save offline, Edit on GitHub, render warnings) or a new file name
-  new MutationObserver((records) => { if (records.some((r) => r.target !== compact)) fitSoon(); }).observe(toolbarEl, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+  // (not the menu opening or its Export as… list: only buttons that take room in the toolbar, or did)
+  const takesRoom = (el) => el !== compact && el !== moreMenu && (!moreMenu.contains(el) || compact.contains(el));
+  new MutationObserver((records) => { if (records.some((r) => takesRoom(r.target))) fitSoon(); }).observe(toolbarEl, { attributes: true, attributeFilter: ['hidden'], subtree: true });
   new MutationObserver(fitSoon).observe(fileName, { childList: true, characterData: true, subtree: true });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSoon);
 
@@ -3635,7 +3639,8 @@
   // --- the bookmark button and its little card (tags, remove)
   const bookmarkPop = $('bookmark-pop');
   let bookmarkPopKey = '';
-  const bookmarkOpener = () => narrow.matches ? moreBtn : $('bookmark');
+  // in the … menu (phone layout, or moved there to keep the toolbar on one row), the card hangs from …
+  const bookmarkOpener = () => $('bookmark').closest('#more-menu') ? moreBtn : $('bookmark');
   function hideBookmarkPop() {
     if (!bookmarkPop || bookmarkPop.hidden) return;
     bookmarkPop.hidden = true;

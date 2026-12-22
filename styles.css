@@ -836,7 +836,11 @@ button.tag-chip { cursor: pointer; }
 .mode-switch button[aria-pressed="true"] { position: relative; }
 .file-name.dirty::after { content: " •"; color: var(--accent); }
 .file-name { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.toolbar > .file-name { max-width: 28ch; } /* a long name is cut short rather than pushing the toolbar onto two rows */
 .status { margin-left: auto; font-size: 13px; color: var(--muted); cursor: default; }
+/* The status takes only the room left over (flex-basis 0), so a message never pushes the
+   toolbar onto a second row; a long one runs to two short lines */
+.toolbar > .status { flex: 1 1 0; min-width: 0; text-align: right; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .status.warn { color: var(--warn); }
 .render-actions:not([hidden]) { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .toolbar .render-actions [hidden] { display: none; }

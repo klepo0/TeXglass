@@ -49,6 +49,7 @@ const rows = (page) => page.evaluate(() => {
   const kids = [...document.querySelector('.toolbar').children].filter((el) => el.getClientRects().length && !el.classList.contains('status'));
   return new Set(kids.map((el) => Math.round(el.getBoundingClientRect().top / 10))).size;
 });
+const layout = (page) => page.$$eval('.toolbar > *', (a) => a.filter((e) => e.getClientRects().length).map((e) => (e.id || e.className) + '@' + Math.round(e.getBoundingClientRect().top)).join(' '));
 const inMenu = (page) => page.$$eval('#more-compact > *', (a) => a.map((e) => e.id || e.className));
 
 async function launch(t) {
@@ -64,7 +65,7 @@ test('the toolbar keeps one row from 761px up, moving buttons into … and back'
     assert.equal(await page.locator('#support-bar').isVisible(), true);
     for (const w of [1200, 1024, 900, 800, 761]) {
       await page.setViewportSize({ width: w, height: 800 });
-      await page.waitForTimeout(150);
+      await page.waitForTimeout(300);
       assert.equal(await rows(page), 1, `one toolbar row at ${w}px (in the menu: ${(await inMenu(page)).join(', ')})`);
     }
     // at 761px some buttons are in the menu; they still work from there and close it
@@ -77,9 +78,18 @@ test('the toolbar keeps one row from 761px up, moving buttons into … and back'
     await page.click('#more-compact #fold-proofs');
     assert.equal(await page.getAttribute('#fold-proofs', 'aria-pressed'), 'true');
     assert.equal(await page.locator('#more-menu').isVisible(), false, 'using a moved button closes the menu');
+    // opening … from the keyboard keeps focus in the menu (refitting must not move the focused button)
+    await page.focus('#more');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(300);
+    const first = await page.evaluate(() => document.activeElement.id);
+    assert.ok(await page.evaluate(() => document.getElementById('more-menu').contains(document.activeElement)), 'focus in the menu: ' + first);
+    await page.keyboard.press('ArrowDown');
+    assert.notEqual(await page.evaluate(() => document.activeElement.id), first, 'arrow keys still move through the menu');
+    await page.keyboard.press('Escape');
     // wide again: everything back, in its own place
     await page.setViewportSize({ width: 1440, height: 800 });
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(300);
     assert.deepEqual(await inMenu(page), []);
     assert.equal(await page.evaluate(() => document.getElementById('fold-proofs').previousElementSibling.className), 'zoom-group');
     assert.equal(await page.getAttribute('#fold-proofs', 'role'), null);
@@ -96,6 +106,17 @@ test('a long file name moves buttons into … rather than wrapping the toolbar',
   try {
     const { ctx, page, errors } = await open(browser, { viewport: { width: 1280, height: 800 } }, 'a-very-long-file-name-for-a-paper-with-many-authors-v3-final.tex');
     assert.equal(await rows(page), 1);
+    // narrower still, Add to library goes into … too; its card then hangs under …, not in the corner
+    await page.setViewportSize({ width: 780, height: 800 });
+    await page.waitForTimeout(300);
+    assert.equal(await rows(page), 1, await layout(page));
+    assert.ok((await inMenu(page)).includes('bookmark'), 'in the menu: ' + (await inMenu(page)).join(', '));
+    await page.click('#more');
+    await page.click('#more-compact #bookmark');
+    await page.waitForSelector('#bookmark-pop:not([hidden])');
+    await page.waitForTimeout(300);
+    const pos = await page.evaluate(() => ({ pop: document.getElementById('bookmark-pop').getBoundingClientRect(), more: document.getElementById('more').getBoundingClientRect() }));
+    assert.ok(pos.pop.top >= pos.more.bottom && pos.pop.right >= pos.more.left, `the card is under … (card ${pos.pop.left},${pos.pop.top}; … ${pos.more.left},${pos.more.bottom})`);
     assert.deepEqual(errors, []);
     await ctx.close();
   } finally {
