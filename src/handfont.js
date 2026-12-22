@@ -438,7 +438,8 @@
       const g = measure(glyphs[c]);
       if (!g) continue;
       // written through the baseline (a J, a Q's tail, a tailed 7): its top only, like g p q y
-      const through = g.bottom > ASC + 120 && !!GROUP[kind] && kind !== 'desc';
+      // only forms that can have a tail: an f, a capital (J, Q) or a digit (a 7 or 9 written low)
+      const through = g.bottom > ASC + 120 && (c === 'f' || kind === 'cap' || kind === 'digit');
       info[c] = { kind, g, through };
       if (GROUP[kind]) tops[GROUP[kind]].push(g.top);
       if (g.slant != null) slants.push(g.slant);
