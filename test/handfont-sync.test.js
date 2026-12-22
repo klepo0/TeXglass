@@ -196,8 +196,8 @@ async function openMaker(page) {
   if (!(await page.isVisible('.tg-sp'))) await page.click('#scratch');
   const panel = page.getByRole('region', { name: 'Scratch pad' });
   await panel.waitFor();
-  await panel.locator('.tg-sp-more summary').click();
-  await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
+  await page.click('#more');
+  await page.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
   const maker = page.getByRole('dialog', { name: 'My handwriting font' });
   await maker.waitFor();
   await page.waitForFunction(() => !document.querySelector('.tg-hf').hasAttribute('aria-busy'));

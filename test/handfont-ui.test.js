@@ -192,8 +192,8 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     await page.tap('#scratch');
     const panel = page.getByRole('region', { name: 'Scratch pad' });
     await panel.waitFor();
-    await panel.locator('.tg-sp-more summary').tap();
-    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
+    await page.tap('#more');
+    await page.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
     const maker = page.getByRole('dialog', { name: 'My handwriting font' });
     await maker.waitFor();
     await maker.getByText('0 of ' + H.BASIC.length + ' written').waitFor();
@@ -270,8 +270,8 @@ test('iPad: write letters with the pen, palm scrolls, use it for the handwritten
     await page.waitForSelector('#preview h1, #preview h2, #preview .section');
     await page.tap('#scratch');
     await panel.waitFor();
-    await panel.locator('.tg-sp-more summary').tap();
-    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
+    await page.tap('#more');
+    await page.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
     await maker.getByText('3 of ' + H.BASIC.length + ' written').waitFor();
     assert.equal(await maker.getByLabel('Name').inputValue(), 'Pen Test');
     await maker.getByLabel('Use for the handwritten look').uncheck();
@@ -435,8 +435,8 @@ test('Settings: In my own handwriting uses the font, the same choice as the font
     // the font maker's box shows the same choice, and turning it off there shows in Settings
     await page.click('#scratch');
     const panel = page.getByRole('region', { name: 'Scratch pad' });
-    await panel.locator('.tg-sp-more summary').click();
-    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
+    await page.click('#more');
+    await page.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
     const maker = page.getByRole('dialog', { name: 'My handwriting font' });
     await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
     const use = maker.getByLabel('Use for the handwritten look');
@@ -475,8 +475,8 @@ test('Greek and maths boxes: folded until opened, named, and used by formulas in
 
     await page.click('#scratch');
     const panel = page.getByRole('region', { name: 'Scratch pad' });
-    await panel.locator('.tg-sp-more summary').click();
-    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
+    await page.click('#more');
+    await page.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
     const maker = page.getByRole('dialog', { name: 'My handwriting font' });
     await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
     const greek = maker.locator('details[data-hf-group]').first();
@@ -697,8 +697,8 @@ test('box size: Small, Medium or Large boxes on screen, kept on this device; the
       if (await page.locator('#scratch').getAttribute('aria-pressed') !== 'true') await page.tap('#scratch');
       const panel = page.getByRole('region', { name: 'Scratch pad' });
       await panel.waitFor();
-      await panel.locator('.tg-sp-more summary').tap();
-      await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
+      await page.tap('#more');
+      await page.getByRole('menuitem', { name: 'Make my handwriting font…' }).tap();
       await page.waitForFunction(() => document.querySelector('.tg-hf') && !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
       return page.getByRole('dialog', { name: 'My handwriting font' });
     };
@@ -857,12 +857,13 @@ test('font file: Load a font file… uses it for the handwritten look, in this b
     await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
     assert.equal(await hasX(), false, 'the font made here has no x');
 
-    // ⋯ → Load a font file… opens the font maker and its file picker at once
+    // … → Load a font file… opens the font maker and its file picker at once
     await page.click('#scratch');
     const panel = page.getByRole('region', { name: 'Scratch pad' });
-    await panel.locator('.tg-sp-more summary').click();
+    assert.equal(await panel.locator('[data-sp^="hand-font"]').count(), 0, 'the font maker is no longer in the scratch pad');
+    await page.click('#more');
     let chooser = page.waitForEvent('filechooser');
-    await panel.getByRole('menuitem', { name: 'Load a font file…' }).click();
+    await page.getByRole('menuitem', { name: 'Load a font file…' }).click();
     const maker = page.getByRole('dialog', { name: 'My handwriting font' });
     // not a font: said so, nothing kept
     await (await chooser).setFiles(bad);
@@ -895,8 +896,8 @@ test('font file: Load a font file… uses it for the handwritten look, in this b
     await page.waitForFunction(() => document.documentElement.dataset.hand === 'mine');
     assert.equal(await hasX(), true);
     await page.click('#scratch');
-    await panel.locator('.tg-sp-more summary').click();
-    await panel.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
+    await page.click('#more');
+    await page.getByRole('menuitem', { name: 'Make my handwriting font…' }).click();
     await page.waitForFunction(() => !document.querySelector('.tg-hf').hasAttribute('aria-busy'));
     await maker.getByLabel('Use for the handwritten look').uncheck();
     await page.waitForFunction(() => document.documentElement.dataset.hand === 'kalam');

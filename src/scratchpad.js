@@ -28,9 +28,6 @@
  * the strokes under it (scribbledOut) and leaves no ink of its own; one Undo
  * brings them back. A scribble over nothing stays as drawn.
  *
- * ⋯ → Make my handwriting font… opens src/handfont.js, where each character is
- * written once in its own box and becomes a font.
- *
  * Pages: a board has one or more pages ({id, o, h} in board.p, ordered by o);
  * every stroke and item names its page (pg). Boards from before pages have no
  * board.p: they are one page, 'p0', whose strokes and items carry no pg.
@@ -529,8 +526,6 @@
           '<button type="button" role="menuitem" data-sp="export-all" hidden>Save all pages as images</button>' +
           (o.saveNote ? '<button type="button" role="menuitem" data-sp="note-new">Save as a new note</button>' : '') +
           '<button type="button" role="menuitem" data-sp="clear">Clear this page</button>' +
-          (win.TeXglassHandFont ? '<button type="button" role="menuitem" data-sp="hand-font" title="Write each letter once and get a font of your handwriting, to download or to use for the handwritten look">Make my handwriting font…</button>' +
-            '<button type="button" role="menuitem" data-sp="hand-font-file" title="Use a font file you have (.ttf, .otf, .woff, .woff2) for the handwritten look; it stays in this browser and is not synced">Load a font file…</button>' : '') +
           '<p class="tg-sp-about">The scratch pad stays on this device: it is not synced, and neither are boards saved as notes. Save it as an image to keep or share it.</p>' +
         '</div></details>' +
         '<button type="button" class="tg-sp-close" data-sp="close" aria-label="Close the scratch pad" title="Close the scratch pad">×</button>' +
@@ -1567,8 +1562,6 @@
       else if (what === 'note') saveAsNote(false);
       else if (what === 'note-new') { closeMenu(moreMenu); saveAsNote(true); }
       else if (what === 'share-ready') shareReady();
-      else if (what === 'hand-font') { closeMenu(moreMenu); win.TeXglassHandFont.open({ document: doc }); }
-      else if (what === 'hand-font-file') { closeMenu(moreMenu); win.TeXglassHandFont.open({ document: doc, pickFile: true }); }
       else if (what === 'side') { setSide(side() === 'left' ? 'right' : 'left'); closeMenu(moreMenu); }
       else if (what === 'clear') {
         closeMenu(moreMenu);

@@ -5,7 +5,7 @@
  * install anywhere, and to use for the handwritten-notes look
  * (vscode/media/notes.css, <html data-hand="mine">).
  *
- * Opened from the scratch pad's ⋯ menu (src/scratchpad.js). The written
+ * Opened from the … menu, under Your handwriting (index.html, app.js). The written
  * characters stay on this device (IndexedDB 'texglass-handfont', never
  * synced); the font is rebuilt from them whenever it is needed, so changing
  * the thickness redraws every letter. Characters left blank fall back to the
@@ -977,7 +977,7 @@
         '<button type="button" data-hf="load-file" title="Use a font file you have (.ttf, .otf, .woff, .woff2) for the handwritten look instead; it stays in this browser and is not synced">Load a font file…</button>' +
       '</div>' +
       '<p class="tg-hf-file" hidden><span></span> <button type="button" data-hf="remove-file">Remove it</button></p>' +
-      // outside the parts kept inert while the writing loads, so ⋯ → Load a font file… can open it at once
+      // outside the parts kept inert while the writing loads, so … → Load a font file… can open it at once
       '<input type="file" data-hf="file" accept="' + FILE_TYPES.join(',') + '" hidden>' +
       '<p class="tg-hf-status" role="status" aria-live="polite"></p>' +
       (syncHooks ? '<p class="tg-hf-sync">' + (syncHooks.on() ? 'Your font syncs to your other devices when you close this.'
@@ -1349,7 +1349,7 @@
       preview();
     });
     wrap.querySelector('.tg-hf-close').focus();
-    // opened from ⋯ → Load a font file…: straight to the file picker (still inside the tap)
+    // opened from … → Load a font file…: straight to the file picker (still inside the tap)
     if (o.pickFile) fileIn.click();
     openOne = { focus: () => wrap.querySelector('.tg-hf-close').focus(), close, ready, el: wrap, fileShown, pickFile: () => fileIn.click(), took: (v) => { if (loaded) took(v); } };
     return openOne;

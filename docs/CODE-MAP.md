@@ -159,7 +159,7 @@ Export and sharing:
 Writing and drawing:
 
 - `src/scratchpad.js` — the scratch pad beside the paper.
-- `src/handfont.js` — make a handwriting font from the scratch pad.
+- `src/handfont.js` — make a handwriting font (… menu → Your handwriting), or load a font file, for the handwritten look.
 - `src/slidebuilder.js` — the slide builder.
 - `src/outline.js` — slide outlines.
 

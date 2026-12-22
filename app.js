@@ -5993,6 +5993,17 @@
   // The reader's own handwriting font (src/handfont.js, made from the scratch pad's ⋯ menu),
   // when chosen, writes the handwritten look in place of Kalam (data-hand="mine").
   if (window.TeXglassHandFont) {
+    // … → Your handwriting: the font maker, or straight to its file picker (still inside the tap)
+    if ($('more-handfont')) {
+      $('more-handfont').hidden = false;
+      const openMaker = (pickFile) => {
+        setMenu(false);
+        moreBtn.focus({ preventScroll: true }); // where the focus goes back when the maker closes
+        TeXglassHandFont.open({ document, pickFile });
+      };
+      $('hand-font-open').addEventListener('click', () => openMaker(false));
+      $('hand-font-file').addEventListener('click', () => openMaker(true));
+    }
     TeXglassHandFont.useStored(document);
     TeXglassHandFont.listen(document);
     // writing from the font maker goes to the notes gist a moment after it closes (when font sync is on)
