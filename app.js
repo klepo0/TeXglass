@@ -7976,11 +7976,16 @@
       readerHeld = true;
       readerScrolls(400);
     }, { passive: true });
-    window.addEventListener('pointerup', () => {
+    // The press ends, however it ends: a lost pointerup must not leave every later scroll counted as the reader's.
+    const release = () => {
       if (!readerHeld) return;
       readerHeld = false;
       readerUntil = Date.now() + 200;
-    }, { passive: true });
+    };
+    window.addEventListener('pointerup', release, { passive: true });
+    window.addEventListener('pointercancel', release, { passive: true });
+    window.addEventListener('blur', release);
+    window.addEventListener('mousemove', (e) => { if (readerHeld && !(e.buttons & 1)) release(); }, { passive: true });
     previewPane.addEventListener('scroll', () => {
       if (!hostListeners.scroll.size) return;
       const reader = readerActive();
