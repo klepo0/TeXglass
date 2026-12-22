@@ -6432,6 +6432,8 @@
         }
         case 'tabular': case 'tabular*': case 'tabularx': case 'array': case 'longtable':
           return this.tabular(name, body);
+        case 'tabbing':
+          return this.tabbing(body);
         case 'center':
           return `<div class="center">${this.flow(body, false)}</div>`;
         case 'flushleft': case 'flushright':
@@ -6630,6 +6632,127 @@
       this.inBibliography = wasInBibliography;
       const heading = this.topLevel === 'chapter' ? 'Bibliography' : 'References';
       return `<section class="bibliography"><h2>${heading}</h2><ol>${out.join('')}</ol></section>`;
+    }
+
+    /**
+     * LaTeX's tabbing environment as a borderless table: \= and \> move to the
+     * next tab stop (a column), \\ ends a line, a line ended by \kill only
+     * sets the stops (kept as a collapsed row, so its widths still count),
+     * \+ and \- indent or outdent the lines after it by a stop, \< starts a
+     * line one stop further left, and \` sets the rest of the line flush
+     * right. \a=, \a' and \a` are the accents \=, \' and \` that tabbing
+     * takes over. Columns are as wide as their widest entry, not measured
+     * stops, and \' (text flush right before a stop) is left as written.
+     */
+    tabbing(body) {
+      // literal code (\verb|\>|, verbatim) is set aside first, so the tab
+      // controls inside it stay text
+      // so are environments inside (a minipage holding another tabbing): their
+      // own renderer reads their tab controls
+      const literal = [];
+      let masked = '';
+      let last = 0;
+      const spans = literalSpans(body);
+      // read control sequences in order, so the \\ of a line break is not
+      // taken for the start of \begin; only an environment that ends is set aside
+      for (let i = 0; i < body.length; i++) {
+        if (body[i] !== '\\') continue;
+        const inLiteral = spans.find(([from, to]) => i >= from && i < to);
+        if (inLiteral) {
+          i = inLiteral[1] - 1;
+          continue;
+        }
+        const m = /^\\begin\s*\{([^{}]+)\}/.exec(body.slice(i, i + 200));
+        if (!m) {
+          i++; // the escaped character, so \\ is read as one pair
+          continue;
+        }
+        const e = findEnvEnd(body, i + m[0].length, m[1].trim());
+        if (e.contentEnd === body.length) {
+          i += m[0].length - 1;
+          continue;
+        }
+        spans.push([i, e.end]);
+        i = e.end - 1;
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      for (const [from, to] of spans) {
+        if (from < last) continue;
+        masked += body.slice(last, from) + `\u0002${literal.length}\u0002`;
+        literal.push(body.slice(from, to));
+        last = to;
+      }
+      body = masked + body.slice(last);
+      const restore = (t) => t.replace(/\u0002(\d+)\u0002/g, (m, n) => literal[Number(n)]);
+      const stop = (s, i) => (s[i] === '\\' && (s[i + 1] === '=' || s[i + 1] === '>' || s[i + 1] === '`') ? 2 : 0);
+      // lines end at \\ or at \kill, which drops the line it ends
+      const killed = [];
+      const rows = splitTop(body, (s, i) => {
+        const n = rowSep(s, i);
+        if (n) {
+          killed.push(false);
+          return n;
+        }
+        if (s.startsWith('\\kill', i) && !isLetter(s[i + 5])) {
+          killed.push(true);
+          return 5;
+        }
+        return 0;
+      });
+      let indent = 0;
+      const lines = [];
+      for (let [r, row] of rows.entries()) {
+        let at = indent;
+        const lead = /^\s*\\<\s*/.exec(row);
+        if (lead) {
+          at = Math.max(0, at - 1);
+          row = row.slice(lead[0].length);
+        }
+        row = row.replace(/\\([+-])/g, (m, sign) => {
+          indent = Math.max(0, indent + (sign === '+' ? 1 : -1));
+          return '';
+        });
+        // the empty piece after the last \\ is no line; an empty line ended
+        // by \\ (as in \\ \\) is a blank line
+        if (!row.trim() && !killed[r]) {
+          if (r === rows.length - 1) continue;
+          lines.push({ at: 0, cells: [], flush: -1, blank: true });
+          continue;
+        }
+        let flush = -1;
+        let k = 0;
+        const cells = splitTop(row, (s, i) => {
+          const n = stop(s, i);
+          if (n && s[i + 1] === '`' && flush < 0) flush = k + 1;
+          if (n) k++;
+          return n;
+        }).map((part) => restore(part.replace(/\\a([='`])/g, '\\$1')));
+        lines.push({ at, cells, flush, kill: killed[r] });
+      }
+      // with a flush-right line the table spans the line, and a last filler
+      // column takes the spare width so the tab stops keep their widths
+      const flushing = lines.some((l) => l.flush >= 0);
+      const stops = Math.max(1, ...lines.map((l) => l.at + (l.flush >= 0 ? l.flush : l.cells.length)));
+      const width = stops + (flushing ? 1 : 0);
+      const trs = lines.map((l) => {
+        if (l.blank) return `<tr><td colspan="${width}" style="padding:0">&nbsp;</td></tr>`;
+        const tds = [];
+        if (l.at) tds.push(`<td colspan="${l.at}"></td>`);
+        const shown = l.flush >= 0 ? l.cells.slice(0, l.flush) : l.cells;
+        shown.forEach((cell) => tds.push(`<td style="text-align:left;padding:0 1em 0 0;white-space:nowrap">${this.flow(cell.trim(), true)}</td>`));
+        const used = l.at + shown.length;
+        if (l.flush >= 0) {
+          // everything after \` is set flush right, to the end of the line
+          const html = this.flow(l.cells.slice(l.flush).join(' ').trim(), true);
+          const span = width - used;
+          tds.push(`<td${span > 1 ? ` colspan="${span}"` : ''} style="text-align:right;padding:0;white-space:nowrap;width:100%">${html}</td>`);
+        } else if (flushing && used < width) {
+          tds.push(`<td${width - used > 1 ? ` colspan="${width - used}"` : ''} style="width:100%;padding:0"></td>`);
+        }
+        // a \kill line keeps its widths (the tab stops) but is not shown
+        return l.kill ? `<tr style="visibility:collapse" aria-hidden="true">${tds.join('')}</tr>` : `<tr>${tds.join('')}</tr>`;
+      });
+      return `<div class="table-wrap"><table class="tabbing" style="border-collapse:collapse;margin:0.5em 0${flushing ? ';width:100%' : ''}"><tbody>${trs.join('')}</tbody></table></div>`;
     }
 
     tabular(name, body, mathCells) {
@@ -7487,6 +7610,10 @@
     const spans = [];
     const re = /\\(?:begin\s*\{([^{}]+)\}|(verb|lstinline)(?![A-Za-z@])\*?|newtcblisting(?![A-Za-z@])\s*(?:\[[^\]]*\]\s*)?\{([\w*-]+)\})/g;
     for (let m; (m = re.exec(text));) {
+      // the second backslash of \\ (a line break) starts no command
+      let slashes = 0;
+      while (m.index - slashes > 0 && text[m.index - slashes - 1] === '\\') slashes++;
+      if (slashes % 2) { re.lastIndex = m.index + 1; continue; }
       if (m[3]) { verbatim.add(m[3]); continue; }
       if (m[1] && verbatim.has(m[1].trim())) {
         const closing = '\\end{' + m[1].trim() + '}';
