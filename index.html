@@ -122,6 +122,7 @@
         <div class="more-head" id="more-present-heading" role="presentation">Present &amp; export</div>
         <div role="group" aria-labelledby="more-present-heading">
           <button id="outline-open" type="button" role="menuitem" title="Make slides beside the paper: drag in paragraphs, theorems, formulas, pins and notes, arrange the boxes, then present" hidden>Slides…</button>
+          <button id="ai-prompt" type="button" role="menuitem" hidden title="For authors: copy a prompt to paste into an AI chatbot with your .tex file; it suggests texglass.sty hints (what symbols mean, links for the map, proof steps) that leave your PDF unchanged">Copy AI prompt for authors</button>
           <button id="print" type="button" role="menuitem" title="Print the entire paper or save it as a PDF, even while reading a pin set">Print full paper / PDF</button>
           <button id="more-export-toggle" type="button" role="menuitem" aria-expanded="false" aria-controls="more-export-options">Export as…<span class="more-chevron" aria-hidden="true">▸</span></button>
           <div id="more-export-options" class="more-export-options" role="group" aria-labelledby="more-export-toggle" hidden>
@@ -137,11 +138,6 @@
         <button id="notes-sync" type="button" role="menuitem" title="Keep your highlights and notes in step on all your devices, through an unlisted GitHub Gist">Sync notes with GitHub…</button>
         <button id="notes-export" type="button" role="menuitem" title="Download this paper's highlights and notes as a file (paper.texglass.json)">Export notes</button>
         <button id="notes-import" type="button" role="menuitem" title="Add the highlights and notes from an exported file to this paper">Import notes…</button>
-        <div id="more-authors" role="none" hidden>
-        <div class="more-sep" role="separator"></div>
-        <div class="more-head" role="presentation">For authors</div>
-        <button id="ai-prompt" type="button" role="menuitem" title="For authors: copy a prompt to paste into an AI chatbot with your .tex file; it suggests texglass.sty hints (what symbols mean, links for the map, proof steps) that leave your PDF unchanged">Copy AI prompt for authors</button>
-        </div>
         <div class="more-sep" role="separator"></div>
         <button id="accounts-open" type="button" role="menuitem" title="Every sign-in TeXglass uses in this browser, in one place: notes sync, private GitHub repositories and the AI assistant's keys">Sign-ins and keys…</button>
         <div class="more-sep" role="separator" hidden id="install-sep"></div>

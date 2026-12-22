@@ -5593,7 +5593,7 @@
     // Slides… and the AI prompt for authors, in the … menu
     const authoring = featureOn('authorTools');
     if ($('outline-open')) $('outline-open').hidden = !(outline && authoring);
-    if ($('more-authors')) $('more-authors').hidden = !authoring;
+    if ($('ai-prompt')) $('ai-prompt').hidden = !authoring;
     updateStudy();
     updateProgress();
     if (steps) steps.setEnabled(featureOn('proofSteps') && mode !== 'edit');
