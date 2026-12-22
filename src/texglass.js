@@ -8630,7 +8630,7 @@
    * (the viewer uses them to update only the blocks that changed).
    */
   // --- the title as plain text (the page's <title>, file names, e-book metadata) ---
-  const TITLE_SYMBOLS = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ',
+  const TITLE_SYMBOLS = { langle: '⟨', rangle: '⟩', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ',
     iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'φ',
     varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ',
     Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', infty: '∞', partial: '∂', nabla: '∇', times: '×', le: '≤', leq: '≤', ge: '≥', geq: '≥',
@@ -8644,13 +8644,19 @@
     if (!macros) return tex;
     for (let round = 0; round < 8; round++) {
       let changed = false;
-      tex = tex.replace(/\\([A-Za-z@]+)((?:\s*\{(?:[^{}]|\{[^{}]*\})*\})*)/g, (m, name, rest) => {
+      tex = tex.replace(/\\([A-Za-z@]+)((?:\s*\[[^\]]*\])?(?:\s*\{(?:[^{}]|\{[^{}]*\})*\})*)/g, (m, name, rest) => {
         const mac = Object.prototype.hasOwnProperty.call(macros, name) ? macros[name] : null;
         if (!mac || mac.delims || mac.let || typeof mac.body !== 'string') return m;
         const n = mac.nargs || 0;
-        const args = mac.def != null && n ? [String(mac.def)] : []; // an optional first argument: its default
+        const args = [];
         const re = /\s*\{((?:[^{}]|\{[^{}]*\})*)\}/y;
         let at = 0;
+        if (mac.def != null && n) {
+          // an optional first argument: the one given, else its default
+          const opt = readOpt(rest, 0);
+          args.push(opt ? opt.content : String(mac.def));
+          if (opt) at = opt.end;
+        }
         while (args.length < n) {
           re.lastIndex = at;
           const a = re.exec(rest);

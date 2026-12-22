@@ -556,4 +556,5 @@ test('a title with formulas is plain text for the page title and file names, not
   const own = (pre, t) => TeXglass.render(`\\documentclass{article}${pre}\\title{${t}}\\begin{document}x\\end{document}`, {}).title;
   assert.equal(own(String.raw`\newcommand{\rate}{\alpha}`, String.raw`Estimating $\rate$`), 'Estimating α');
   assert.equal(own(String.raw`\newcommand{\nrm}[1]{\|#1\|}\newcommand{\Sp}[1][H]{L^2(#1)}`, String.raw`$\nrm{f}$ in $\Sp$`), '‖f‖ in L²(H)');
+  assert.equal(own(String.raw`\newcommand{\Sp}[1][H]{L^2(#1)}\newcommand{\Pair}[2][H]{\langle{#2}\rangle_#1}`, String.raw`$\Sp[V]$, $\Pair[V]{x}$, $\Pair{y}$`), 'L²(V), ⟨x⟩_V, ⟨y⟩_H');
 });
