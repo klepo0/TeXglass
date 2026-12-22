@@ -6,7 +6,7 @@ build, test and release is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 `test/code-map.test.js` checks that every source file is listed here (every
 `.js` file outside dependencies, vendored code, builds, tests and
-`vscode/shared/`, found by walking the repository), and that long files stay
+`vscode/shared/`, among the files git tracks), and that long files stay
 split into named sections (see [Finding your way inside a
 file](#finding-your-way-inside-a-file)).
 

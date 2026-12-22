@@ -6,24 +6,36 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
 const map = fs.readFileSync(path.join(root, 'docs/CODE-MAP.md'), 'utf8');
 
 // Folders that hold no source of ours: dependencies, copies, builds, tests.
-const SKIP_DIRS = new Set(['node_modules', '.git', 'vendor', 'dist', 'test']);
+const SKIP_DIRS = new Set(['node_modules', 'vendor', 'dist', 'test']);
 const SKIP_PATHS = new Set(['vscode/shared']); // copied from src/ by copy-shared
+const skipped = (rel) => {
+  const parts = rel.split('/');
+  return parts.slice(0, -1).some((d, i) => SKIP_DIRS.has(d) || d.startsWith('.') || SKIP_PATHS.has(parts.slice(0, i + 1).join('/')));
+};
 
-/** Every .js file of the repository outside those folders (relative paths), found by walking it. */
-function sources(dir = '') {
-  const out = [];
-  for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.isDirectory()) {
-      if (!SKIP_DIRS.has(e.name) && !SKIP_PATHS.has(rel)) out.push(...sources(rel));
-    } else if (e.name.endsWith('.js')) out.push(rel);
+/**
+ * Every .js file of ours (relative paths): the ones git tracks, so caches and
+ * builds left in the working tree (vscode/.vscode-test-web, …) never count.
+ * Without git, the folders are walked, skipping hidden ones.
+ */
+function sources() {
+  try {
+    const out = execFileSync('git', ['ls-files', '-z', '--', '*.js'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return out.split('\0').filter((f) => f && !skipped(f) && fs.existsSync(path.join(root, f)));
+  } catch (e) {
+    const walk = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isDirectory()) return skipped(rel + '/x') ? [] : walk(rel);
+      return e.name.endsWith('.js') ? [rel] : [];
+    });
+    return walk('');
   }
-  return out;
 }
 
 const SOURCES = sources();
