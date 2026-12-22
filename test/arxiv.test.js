@@ -458,3 +458,8 @@ test('data files written into the source keep each file\'s start right', () => {
   assert.match(paper.source, /\{\nx y\n1 2\n3 4\n\}/);
   assert.equal(paper.source.slice(paper.starts['part.tex'], paper.starts['part.tex'] + 9), 'PART TEXT');
 });
+
+test('flatten: a % in a \\url or \\href address starts no comment, so an \\input after it on the line is read', () => {
+  const out = A.flatten('m.tex', { 'm.tex': 'See \\url{https://e.org/a%20b} \\input{ch}. % real \\input{ch}\nend', 'ch.tex': 'THE CHAPTER' });
+  assert.equal(out, 'See \\url{https://e.org/a%20b} THE CHAPTER. % real \\input{ch}\nend');
+});
