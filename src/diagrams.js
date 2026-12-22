@@ -821,20 +821,39 @@
   }
 
   let ro = null;
+  const observed = new Set(); // pictures the ResizeObserver watches
   function observe(root) {
     if (!ro && typeof ResizeObserver !== 'undefined') ro = new ResizeObserver((entries) => { for (const en of entries) schedule(en.target); });
     const list = root.matches && root.matches(sel) ? [root] : [];
     if (root.querySelectorAll) list.push(...root.querySelectorAll(sel));
     for (const e of list) {
-      if (ro) ro.observe(e);
+      if (ro && !observed.has(e)) { observed.add(e); ro.observe(e); }
       schedule(e);
     }
+  }
+
+  /** Let go of pictures and blocks that left the page (another paper, an edit), so
+   *  opening paper after paper does not keep the old ones alive. */
+  let pruning = 0;
+  function prune() {
+    pruning = 0;
+    for (const e of observed) if (!e.isConnected) { observed.delete(e); ro.unobserve(e); }
+    for (const [block, list] of waiting) {
+      for (const p of list) if (!p.isConnected) list.delete(p);
+      if (!block.isConnected || !list.size) { waiting.delete(block); near.unobserve(block); }
+    }
+  }
+  function pruneSoon() {
+    if (!pruning) pruning = setTimeout(prune, 200);
   }
 
   function start() {
     observe(document.body);
     new MutationObserver((records) => {
-      for (const rec of records) for (const n of rec.addedNodes) if (n.nodeType === 1) observe(n);
+      for (const rec of records) {
+        for (const n of rec.addedNodes) if (n.nodeType === 1) observe(n);
+        if (rec.removedNodes.length && (observed.size || waiting.size)) pruneSoon();
+      }
     }).observe(document.body, { childList: true, subtree: true });
     // Fonts change the size of every label once they load.
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => redrawAll());
@@ -853,7 +872,7 @@
     });
   }
 
-  const api = { observe, refresh: () => redrawAll(), _: { drawArrow, bez, bezTan, bezSlice, clipCurve, labelCenter, backgroundOf, el, tip, f2, LINE } };
+  const api = { observe, refresh: () => redrawAll(), _: { held: () => ({ observed: observed.size, waiting: waiting.size, detached: [...observed].filter((e) => !e.isConnected).length + [...waiting.keys()].filter((b) => !b.isConnected).length }), drawArrow, bez, bezTan, bezSlice, clipCurve, labelCenter, backgroundOf, el, tip, f2, LINE } };
   if (typeof window !== 'undefined') {
     window.TeXglassDiagrams = api;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

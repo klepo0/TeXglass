@@ -120,6 +120,17 @@ test('a long paper opens without measuring what is far off screen, and is ready 
       assert.equal(await page.evaluate(lastPicture), true, 'the last picture is drawn by the time it is reached');
       const last = await page.evaluate(() => { const all = document.querySelectorAll('#preview .math-display'); return all[all.length - 1].hasAttribute('data-tg-wide'); });
       assert.equal(last, true, 'the last wide formula can be reached with Tab once it is on screen');
+      // another paper in its place, twice, before its pictures were scrolled to:
+      // the old pictures and blocks are let go
+      for (const n of [1, 2]) {
+        await page.evaluate((n) => window.TeXglassViewer.reshow(window.TeXglassViewer.source().replace(/(?:Paper \d+ part|Part) (\d+)/g, `Paper ${n} part $1`).replace(/\(0,0\) -- \(\d,1\)/g, `(0,0) -- (${n + 2},1)`)), n);
+        await page.waitForFunction((n) => document.getElementById('preview').textContent.includes(`Paper ${n} part`), n);
+        await page.evaluate(() => { document.getElementById('preview-pane').scrollTop = 0; });
+      }
+      await page.waitForTimeout(600);
+      const held = await page.evaluate(() => ({ ...TeXglassDiagrams._.held(), pictures: document.querySelectorAll('[data-tikz]').length }));
+      assert.equal(held.detached, 0, 'no picture or block of an earlier paper is kept');
+      assert.equal(held.observed, held.pictures, 'only the pictures on the page are watched');
       assert.deepEqual(errors, []);
       await ctx.close();
     }
