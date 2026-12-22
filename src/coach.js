@@ -77,6 +77,8 @@
     const steps = (o.steps || []).filter(Boolean);
     if (!steps.length) return null;
     const narrowQuery = win.matchMedia ? win.matchMedia('(max-width: 760px)') : null;
+    // where the focus goes back to when the tour ends (its card had it)
+    const opener = doc.activeElement && doc.activeElement !== doc.body ? doc.activeElement : null;
 
     const veil = doc.createElement('div');
     veil.className = 'tg-coach-veil';
@@ -190,7 +192,9 @@
       leave();
       ended = true;
       running = null;
+      const lost = card.contains(doc.activeElement);
       veil.remove(); spot.remove(); card.remove();
+      if ((lost || doc.activeElement === doc.body) && opener && opener.isConnected && visible(opener)) opener.focus({ preventScroll: true });
       doc.documentElement.classList.remove('tg-coach-on');
       win.removeEventListener('resize', relayout);
       win.removeEventListener('scroll', relayout, true);
