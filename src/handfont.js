@@ -588,7 +588,9 @@
   // A font as kept: { v, name, weight, glyphs: { char: strokes }, t: { char: when written },
   // gone: { char: when cleared }, st: when the name or thickness changed }. The times
   // let two devices' fonts merge character by character (mergeFonts): the later change wins.
-  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', pen: PEN_DEFAULT, glyphs: {}, t: {}, gone: {}, st: '' });
+  // pt: when the pen was chosen, its own time (and its own note in the gist) so that a viewer
+  // from before pens, changing the name or thickness, leaves the pen as it is
+  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', pen: PEN_DEFAULT, glyphs: {}, t: {}, gone: {}, st: '', pt: '' });
   const LEGACY_TIME = '2000-01-01T00:00:00.000Z';
   const isTime = (x) => typeof x === 'string' && !Number.isNaN(Date.parse(x));
   const ms = (x) => (isTime(x) ? Date.parse(x) : 0);
@@ -632,7 +634,9 @@
     if (isTime(f.st)) out.st = f.st;
     // a font kept before syncing (no st) whose name or thickness was set: those count
     // from a fixed old time, so they reach other devices yet lose to any real change
-    else if (out.name !== empty().name || out.weight !== empty().weight || out.pen !== empty().pen) out.st = LEGACY_TIME;
+    else if (out.name !== empty().name || out.weight !== empty().weight) out.st = LEGACY_TIME;
+    if (isTime(f.pt)) out.pt = f.pt;
+    else if (out.pen !== empty().pen) out.pt = LEGACY_TIME;
     return out;
   }
   /**
@@ -645,7 +649,9 @@
     // on a tie, b: what came in (a sync) or what was just done (the maker saving), so
     // every device ends up with what the gist holds
     const ns = ms(b.st) >= ms(a.st) ? b : a;
-    out.name = ns.name; out.weight = ns.weight; out.pen = ns.pen; out.st = ns.st;
+    out.name = ns.name; out.weight = ns.weight; out.st = ns.st;
+    const np = ms(b.pt) >= ms(a.pt) ? b : a;
+    out.pen = np.pen; out.pt = np.pt;
     const chars = new Set([...Object.keys(a.glyphs), ...Object.keys(a.gone), ...Object.keys(b.glyphs), ...Object.keys(b.gone)]);
     for (const c of chars) {
       // a copy's say on c: when it last wrote or cleared it (a glyph without a time is the oldest)
@@ -675,7 +681,8 @@
       const t = f.t[c] || new Date(0).toISOString();
       notes.push({ id: gid(c), kind: 'glyph', anchor: { c, s: f.glyphs[c] }, created: t, updated: t });
     }
-    if (f.st) notes.push({ id: 'settings', kind: 'handfont', anchor: { name: f.name, weight: f.weight, pen: f.pen }, created: f.st, updated: f.st });
+    if (f.st) notes.push({ id: 'settings', kind: 'handfont', anchor: { name: f.name, weight: f.weight }, created: f.st, updated: f.st });
+    if (f.pt) notes.push({ id: 'pen', kind: 'handfont-pen', anchor: { pen: f.pen }, created: f.pt, updated: f.pt });
     const deleted = {};
     for (const [c, t] of Object.entries(f.gone)) deleted[gid(c)] = t;
     return { paper: SYNC_KEY, title: 'My handwriting font', notes, deleted, progress: {} };
@@ -688,7 +695,9 @@
       if (n.kind === 'glyph' && typeof a.c === 'string' && a.c.length === 1 && n.id === gid(a.c)) {
         f.glyphs[a.c] = a.s; if (isTime(n.updated)) f.t[a.c] = n.updated;
       } else if (n.kind === 'handfont' && n.id === 'settings') {
-        f.name = a.name; f.weight = a.weight; f.pen = a.pen; f.st = n.updated;
+        f.name = a.name; f.weight = a.weight; f.st = n.updated;
+      } else if (n.kind === 'handfont-pen' && n.id === 'pen') {
+        f.pen = a.pen; f.pt = n.updated;
       }
     }
     for (const [id, t] of Object.entries((r && r.deleted) || {})) {
@@ -1166,7 +1175,7 @@
       }
     });
     weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; font.st = new Date().toISOString(); setWidth(); for (const c of CHARS) if (drawnAsShape(c)) drawCell(c); changed(); });
-    penIn.addEventListener('change', () => { if (!loaded) return; font.pen = penIn.value; font.st = new Date().toISOString(); for (const c of CHARS) drawCell(c); changed(); });
+    penIn.addEventListener('change', () => { if (!loaded) return; font.pen = penIn.value; font.pt = new Date().toISOString(); for (const c of CHARS) drawCell(c); changed(); });
     nameIn.addEventListener('change', () => { if (!loaded) return; font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; font.st = new Date().toISOString(); changed(); });
     sampleIn.addEventListener('input', () => { sample.textContent = sampleIn.value; });
     useIn.addEventListener('change', async () => {

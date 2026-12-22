@@ -863,9 +863,9 @@ test('pens: each pen gives its own shape, wound like the rest; the fountain pen 
   const brp = ink('brush', down.concat([[100, 100]])), fp = ink('fountain', down.concat([[100, 100]]));
   assert.ok(crossing(brp, 350) > crossing(fp, 350), 'brush pressed hard is wider than a fountain pen');
   // the pen goes with the font: kept, merged and synced
-  const f = H.fromRecord(H.toRecord({ pen: 'nib', st: '2026-12-22T01:00:00.000Z', glyphs: { l: [down] } }));
+  const f = H.fromRecord(H.toRecord({ pen: 'nib', pt: '2026-12-22T01:00:00.000Z', glyphs: { l: [down] } }));
   assert.equal(f.pen, 'nib');
-  assert.equal(H.mergeFonts({ pen: 'brush', st: '2026-12-22T02:00:00.000Z' }, f).pen, 'brush', 'the later choice wins');
+  assert.equal(H.mergeFonts({ pen: 'brush', pt: '2026-12-22T02:00:00.000Z' }, f).pen, 'brush', 'the later choice wins');
   assert.equal(H.fromRecord(H.toRecord({ pen: 'quill' })).pen, 'fountain', 'an unknown pen falls back to the fountain pen');
   const a = H.buildFont({ name: 'P', glyphs: { l: [down] }, weight: 'regular', pen: 'marker' });
   const b = H.buildFont({ name: 'P', glyphs: { l: [down] }, weight: 'regular' });
@@ -914,7 +914,7 @@ test('pens: Pen menu redraws the boxes in the chosen pen and keeps it with the f
     assert.notEqual(await ink.getAttribute('d'), before);
     // a pen chosen on another device comes in and redraws
     await page.evaluate(() => TeXglassHandFont.applyRecord(window, { paper: 'handfont', notes: [
-      { id: 'settings', kind: 'handfont', anchor: { name: 'My handwriting', weight: 'bold', pen: 'marker' }, created: '2099-01-01T00:00:00.000Z', updated: '2099-01-01T00:00:00.000Z' }] }));
+      { id: 'pen', kind: 'handfont-pen', anchor: { pen: 'marker' }, created: '2099-01-01T00:00:00.000Z', updated: '2099-01-01T00:00:00.000Z' }] }));
     await page.waitForFunction(() => document.querySelector('[data-hf="pen"]').value === 'marker');
     assert.notEqual(await ink.getAttribute('d'), before);
     await maker.getByRole('button', { name: 'Close the font maker' }).click();
