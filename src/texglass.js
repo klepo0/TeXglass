@@ -5900,8 +5900,10 @@
           return res('', a.end);
         }
         case 'numberwithin': case 'counterwithin': case 'counterwithout': {
-          // \counterwithin*{a}{b}: b resets a, a's number keeps its look;
-          // \counterwithout*{a}{b}: b no longer resets a, its look stays
+          // As the LaTeX kernel (ltcounts) and amsmath do it, with what resets a counter and how
+          // it looks kept apart: \counterwithin[\Alph]{a}{b} adds b to a's resets and sets
+          // \thea to \theb.\Alph{a}; \counterwithout[\Roman]{a}{b} takes b out and sets \thea to
+          // \Roman{a}; the starred forms change only the resets. The format defaults to \arabic.
           const st = name === 'numberwithin' ? { star: false, end: i } : readStar(src, i);
           const star = st.star;
           const o = readOpt(src, st.end);
@@ -5913,16 +5915,15 @@
           const c = this.counters[key];
           if (name === 'counterwithout') {
             if (c.resets) c.resets = c.resets.filter((r) => r !== within);
-            if (c.parent === within) {
-              if (star) c.keepValue = true;
-              else c.parent = null;
-            }
-          } else if (star) {
-            (c.resets || (c.resets = [])).push(within);
-          } else {
-            c.parent = within;
-            c.keepValue = false;
-            delete c.zeroParent;
+            if (c.parent === within) c.keepValue = true;
+          } else if (!(c.resets || (c.resets = [])).includes(within) && !(c.parent === within && !c.keepValue)) {
+            c.resets.push(within);
+          }
+          if (!star) {
+            const f = /^\s*\\(arabic|alph|Alph|roman|Roman)\s*$/.exec(o ? o.content : '');
+            const fmt = `\\${f ? f[1] : 'arabic'}{${key}}`;
+            this.macros['the' + key] = { nargs: 0, def: null, body: name === 'counterwithout' ? fmt : `\\the${within}.${fmt}` };
+            this._katexMacros = null;
           }
           return res('', b.end);
         }

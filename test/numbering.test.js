@@ -179,3 +179,18 @@ test('thmtools restatable: \\name* shows it again with the same number, \\name n
   assert.strictEqual((html.match(/Proposition 1\.2/g) || []).length, 2);
   expect(src.replace('\\cycles*', '\\cycles'), { p2: '1.4', t4: '1.5' });
 });
+
+test('\\counterwithin and \\counterwithout keep the look and the resets apart, as the LaTeX kernel does', () => {
+  expect(String.raw`\documentclass{article}\usepackage{amsmath}\newcounter{aaa}\newcounter{bbb}
+\begin{document}\section{One}\counterwithin[\Alph]{equation}{section}
+\begin{equation}x\label{r1}\end{equation}
+\renewcommand{\theequation}{X\arabic{equation}}\counterwithout[\Roman]{equation}{section}
+\begin{equation}x\label{r2}\end{equation}
+\counterwithout{equation}{section}\counterwithin{equation}{aaa}\counterwithin{equation}{bbb}
+\stepcounter{bbb}\begin{equation}x\label{r3}\end{equation}
+\stepcounter{aaa}\begin{equation}x\label{r4}\end{equation}
+\counterwithin*{figure}{section}\section{Two}\begin{figure}\caption{a}\label{f1}\end{figure}
+\counterwithout*{figure}{section}\section{Three}\begin{figure}\caption{a}\label{f2}\end{figure}
+\numberwithin{table}{section}\begin{table}\caption{a}\label{t1}\end{table}\end{document}`,
+  { r1: '1.A', r2: 'II', r3: '1.1', r4: '1.1', f1: '1', f2: '2', t1: '3.1' });
+});
