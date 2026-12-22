@@ -62,6 +62,16 @@ async function open(t, width, { scrollbars, doc = LONG } = {}) {
 }
 
 const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+/**
+ * Move the held pointer a pixel and back, as a hand on the thumb does. On a busy
+ * machine Chrome can apply a drag's last pointer move against the thumb geometry of the
+ * frame before; the thumb then stops some way short (about 17 px of travel, or 1,100 px
+ * of a long paper) and stays there until the pointer moves again. A test pointer never
+ * moves again, so without this the drag ends short however long it is held.
+ */
+async function settle(page, x, y) {
+  for (const d of [-1, 0]) { await page.mouse.move(x, y + d); await frames(page); }
+}
 const state = (page) => page.evaluate(() => {
   const pane = document.getElementById('preview-pane');
   const edge = pane.getBoundingClientRect();
@@ -115,6 +125,7 @@ async function dragToEnd(page, { quick = false } = {}) {
     assert.ok(held.frozen);
     assert.equal(held.height, first.height, 'the scroll range must not change while held');
   }
+  await settle(page, first.x, first.bottom - 1);
   assert.ok((await state(page)).gap <= 2, 'the pointer reached the end of the frozen range');
   await page.mouse.up();
   await page.mouse.move(first.x - 30, first.bottom - 16);
@@ -135,6 +146,7 @@ test('a first native scrollbar drag to the end reaches the final text after rele
     await page.mouse.down();
     await page.mouse.move(end.x, end.top + 1, { steps: 15 });
     await frames(page);
+    await settle(page, end.x, end.top + 2);
     await page.mouse.up();
     await page.mouse.move(end.x - 30, end.top + 16);
     await frames(page);
