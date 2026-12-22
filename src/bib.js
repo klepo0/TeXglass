@@ -612,7 +612,8 @@ function styleOf(text) {
 /** The keys a document cites, in order; '*' for \nocite{*}. */
 function citedKeys(text) {
   const cited = [];
-  const noComments = String(text || '').replace(/(?<!\\)%.*$/gm, '');
+  // a one-line \url{…} or \href{…} address keeps its % (…/a%20b): it starts no comment
+  const noComments = String(text || '').replace(/\\(?:url|nolinkurl|href)\s*\{[^{}\n]*\}/g, '\\url{}').replace(/(?<!\\)%.*$/gm, '');
   const re = /\\(?:[a-zA-Z]*[cC]ite[a-zA-Z]*|nocite)\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^}]*)\}/g;
   for (const m of noComments.matchAll(re)) for (const k of m[1].split(',')) if (k.trim()) cited.push(k.trim());
   return cited;
