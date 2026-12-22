@@ -28,6 +28,7 @@ file](#finding-your-way-inside-a-file)).
 | The VS Code preview | `vscode/extension.js` (extension host), `vscode/media/preview.js` (inside the webview) |
 | The browser extension and Overleaf panel | `browser/src/`, built by `browser/build.js` |
 | Offline caching of the web viewer | `sw.js` (`PRECACHE` lists every file the page loads) |
+| An app hosting the viewer (FlexTeX): its API and source-pane sync | `app.js`, sections "a host's own source pane beside the preview" and "an API for apps that host the viewer" (`window.TeXglassViewer`) |
 | The AI assistant's tools | `src/agent-tools.js` (one entry per tool), `src/assistant.js` (chat) |
 
 ## Finding your way inside a file
