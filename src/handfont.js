@@ -394,7 +394,7 @@
   for (const c of 'it') KIND[c] = 'base';
   for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') KIND[c] = 'cap';
   for (const c of '0123456789') KIND[c] = 'digit';
-  // the tops each kind is measured against: x and desc share the x-height
+  // the tops each kind falls back to (too few letters): x and desc share the x-height
   const GROUP = { x: 'x', desc: 'x', asc: 'asc', cap: 'cap', digit: 'digit' };
   const GUIDE_TOP = { x: ASC - XH, asc: ASC - CAP, cap: ASC - CAP, digit: ASC - CAP };
   const GROUP_NAME = { x: 'small letters', asc: 'tall small letters (b d f h k l)', cap: 'capitals', digit: 'digits' };
@@ -431,7 +431,7 @@
    */
   function evenPlan(glyphs, strength) {
     const k = clamp(+strength || 0, 0, 100) / 100;
-    const info = {}, tops = { x: [], asc: [], cap: [], digit: [] }, slants = [];
+    const info = {}, heights = { x: [], asc: [], cap: [], digit: [] }, slants = [];
     for (const c of Object.keys(glyphs || {})) {
       let kind = KIND[c];
       if (!kind) continue;
@@ -441,13 +441,15 @@
       // only forms that can have a tail: an f, a capital (J, Q) or a digit (a 7 or 9 written low)
       const through = g.bottom > ASC + 120 && (c === 'f' || kind === 'cap' || kind === 'digit');
       info[c] = { kind, g, through };
-      if (GROUP[kind]) tops[GROUP[kind]].push(g.top);
+      // its height: from its own bottom, so a letter sitting off the baseline doesn't
+      // change the usual height; a tailed one by its top over the baseline
+      if (GROUP[kind]) heights[GROUP[kind]].push(through || kind === 'desc' ? ASC - g.top : g.bottom - g.top);
       if (g.slant != null) slants.push(g.slant);
     }
     const known = {}, T = {};
-    for (const gr of Object.keys(tops)) {
-      known[gr] = tops[gr].length >= EVEN_MIN;
-      T[gr] = known[gr] ? median(tops[gr]) : GUIDE_TOP[gr];
+    for (const gr of Object.keys(heights)) {
+      known[gr] = heights[gr].length >= EVEN_MIN;
+      T[gr] = known[gr] ? ASC - median(heights[gr]) : GUIDE_TOP[gr];
     }
     if (!known.digit && known.cap) T.digit = T.cap;
     const lean = slants.length >= 5 ? median(slants) : null;

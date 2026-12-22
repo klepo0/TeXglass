@@ -89,6 +89,10 @@ test('even out: limits, pressure, too few letters, and the font file', () => {
   assert.equal(flagsOf(H.evenPlan(lowA, 0)).a, 'baseline+,height+');
   assert.deepEqual([ink(H.evenGlyphs(lowA, 100).a).top, ink(H.evenGlyphs(lowA, 100).a).bottom], [320, 800]);
   assert.deepEqual(flagsOf(H.evenPlan(lowA, 100)), {});
+  // letters sitting off the baseline keep the usual height: only moved down, not grown
+  const high = { a: L(100, 580), c: L(100, 580), e: L(320, 800) };
+  assert.deepEqual(flagsOf(H.evenPlan(high, 0)), { a: 'baseline-', c: 'baseline-' });
+  for (const c of 'ace') assert.deepEqual([ink(H.evenGlyphs(high, 100)[c]).top, ink(H.evenGlyphs(high, 100)[c]).bottom], [320, 800]);
   // an i or t ending far from the baseline is still marked and moved onto it
   const lowT = { a: L(320, 800), c: L(320, 800), e: L(320, 800), t: L(200, 600) };
   assert.deepEqual(flagsOf(H.evenPlan(lowT, 0)), { t: 'baseline-' });
