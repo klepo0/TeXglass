@@ -1715,21 +1715,31 @@
     });
   }
 
+  // Saves to a file handle go one at a time, each writing the source as it is
+  // when its turn comes; the file counts as saved only if nothing changed meanwhile.
+  let saveQueue = Promise.resolve();
   function save() {
     if (fileHandle && fileHandle.createWritable) {
-      (async () => {
+      const handle = fileHandle;
+      const write = async () => {
+        if (fileHandle !== handle) return; // another file was opened meanwhile
+        const text = doc;
         try {
-          const w = await fileHandle.createWritable();
-          await w.write(doc);
+          const w = await handle.createWritable();
+          await w.write(text);
           await w.close();
-          lastModified = (await fileHandle.getFile()).lastModified;
-          setDirty(false);
-          flashStatus('Saved');
+          if (fileHandle !== handle) return;
+          lastModified = (await handle.getFile()).lastModified;
+          if (doc === text) {
+            setDirty(false);
+            flashStatus('Saved');
+          }
         } catch (e) {
-          flashStatus('Could not save: ' + (e.message || e.name));
+          if (fileHandle === handle) flashStatus('Could not save: ' + (e.message || e.name));
         }
-      })();
-      return;
+      };
+      saveQueue = saveQueue.then(write, write);
+      return saveQueue;
     }
     if (inFrame) {
       // Downloads are blocked in an embedded page; copy the source instead.

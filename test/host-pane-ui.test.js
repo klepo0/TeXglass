@@ -97,3 +97,57 @@ test('a host source pane: places round-trip, reader scrolls, host edits', { skip
     await browser.close();
   }
 });
+
+test('a save that finishes after a newer host edit leaves that edit unsaved, and the next save writes it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage();
+    await page.route('http://texglass.test/**', (route) => {
+      const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+      const file = path.join(ROOT, p);
+      if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+    });
+    await page.addInitScript(() => localStorage.setItem('texglass:coach', 'done'));
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForFunction(() => window.TeXglassViewer);
+    await page.evaluate(async () => {
+      // a file whose writes wait until the test lets them finish
+      window.disk = 'start';
+      window.gates = [];
+      const handle = {
+        kind: 'file',
+        name: 'slow.tex',
+        async getFile() { return new File([window.disk], 'slow.tex', { lastModified: 1 }); },
+        async createWritable() {
+          let text = '';
+          return {
+            async write(d) { text += d; },
+            close() { return new Promise((resolve) => window.gates.push(() => { window.disk = text; resolve(); })); },
+          };
+        },
+      };
+      await window.TeXglassViewer.openHandle(handle);
+    });
+    const V = 'window.TeXglassViewer';
+    await page.evaluate(`${V}.setSource('first edit')`);
+    const first = page.evaluate(`${V}.save()`);
+    await page.waitForFunction(() => window.gates.length === 1);
+    await page.evaluate(`${V}.setSource('second edit')`);
+    const second = page.evaluate(`${V}.save()`); // queued behind the first
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate('window.gates.length'), 1, 'the second write waits for the first');
+    await page.evaluate('window.gates[0]()');
+    await first;
+    assert.equal(await page.evaluate('window.disk'), 'first edit');
+    await page.waitForFunction(() => window.gates.length === 2);
+    assert.equal(await page.evaluate(`${V}.dirty()`), true, 'the second edit is not saved yet');
+    await page.evaluate('window.gates[1]()');
+    await second;
+    assert.equal(await page.evaluate('window.disk'), 'second edit');
+    assert.equal(await page.evaluate(`${V}.dirty()`), false);
+  } finally {
+    await browser.close();
+  }
+});
