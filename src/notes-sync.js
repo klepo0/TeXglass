@@ -205,6 +205,17 @@
     },
   };
 
+  /**
+   * Whether map entry e should replace had: the later one wins. On the same
+   * moment a deleted pin set ({ p: null }) wins, as a deleted note does, so a
+   * set removed on one device never comes back; other ties go by content.
+   */
+  function laterEntry(part, e, had) {
+    const time = (x) => Date.parse(x.t || '') || 0;
+    if (part === 'view' && time(e) === time(had) && (e.p === null) !== (had.p === null)) return e.p === null;
+    return newer(e, had, time);
+  }
+
   /** The map's changes with only well-formed entries: { pos, pin, hide, link, view, note }, parts left out when empty. */
   function cleanMap(m) {
     const out = {};
@@ -234,7 +245,7 @@
       const into = out[part] || (out[part] = {});
       for (const [k, e] of Object.entries(other[part])) {
         const had = into[k];
-        if (!had || newer(e, had, (x) => Date.parse(x.t || '') || 0)) into[k] = e;
+        if (!had || laterEntry(part, e, had)) into[k] = e;
       }
     }
     return out;

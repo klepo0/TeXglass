@@ -75,6 +75,16 @@ test('two different versions stamped the same moment: every device keeps the sam
   assert.deepEqual(ab.map, ba.map);
 });
 
+test('a pin set deleted on one device and edited on another at the same moment stays deleted', () => {
+  const t = '2026-03-01T10:00:00.000Z';
+  const gone = { map: { view: { Seminar: { p: null, t } } } };
+  const edited = { map: { view: { Seminar: { p: { 'label:thm': 'self' }, t } } } };
+  assert.equal(S.merge(gone, edited).map.view.Seminar.p, null);
+  assert.equal(S.merge(edited, gone).map.view.Seminar.p, null);
+  const later = { map: { view: { Seminar: { p: { 'label:thm': 'self' }, t: '2026-03-01T10:00:01.000Z' } } } };
+  assert.deepEqual(S.merge(gone, later).map.view.Seminar.p, { 'label:thm': 'self' });
+});
+
 test('the file: one paper, a bare list, or many papers', () => {
   const r = S.track(S.empty('arxiv:2301.00001', 'A title'), [note('a')], at('2026-02-01T00:00:00Z'));
   const back = S.parseFile(S.toFile(r));
