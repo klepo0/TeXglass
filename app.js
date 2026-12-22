@@ -2842,6 +2842,8 @@
     return job;
   }
 
+  // --- exporting and importing notes as a file -------------------------------
+
   function exportNotes() {
     if (!paper) return;
     const base = (fileName.textContent || 'paper.tex').replace(/\.(tex|ltx|latex|tmd)$/i, '');
@@ -2903,6 +2905,8 @@
         : `Imported ${added} new note${added === 1 ? '' : 's'}`);
     }
   }
+
+  // --- syncing notes: the Sync notes dialog, the gist, encryption ------------
 
   // The "Sync notes" dialog: a GitHub token that may use gists, kept in this browser only.
   // Once it is given, syncing is automatic (on opening a paper, a moment after each
@@ -3670,6 +3674,8 @@
     return true;
   }
 
+  // --- collections: pins gathered from several papers ------------------------
+
   // Collections: pins gathered from several papers (src/collections.js), kept
   // here and synced with the bookmark list. The Pins tab shows them.
   const Collections = window.TeXglassCollections;
@@ -3706,6 +3712,8 @@
     await render();
     go();
   }
+
+  // --- syncing the library and collections -----------------------------------
 
   /** Merge the bookmark list with the notes gist (if signed in there). Quiet. */
   function syncLibrary() {
@@ -3802,6 +3810,8 @@
     notesSyncing = notesSyncing.then(run, run);
     return notesSyncing;
   }
+
+  // --- the My library dialog: Papers and Sets --------------------------------
 
   // The "My library" dialog: Papers (the synced list, with tags, and the offline
   // copies on this device) and Sets (sets of pins across papers, and each paper's

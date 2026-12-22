@@ -791,6 +791,8 @@
     const ours = (name) => archiveName(name) || name === MOVED_FILE || name === PENDING_FILE || name === RETAINED_FILE || FILES.some((f) => name === f || name === encryptedName(f));
     const isStray = (g) => !!(g && g.files && !g.files[ENC_NOTES] && FILES.some((f) => g.files[f]));
 
+    // --- finding the gist and reading its files ------------------------------
+
     /** The files a new gist starts with. An encrypted one has no plain file: an older TeXglass does not find it. */
     async function firstFiles() {
       if (!lock) return { [GIST_FILE]: { content: toStore({}) } };
@@ -1009,6 +1011,8 @@
       return papersOf(g, file, false, true);
     }
 
+    // --- writing the gist ----------------------------------------------------
+
     /** The files to write for these papers: encrypted (plain copies removed) or plain. */
     async function filesFor(papers, file) {
       const f = file || GIST_FILE;
@@ -1064,6 +1068,8 @@
       await call('PATCH', '/gists/' + gid, { files: drop });
       return false;
     }
+
+    // --- other gists: strays, retained gists, archives -----------------------
 
     /** Take a plain gist's notes into the encrypted one, through the same merge as any sync. Resolves to the version taken in. */
     async function importStray(sid) {
@@ -1256,6 +1262,8 @@
       return { removed, retained: retainedIds.length, kept: left.length };
     }
 
+    // --- one sync: read, merge, write ----------------------------------------
+
     /**
      * Merge `local` (one paper's record, or { key: record } when `key` is null)
      * with the gist and write back what changed. Resolves to the merged
@@ -1336,6 +1344,8 @@
       if (allowed && !allowed()) return null;
       return key == null ? out : out[key];
     }
+
+    // --- the passphrase: unlock, encrypt, decrypt ----------------------------
 
     /**
      * The lock for the gist's encrypted notes from the reader's passphrase

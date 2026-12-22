@@ -32,6 +32,11 @@ approval.
 
 ## Where the code is
 
+[docs/CODE-MAP.md](docs/CODE-MAP.md) lists every source file, says where to
+look for each kind of change, and explains how long files are split into
+`// --- name ---` sections. A pull request that adds, renames or removes a
+source file updates it (`test/code-map.test.js` checks).
+
 The converter is `src/texglass.js`, dependency-free and shared by the web
 viewer, the CLI and the VS Code extension. Diagrams live in `src/tikz.js` and
 `src/diagrams.js`, editing aids in `src/editor.js`, HTML export in
