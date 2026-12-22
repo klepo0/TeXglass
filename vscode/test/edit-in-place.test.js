@@ -453,3 +453,25 @@ test('words the box deletes at its end are still its own in an older render', as
   for (let k = 0; k < 5; k++) await settle();
   assert.deepEqual(p.inPlaceRange(older), { id: box.id, ...blockAt(older, 'Edited paragraph.') });
 });
+
+test('a suggestion without a range replaces the whole key around the caret, digits too', async () => {
+  const { p, sent } = makePreview({ [MAIN]: MAIN_TEXT, [PART]: 'From the part.\n' });
+  await p.openInPlace({ ...blockAt(p.project, 'Second one with $x \\in \\R$.') });
+  const box = sent.find((m) => m.type === 'edit-source');
+  const typed = 'Second one with $x \\in \\R$. See \\cite{euler1748}.';
+  const caret = typed.indexOf('1748') + 2; // \cite{euler17|48}
+  completionAnswer = { items: [{ label: 'euler1748' }] };
+  p.changeInPlace({ id: box.id, text: typed });
+  await p.completeInPlace({ id: box.id, req: 12, text: typed, pos: caret });
+  const answer = sent.filter((m) => m.type === 'edit-completions').pop();
+  const key = typed.indexOf('euler1748');
+  assert.deepEqual(answer.list.map((it) => [it.name, it.from, it.to]), [['euler1748', key, key + 'euler1748'.length]]);
+  // a command name stops at a digit, as TeX reads it: \frac12
+  const typed2 = 'Second one with $x \\in \\R$. $\\frac12$';
+  const caret2 = typed2.indexOf('frac') + 4;
+  completionAnswer = { items: [{ label: '\\frac' }] };
+  p.changeInPlace({ id: box.id, text: typed2 });
+  await p.completeInPlace({ id: box.id, req: 13, text: typed2, pos: caret2 });
+  const answer2 = sent.filter((m) => m.type === 'edit-completions').pop();
+  assert.deepEqual(answer2.list.map((it) => [it.from, it.to]), [[caret2 - 5, caret2]]);
+});

@@ -2239,8 +2239,11 @@ ${INK_FILTERS}
       // reaches outside the box or across lines is left out.
       const boxOffset = (pos) => doc.getText(new vscode.Range(session.start, pos)).replace(/\r\n?/g, '\n').length;
       const items = (list && list.items) || [];
-      const before = (/\\?[A-Za-z@:_-]*$/.exec(m.text.slice(0, m.pos)) || [''])[0];
-      const after = (/^[A-Za-z@:_-]*/.exec(m.text.slice(m.pos)) || [''])[0];
+      // (a command name is letters only, as TeX reads it: \frac12; a key or
+      // label also has digits: \cite{euler17|48})
+      const command = /\\[A-Za-z@]*$/.exec(m.text.slice(0, m.pos));
+      const before = command ? command[0] : (/[A-Za-z0-9@:_.-]*$/.exec(m.text.slice(0, m.pos)) || [''])[0];
+      const after = (command ? /^[A-Za-z@]*/ : /^[A-Za-z0-9@:_.-]*/).exec(m.text.slice(m.pos))[0];
       const word = { from: m.pos - before.length, to: m.pos + after.length };
       let from = -1;
       const out = [];

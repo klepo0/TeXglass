@@ -93,11 +93,24 @@
       });
     }
     const old = shown;
-    const same = (entry, html) => entry.html === html || bodyOf(entry.html) === bodyOf(html);
+    // With the box open, a block is kept only on its own side of the box (a
+    // kept node does not move across it: a copy of the next paragraph pasted
+    // above the box is a new block there).
+    const boxed = editing && editing.el.parentNode === preview;
+    const sideOf = (entry) => {
+      const node = entry.nodes[0];
+      if (!boxed || !node || node.parentNode !== preview) return null;
+      return editing.el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING ? 'b' : 'a';
+    };
+    const same = (entry, k) => {
+      if (entry.html !== outside[k] && bodyOf(entry.html) !== bodyOf(outside[k])) return false;
+      const side = groups ? sideOf(entry) : null;
+      return !side || side === groups[k];
+    };
     let p = 0;
-    while (p < old.length && p < outside.length && same(old[p], outside[p])) p++;
+    while (p < old.length && p < outside.length && same(old[p], p)) p++;
     let q = 0;
-    while (q < old.length - p && q < outside.length - p && same(old[old.length - 1 - q], outside[outside.length - 1 - q])) q++;
+    while (q < old.length - p && q < outside.length - p && same(old[old.length - 1 - q], outside.length - 1 - q)) q++;
     // Kept blocks may have moved in the source: their offsets follow.
     const keep = (entry, k) => {
       if (entry.html !== outside[k]) {

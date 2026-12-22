@@ -262,3 +262,43 @@ test('Alt+click opens the block in a box, typing is sent, the box follows render
     await browser.close();
   }
 });
+
+test('a copy of the next paragraph pasted above the open box shows up above it', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  const file = webviewPage();
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 700 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('file://' + file);
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'ready'));
+    const post = (m) => page.evaluate((msg) => window.postMessage(msg, '*'), m);
+    const paper = (body) => `\\documentclass{article}\n\\begin{document}\n${body}\n\\end{document}\n`;
+    const BOX = 'Middle paragraph being edited.';
+    const NEXT = 'Next paragraph after it.';
+    let text = paper(`First paragraph.\n\n${BOX}\n\n${NEXT}\n\nLast paragraph.`);
+    await post({ type: 'doc', uri: 'file:///paper.tex' });
+    await post(renderMessage(text));
+    await page.waitForTimeout(200);
+    let s = text.indexOf(BOX);
+    await page.locator('#preview > .src-block', { hasText: 'Middle paragraph' }).click({ modifiers: ['Alt'], position: { x: 20, y: 5 } });
+    await post({ type: 'edit-source', id: 3, s, e: s + BOX.length, text: BOX, caret: 0, where: '', context: '' });
+    await page.locator('#preview > .inline-editor').waitFor();
+
+    // the reader pastes a copy of the next paragraph above the box's block, in the editor
+    text = paper(`First paragraph.\n\n${NEXT}\n\n${BOX}\n\n${NEXT}\n\nLast paragraph.`);
+    s = text.indexOf(BOX);
+    await post({ ...renderMessage(text), editing: { id: 3, s, e: s + BOX.length } });
+    await page.waitForTimeout(200);
+    const order = await page.evaluate(() => Array.from(document.querySelectorAll('#preview > *'))
+      .map((el) => (el.classList.contains('inline-editor') ? ['BOX'] : [el.textContent.trim().slice(0, 4), Number(el.dataset.s)])));
+    assert.deepEqual(order.map((x) => x[0]), ['Firs', 'Next', 'BOX', 'Next', 'Last'], 'one copy on each side of the box');
+    const offsets = order.filter((x) => x.length === 2).map((x) => x[1]);
+    assert.deepEqual(offsets, offsets.slice().sort((a, b) => a - b), 'each block knows its own place in the source');
+    assert.equal(offsets[1], text.indexOf(NEXT));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
