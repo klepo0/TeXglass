@@ -31,7 +31,7 @@ Every bounded monotone sequence converges.
 \end{lemma}
 \end{document}`;
 
-async function open(browser, device) {
+async function open(browser, device, doc = DOC) {
   const ctx = await browser.newContext({ ...device, serviceWorkers: 'block' });
   await ctx.addInitScript((d) => {
     localStorage.setItem('texglass:coach', 'seen');
@@ -39,7 +39,7 @@ async function open(browser, device) {
       localStorage.setItem('texglass:last', d);
       localStorage.setItem('texglass:last-name', 'lemma.tex');
     }
-  }, DOC);
+  }, doc);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -51,7 +51,7 @@ async function open(browser, device) {
   });
   await page.route(/^https?:\/\/(?!texglass\.test)/, (route) => route.fulfill({ status: 503, body: '' }));
   await page.goto('http://texglass.test/index.html');
-  await page.waitForSelector('#preview a.ref');
+  await page.waitForSelector('#preview p');
   await page.waitForTimeout(300);
   return { ctx, page, errors };
 }
@@ -125,6 +125,37 @@ test('focus comes back after dialogs, the tour, the font maker and the block edi
       assert.deepEqual(errors, []);
       await ctx.close();
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+// A paper that fits without scrolling: its pane is no scroll container, so no engine makes it
+// focusable on its own (Safari never does). Esc in the block editor must still leave the focus
+// on the paper, and the pane must not stay in the Tab order afterwards.
+const SHORT = String.raw`\documentclass{article}
+\begin{document}
+A short note that fits on the screen.
+
+A second paragraph.
+\end{document}`;
+
+test('Edit mode: Esc focuses a short paper that does not scroll', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await playwright.chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { ctx, page, errors } = await open(browser, { viewport: { width: 1280, height: 800 } }, SHORT);
+    assert.equal(await page.evaluate(() => { const p = document.getElementById('preview-pane'); return p.scrollHeight > p.clientHeight; }), false, 'the paper fits');
+    await page.click('#mode-edit');
+    await page.locator('#preview p', { hasText: 'A second paragraph' }).click();
+    await page.waitForSelector('#inline-source:focus');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#inline-source', { state: 'detached' });
+    assert.equal(await focused(page), '#preview-pane');
+    await page.click('#mode-preview');
+    assert.equal(await page.evaluate(() => document.getElementById('preview-pane').hasAttribute('tabindex')), false, 'tabindex goes once the focus leaves');
+    assert.deepEqual(errors, []);
+    await ctx.close();
   } finally {
     await browser.close();
   }
