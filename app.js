@@ -402,6 +402,7 @@
     if (comparing) comparing.view.clear(); // marks come off before the blocks change, and go back on below
     if (!lazy) lazy = lazyWanted(blocks);
     patchPreview(blocks);
+    if (reflowNear) patched.removed.forEach((n) => { if (n.nodeType === 1) reflowNear.unobserve(n); });
     if (lazy || lazyNear) lazyPatched(patched);
     swapPdfFigures(); // a render that started before a PDF figure was drawn
     applyFolds();
@@ -658,6 +659,7 @@
   function clearPreview() {
     if (texFallback) texFallback.reset();
     if (lazyNear) { lazyNear.disconnect(); lazyFar.disconnect(); lazyNear = lazyFar = null; }
+    if (reflowNear) { reflowNear.disconnect(); reflowNear = null; }
     lazy = false;
     preview.replaceChildren();
     shown = [];
@@ -2121,14 +2123,45 @@
   // operators, as inline maths does (the stylesheet, .tg-reflow), instead of
   // scrolling sideways. Ones that cannot break (a matrix, an alignment) still scroll.
   const coarse = window.matchMedia('(pointer: coarse)');
-  function reflowMath() {
+  // Only formulas that are laid out are measured: one in a block far off screen
+  // (content-visibility: auto, styles.css) would lay out its whole block, and measuring
+  // them all would lay out the whole paper on every render and scroll. A block far off
+  // screen is checked as it comes near the screen instead, before it is drawn.
+  let reflowNear = null;
+  function reflowWatcher() {
+    if (!('IntersectionObserver' in window)) return null;
+    const style = getComputedStyle(previewPane).overflowY;
+    const root = style === 'auto' || style === 'scroll' ? previewPane : null;
+    if (!reflowNear || reflowNear.root !== root) {
+      if (reflowNear) reflowNear.disconnect();
+      const watcher = new IntersectionObserver((es) => es.forEach((e) => {
+        if (!e.isIntersecting) return;
+        watcher.unobserve(e.target);
+        if (preview.contains(e.target)) reflowMath(e.target, true);
+      }), { root, rootMargin: '100% 0px' });
+      reflowNear = watcher;
+    }
+    return reflowNear;
+  }
+  /** The block of the preview that holds `el`. */
+  const topBlock = (el) => { while (el && el.parentNode !== preview) el = el.parentNode; return el; };
+  function reflowMath(root, measureAll) {
     const on = narrow.matches || coarse.matches; // a phone, or a tablet: scrolling a formula sideways is awkward there
-    preview.querySelectorAll('.math-display').forEach((el) => {
+    const check = [];
+    const near = on && !measureAll ? reflowWatcher() : null;
+    (root || preview).querySelectorAll('.math-display').forEach((el) => {
       const html = el.querySelector(':scope > .katex-display > .katex > .katex-html');
       if (!on || !html || html.querySelectorAll(':scope > .base').length < 2) { el.classList.remove('tg-reflow'); return; }
       if (el.classList.contains('tg-reflow')) return;
-      if (el.scrollWidth > el.clientWidth + 1) el.classList.add('tg-reflow');
+      if (near && el.checkVisibility && !el.checkVisibility({ contentVisibilityAuto: true })) {
+        const block = topBlock(el);
+        if (block) { near.observe(block); return; }
+      }
+      check.push(el);
     });
+    // all the reads, then the writes: the page is laid out once
+    const wide = check.map((el) => el.scrollWidth > el.clientWidth + 1);
+    check.forEach((el, i) => { if (wide[i]) el.classList.add('tg-reflow'); });
   }
   // --- long papers on phones: formulas drawn only near the screen ---------------
   // A long paper can have tens of thousands of formulas, over a million elements
@@ -2223,7 +2256,7 @@
   let lazyChangedTimer = 0;
   function lazyFill(el) {
     if (!el.querySelector('.tg-lazy') || !fillMath(el)) return;
-    reflowSoon();
+    reflowMath(el, true); // this block only: it is near the screen
     // highlights and notes are placed by the text's nodes, which the drawing replaced
     clearTimeout(lazyChangedTimer);
     lazyChangedTimer = setTimeout(() => { if (margin && margin.notes().length) margin.refresh(); }, 400);
@@ -2290,6 +2323,12 @@
     preview.querySelectorAll('.math-display.tg-reflow').forEach((el) => el.classList.remove('tg-reflow'));
     reflowSoon();
   });
+
+  // formulas measured before the maths fonts arrived were narrower than they are
+  if (document.fonts) {
+    document.fonts.addEventListener?.('loadingdone', reflowSoon);
+    document.fonts.ready.then(reflowSoon);
+  }
 
   setNarrow(narrow.matches);
   narrow.addEventListener('change', (e) => setNarrow(e.matches));

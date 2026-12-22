@@ -472,7 +472,7 @@
           // also when the picture is swapped later (a PDF figure drawn by pdf.js)
           if (!img.tgRelayout) {
             img.tgRelayout = true;
-            img.addEventListener('load', () => { seen.delete(wrap); layout(wrap); });
+            img.addEventListener('load', () => { seen.delete(wrap); schedule(wrap); });
           }
         }
         if (n.tw) { e.style.width = `${n.tw * S}px`; e.classList.add('tikz-multi'); } else if (n.multi) e.classList.add('tikz-multi');
@@ -789,24 +789,74 @@
     seen.set(e, `${em}|${Math.round(r2.width)}|${Math.round(r2.height)}`);
   }
 
+  // Off-screen blocks of a long paper skip layout (content-visibility: auto); measuring
+  // a picture in one would lay its whole block out. Such a picture is drawn when its
+  // block comes near the screen instead, so opening a paper with many diagrams does not
+  // lay out the whole paper at once.
+  const skipped = (e) => !!e.checkVisibility && !e.checkVisibility({ contentVisibilityAuto: true });
+  const waiting = new Map(); // block -> pictures in it that wait to be drawn
+  let near = null;
+  function schedule(e) {
+    if (!e.isConnected) return;
+    const block = skipped(e) && typeof IntersectionObserver !== 'undefined' ? e.closest('.src-block') : null;
+    if (!block) { layout(e); return; }
+    if (!near) {
+      near = new IntersectionObserver((entries) => {
+        for (const en of entries) {
+          if (!en.isIntersecting) continue;
+          const list = waiting.get(en.target);
+          waiting.delete(en.target);
+          near.unobserve(en.target);
+          if (list) for (const p of list) if (p.isConnected) layout(p);
+        }
+      }, { rootMargin: '100% 0px' });
+    }
+    let list = waiting.get(block);
+    if (!list) { waiting.set(block, (list = new Set())); near.observe(block); }
+    list.add(e);
+  }
+  /** Draw every picture again (fonts loaded, the window resized), those near the screen now. */
+  function redrawAll(selector) {
+    for (const e of document.querySelectorAll(selector || sel)) { seen.delete(e); schedule(e); }
+  }
+
   let ro = null;
+  const observed = new Set(); // pictures the ResizeObserver watches
   function observe(root) {
-    if (!ro && typeof ResizeObserver !== 'undefined') ro = new ResizeObserver((entries) => { for (const en of entries) layout(en.target); });
+    if (!ro && typeof ResizeObserver !== 'undefined') ro = new ResizeObserver((entries) => { for (const en of entries) schedule(en.target); });
     const list = root.matches && root.matches(sel) ? [root] : [];
     if (root.querySelectorAll) list.push(...root.querySelectorAll(sel));
     for (const e of list) {
-      if (ro) ro.observe(e);
-      layout(e);
+      if (ro && !observed.has(e)) { observed.add(e); ro.observe(e); }
+      schedule(e);
     }
+  }
+
+  /** Let go of pictures and blocks that left the page (another paper, an edit), so
+   *  opening paper after paper does not keep the old ones alive. */
+  let pruning = 0;
+  function prune() {
+    pruning = 0;
+    for (const e of observed) if (!e.isConnected) { observed.delete(e); ro.unobserve(e); }
+    for (const [block, list] of waiting) {
+      for (const p of list) if (!p.isConnected) list.delete(p);
+      if (!block.isConnected || !list.size) { waiting.delete(block); near.unobserve(block); }
+    }
+  }
+  function pruneSoon() {
+    if (!pruning) pruning = setTimeout(prune, 200);
   }
 
   function start() {
     observe(document.body);
     new MutationObserver((records) => {
-      for (const rec of records) for (const n of rec.addedNodes) if (n.nodeType === 1) observe(n);
+      for (const rec of records) {
+        for (const n of rec.addedNodes) if (n.nodeType === 1) observe(n);
+        if (rec.removedNodes.length && (observed.size || waiting.size)) pruneSoon();
+      }
     }).observe(document.body, { childList: true, subtree: true });
     // Fonts change the size of every label once they load.
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const e of document.querySelectorAll(sel)) { seen.delete(e); layout(e); } });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => redrawAll());
     // Printing sets the text at another size and width, and the ResizeObserver
     // does not run in between, so redraw for the printout and again after it.
     const redraw = () => { for (const e of document.querySelectorAll(sel)) { seen.delete(e); layout(e); } };
@@ -818,11 +868,11 @@
     let resizing = 0;
     window.addEventListener('resize', () => {
       clearTimeout(resizing);
-      resizing = setTimeout(() => { for (const e of document.querySelectorAll('[data-tikz]')) { seen.delete(e); layout(e); } }, 150);
+      resizing = setTimeout(() => redrawAll('[data-tikz]'), 150);
     });
   }
 
-  const api = { observe, refresh: () => { for (const e of document.querySelectorAll(sel)) { seen.delete(e); layout(e); } }, _: { drawArrow, bez, bezTan, bezSlice, clipCurve, labelCenter, backgroundOf, el, tip, f2, LINE } };
+  const api = { observe, refresh: () => redrawAll(), _: { held: () => ({ observed: observed.size, waiting: waiting.size, detached: [...observed].filter((e) => !e.isConnected).length + [...waiting.keys()].filter((b) => !b.isConnected).length }), drawArrow, bez, bezTan, bezSlice, clipCurve, labelCenter, backgroundOf, el, tip, f2, LINE } };
   if (typeof window !== 'undefined') {
     window.TeXglassDiagrams = api;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

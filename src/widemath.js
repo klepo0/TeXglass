@@ -53,28 +53,45 @@
   }) : null;
   const watched = new Set();
 
-  /** Check every formula under `root` (the whole page by default), watching new ones. */
-  function refresh(root) {
-    const els = [];
+  /** Watch the formulas in `root` (itself included). A new formula is checked once the
+   *  observer first reports its size; one already watched is checked again here only if
+   *  it is laid out (flush), since its observer reports any later change of size. */
+  function collect(root) {
+    const els = root.matches?.('.math-display') ? [root] : [];
+    els.push(...root.querySelectorAll('.math-display'));
+    for (const el of els) {
+      if (sizes && !watched.has(el)) { watched.add(el); sizes.observe(el); }
+      else changed.add(el);
+    }
+  }
+  function prune() {
     for (const el of watched) if (!el.isConnected) { sizes.unobserve(el); watched.delete(el); }
-    (root || doc).querySelectorAll('.math-display').forEach((el) => {
-      if (sizes && !watched.has(el)) { watched.add(el); sizes.observe(el); } // the observer checks it
-      else els.push(el);
-    });
-    check(els);
+  }
+
+  /** Check the formulas under `root` (the whole page by default), watching new ones. */
+  function refresh(root) {
+    prune();
+    collect(root || doc);
+    later();
   }
 
   // While a divider or text-width grip is dragged the formulas change size every frame;
   // what can be reached with Tab only matters once the drag ends.
   const dragging = () => !!doc.body && /\b(side|text|tg-margin)-resizing\b/.test(doc.body.className);
   let frame = 0;
-  let all = false;
+  const pending = new Set(); // subtrees added since the last check
   function flush() {
     frame = 0;
     if (dragging()) { frame = global.setTimeout(flush, 150); return; }
-    if (all) { all = false; changed.clear(); refresh(); return; }
-    // a formula in a section far off screen is not laid out: it is checked when its
-    // section is drawn and its box gets its real size
+    if (pending.size) {
+      const roots = [...pending];
+      pending.clear();
+      if (sizes) prune();
+      for (const r of roots) if (r.isConnected) collect(r);
+    }
+    // A formula in a section far off screen is not laid out, and measuring it would lay
+    // out its whole section: it is checked when its section is drawn and its box gets
+    // its real size. Never measure every formula of the paper at once.
     const els = [...changed].filter((el) => el.isConnected && !(el.checkVisibility && !el.checkVisibility({ contentVisibilityAuto: true })));
     changed.clear();
     check(els);
@@ -82,21 +99,21 @@
   function later() {
     if (!frame) frame = global.requestAnimationFrame(flush);
   }
-  function soon() {
-    all = true;
-    later();
-  }
 
   function start() {
     new MutationObserver((records) => {
       for (const r of records) {
         for (const n of r.addedNodes) {
-          if (n.nodeType === 1 && (n.matches('.math-display') || n.querySelector('.math-display') || n.closest('.math-display'))) { soon(); return; }
+          if (n.nodeType !== 1) continue;
+          const host = n.parentElement && n.parentElement.closest('.math-display');
+          if (host) { changed.add(host); later(); } // new content inside a formula
+          else if (n.matches('.math-display') || n.querySelector('.math-display')) { pending.add(n); later(); }
         }
       }
     }).observe(doc.body, { childList: true, subtree: true });
     // (a resized window resizes the formulas, and the observer above sees that)
-    soon();
+    pending.add(doc.body);
+    later();
   }
 
   global.TeXglassWideMath = { refresh };
