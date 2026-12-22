@@ -2128,7 +2128,10 @@
     for (const item of fitMenuItems) if (item.parentNode === compact) item.setAttribute('role', 'menuitem');
     const none = !fitted.some((m) => !m.el.hidden);
     if (compact.hidden !== none) compact.hidden = none;
-    if (focused && focused !== document.activeElement && toolbarEl.contains(focused) && focused.getClientRects().length) focused.focus({ preventScroll: true });
+    // the same button when it can still be seen (back in the toolbar, or in the open menu), else … (moved into the closed menu)
+    if (focused && focused !== document.body && focused !== document.activeElement && toolbarEl.contains(focused)) {
+      (focused.getClientRects().length ? focused : moreBtn).focus({ preventScroll: true });
+    }
   }
   let fitFrame = 0;
   const fitSoon = () => { if (!fitFrame) fitFrame = requestAnimationFrame(() => { fitFrame = 0; fitToolbar(); }); };

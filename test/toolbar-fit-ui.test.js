@@ -87,6 +87,27 @@ test('the toolbar keeps one row from 761px up, moving buttons into … and back'
     await page.keyboard.press('ArrowDown');
     assert.notEqual(await page.evaluate(() => document.activeElement.id), first, 'arrow keys still move through the menu');
     await page.keyboard.press('Escape');
+    // a refit keeps focus on a moved button: in the open menu across a resize, and back in the toolbar
+    await page.setViewportSize({ width: 780, height: 800 });
+    await page.waitForTimeout(300);
+    await page.click('#more');
+    await page.focus('#more-compact #zoom-in');
+    await page.setViewportSize({ width: 781, height: 800 });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'zoom-in', 'Zoom in keeps focus after a refit in the open menu');
+    const zoom = await page.textContent('#zoom-level');
+    await page.keyboard.press('Enter');
+    assert.notEqual(await page.textContent('#zoom-level'), zoom, 'and still works from the keyboard');
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'zoom-in', 'Zoom in keeps focus when it moves back to the toolbar');
+    // focused in the toolbar, then moved into the closed menu: focus goes to …
+    await page.mouse.click(700, 500); // closes the menu
+    assert.equal(await page.locator('#more-menu').isVisible(), false);
+    await page.focus('#zoom-in');
+    await page.setViewportSize({ width: 780, height: 800 });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'more', 'focus moves to … with the button');
     // wide again: everything back, in its own place
     await page.setViewportSize({ width: 1440, height: 800 });
     await page.waitForTimeout(300);
