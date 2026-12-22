@@ -8634,7 +8634,20 @@
     iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'φ',
     varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ',
     Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', infty: '∞', partial: '∂', nabla: '∇', times: '×', le: '≤', leq: '≤', ge: '≥', geq: '≥',
-    ne: '≠', neq: '≠', to: '→', rightarrow: '→', in: '∈', subset: '⊂', cdot: '·', pm: '±', ell: 'ℓ', sim: '∼', approx: '≈' };
+    ne: '≠', neq: '≠', to: '→', rightarrow: '→', in: '∈', subset: '⊂', cdot: '·', pm: '±', ell: 'ℓ', sim: '∼', approx: '≈',
+    // more of the symbols titles use, so no command name shows as a word
+    varpi: 'ϖ', varrho: 'ϱ', varsigma: 'ς', Upsilon: 'Υ', digamma: 'ϝ', aleph: 'ℵ', beth: 'ℶ', hbar: 'ℏ', hslash: 'ℏ', imath: 'ı', jmath: 'ȷ',
+    wp: '℘', Re: 'ℜ', Im: 'ℑ', emptyset: '∅', varnothing: '∅', forall: '∀', exists: '∃', nexists: '∄', neg: '¬', lnot: '¬',
+    land: '∧', wedge: '∧', lor: '∨', vee: '∨', cap: '∩', cup: '∪', bigcap: '⋂', bigcup: '⋃', setminus: '∖', notin: '∉', ni: '∋',
+    subseteq: '⊆', supset: '⊃', supseteq: '⊇', subsetneq: '⊊', oplus: '⊕', otimes: '⊗', bigoplus: '⨁', bigotimes: '⨂', odot: '⊙',
+    circ: '∘', bullet: '•', ast: '∗', star: '⋆', dagger: '†', ddagger: '‡', div: '÷', mp: '∓', cong: '≅', equiv: '≡', simeq: '≃',
+    propto: '∝', ll: '≪', gg: '≫', prec: '≺', succ: '≻', preceq: '⪯', succeq: '⪰', lesssim: '≲', gtrsim: '≳', perp: '⊥', parallel: '∥',
+    mid: '∣', vdash: '⊢', models: '⊨', top: '⊤', bot: '⊥', leftarrow: '←', gets: '←', leftrightarrow: '↔', Rightarrow: '⇒',
+    Leftarrow: '⇐', Leftrightarrow: '⇔', implies: '⟹', iff: '⟺', mapsto: '↦', longrightarrow: '⟶', longmapsto: '⟼', hookrightarrow: '↪',
+    uparrow: '↑', downarrow: '↓', sum: '∑', prod: '∏', coprod: '∐', int: '∫', oint: '∮', iint: '∬', sqrt: '√', surd: '√',
+    dots: '…', ldots: '…', cdots: '⋯', vdots: '⋮', ddots: '⋱', prime: '′', angle: '∠', triangle: '△', square: '□', Box: '□',
+    lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', lVert: '‖', rVert: '‖', Vert: '‖', vert: '|', lvert: '|', rvert: '|',
+    flat: '♭', natural: '♮', sharp: '♯', degree: '°', S: '§', P: '¶', copyright: '©', dag: '†', ddag: '‡', colon: ':' };
   const TITLE_DOUBLE = { C: 'ℂ', H: 'ℍ', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', Z: 'ℤ' };
   const TITLE_SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', n: 'ⁿ', '+': '⁺', '-': '⁻' };
   const TITLE_SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };

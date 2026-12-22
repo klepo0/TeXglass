@@ -554,6 +554,7 @@ test('a title with formulas is plain text for the page title and file names, not
   assert.equal(title(String.raw`On the $L^2$ norm of $\mathbb{R}^n$`), 'On the L² norm of ℝⁿ');
   assert.equal(title(String.raw`Rock \& Roll $<$ Jazz: $\alpha_1$-stable laws`), 'Rock & Roll < Jazz: α₁-stable laws');
   assert.equal(title(String.raw`Bounds of order $\mathcal{O}(n \log n)$`), 'Bounds of order O(n log n)');
+  assert.equal(title(String.raw`The $\hbar$ expansion on $\emptyset$: $f\colon X\to Y$`), 'The ℏ expansion on ∅: f: X→ Y');
   // the paper's own macros are written out first
   const own = (pre, t) => TeXglass.render(`\\documentclass{article}${pre}\\title{${t}}\\begin{document}x\\end{document}`, {}).title;
   assert.equal(own(String.raw`\newcommand{\rate}{\alpha}`, String.raw`Estimating $\rate$`), 'Estimating α');
