@@ -1481,6 +1481,8 @@ class Preview {
     if (this.isCurrentDocument(version)) this.post({ type: 'note-html', id, html });
   }
 
+  // --- the webview page and rendering ----------------------------------------
+
   /** Show another document in this panel. */
   setDocument(uri) {
     if (uri.toString() === this.uri.toString()) return;
@@ -1654,6 +1656,8 @@ ${INK_FILTERS}
     }
   }
 
+  // --- comparing with an older version (src/diff.js) -------------------------
+
   /**
    * Compare the document, as you edit it, with an older version: `older` is an
    * assembled project (see assembleDocument), labels { old, new } name both.
@@ -1692,6 +1696,8 @@ ${INK_FILTERS}
     for (const it of r.items) if (it.a != null && it.status !== 'same') olds[it.a] = { html: r.olds[it.a].html };
     return { labels: c.labels, items: r.items, olds, news: r.news.map((u) => ({ s: u.s })) };
   }
+
+  // --- the project's files: \input, \include, which file is which ------------
 
   /** The document with its \\input files and bibliography (see assembleDocument). */
   assembleProject() {
@@ -1741,6 +1747,8 @@ ${INK_FILTERS}
     const norm = isVirtual(this.uri) || this.uri.scheme !== 'file' ? (f) => f : normPath;
     return this.project.files.findIndex((f) => norm(f) === key);
   }
+
+  // --- messages to and from the preview --------------------------------------
 
   post(message) {
     if (!this.disposed) this.panel.webview.postMessage(message);
@@ -2002,6 +2010,8 @@ ${INK_FILTERS}
       default:
     }
   }
+
+  // --- editing LaTeX inside the preview (Alt+click box) ----------------------
 
   /** A visible editor showing the main file or one it pulls in (the active one first), or one for file number `file`. */
   editor(file) {
@@ -2343,6 +2353,8 @@ ${INK_FILTERS}
     if (preserveFocus) options.preview = true;
     return vscode.window.showTextDocument(doc, options);
   }
+
+  // --- keeping the preview and the editor in step ----------------------------
 
   /**
    * Forward sync: show line `line` of the file at `uri` in the middle of the

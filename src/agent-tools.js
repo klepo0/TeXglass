@@ -771,6 +771,9 @@
           return { result: { ok: true, at: nameOf(el) }, done: `Went to ${nameOf(el)}` };
         },
       },
+
+      // --- doing: notes ------------------------------------------------------
+
       {
         name: 'add_note',
         description: 'Write a margin note. Put it on an exact passage (quote, copied word for word from the paper text) or beside a result or section (target), or on what is on screen. Maths in $…$.',
@@ -840,6 +843,9 @@
           } };
         },
       },
+
+      // --- doing: pins and pin sets ------------------------------------------
+
       {
         name: 'pin',
         description: 'Pin or unpin a result, an equation (numbered, or an unnumbered display found by its formula), a figure or table, or a proof (pins collect what the reader wants to keep at hand; pin sets and slides are made from them). For a paragraph or some words, use pin_text. Optionally give the pin a note and add it to a pin set.',
@@ -1045,6 +1051,9 @@
           } };
         },
       },
+
+      // --- doing: slide decks ------------------------------------------------
+
       {
         name: 'create_slide_deck',
         description: 'Make a new slide deck for this paper and open it in the slide builder. Keep slides short; maths in $…$.',
@@ -1296,6 +1305,9 @@
           } };
         },
       },
+
+      // --- doing: settings and opening papers --------------------------------
+
       {
         name: 'change_setting',
         description: 'Switch a TeXglass setting on or off (ids from list_settings), or set the theme with setting "theme" and value "light" or "dark".',
