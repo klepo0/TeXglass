@@ -3672,7 +3672,7 @@
 
     setLabel(key, info) {
       key = key.trim();
-      if (!key) return;
+      if (!key || this.noLabels) return;
       if (this.labels[key] && !this.known) this.warnings.push(`Label "${key}" is defined more than once.`);
       this.labels[key] = info;
     }
@@ -6115,29 +6115,11 @@
 
       if (name.startsWith('the') && this.counters[name.slice(3)]) return res(escapeHtml(this.fmt(name.slice(3))), i);
 
-      // a thmtools restatable theorem shown again: \name* with the same number and no anchors
-      // of its own; \name numbered again, as thmtools does
+      // a thmtools restatable theorem shown again: \name numbers it anew, \name* repeats the
+      // numbers of the last \name (or of the restatable environment), see restate
       if (this.restated && this.restated[name] && !this.macros[name]) {
-        const r = this.restated[name];
         const star = readStar(src, i);
-        if (!star.star) {
-          const saved = this.target;
-          // as thmtools does, equations inside keep the numbers they had the first time
-          const eq = this.counters.equation.value;
-          this.counters.equation.value = r.eqStart;
-          const html = this.theorem(r.envName, r.def, r.content);
-          this.counters.equation.value = eq;
-          this.target = saved;
-          if (r.deferred && !r.numbered) {
-            // the number a restatable* left open: its own heading and labels take it
-            r.numbered = true;
-            const num = (/data-number="([^"]*)"/.exec(html) || [])[1] || '';
-            (this.restateNums || (this.restateNums = Object.create(null)))[name] = num;
-            for (const k of r.labelKeys) if (this.labels[k]) this.labels[k].num = num;
-          }
-          return res(html, star.end, { block: true });
-        }
-        return res(r.html.replace(/ id="[^"]*"/g, '').replace(/ data-label="[^"]*"/g, ''), star.end, { block: true });
+        return res(this.restate(name, !star.star), star.end, { block: true });
       }
 
       // A parameter's macro in text: its value, which a slider changes
@@ -6831,26 +6813,19 @@
         }
         case 'restatable': case 'restatable*': {
           // thmtools: \begin{restatable}[note]{theorem}{name} … \end{restatable}, a theorem that
-          // \name* later shows again with the same number (\name: as a new theorem, numbered again)
+          // \name* later shows again with the same numbers (\name: numbered again, as a new theorem);
+          // restatable* takes its numbers from a later \name
           const o = readOpt(body, 0);
           const env = readArg(body, o ? o.end : 0);
           const mac = readArg(body, env.end);
-          // restatable*: the number is left to the later \name (thmtools), taken from the first pass
           const envName = env.content.trim();
           const def = this.theoremDef(envName);
           if (!def) break;
           const content = (o ? `[${o.content}]` : '') + body.slice(mac.end);
           const key = mac.content.trim().replace(/^\\/, '');
-          const deferred = name.endsWith('*');
-          const before = new Set(Object.keys(this.labels));
-          const eqStart = this.counters.equation.value;
-          const html = this.theorem(envName, def, content,
-            deferred ? (this.known?.restateNums?.[key] ?? '') : undefined);
-          // only labels of the theorem itself (not of an equation inside it) wait for that number
-          const thmId = (/ id="([^"]*)"/.exec(html) || [])[1];
-          const labelKeys = Object.keys(this.labels).filter((k) => !before.has(k) && this.labels[k].id === thmId);
-          if (/^[A-Za-z@]+$/.test(key)) (this.restated || (this.restated = Object.create(null)))[key] = { html, envName, def, content, deferred, labelKeys, eqStart };
-          return html;
+          if (!/^[A-Za-z@]+$/.test(key)) return this.theorem(envName, def, content);
+          (this.restated || (this.restated = Object.create(null)))[key] = { envName, def, content };
+          return this.restate(key, !name.endsWith('*'));
         }
         case 'subequations': {
           // amsmath: one equation number for the group, its rows numbered 3a, 3b, …;
@@ -7026,10 +7001,44 @@
       return starred ? Object.assign({}, def, { counter: null }) : def;
     }
 
+    /**
+     * One showing of a thmtools restatable theorem. The one that counts (`own`: the
+     * restatable environment or \name) steps the counters, defines its labels and keeps the
+     * counters it started from; the others (restatable*, \name*) show the number and the
+     * equations of the last one that counted (from the first pass, as thmtools reads them
+     * from the .aux file), define no labels and leave the counters as they were.
+     */
+    restate(key, own) {
+      const r = this.restated[key];
+      const saved = this.target;
+      let html;
+      if (own) {
+        (this.restateData || (this.restateData = Object.create(null)))[key] =
+          Object.fromEntries(Object.entries(this.counters).map(([k, c]) => [k, c && c.value]));
+        html = this.theorem(r.envName, r.def, r.content);
+        (this.restateNums || (this.restateNums = Object.create(null)))[key] = (/data-number="([^"]*)"/.exec(html) || [])[1] || '';
+      } else {
+        const data = this.known?.restateData?.[key] || this.restateData?.[key];
+        const num = this.known?.restateNums?.[key] ?? this.restateNums?.[key] ?? '';
+        const values = Object.fromEntries(Object.entries(this.counters).map(([k, c]) => [k, c && c.value]));
+        if (data) for (const [k, v] of Object.entries(data)) if (this.counters[k] && v != null) this.counters[k].value = v;
+        const noLabels = this.noLabels;
+        this.noLabels = true;
+        try {
+          html = this.theorem(r.envName, r.def, r.content, num);
+        } finally {
+          this.noLabels = noLabels;
+          for (const [k, v] of Object.entries(values)) if (this.counters[k] && v != null) this.counters[k].value = v;
+        }
+      }
+      this.target = saved;
+      return html;
+    }
+
     theorem(name, def, body, given) {
       const o = readOpt(body, 0);
       let num = '';
-      if (given != null) num = given; // restatable*: the number its later \name takes
+      if (given != null) num = given; // a restated theorem shows the number it had
       else if (def.counter) {
         this.step(def.counter);
         num = this.fmt(def.counter);
@@ -9191,7 +9200,7 @@
     const src = stripped.text;
     const first = new Renderer(options, null);
     first.run(src);
-    const known = { labels: first.labels, toc: first.toc, cites: first.cites, restateNums: first.restateNums };
+    const known = { labels: first.labels, toc: first.toc, cites: first.cites, restateNums: first.restateNums, restateData: first.restateData };
     const second = new Renderer(options, known);
     if (options.sourceMap) second.srcMap = stripped.map;
     const html = second.run(src);

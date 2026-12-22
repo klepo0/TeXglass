@@ -232,3 +232,12 @@ test('restatable: an equation inside keeps its own number when the theorem is sh
 \mainresult See \eqref{e2}.\begin{equation}c\label{e3}\end{equation}\end{document}`,
   { t0: '1', t1: '2', e1: '1', mr: '3', e2: '2', e3: '3' });
 });
+
+test('restatable* in one section, \\name in the next: both show the later equation numbers, as thmtools does', () => {
+  const src = String.raw`\documentclass{article}\usepackage{amsmath,amsthm,thmtools}\newtheorem{theorem}{Theorem}
+\numberwithin{equation}{section}\begin{document}\section{A}
+\begin{restatable*}{theorem}{mainresult}\label{mr}Main \begin{equation}b\label{e2}\end{equation}\end{restatable*}
+\section{B}\mainresult See \eqref{e2}.\begin{equation}c\label{e3}\end{equation}\end{document}`;
+  expect(src, { mr: '1', e2: '2.1', e3: '2.2' });
+  assert.deepStrictEqual(render(src).html.match(/\\tag\{[^}]*\}/g), ['\\tag{2.1}', '\\tag{2.1}', '\\tag{2.2}']);
+});
