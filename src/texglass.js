@@ -6645,6 +6645,18 @@
      * stops, and \' (text flush right before a stop) is left as written.
      */
     tabbing(body) {
+      // literal code (\verb|\>|, verbatim) is set aside first, so the tab
+      // controls inside it stay text
+      const literal = [];
+      let masked = '';
+      let last = 0;
+      for (const [from, to] of literalSpans(body)) {
+        masked += body.slice(last, from) + `\u0002${literal.length}\u0002`;
+        literal.push(body.slice(from, to));
+        last = to;
+      }
+      body = masked + body.slice(last);
+      const restore = (t) => t.replace(/\u0002(\d+)\u0002/g, (m, n) => literal[Number(n)]);
       const stop = (s, i) => (s[i] === '\\' && (s[i + 1] === '=' || s[i + 1] === '>' || s[i + 1] === '`') ? 2 : 0);
       // lines end at \\ or at \kill, which drops the line it ends
       const killed = [];
@@ -6681,7 +6693,7 @@
           if (n && s[i + 1] === '`' && flush < 0) flush = k + 1;
           if (n) k++;
           return n;
-        }).map((part) => part.replace(/\\a([='`])/g, '\\$1'));
+        }).map((part) => restore(part.replace(/\\a([='`])/g, '\\$1')));
         lines.push({ at, cells, flush, kill: killed[r] });
       }
       const width = Math.max(1, ...lines.map((l) => l.at + (l.flush >= 0 ? l.flush : l.cells.length))) + (lines.some((l) => l.flush >= 0) ? 1 : 0);

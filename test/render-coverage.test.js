@@ -419,3 +419,20 @@ done, with \a=o
   assert.match(rows[5], /done, with (ō|o\u0304)/);
   assert.doesNotMatch(html, /\\[=>`]/);
 });
+
+test('tab controls inside \\verb in a tabbing line stay literal text', () => {
+  const html = render(String.raw`\begin{tabbing}
+Next \> \verb|\kill| stays \\
+Then \> \verb|\>| and \verb|\+| \\
+Last \> line
+\end{tabbing}`);
+  clean(html);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 3);
+  for (const row of rows) assert.match(row, /^<tr>/); // none collapsed
+  assert.match(rows[0], /<code[^>]*>\\kill<\/code> stays/);
+  assert.equal((rows[1].match(/<td/g) || []).length, 2);
+  assert.match(rows[1], /<code[^>]*>\\&gt;<\/code> and <code[^>]*>\\\+<\/code>/);
+  // \+ inside \verb did not indent the next line
+  assert.match(rows[2], /^<tr><td[^>]*>Last<\/td>/);
+});
