@@ -2555,7 +2555,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `tabbing` (tab stops as columns), `verbatim`, links, ulem underlines.
 - **Bibliographies**: `thebibliography`, `.bbl` (BibTeX or biber), `.bib`
   files (BibTeX and biblatex) and amsrefs records
-  (`\begin{bibdiv}…\bib{key}{article}{…}`).
+  (`\begin{bibdiv}…\bib{key}{article}{…}`). With natbib's author-year styles (or
+  biblatex `authoryear`), `\citet` reads "Jones et al. (2019)", `\citep`
+  "(Jones et al., 2019)", with `\citealt`, `\citealp`, `\citeauthor`,
+  `\citeyear`, `\citeyearpar` and starred forms; with natbib's `numbers`
+  option the list is numbered, as in LaTeX.
 - **Figures**: PNG, JPEG, SVG, GIF and WebP, with `\graphicspath`. `.eps`
   figures (common in older papers) are drawn as SVG by a small PostScript
   interpreter. PDF figures and single-raster EPS from Ghostscript or Cairo

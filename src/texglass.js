@@ -4205,6 +4205,17 @@
 
     setPreamble(pre) {
       this.preamble = pre;
+      // natbib set to numbers (\usepackage[numbers]{natbib}, \setcitestyle{numbers}, or a class
+      // that loads it so, as elsarticle does unless told authoryear): bracketed labels, not names
+      const cls = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{\s*([^{}]*?)\s*\}/.exec(pre);
+      this.natbibNumbers = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\b(?:numbers|super)\b[^\]]*\]\s*\{[^{}]*\bnatbib\b/.test(pre) ||
+        /\\setcitestyle\s*\{[^{}]*\b(?:numbers|super)\b/.test(pre) ||
+        !!(cls && (/\b(?:numbers|super)\b/.test(cls[1] || '') || /^revtex/.test(cls[2]) || (cls[2] === 'elsarticle' && !/\bauthoryear\b/.test(cls[1] || ''))));
+      // natbib loaded, by the paper or by its class: its \bibitem[Jones et al.(2019)…] labels give names and years
+      this.natbib = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\bnatbib\b/.test(pre) ||
+        !!(cls && /^(?:revtex\w*|elsarticle|aa|mnras|agujournal\w*|jss|copernicus|cas-sc|cas-dc)$/.test(cls[2])) ||
+        // biblatex's author-year styles cite the same way (\textcite, \parencite)
+        /\\usepackage\s*\[[^\]]*\b(?:bib)?style\s*=\s*(?:authoryear|apa)[^\]]*\]\s*\{\s*biblatex\s*\}/.test(pre);
       this.enumShortLabels = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\bshortlabels\b[^\]]*\]\s*\{[^{}]*\benumitem\b[^{}]*\}/.test(pre);
       this.taylorDiagrams = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*diagrams\s*(?:,[^{}]*)?\}|\\input(?:\s*\{\s*(?:\.\/)*diagrams(?:\.tex)?\s*\}|\s+(?:\.\/)*diagrams(?:\.tex)?(?=\s|$))/.test(pre);
     }
@@ -4923,13 +4934,17 @@
           const cmd = name === 'pageref' || name === 'cpageref' ? 'ref' : name === 'vref' ? 'ref' : name;
           return res(this.refHtml(cmd, a.content), a.end);
         }
-        case 'cite': case 'citep': case 'citet': case 'citealp': case 'citeauthor': case 'citeyear': case 'parencite':
+        case 'cite': case 'citep': case 'citet': case 'citealp': case 'citealt': case 'citeauthor': case 'citeyear': case 'citeyearpar':
+        case 'Citep': case 'Citet': case 'Citealp': case 'Citealt': case 'Citeauthor': case 'parencite':
         case 'textcite': case 'autocite': {
-          let j = readStar(src, i).end;
+          const star = readStar(src, i);
+          let j = star.end;
           const opts = [];
           let o;
           while ((o = readOpt(src, j))) { opts.push(o.content); j = o.end; }
           const a = readArg(src, j);
+          const named = this.citeAuthorYear(name, star.star, a.content, opts[opts.length - 1], opts.length > 1 ? opts[0] : '');
+          if (named) return res(named, a.end);
           // natbib and biblatex: \cite[post]{k}, or \cite[pre][post]{k} with a note before as well
           return res(this.citeHtml(a.content, opts[opts.length - 1], opts.length > 1 ? opts[0] : ''), a.end);
         }
@@ -6226,6 +6241,46 @@
       return String(k - syms.slice(0, k - 1).filter(Boolean).length);
     }
 
+    /**
+     * natbib's author-year forms when every key has an author-year label (see
+     * bibliography): \citet "Jones et al. (2019)", \citep "(Jones et al., 2019)",
+     * \citealt, \citealp without the parentheses, \citeauthor, \citeyear,
+     * \citeyearpar; a star gives the full list of names, a capital the first
+     * letter up. \cite is \citet, \parencite and \autocite are \citep. null otherwise.
+     */
+    citeAuthorYear(name, star, keys, note, pre) {
+      const table = this.known ? this.known.cites : this.cites;
+      const list = keys.split(',').map((k) => k.trim()).filter(Boolean);
+      if (!list.length || !list.every((k) => table[k] && table[k].year)) return null;
+      const form = { cite: 't', citet: 't', textcite: 't', citep: 'p', parencite: 'p', autocite: 'p', citealt: 'alt', citealp: 'alp',
+        citeauthor: 'author', citeyear: 'year', citeyearpar: 'yearpar' }[name.toLowerCase()];
+      if (list.some((k) => table[k].numeric) && !['author', 'year', 'yearpar'].includes(form)) return null;
+      const up = /^[A-Z]/.test(name);
+      const who = (c, k) => {
+        const n = escapeHtml(star && c.longAuthor ? c.longAuthor : c.author);
+        return up && k === 0 ? n.charAt(0).toUpperCase() + n.slice(1) : n;
+      };
+      const post = note && note.trim() ? this.flow(note, true) : '';
+      const before = pre && pre.trim() ? this.flow(pre, true) + ' ' : '';
+      const link = (c, text) => `<a href="#${c.id}">${text}</a>`;
+      const last = list.length - 1;
+      const parts = list.map((k, n) => {
+        const c = table[k];
+        const year = escapeHtml(c.year);
+        switch (form) {
+          case 't': return n === last && post ? `${link(c, who(c, n))} (${year}, ${post})` : link(c, `${who(c, n)} (${year})`);
+          case 'alt': return link(c, `${who(c, n)} ${year}`);
+          case 'author': return link(c, who(c, n));
+          case 'year': case 'yearpar': return link(c, year);
+          default: return link(c, `${who(c, n)}, ${year}`);
+        }
+      });
+      const tail = post && form !== 't' ? `, ${post}` : '';
+      const body = parts.join(form === 'author' || form === 'year' || form === 'yearpar' ? ', ' : '; ');
+      const out = form === 'p' || form === 'yearpar' ? `(${before}${body}${tail})` : `${before}${body}${tail}`;
+      return `<span class="cite">${out}</span>`;
+    }
+
     citeHtml(keys, note, pre) {
       const table = this.known ? this.known.cites : this.cites;
       const parts = keys.split(',').map((k) => k.trim()).filter(Boolean).map((k) => {
@@ -6690,9 +6745,20 @@
         k++;
         const o = readOpt(item, 0);
         const key = readArg(item, o ? o.end : 0);
-        const label = o ? stripTags(this.flow(o.content, true)) : String(k);
+        let label = o ? stripTags(this.flow(o.content, true)) : String(k);
         const id = this.newId('bib');
-        this.cites[key.content.trim()] = { label, id };
+        // natbib's author-year labels, \bibitem[Jones et al.(2019)Jones, Smith, and Lee]{key}:
+        // the short names, the year and the full names
+        const ay = o && this.natbib ? /^\s*([^()]*?\S)\s*\(([^()]*)\)\s*([\s\S]*?)\s*$/.exec(label) : null;
+        const entry = { label, id };
+        if (ay && /\d{4}|n\.\s?d\.|in press|forthcoming|submitted|preprint/i.test(ay[2])) {
+          Object.assign(entry, { author: ay[1], year: ay[2], longAuthor: ay[3] || ay[1] });
+          // natbib in numbers mode numbers the list; \citeauthor and \citeyear still read the names
+          if (this.natbibNumbers) entry.numeric = true;
+          entry.label = label = this.natbibNumbers ? String(k) : `${ay[1]} (${ay[2]})`;
+        }
+        this.cites[key.content.trim()] = entry;
+        if (entry.year && !entry.numeric) return `<li id="${id}"><span class="bib-label">${escapeHtml(label)}</span><div class="bib-body">${this.flow(item.slice(key.end), true)}</div></li>`;
         return `<li id="${id}"><span class="bib-label">[${escapeHtml(label)}]</span><div class="bib-body">${this.flow(item.slice(key.end), true)}</div></li>`;
       });
       this.inBibliography = wasInBibliography;

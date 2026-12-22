@@ -507,3 +507,23 @@ test('\\cite[pre][post]{key} keeps the note before the citation; an empty note a
   assert.match(html, /<span class="cite">\[<a href="#bib-\d+">1<\/a>, p\.&nbsp;4\]<\/span>/);
   assert.match(html, /<span class="cite">\[<a href="#bib-\d+">1<\/a>\]<\/span>\./);
 });
+
+test('natbib author-year citations: \\citet, \\citep, \\citealt, \\citealp, \\citeauthor, \\citeyear', () => {
+  const bib = String.raw`\begin{thebibliography}{9}
+\bibitem[Smith(2020)]{a} A. Smith, Title, 2020.
+\bibitem[{Jones et~al.(2019a)Jones, Smith, and Lee}]{b} B. Jones, Other, 2019.
+\end{thebibliography}`;
+  const html = render(String.raw`\citet{a}; \citet[Thm.~2]{a}; \citep{a,b}; \citep[see][p.~3]{b}; \citealt{a}; \citealp{a}; \citeauthor{b}; \citeauthor*{b}; \Citeauthor{a}; \citeyear{b}; \citeyearpar{a}; \cite{a}.
+${bib}`, '\\usepackage{natbib}');
+  const cites = [...html.matchAll(/<span class="cite">([\s\S]*?)<\/span>/g)].map((m) => m[1].replace(/<a href="#bib-\d+">/g, '<').replace(/<\/a>/g, '>'));
+  assert.deepEqual(cites, ['<Smith (2020)>', '<Smith> (2020, Thm.&nbsp;2)', '(<Smith, 2020>; <Jones et al., 2019a>)', '(see <Jones et al., 2019a>, p.&nbsp;3)',
+    '<Smith 2020>', '<Smith, 2020>', '<Jones et al.>', '<Jones, Smith, and Lee>', '<Smith>', '<2019a>', '(<2020>)', '<Smith (2020)>']);
+  assert.match(html, /<span class="bib-label">Jones et al\. \(2019a\)<\/span>/);
+  // set to numbers, natbib numbers the list
+  const numbered = render(String.raw`\citet{b}, \citeauthor{b}.
+${bib}`, '\\usepackage[numbers]{natbib}');
+  assert.match(numbered, /<span class="cite">\[<a href="#bib-\d+">2<\/a>\]<\/span>, <span class="cite"><a href="#bib-\d+">Jones et al\.<\/a><\/span>/);
+  assert.match(numbered, /<span class="bib-label">\[2\]<\/span>/);
+  // without natbib the label is shown as written
+  assert.match(render(String.raw`\cite{a}. ${bib}`), /\[<a href="#bib-\d+">Smith\(2020\)<\/a>\]/);
+});

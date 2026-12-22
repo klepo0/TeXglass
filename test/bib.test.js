@@ -224,3 +224,16 @@ test('amsrefs records become a bibliography that citations link to', () => {
   const numbered = TeXglass.render(AMSREFS.replace('abbrev,msc-links,alphabetic', 'abbrev'));
   assert.match(numbered.html, /\[<a href="#bib-\d+">1<\/a>\]/);
 });
+
+test('natbib author-year styles label entries with names and years, 2019a and 2019b for a repeat', () => {
+  const entries = B.parseBib(`@article{a, author={Smith, Ann}, title={T}, year={2020}}
+@article{b, author={Jones, B. and Smith, C. and Lee, D.}, title={U}, year=2019}
+@article{c, author={Jones, B. and Smith, C. and Lee, D.}, title={V}, year=2019}
+@book{d, author={Dam, C. and Ng, E.}, title={W}, year=2018}`);
+  const text = B.makeBibliography(entries, ['a', 'b', 'c', 'd'], 'plainnat').text;
+  assert.match(text, /\\bibitem\[\{Jones et~al\.\(2019a\)Jones, Smith, and Lee\}\]\{b\}/);
+  assert.match(text, /\\bibitem\[\{Jones et~al\.\(2019b\)Jones, Smith, and Lee\}\]\{c\}/);
+  assert.match(text, /\\bibitem\[\{Smith\(2020\)Smith\}\]\{a\}/);
+  assert.match(text, /\\bibitem\[\{Dam and Ng\(2018\)Dam and Ng\}\]\{d\}/);
+  assert.doesNotMatch(B.makeBibliography(entries, ['a'], 'plain').text, /\\bibitem\[/);
+});
