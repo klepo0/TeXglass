@@ -99,7 +99,20 @@ function readProject(file) {
   walk('', 0);
   const main = path.basename(file);
   texFiles[main] = fs.readFileSync(file, 'utf8');
-  return { dir, source: TeXglassArxiv.flatten(main, texFiles), images };
+  // files above the paper's folder (\input{../common}), keyed as ../common.tex
+  for (let found = true, rounds = 0; found && rounds < 10; rounds++) {
+    found = false;
+    for (const text of Object.values(texFiles)) {
+      for (const m of text.matchAll(/\\(?:input|include|subfile)\s*\{([^}]*\.\.\/[^}]*)\}/g)) {
+        for (const name of [m[1].trim(), m[1].trim() + '.tex']) {
+          const rel = path.relative(dir, path.resolve(dir, name)).split(path.sep).join('/');
+          if (texFiles[rel] != null || !rel.startsWith('../')) continue;
+          try { if (fs.statSync(path.resolve(dir, name)).isFile()) { texFiles[rel] = fs.readFileSync(path.resolve(dir, name), 'utf8'); found = true; } } catch (e) { /* not there */ }
+        }
+      }
+    }
+  }
+  return { dir, source: TeXglassArxiv.flatten(main, texFiles, { keepParents: true }), images };
 }
 
 /** resolveImage for the converter: \includegraphics{fig} finds fig.png beside the paper (also in \graphicspath); `to(rel)` turns its path into the link. */

@@ -44,7 +44,7 @@ test('the command line puts in \\input files, builds the bibliography and finds 
   assert.match(html, /<img class="graphic" src="\.\.\/figs\/plot\.svg"/);
 });
 
-test('the command line keeps verbatim examples, ignores another paper\'s .bbl and follows ../ figure paths', () => {
+test('the command line keeps verbatim examples, ignores another paper\'s .bbl and follows ../ figure and \\input paths', () => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cli-'));
   const dir = path.join(top, 'paper');
   fs.mkdirSync(dir);
@@ -58,11 +58,14 @@ test('the command line keeps verbatim examples, ignores another paper\'s .bbl an
 \input{example}
 \end{verbatim}
 See \cite{k}.
+\input{../common}
 \bibliographystyle{plain}
 \bibliography{b}
 \end{document}
 `);
   fs.writeFileSync(path.join(dir, 'example.tex'), 'The example file was put in.\n');
+  fs.writeFileSync(path.join(top, 'common.tex'), 'The shared chapter from the folder above.\n');
+  fs.writeFileSync(path.join(dir, 'common.tex'), 'The wrong local chapter.\n');
   fs.writeFileSync(path.join(dir, 'b.bib'), '@article{k, author={Ann Smith}, title={The Right Reference}, year=2020}\n');
   fs.writeFileSync(path.join(dir, 'a.bbl'), '\\begin{thebibliography}{1}\\bibitem{z} The other paper\'s reference.\\end{thebibliography}\n');
   execFileSync(process.execPath, [CLI, path.join(dir, 'b.tex'), '-o', path.join(dir, 'b.html')], { stdio: 'pipe' });
@@ -72,6 +75,8 @@ See \cite{k}.
   assert.match(html, /The Right Reference/);
   assert.doesNotMatch(html, /other paper/);
   assert.match(html, /<img class="graphic" src="\.\.\/plot\.svg"/);
+  assert.match(html, /shared chapter from the folder above/);
+  assert.doesNotMatch(html, /wrong local chapter/);
 });
 
 test('-o without a file name says so instead of failing', () => {

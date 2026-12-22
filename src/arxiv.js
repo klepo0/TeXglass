@@ -99,17 +99,17 @@
     return scored.length ? scored[0].n : null;
   }
 
-  function resolvePath(files, base, name, exts) {
+  function resolvePath(files, base, name, exts, keepParents) {
     const clean = name.trim().replace(/^\.\//, '');
     const dirs = [base, ''];
     for (const d of dirs) {
-      const p = normalize((d ? d + '/' : '') + clean);
+      const p = normalize((d ? d + '/' : '') + clean, keepParents);
       for (const ext of exts) if (files[p + ext] != null) return p + ext;
     }
     // \usepackage{AKstyle} for AKStyle.sty: a case-insensitive file system finds it
     const names = Object.keys(files);
     for (const d of dirs) {
-      const p = normalize((d ? d + '/' : '') + clean).toLowerCase();
+      const p = normalize((d ? d + '/' : '') + clean, keepParents).toLowerCase();
       for (const ext of exts) {
         const found = names.filter((n) => n.toLowerCase() === p + ext.toLowerCase());
         if (found.length === 1 && files[found[0]] != null) return found[0];
@@ -247,7 +247,8 @@
           // by TeX on top: the picture itself is shown
           if ((cmd === 'input' || bare !== undefined) && /\.(?:pdf|eps|ps)_tex$/i.test(name.trim())) return `\\includegraphics{${name.trim().replace(/_tex$/i, '')}}`;
           if (cmd === 'include' && only && !only.has(includeName(name))) return '\n';
-          const found = resolvePath(texFiles, mainDir, name, ['', '.tex', '.ltx']);
+          // keepParents: files outside the folder (\input{../common}) are given as ../common.tex, not matched to common.tex
+          const found = resolvePath(texFiles, mainDir, name, ['', '.tex', '.ltx'], !!(opts && opts.keepParents));
           if (!found || found === path) return m;
           // The plain-TeX form of the diagrams package also has a native renderer.
           // An author's own diagrams.tex (macros, say) is still inlined.
