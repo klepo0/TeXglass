@@ -84,7 +84,8 @@ test('align numbers each row, honours \\nonumber and \\tag', () => {
 \end{align}
 \eqref{r1} \eqref{r3}`);
   assert.match(html, /\[D:\\begin\{align\*\}\s*a &= b\s*\\tag\{1\} \\\\\s*c &= d\s*\\\\\s*e &= f\s*\\tag\{\$\*\$\}\\end\{align\*\}\]/);
-  assert.match(text(html), /\(1\) \(\$\*\$\)/);
+  // the tag's maths is drawn, as in the PDF, not shown as TeX
+  assert.match(text(html), /\(1\) \(\[I:\*\]\)/);
 });
 
 test('\\numberwithin{equation}{section}', () => {
