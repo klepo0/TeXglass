@@ -95,6 +95,7 @@ letters are ignored while you type in a text field.
 | <kbd>J</kbd> / <kbd>K</kbd> | Go to the next / previous pin, in your reading order (the paper's order until you reorder). In **Read pinned items**, the next / previous item it shows (like **‹** **›** on its bar). |
 | <kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd> | Zoom the document in / out / back to 100%. Ctrl + mouse wheel or a pinch zooms too. |
 | Click a formula | Copy its LaTeX. |
+| <kbd>←</kbd> <kbd>→</kbd> on a side panel tab | Go to the next / previous tab (Contents, Map, Pins, Notation); <kbd>Home</kbd> / <kbd>End</kbd> go to the first / last. |
 | <kbd>←</kbd> <kbd>→</kbd> on a divider | Resize the side panel, the margin column or the [text width](#looks-themes-handwritten-notes-zoom) from the keyboard. |
 
 ### Web viewer

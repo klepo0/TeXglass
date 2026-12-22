@@ -1237,6 +1237,18 @@
   }
 
   /** Close the inline editor, putting the block it shows back in its place. */
+  // The paper takes the focus (the arrow keys then scroll it). Not every engine makes a
+  // scroll container focusable on its own (Safari doesn't, nor does any when the paper
+  // fits without scrolling), so it gets tabindex -1 for this focus and loses it on blur,
+  // which leaves the page's Tab order as it was.
+  function focusPaper() {
+    if (!previewPane.hasAttribute('tabindex')) {
+      previewPane.setAttribute('tabindex', '-1');
+      previewPane.addEventListener('blur', () => previewPane.removeAttribute('tabindex'), { once: true });
+    }
+    previewPane.focus({ preventScroll: true });
+  }
+
   function closeEditor(rerender) {
     if (!editing) return;
     const { el, inside } = editing;
@@ -1246,9 +1258,12 @@
     let at = 0;
     while (at < shown.length && shown[at].nodes.length && el.compareDocumentPosition(shown[at].nodes[0]) & Node.DOCUMENT_POSITION_PRECEDING) at++;
     const nodes = inside.flatMap((entry) => entry.nodes);
+    // Esc or Ctrl+Enter: the keys go on to the paper (arrows scroll it), not to nowhere.
+    const hadFocus = el.contains(document.activeElement);
     if (el.parentNode) el.replaceWith(...nodes);
     else nodes.forEach((n) => n.remove());
     shown.splice(at, 0, ...inside);
+    if (hadFocus && rerender !== false) focusPaper();
     if (rerender === false) return;
     applyFolds();
     // Keep the block that was being edited where it was on screen.
@@ -1998,6 +2013,14 @@
   });
   exportToggle.addEventListener('click', (e) => setExportOptions(exportOptions.hidden, e.detail === 0));
   // The disclosure keeps the menu open; choosing an actual action closes it.
+  // Before the item acts, the focus moves to More: a dialog the item opens gives the
+  // focus back to what had it, and the item itself is hidden by then.
+  moreMenu.addEventListener('click', (e) => {
+    const item = e.target.closest('[role^="menuitem"]');
+    if (!item || item === exportToggle) return;
+    const at = document.activeElement;
+    if (moreMenu.contains(at) || !at || at === document.body) moreBtn.focus({ preventScroll: true });
+  }, true);
   moreMenu.addEventListener('click', (e) => {
     const item = e.target.closest('[role^="menuitem"]');
     if (item && item !== exportToggle) setMenu(false);
