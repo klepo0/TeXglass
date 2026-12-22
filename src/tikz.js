@@ -2684,6 +2684,8 @@
     for (const n of pendingNodes) { delete this.nodes[n].on; this.nodes[n].at = xy(cur || [0, 0]); }
   };
 
+  // --- nodes, labels and the bounding box ------------------------------------
+
   /** node[opts] (name) at (p) {text}; returns the index after it. */
   TikzParser.prototype.node = function (s, i, st, isCoord, ctx) {
     let opts = '';
@@ -3512,6 +3514,8 @@
     return out;
   }
 
+  // --- one axis environment as TikZ: plots, ticks, legends -------------------
+
   /**
    * One axis environment (its options and body) as TikZ, its lower left
    * corner at (ox, oy) cm. Returns { tikz, partial }.
@@ -4028,6 +4032,8 @@ function splitStatements(s) {
     return out;
   }
 
+  // --- a whole pgfplots picture as TikZ --------------------------------------
+
   /**
    * Numbers kept in macros put in where plot data uses them: \def\a{2},
    * \newcommand{\a}{2} or \pgfmathsetmacro{\a}{1+1} in the picture, and the
@@ -4147,6 +4153,8 @@ function splitStatements(s) {
     out.push(settle(s.slice(last)));
     return { src: out.join('\n'), partial, omit };
   }
+
+  // --- drawing a tikzpicture: the entry point --------------------------------
 
   function tikzpicture(body, cb) {
     seed = 1;

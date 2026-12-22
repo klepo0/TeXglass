@@ -163,6 +163,8 @@
 
   const DIAGRAM_RE = /\\begin\s*\{(tikzcd|tikzpicture|diagram|picture|xy)\}|\\xymatrix(?![A-Za-z])|\\xy(?![A-Za-z])/;
 
+  // --- diagrams inside maths: where they end, unwrapping, balancing ----------
+
   /**
    * A \left or \right whose partner is on the other side of a diagram
    * (t_S\left( <picture> \right)): drawn as a big delimiter on its own.
@@ -394,6 +396,8 @@
     return out + tex.slice(last);
   }
 
+  // --- small text helpers: ids, links, numbering, chemistry, acronyms --------
+
   /** Element id for a \hypertarget name. */
   function hyperId(name) {
     return 'ht-' + name.trim().replace(/\s+/g, '-');
@@ -529,6 +533,8 @@
   }
 
   const VERBATIM_ENVS = ['verbatim', 'verbatim*', 'Verbatim', 'lstlisting', 'minted'];
+
+  // --- reading the source: comments, groups, arguments, environments ---------
 
   /**
    * Read a delimiter-based inline code span without consuming the following
@@ -707,6 +713,8 @@
     parts.push(src.slice(start));
     return parts;
   }
+
+  // --- KaTeX macros for package commands KaTeX lacks (MATH_MACROS) -----------
 
   /** KaTeX macros for commands from common packages that KaTeX lacks. */
   // Plain TeX fonts loaded by name (\font\germ=eufm10): the switch each stands for
@@ -1124,6 +1132,8 @@
   MATH_MACROS['\\vvvert'] = `{${TRIPLE_BAR}}`;
   MATH_MACROS['\\VERT'] = MATH_MACROS['\\vvvert'];
 
+  // --- sized, doubled and triple-bar delimiters ------------------------------
+
   /** Names (with backslash) of delimiters that are drawn as three bars. */
   const DEFAULT_TRIPLE = ['\\vvvert', '\\VERT'];
 
@@ -1193,6 +1203,9 @@
     }
     return tex;
   }
+
+  // --- KaTeX macros that read arguments: boxes, registers, colours, siunitx --
+
   // graphicx boxes around math, as in \[ \resizebox{\linewidth}{!}{$\displaystyle …$} \]:
   // the content at its own size (a formula too wide for the page scrolls instead).
   const boxedMath = (n) => (ctx) => {
@@ -1563,6 +1576,9 @@
     '\\usefont': (ctx) => { ctx.consumeArgs(4); return ''; },
     '\\marginpar': (ctx) => { optBracket(ctx); group(ctx); return ''; },
   });
+
+  // --- KaTeX macros: l3fp arithmetic, leaders, \ifthenelse, loops ------------
+
   // l3fp's \fpeval{415.1/60} and \inteval{3*4}: plain arithmetic is worked out (anything else stays as written)
   const arithmetic = (src) => {
     let i = 0;
@@ -1911,6 +1927,8 @@
   MATH_MACROS['\\hfil'] = '';
   MATH_MACROS['\\hss'] = '';
 
+  // --- plain TeX in maths: rules, boxes, \halign, \vbox ----------------------
+
   /** em per unit, in a 10pt font; the sizes of plain TeX rules. */
   const EM_PER = { pt: 0.1, bp: 0.10037, mm: 0.28453, cm: 2.8453, in: 7.227, pc: 1.2, dd: 0.107, cc: 1.284, sp: 0.1 / 65536, em: 1, ex: 0.431, mu: 1 / 18 };
   /** The next tokens, if they spell one of words (height, depth, width): the word; else nothing is read. */
@@ -2110,6 +2128,9 @@
   MATH_MACROS['\\vbox'] = vbox;
   MATH_MACROS['\\vrule'] = plainRule(true);
   MATH_MACROS['\\hrule'] = plainRule(false);
+
+  // --- diagram arrows, inference rules, physics delimiters, derivatives ------
+
   // diagrams.sty horizontal arrows outside a diagram's grid. The older
   // braced labels and the newer superscript/subscript syntax are equivalent.
   function diagramMathArrow([symbol, stretchy]) {
@@ -2285,6 +2306,8 @@
   MATH_MACROS['\\dashuline'] = '\\underline{#1}';
   MATH_MACROS['\\dotuline'] = '\\underline{#1}';
   MATH_MACROS['\\xout'] = '\\sout{#1}';
+
+  // --- array specs, paired delimiters, user and xparse macros for KaTeX ------
 
   /**
    * KaTeX's array takes only l, c, r and | columns: drop @{…}, !{…}, >{…}, <{…}
@@ -2697,6 +2720,8 @@
     };
   }
 
+  // --- maths or text: hand-drawn letters, math-only commands, separators -----
+
   /**
    * Old papers draw blackboard-bold letters by hand, a roman letter with a
    * rule through it: \def\C{{\mathchoice{\setbox0=\hbox{$\displaystyle\rm C$}
@@ -2857,11 +2882,8 @@
     return new Set(Array.from(String(text).matchAll(/(?<![0-9A-Za-z])#?([0-9A-Fa-f]{6})(?![0-9A-Za-z])/g), (m) => '#' + m[1].toLowerCase()));
   }
 
-  /**
-   * \raisebox{-0.5\height}{…} centres a box (a picture, a figure) on the line:
-   * KaTeX knows no \height, so a box lowered by about half its height is
-   * centred with \vcenter, and other moves by its own size are dropped.
-   */
+  // --- rewriting maths for KaTeX: environments, arrays, plain TeX maths ------
+
   /**
    * An array or matrix written straight in a text box of a formula
    * (\text{\begin{array}{c}…\end{array}}, \mbox{\begin{array}…}): TeX lets an
@@ -2905,6 +2927,11 @@
     return head.lastIndexOf('\\(') > head.lastIndexOf('\\)');
   }
 
+  /**
+   * \raisebox{-0.5\height}{…} centres a box (a picture, a figure) on the line:
+   * KaTeX knows no \height, so a box lowered by about half its height is
+   * centred with \vcenter, and other moves by its own size are dropped.
+   */
   function raiseBySize(tex) {
     const re = /(?<!\\)\\raisebox\s*\{\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)?)\s*\\(height|depth|totalheight|width)(?![A-Za-z@])\s*\}\s*(?:\[[^\]]*\]\s*){0,2}/g;
     let out = '';
@@ -3333,6 +3360,8 @@
     return tex;
   }
 
+  // --- more tables: lengths, styles, accents, sections, environments, theorems 
+
   /** TeX length registers set in preambles, as in \textwidth 16cm or \topmargin=-1in. */
   const TEX_LENGTHS = new Set([
     'textwidth', 'textheight', 'oddsidemargin', 'evensidemargin', 'topmargin', 'headheight', 'headsep',
@@ -3652,6 +3681,8 @@
         return `\\text{${num.replace(/([{}\\#$%&_^~])/g, '\\$1')}}`;
       }));
     }
+
+    // --- maths through KaTeX: renderMath, environments, the macros KaTeX gets 
 
     renderMath(tex, display) {
       // the paper's environments first, so what they bring in (\ref, \footnote) is read like the rest
@@ -4776,6 +4807,9 @@
           this._katexMacros = null;
           return res('', end);
         }
+
+        // --- texglass.sty hints and pgfmath values ---------------------------
+
         // texglass.sty (docs/GUIDE.md, "Hints for TeXglass in your own papers"):
         // hints that ordinary LaTeX ignores, read here.
         case 'tgdefine': {
@@ -4859,6 +4893,9 @@
           const pad = (re) => (re.test(a.content) ? ' ' : '');
           return res(pad(/^\s/) + this.flow(a.content, true).trim() + pad(/\s$/), a.end);
         }
+
+        // --- labels, references and citations --------------------------------
+
         case 'label': {
           // cleveref's \label[type]{key}: the [type] only changes how \cref names it
           const o = readOpt(src, i);
@@ -4908,6 +4945,9 @@
           if (!keys.length) return res('', i);
           return res(this.citeHtml(keys.join(','), keys.length === 1 ? note : undefined), j);
         }
+
+        // --- margin notes, footnotes, links, verbatim ------------------------
+
         case 'todo': {
           // todonotes: \todo{text} goes in the margin, \todo[inline]{text} in the line.
           const o = readOpt(src, i);
@@ -4993,6 +5033,9 @@
           const code = inlineCode(src, opt ? opt.end : s.end, name === 'lstinline');
           return res(`<code>${escapeHtml(code.content)}</code>`, code.end);
         }
+
+        // --- package commands in running text (etoolbox, glossaries, acronym, siunitx…) 
+
         // etoolbox's \forcsvlist{\cmd}{a,b,c}: \cmd{a}\cmd{b}\cmd{c}, as when a paper defines
         // \cA … \cZ in one go
         case 'forcsvlist': {
@@ -5183,6 +5226,9 @@
           }
           return res(this.inlineMath(`\\${name}${src.slice(i, j)}`), j);
         }
+
+        // --- paragraphs, title block, captions, graphics, document class -----
+
         case 'par':
           return res('', i, { parbreak: true });
         case 'newline': case 'linebreak':
@@ -5338,6 +5384,9 @@
           this._katexMacros = null;
           return res('', a.end);
         }
+
+        // --- defining commands: \newcommand, xparse, \def, \let, maths symbols and fonts 
+
         case 'newcommand': case 'renewcommand': case 'providecommand': case 'DeclareRobustCommand':
         case 'newcommandx': {
           const s = readStar(src, i);
@@ -5618,6 +5667,9 @@
           this.verbatim.add(listing.content.trim());
           return res('', settings.end);
         }
+
+        // --- defining environments, theorems, counters and lists -------------
+
         case 'newenvironment': {
           const s = readStar(src, i);
           const nm = readArg(src, s.end);
@@ -5728,6 +5780,9 @@
           const f = { arabic: String(v), value: String(v), roman: roman(v), Roman: roman(v, true), alph: alpha(v), Alph: alpha(v, true) };
           return res(f[name], a.end);
         }
+
+        // --- bibliography entries --------------------------------------------
+
         case 'bibitem':
           return res('', readArg(src, readOpt(src, i) ? readOpt(src, i).end : i).end);
         case 'bibinfo': case 'bibfield': case 'href@noop': {
@@ -5758,6 +5813,8 @@
           return this.command('href', src, i, inline);
         }
       }
+
+      // --- not in the switch: counters, user macros, lengths, unknown commands 
 
       if (name.startsWith('the') && this.counters[name.slice(3)]) return res(escapeHtml(this.fmt(name.slice(3))), i);
 
@@ -6941,6 +6998,8 @@
       return `<div class="math math-display" id="${id}"${src}>${this.renderMath(tex, true)}</div>`;
     }
 
+    // --- pictures inside maths: trees, Young diagrams, images, TikZ markers --
+
     /**
      * KaTeX source for the tree symbol \<name>: a rule of the picture's size,
      * tinted with a colour that names it, so putTrees can swap the drawing in.
@@ -7139,6 +7198,8 @@
       const rows = splitTop(body, rowSep).map((r) => (!r.trim() || /\\(label|tag)\s*(?:\[[^\]]*\]\s*)?\{/.test(r) ? r : `${r} \\nonumber`));
       return this.displayMath('align', rows.join(' \\\\ '));
     }
+
+    // --- diagrams in maths and picture environments (diagrams.sty, xy-pic, TikZ) 
 
     /** Math that contains tikzcd, xymatrix or tikzpicture: diagrams between pieces of KaTeX. */
     mathWithDiagrams(tex) {
@@ -7461,6 +7522,8 @@
       }
       return `<span class="graphic-placeholder">[tikzpicture diagram]</span>`;
     }
+
+    // --- equation tags and numbers -------------------------------------------
 
     /** Expand user macros that stand for a \tag (\newcommand{\mytag}[1]{\tag{…}}), so the row is not numbered twice. */
     expandTagMacros(row) {
