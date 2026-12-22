@@ -6122,7 +6122,11 @@
         const star = readStar(src, i);
         if (!star.star) {
           const saved = this.target;
+          // as thmtools does, equations inside keep the numbers they had the first time
+          const eq = this.counters.equation.value;
+          this.counters.equation.value = r.eqStart;
           const html = this.theorem(r.envName, r.def, r.content);
+          this.counters.equation.value = eq;
           this.target = saved;
           if (r.deferred && !r.numbered) {
             // the number a restatable* left open: its own heading and labels take it
@@ -6839,10 +6843,13 @@
           const key = mac.content.trim().replace(/^\\/, '');
           const deferred = name.endsWith('*');
           const before = new Set(Object.keys(this.labels));
+          const eqStart = this.counters.equation.value;
           const html = this.theorem(envName, def, content,
             deferred ? (this.known?.restateNums?.[key] ?? '') : undefined);
-          const labelKeys = Object.keys(this.labels).filter((k) => !before.has(k));
-          if (/^[A-Za-z@]+$/.test(key)) (this.restated || (this.restated = Object.create(null)))[key] = { html, envName, def, content, deferred, labelKeys };
+          // only labels of the theorem itself (not of an equation inside it) wait for that number
+          const thmId = (/ id="([^"]*)"/.exec(html) || [])[1];
+          const labelKeys = Object.keys(this.labels).filter((k) => !before.has(k) && this.labels[k].id === thmId);
+          if (/^[A-Za-z@]+$/.test(key)) (this.restated || (this.restated = Object.create(null)))[key] = { html, envName, def, content, deferred, labelKeys, eqStart };
           return html;
         }
         case 'subequations': {

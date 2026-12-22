@@ -224,3 +224,11 @@ test('report: figures and tables before the first chapter have no 0. prefix eith
 \begin{table}\caption{Before}\label{t}\end{table}\chapter{A}\begin{figure}\caption{x}\label{f2}\end{figure}\end{document}`,
   { f: '1', t: '1', f2: '1.1' });
 });
+
+test('restatable: an equation inside keeps its own number when the theorem is shown again', () => {
+  expect(String.raw`\documentclass{article}\usepackage{amsmath,amsthm,thmtools}\newtheorem{theorem}{Theorem}\begin{document}
+\begin{theorem}\label{t0}x\end{theorem}\begin{theorem}\label{t1}x\end{theorem}\begin{equation}a\label{e1}\end{equation}
+\begin{restatable*}{theorem}{mainresult}\label{mr}Main \begin{equation}b\label{e2}\end{equation}\end{restatable*}
+\mainresult See \eqref{e2}.\begin{equation}c\label{e3}\end{equation}\end{document}`,
+  { t0: '1', t1: '2', e1: '1', mr: '3', e2: '2', e3: '3' });
+});
