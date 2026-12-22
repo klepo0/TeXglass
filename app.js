@@ -1721,21 +1721,24 @@
   function save() {
     if (fileHandle && fileHandle.createWritable) {
       const handle = fileHandle;
+      const view = opened; // which opening of the file (load() makes a new one, even for the same handle)
+      const same = () => fileHandle === handle && opened === view;
       const write = async () => {
-        if (fileHandle !== handle) return; // another file was opened meanwhile
+        if (!same()) return; // another file was opened meanwhile
         const text = doc;
         try {
           const w = await handle.createWritable();
           await w.write(text);
           await w.close();
-          if (fileHandle !== handle) return;
-          lastModified = (await handle.getFile()).lastModified;
+          const modified = (await handle.getFile()).lastModified;
+          if (!same()) return;
+          lastModified = modified;
           if (doc === text) {
             setDirty(false);
             flashStatus('Saved');
           }
         } catch (e) {
-          if (fileHandle === handle) flashStatus('Could not save: ' + (e.message || e.name));
+          if (same()) flashStatus('Could not save: ' + (e.message || e.name));
         }
       };
       saveQueue = saveQueue.then(write, write);

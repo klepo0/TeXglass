@@ -151,3 +151,53 @@ test('a save that finishes after a newer host edit leaves that edit unsaved, and
     await browser.close();
   }
 });
+
+test('a save whose file was swapped for another while it finished leaves the new file alone', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage();
+    await page.route('http://texglass.test/**', (route) => {
+      const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+      const file = path.join(ROOT, p);
+      if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+    });
+    await page.addInitScript(() => localStorage.setItem('texglass:coach', 'done'));
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForFunction(() => window.TeXglassViewer);
+    await page.evaluate(async () => {
+      // the old file: after its write, the read of its time waits for the test
+      window.metaGate = null;
+      let reads = 0;
+      const old = {
+        kind: 'file', name: 'old.tex',
+        getFile() {
+          if (++reads === 1) return Promise.resolve(new File(['old text'], 'old.tex', { lastModified: 10 }));
+          return new Promise((resolve) => { window.metaGate = () => resolve(new File(['saved text'], 'old.tex', { lastModified: 44 })); });
+        },
+        async createWritable() { return { async write() {}, async close() {} }; },
+      };
+      window.newWrites = 0;
+      window.fresh = {
+        kind: 'file', name: 'new.tex',
+        async getFile() { return new File(['new text'], 'new.tex', { lastModified: 200 }); },
+        async createWritable() { window.newWrites++; return { async write() {}, async close() {} }; },
+      };
+      await window.TeXglassViewer.openHandle(old);
+      window.TeXglassViewer.setSource('saved text');
+      window.saving = window.TeXglassViewer.save();
+    });
+    await page.waitForFunction(() => window.metaGate);
+    await page.evaluate(async () => {
+      await window.TeXglassViewer.openHandle(window.fresh);
+      window.TeXglassViewer.setSource('saved text'); // the same text the old file was saved with
+      window.metaGate();
+      await window.saving;
+    });
+    assert.equal(await page.evaluate(() => window.TeXglassViewer.dirty()), true, 'the new file was never written');
+    assert.equal(await page.evaluate('window.newWrites'), 0);
+  } finally {
+    await browser.close();
+  }
+});
