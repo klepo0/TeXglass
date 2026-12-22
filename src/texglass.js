@@ -6685,7 +6685,13 @@
           indent = Math.max(0, indent + (sign === '+' ? 1 : -1));
           return '';
         });
-        if (!row.trim() && !killed[r]) continue;
+        // the empty piece after the last \\ is no line; an empty line ended
+        // by \\ (as in \\ \\) is a blank line
+        if (!row.trim() && !killed[r]) {
+          if (r === rows.length - 1) continue;
+          lines.push({ at: 0, cells: [], flush: -1, blank: true });
+          continue;
+        }
         let flush = -1;
         let k = 0;
         const cells = splitTop(row, (s, i) => {
@@ -6696,21 +6702,30 @@
         }).map((part) => restore(part.replace(/\\a([='`])/g, '\\$1')));
         lines.push({ at, cells, flush, kill: killed[r] });
       }
-      const width = Math.max(1, ...lines.map((l) => l.at + (l.flush >= 0 ? l.flush : l.cells.length))) + (lines.some((l) => l.flush >= 0) ? 1 : 0);
+      // with a flush-right line the table spans the line, and a last filler
+      // column takes the spare width so the tab stops keep their widths
+      const flushing = lines.some((l) => l.flush >= 0);
+      const stops = Math.max(1, ...lines.map((l) => l.at + (l.flush >= 0 ? l.flush : l.cells.length)));
+      const width = stops + (flushing ? 1 : 0);
       const trs = lines.map((l) => {
+        if (l.blank) return `<tr><td colspan="${width}" style="padding:0">&nbsp;</td></tr>`;
         const tds = [];
         if (l.at) tds.push(`<td colspan="${l.at}"></td>`);
-        l.cells.forEach((cell, c) => {
-          const html = this.flow(cell.trim(), true);
-          if (l.flush >= 0 && c === l.flush) {
-            const span = width - (l.at + c);
-            tds.push(`<td${span > 1 ? ` colspan="${span}"` : ''} style="text-align:right;padding:0">${html}</td>`);
-          } else if (l.flush < 0 || c < l.flush) tds.push(`<td style="text-align:left;padding:0 1em 0 0;white-space:nowrap">${html}</td>`);
-        });
+        const shown = l.flush >= 0 ? l.cells.slice(0, l.flush) : l.cells;
+        shown.forEach((cell) => tds.push(`<td style="text-align:left;padding:0 1em 0 0;white-space:nowrap">${this.flow(cell.trim(), true)}</td>`));
+        const used = l.at + shown.length;
+        if (l.flush >= 0) {
+          // everything after \` is set flush right, to the end of the line
+          const html = this.flow(l.cells.slice(l.flush).join(' ').trim(), true);
+          const span = width - used;
+          tds.push(`<td${span > 1 ? ` colspan="${span}"` : ''} style="text-align:right;padding:0;white-space:nowrap;width:100%">${html}</td>`);
+        } else if (flushing && used < width) {
+          tds.push(`<td${width - used > 1 ? ` colspan="${width - used}"` : ''} style="width:100%;padding:0"></td>`);
+        }
         // a \kill line keeps its widths (the tab stops) but is not shown
         return l.kill ? `<tr style="visibility:collapse" aria-hidden="true">${tds.join('')}</tr>` : `<tr>${tds.join('')}</tr>`;
       });
-      return `<div class="table-wrap"><table class="tabbing" style="border-collapse:collapse;margin:0.5em 0"><tbody>${trs.join('')}</tbody></table></div>`;
+      return `<div class="table-wrap"><table class="tabbing" style="border-collapse:collapse;margin:0.5em 0${flushing ? ';width:100%' : ''}"><tbody>${trs.join('')}</tbody></table></div>`;
     }
 
     tabular(name, body, mathCells) {

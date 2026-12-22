@@ -436,3 +436,21 @@ Last \> line
   // \+ inside \verb did not indent the next line
   assert.match(rows[2], /^<tr><td[^>]*>Last<\/td>/);
 });
+
+test('tabbing keeps blank lines and sets flush-right text at the right margin', () => {
+  const html = render(String.raw`\begin{tabbing}
+first \= column \\ \\
+second \> column \\
+left \` right \> more
+\end{tabbing}`);
+  clean(html);
+  const rows = html.match(/<tr[^>]*>.*?<\/tr>/g);
+  assert.equal(rows.length, 4);
+  // \\ \\ leaves a blank line between the two
+  assert.match(rows[1], /^<tr><td colspan="\d+" style="padding:0">&nbsp;<\/td><\/tr>$/);
+  // the table spans the line; a filler column takes the spare width
+  assert.match(html, /<table class="tabbing" style="[^"]*width:100%/);
+  assert.match(rows[2], /style="width:100%;padding:0"><\/td><\/tr>$/);
+  // everything after \` sits right-aligned in the last cell
+  assert.match(rows[3], /<td[^>]*>left<\/td><td colspan="2" style="text-align:right[^"]*width:100%">right more<\/td>/);
+});
