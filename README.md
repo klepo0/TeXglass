@@ -103,6 +103,9 @@ instead, in that browser only.
 
 - **Start small**: letters you have not written yet come from the usual
   handwriting, and **Try it** shows a line in your font as you go.
+- **Keep it even**: letters that are too tall, too low or too slanted next to
+  the rest get a mark, and **Even out my letters** lines them up in the font
+  while the boxes keep what you wrote.
 - **Download font (.ttf)** to install it on your computer or iPad and use it
   in any program.
 - **Take it with you**: tick **Also sync my handwriting font** when you sync

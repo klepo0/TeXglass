@@ -378,6 +378,136 @@
 
 
   // ---------------------------------------------------------------------------
+  // Evening out: each letter measured against the others of its kind
+  // ---------------------------------------------------------------------------
+  // Only Latin letters and digits are measured and moved; punctuation, Greek and
+  // symbols stay as written. The kind says which lines a letter reaches: x (small
+  // letters up to the x-height), asc (b d h k l, up past it), desc (g p q y: top at
+  // the x-height, tail free), cap, digit, and base (i t: only the baseline).
+  const KIND = {};
+  for (const c of 'acemnorsuvwxz') KIND[c] = 'x';
+  for (const c of 'bdhkl') KIND[c] = 'asc';
+  for (const c of 'gpqy') KIND[c] = 'desc';
+  for (const c of 'it') KIND[c] = 'base';
+  for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') KIND[c] = 'cap';
+  for (const c of '0123456789') KIND[c] = 'digit';
+  // the tops each kind is measured against: x and desc share the x-height
+  const GROUP = { x: 'x', desc: 'x', asc: 'asc', cap: 'cap', digit: 'digit' };
+  const GUIDE_TOP = { x: ASC - XH, asc: ASC - CAP, cap: ASC - CAP, digit: ASC - CAP };
+  const GROUP_NAME = { x: 'small letters', asc: 'tall small letters (b d h k l)', cap: 'capitals', digit: 'digits' };
+  const EVEN_MIN = 3; // letters of a kind needed before their usual height counts
+  const median = (a) => {
+    const b = a.slice().sort((x, y) => x - y), n = b.length;
+    return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : null;
+  };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  /** A letter's ink: top and bottom (box units, y down), middle, and slant (sideways per unit up; null if it has no upright strokes). */
+  function measure(strokes) {
+    let top = Infinity, bottom = -Infinity, left = Infinity, right = -Infinity, up = 0, lean = 0;
+    for (const s of strokes || []) {
+      const p = pointsOf(s);
+      for (let i = 0; i + 1 < p.length; i += 2) {
+        top = Math.min(top, p[i + 1]); bottom = Math.max(bottom, p[i + 1]);
+        left = Math.min(left, p[i]); right = Math.max(right, p[i]);
+        if (i < 2) continue;
+        const dx = p[i] - p[i - 2], dy = p[i + 1] - p[i - 1];
+        // the upright parts of the strokes (within about 27° of vertical), by how far they go up or down
+        if (Math.abs(dy) > 2 * Math.abs(dx)) { up += Math.abs(dy); lean -= dx * Math.sign(dy); }
+      }
+    }
+    if (!(bottom > top)) return null;
+    return { top, bottom, mid: (left + right) / 2, slant: up >= 150 ? lean / up : null };
+  }
+  /**
+   * How to even out a font's letters at a strength from 0 (as written) to 100
+   * (very even): for each letter a way to move its points, and what still
+   * stands out once moved ({ what, more }: height taller/shorter, baseline
+   * above/below, slant more/less). The letters' own usual height and slant are
+   * the targets (the median of each kind), so the font stays in the writer's
+   * hand; every letter sits on the baseline.
+   */
+  function evenPlan(glyphs, strength) {
+    const k = clamp(+strength || 0, 0, 100) / 100;
+    const info = {}, tops = { x: [], asc: [], cap: [], digit: [] }, slants = [];
+    for (const c of Object.keys(glyphs || {})) {
+      let kind = KIND[c];
+      if (!kind) continue;
+      const g = measure(glyphs[c]);
+      if (!g) continue;
+      // written through the baseline (a J, a Q's tail, a tailed 7): its top only, like g p q y
+      const through = g.bottom > ASC + 120 && kind !== 'desc' && kind !== 'base';
+      info[c] = { kind, g, through };
+      if (GROUP[kind]) tops[GROUP[kind]].push(g.top);
+      if (g.slant != null) slants.push(g.slant);
+    }
+    const known = {}, T = {};
+    for (const gr of Object.keys(tops)) {
+      known[gr] = tops[gr].length >= EVEN_MIN;
+      T[gr] = known[gr] ? median(tops[gr]) : GUIDE_TOP[gr];
+    }
+    if (!known.digit && known.cap) T.digit = T.cap;
+    const lean = slants.length >= 5 ? median(slants) : null;
+    const plan = {};
+    for (const [c, { kind, g, through }] of Object.entries(info)) {
+      const gr = GROUP[kind];
+      const flags = [];
+      let fy = (y) => y, fx = (x) => x;
+      if (gr && !through && kind !== 'desc') {
+        // on the baseline and to the usual height of its kind, its width scaled alike
+        const h = g.bottom - g.top, hT = ASC - T[gr];
+        const ratio = h > 20 && hT > 20 ? clamp(hT / h, 0.7, 1.4) : 1;
+        const rs = 1 + k * (ratio - 1), bs = g.bottom + k * (ASC - g.bottom);
+        fy = (y) => bs + (y - g.bottom) * rs;
+        fx = (x) => g.mid + (x - g.mid) * rs;
+        if (known[gr] && Math.abs((h * rs) / hT - 1) > 0.2) flags.push({ what: 'height', more: h * rs > hT, of: GROUP_NAME[gr] });
+        if (Math.abs(bs - ASC) > 50) flags.push({ what: 'baseline', more: bs > ASC });
+      } else if (gr) {
+        // a tail below the line: only its top goes to the usual height
+        const oy = k * (T[gr] - g.top);
+        fy = (y) => y + oy;
+        const span = ASC - T[gr];
+        if (known[gr] && Math.abs(g.top + oy - T[gr]) > 0.2 * span) flags.push({ what: 'height', more: g.top + oy < T[gr], of: GROUP_NAME[gr] });
+      } else if (Math.abs(g.bottom - ASC) < 150) {
+        // i, t: only onto the baseline
+        const oy = k * (ASC - g.bottom);
+        fy = (y) => y + oy;
+        if (Math.abs(g.bottom + oy - ASC) > 50) flags.push({ what: 'baseline', more: g.bottom + oy > ASC });
+      }
+      // slant: leaned towards the usual slant, about the baseline
+      let d = 0;
+      if (lean != null && g.slant != null) {
+        d = k * clamp(lean - g.slant, -0.5, 0.5);
+        if (Math.abs(g.slant + d - lean) > 0.2) flags.push({ what: 'slant', more: g.slant + d > lean });
+      }
+      const move = (x, y) => { const ny = fy(y); return [fx(x) + (ASC - ny) * d, ny]; };
+      plan[c] = { move: k ? move : null, flags };
+    }
+    return plan;
+  }
+  /** The glyphs evened out (new strokes; the written ones are left as they are). */
+  function evenGlyphs(glyphs, strength) {
+    if (!(+strength > 0)) return glyphs || {};
+    const plan = evenPlan(glyphs, strength);
+    const out = {};
+    for (const c of Object.keys(glyphs || {})) {
+      const m = plan[c] && plan[c].move;
+      out[c] = !m ? glyphs[c] : glyphs[c].map((s) => {
+        const pr = pressOf(s), p = pointsOf(s), q = [];
+        for (let i = 0; i + 1 < p.length; i += 2) { const [x, y] = m(p[i], p[i + 1]); q.push(Math.round(x), Math.round(y)); }
+        if (pr) q.push(pr.slice());
+        return q;
+      });
+    }
+    return out;
+  }
+  /** What a flag says, for a box's mark. */
+  function flagText(f) {
+    if (f.what === 'height') return (f.more ? 'Taller' : 'Shorter') + ' than your other ' + f.of;
+    if (f.what === 'baseline') return f.more ? 'Goes below the baseline' : 'Sits above the baseline';
+    return f.more ? 'Leans further right than the rest' : 'Leans further left than the rest';
+  }
+
+  // ---------------------------------------------------------------------------
   // The font file (TrueType outlines in an OpenType wrapper)
   // ---------------------------------------------------------------------------
 
@@ -417,9 +547,11 @@
 
     // glyph 0 .notdef (empty box), 1 space, then the written characters in code order
     const glyphs = [{ code: -1, advance: 500, contours: [] }, { code: 32, advance: SPACE, contours: [] }];
-    const chars = Object.keys(o.glyphs || {}).filter((c) => c.length === 1 && c !== ' ').sort((a, b) => a.charCodeAt(0) - b.charCodeAt(0));
+    // evened out as asked (o.even, 0–100); the written strokes are not changed
+    const src = evenGlyphs(o.glyphs, o.even);
+    const chars = Object.keys(src).filter((c) => c.length === 1 && c !== ' ').sort((a, b) => a.charCodeAt(0) - b.charCodeAt(0));
     for (const c of chars) {
-      const g = outline(o.glyphs[c], weight[2], o.pen);
+      const g = outline(src[c], weight[2], o.pen);
       if (g) glyphs.push({ code: c.charCodeAt(0), advance: g.advance, contours: g.contours });
     }
 
@@ -601,8 +733,9 @@
   // gone: { char: when cleared }, st: when the name or thickness changed }. The times
   // let two devices' fonts merge character by character (mergeFonts): the later change wins.
   // pt: when the pen was chosen, its own time (and its own note in the gist) so that a viewer
-  // from before pens, changing the name or thickness, leaves the pen as it is
-  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', pen: PEN_DEFAULT, glyphs: {}, t: {}, gone: {}, st: '', pt: '' });
+  // from before pens, changing the name or thickness, leaves the pen as it is.
+  // even (0 as written … 100 very even, see evenPlan) and et, its time: the same, for evening out
+  const empty = () => ({ v: 1, name: 'My handwriting', weight: 'regular', pen: PEN_DEFAULT, even: 0, glyphs: {}, t: {}, gone: {}, st: '', pt: '', et: '' });
   const LEGACY_TIME = '2000-01-01T00:00:00.000Z';
   const isTime = (x) => typeof x === 'string' && !Number.isNaN(Date.parse(x));
   const ms = (x) => (isTime(x) ? Date.parse(x) : 0);
@@ -634,6 +767,7 @@
     if (typeof f.name === 'string') out.name = clampName(f.name, out.name);
     if (WEIGHTS.some((x) => x[0] === f.weight)) out.weight = f.weight;
     if (PENS.some((x) => x[0] === f.pen)) out.pen = f.pen;
+    if (Number.isFinite(+f.even) && f.even !== null && f.even !== '') out.even = Math.round(clamp(+f.even, 0, 100));
     if (f.glyphs && typeof f.glyphs === 'object') {
       for (const c of Object.keys(f.glyphs)) {
         const s = cleanStrokes(f.glyphs[c]);
@@ -649,6 +783,8 @@
     else if (out.name !== empty().name || out.weight !== empty().weight) out.st = LEGACY_TIME;
     if (isTime(f.pt)) out.pt = f.pt;
     else if (out.pen !== empty().pen) out.pt = LEGACY_TIME;
+    if (isTime(f.et)) out.et = f.et;
+    else if (out.even !== empty().even) out.et = LEGACY_TIME;
     return out;
   }
   /**
@@ -664,6 +800,8 @@
     out.name = ns.name; out.weight = ns.weight; out.st = ns.st;
     const np = ms(b.pt) >= ms(a.pt) ? b : a;
     out.pen = np.pen; out.pt = np.pt;
+    const ne = ms(b.et) >= ms(a.et) ? b : a;
+    out.even = ne.even; out.et = ne.et;
     const chars = new Set([...Object.keys(a.glyphs), ...Object.keys(a.gone), ...Object.keys(b.glyphs), ...Object.keys(b.gone)]);
     for (const c of chars) {
       // a copy's say on c: when it last wrote or cleared it (a glyph without a time is the oldest)
@@ -695,6 +833,8 @@
     }
     if (f.st) notes.push({ id: 'settings', kind: 'handfont', anchor: { name: f.name, weight: f.weight }, created: f.st, updated: f.st });
     if (f.pt) notes.push({ id: 'pen', kind: 'handfont-pen', anchor: { pen: f.pen }, created: f.pt, updated: f.pt });
+    // a note of its own too, which viewers from before it read past and keep
+    if (f.et) notes.push({ id: 'even', kind: 'handfont-even', anchor: { even: f.even }, created: f.et, updated: f.et });
     const deleted = {};
     for (const [c, t] of Object.entries(f.gone)) deleted[gid(c)] = t;
     return { paper: SYNC_KEY, title: 'My handwriting font', notes, deleted, progress: {} };
@@ -710,6 +850,8 @@
         f.name = a.name; f.weight = a.weight; f.st = n.updated;
       } else if (n.kind === 'handfont-pen' && n.id === 'pen') {
         f.pen = a.pen; f.pt = n.updated;
+      } else if (n.kind === 'handfont-even' && n.id === 'even') {
+        f.even = a.even; f.et = n.updated;
       }
     }
     for (const [id, t] of Object.entries((r && r.deleted) || {})) {
@@ -962,10 +1104,15 @@
               '<g class="tg-hf-ink"></g>' +
             '</svg>' +
             '<span class="tg-hf-label">' + esc(c) + '</span>' +
+            (KIND[c] ? '<button type="button" class="tg-hf-odd" data-hf="why" hidden>!</button>' : '') +
             '<button type="button" class="tg-hf-x" data-hf="clear-one" aria-label="Clear ' + esc(charName(c)) + '" title="Write it again" hidden>×</button>' +
           '</div>').join('') +
         '</div>' + (extra ? '</details>' : '</section>')).join('') +
       '</div>' +
+      '<div class="tg-hf-even"><label>Even out my letters <span class="tg-hf-even-end" aria-hidden="true">As written</span>' +
+        '<input type="range" data-hf="even" min="0" max="100" step="10" value="0" title="Moves each letter towards the baseline, the usual height of its kind and the usual slant, in the font only: what you wrote stays as it is">' +
+        '<span class="tg-hf-even-end" aria-hidden="true">Very even</span></label>' +
+        '<p class="tg-hf-odd-sum" aria-live="polite"></p></div>' +
       '<div class="tg-hf-try"><label>Try it <input type="text" data-hf="sample" value="The quick brown fox jumps over the lazy dog. 0123456789" spellcheck="false"></label>' +
         '<p class="tg-hf-sample" aria-live="off"></p></div>' +
       '<div class="tg-hf-bottom">' +
@@ -991,6 +1138,8 @@
     const nameIn = wrap.querySelector('[data-hf="name"]');
     const weightIn = wrap.querySelector('[data-hf="weight"]');
     const penIn = wrap.querySelector('[data-hf="pen"]');
+    const evenIn = wrap.querySelector('[data-hf="even"]');
+    const evenWord = (v) => (v <= 0 ? 'as written' : v >= 100 ? 'very even' : v + ' percent even');
     // drawn as the shape the font takes (not a plain pen line), so the thickness is in its shape
     const drawnAsShape = (c) => (font.glyphs[c] || []).length > 0 && (font.pen !== PEN_DEFAULT || font.glyphs[c].some(pressOf));
     const boxIn = wrap.querySelector('[data-hf="box"]');
@@ -1027,6 +1176,31 @@
       const basic = [...BASIC].filter((c) => (font.glyphs[c] || []).length).length;
       wrap.querySelector('.tg-hf-count').textContent = basic + ' of ' + BASIC.length + ' written' + (n > basic ? ', and ' + (n - basic) + ' Greek and maths' : '');
       wrap.querySelector('[data-hf="download"]').disabled = !n;
+      marks();
+    }
+    // the letters that stand out from the rest of their kind, as they go into the font
+    // (after evening out): a mark on the box, and a line naming them
+    function marks() {
+      const plan = evenPlan(font.glyphs, font.even);
+      const odd = [];
+      for (const c of Object.keys(KIND)) {
+        const cell = cellOf(c);
+        const m = cell && cell.querySelector('.tg-hf-odd');
+        if (!m) continue;
+        const flags = (plan[c] && plan[c].flags) || [];
+        m.hidden = !flags.length;
+        cell.classList.toggle('tg-hf-stands-out', flags.length > 0);
+        if (!flags.length) { m.removeAttribute('title'); m.removeAttribute('aria-label'); m.dataset.why = ''; continue; }
+        const text = flags.map(flagText).join('; ');
+        m.title = text;
+        m.dataset.why = charName(c) + ': ' + text + '.';
+        m.setAttribute('aria-label', 'Why ' + charName(c) + ' stands out');
+        odd.push(c);
+      }
+      const sum = wrap.querySelector('.tg-hf-odd-sum');
+      sum.textContent = !odd.length ? ''
+        : (odd.length === 1 ? '1 letter stands out' : odd.length + ' letters stand out') + ' (marked !): ' + odd.join(' ') +
+          '. Tap or rest on a mark to see why. Write ' + (odd.length === 1 ? 'it' : 'them') + ' again' + (font.even < 100 ? ', or even out your letters more' : '') + '.';
     }
     function changed(kind) {
       count();
@@ -1068,6 +1242,7 @@
       nameIn.value = font.name;
       weightIn.value = font.weight;
       penIn.value = font.pen;
+      evenIn.value = String(font.even);
       setWidth();
       // a pressed letter's shape (or any other pen's) has the thickness in it, so a new
       // thickness redraws those too; a new pen redraws every letter
@@ -1223,6 +1398,7 @@
       if (what === 'close') close();
       else if (what === 'undo') undo();
       else if (what === 'download') download();
+      else if (what === 'why') status(b.dataset.why);
       else if (what === 'clear-one') {
         const c = b.closest('.tg-hf-cell').dataset.char;
         history.push([c, (font.glyphs[c] || []).slice()]);
@@ -1251,6 +1427,13 @@
     });
     weightIn.addEventListener('change', () => { if (!loaded) return; font.weight = weightIn.value; font.st = new Date().toISOString(); setWidth(); for (const c of CHARS) if (drawnAsShape(c)) drawCell(c); changed(); });
     penIn.addEventListener('change', () => { if (!loaded) return; font.pen = penIn.value; font.pt = new Date().toISOString(); for (const c of CHARS) drawCell(c); changed(); });
+    // evening out changes the font (and the Try it line), never the boxes: what was written stays
+    evenIn.addEventListener('input', () => {
+      if (!loaded) return;
+      font.even = +evenIn.value; font.et = new Date().toISOString();
+      evenIn.setAttribute('aria-valuetext', evenWord(font.even));
+      changed();
+    });
     nameIn.addEventListener('change', () => { if (!loaded) return; font.name = clampName(nameIn.value, 'My handwriting'); nameIn.value = font.name; font.st = new Date().toISOString(); changed(); });
     sampleIn.addEventListener('input', () => { sample.textContent = sampleIn.value; });
     useIn.addEventListener('change', async () => {
@@ -1329,7 +1512,7 @@
     count();
     // until the saved writing has loaded, the boxes and controls are inert (only Close works)
     let closed = false;
-    const locked = [...wrap.querySelectorAll('.tg-hf-top > :not(h2):not(.tg-hf-close), .tg-hf-jump, .tg-hf-scroll, .tg-hf-try, .tg-hf-bottom')];
+    const locked = [...wrap.querySelectorAll('.tg-hf-top > :not(h2):not(.tg-hf-close), .tg-hf-jump, .tg-hf-scroll, .tg-hf-even, .tg-hf-try, .tg-hf-bottom')];
     for (const el of locked) el.inert = true;
     wrap.setAttribute('aria-busy', 'true');
     wrap.classList.add('tg-hf-loading');
@@ -1339,6 +1522,8 @@
       nameIn.value = font.name;
       weightIn.value = font.weight;
       penIn.value = font.pen;
+      evenIn.value = String(font.even);
+      evenIn.setAttribute('aria-valuetext', evenWord(font.even));
       setWidth();
       for (const c of CHARS) drawCell(c);
       count();
@@ -1361,5 +1546,5 @@
    */
   function connectSync(hooks) { syncHooks = hooks || null; }
 
-  return { open, useStored, loadFile, removeFile, fileName, listen, announce, buildFont, outline, PENS, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, BASIC, GROUPS, WEIGHTS, FAMILY, KEYS };
+  return { open, useStored, loadFile, removeFile, fileName, listen, announce, buildFont, outline, evenPlan, evenGlyphs, PENS, simplify, smooth, mergeFonts, toRecord, fromRecord, syncRecord, applyRecord, connectSync, SYNC_KEY, CHARS, BASIC, GROUPS, WEIGHTS, FAMILY, KEYS };
 });

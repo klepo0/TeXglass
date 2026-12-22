@@ -4397,7 +4397,15 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
    letter could tap it); the row is always there, so writing the first stroke moves nothing */
 .tg-hf-cell .tg-hf-x { display: block; margin: 3px 0 0 auto; min-height: 0; min-width: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
 .tg-hf-cell .tg-hf-x[hidden] { display: block; visibility: hidden; }
-.tg-hf-try { padding: 8px 16px 0; border-top: 1px solid var(--rule); }
+.tg-hf-even { padding: 8px 16px 0; border-top: 1px solid var(--rule); }
+.tg-hf-even label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); }
+.tg-hf-even input[type="range"] { flex: 1 1 8em; min-width: 6em; max-width: 22em; touch-action: none; } /* the thumb, not the page, follows a finger */
+.tg-hf-even-end { font-size: .85em; }
+.tg-hf-odd-sum { margin: 4px 0 0; font-size: .9em; }
+.tg-hf-odd-sum:empty { display: none; }
+.tg-hf-cell .tg-hf-odd { position: absolute; left: 2px; bottom: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 700 12px/18px system-ui, sans-serif; text-align: center; cursor: help; min-height: 0; min-width: 0; padding: 0; border: 0; }
+.tg-hf-cell .tg-hf-odd[hidden] { display: none; }
+.tg-hf-try { padding: 8px 16px 0; }
 .tg-hf-try label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .tg-hf-try input { flex: 1 1 auto; min-width: 0; }
 .tg-hf-sample { margin: 6px 0 0; font-size: 26px; line-height: 1.35; min-height: 1.35em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
@@ -4420,4 +4428,4 @@ body.tg-ai-docked .tg-note-dock { right: max(var(--tg-note-pad-right, 14px), cal
   .tg-hf-help { font-size: 13px; }
   .tg-hf-sample { font-size: 21px; }
 }
-.tg-hf-loading :is(.tg-hf-scroll, .tg-hf-bottom, .tg-hf-try, .tg-hf-jump) { opacity: .5; }
+.tg-hf-loading :is(.tg-hf-scroll, .tg-hf-bottom, .tg-hf-even, .tg-hf-try, .tg-hf-jump) { opacity: .5; }
