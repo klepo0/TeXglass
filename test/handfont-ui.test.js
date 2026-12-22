@@ -913,3 +913,54 @@ test('font file: Load a font file… uses it for the handwritten look, in this b
     await browser.close();
   }
 });
+
+test('font file: a slow earlier load gives way to a later load or to Remove it', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await serve(page);
+    await page.goto('http://texglass.test/index.html');
+    await page.waitForSelector('#preview h1, #preview h2, #preview .section');
+    const fonts = {
+      a: [...H.buildFont({ name: 'A', weight: 'regular', glyphs: { x: [[200, 400, 800, 800]] } })],
+      b: [...H.buildFont({ name: 'B', weight: 'regular', glyphs: { o: [[300, 500, 700, 500]] } })],
+    };
+    const result = await page.evaluate(async (fonts) => {
+      // a file whose read waits until released, as a big file or a slow disk would
+      const slow = (name, bytes) => {
+        let release;
+        const held = new Promise((res) => { release = res; });
+        return { file: { name, size: bytes.length, arrayBuffer: () => held.then(() => new Uint8Array(bytes).buffer) }, release };
+      };
+      const fast = (name, bytes) => ({ name, size: bytes.length, arrayBuffer: async () => new Uint8Array(bytes).buffer });
+      const H = TeXglassHandFont;
+      // start A, choose B, B finishes, then A's read comes in
+      const a = slow('A.ttf', fonts.a);
+      const pa = H.loadFile(document, a.file);
+      const rb = await H.loadFile(document, fast('B.ttf', fonts.b));
+      a.release();
+      const ra = await pa;
+      const afterLoad = await H.fileName(window);
+      // start A again, Remove it, then A's read comes in
+      const a2 = slow('A.ttf', fonts.a);
+      const pa2 = H.loadFile(document, a2.file);
+      await H.removeFile(document);
+      a2.release();
+      const ra2 = await pa2;
+      const afterRemove = await H.fileName(window);
+      return { rb, ra, afterLoad, ra2, afterRemove, hand: document.documentElement.dataset.hand || '' };
+    }, fonts);
+    assert.deepEqual(result.rb, { ok: true, name: 'B.ttf' });
+    assert.equal(result.ra.superseded, true, 'the earlier load gives way');
+    assert.equal(result.afterLoad, 'B.ttf', 'the later choice stays');
+    assert.equal(result.ra2.superseded, true);
+    assert.equal(result.afterRemove, null, 'Remove it stays removed');
+    assert.notEqual(result.hand, 'mine', 'no font file (and none made) is in use');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

@@ -486,7 +486,12 @@
     return {
       get: () => run('readonly', (s) => s.get(SLOT)),
       getFile: () => run('readonly', (s) => s.get(FILE_SLOT)),
-      putFile: (v) => run('readwrite', (s) => s.put(v, FILE_SLOT)),
+      /** Writes the file only if still(), checked inside the write's own transaction (see loadFile). */
+      async putFile(v, still = () => true) {
+        let wrote = false;
+        const ok = await run('readwrite', (s) => { if (still()) { wrote = true; return s.put(v, FILE_SLOT); } return null; });
+        return ok ? (wrote ? true : 'superseded') : false;
+      },
       removeFile: () => run('readwrite', (s) => s.delete(FILE_SLOT)),
       put: (v) => run('readwrite', (s) => s.put(v, SLOT)),
       /** Reads, changes (apply(old) → new) and writes in one transaction: no other tab's write is lost in between. */
@@ -707,15 +712,24 @@
    */
   async function loadFile(doc, file) {
     const win = doc.defaultView;
+    // every load and remove takes a turn: a slow earlier load (a big file, a slow disk) that
+    // finishes after a later load or a remove gives way instead of bringing its font back
+    const op = fileTurn(win);
+    const gone = { ok: false, superseded: true };
+    const still = () => win.__tgHandFontFileOp === op;
     const name = String((file && file.name) || 'font');
     if (!FILE_TYPES.some((x) => name.toLowerCase().endsWith(x))) return { ok: false, error: 'That is not a font file. Pick a .ttf, .otf, .woff or .woff2 file.' };
     if (file.size > FILE_MAX) return { ok: false, error: 'That font file is too big (over 10 MB).' };
     let bytes;
-    try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) { return { ok: false, error: 'The file could not be read.' }; }
+    try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) { return still() ? { ok: false, error: 'The file could not be read.' } : gone; }
+    if (!still()) return gone;
     if (win.FontFace) {
-      try { await new win.FontFace('TeXglass font check', bytes.slice().buffer).load(); } catch (e) { return { ok: false, error: 'This browser could not read “' + name + '” as a font.' }; }
+      try { await new win.FontFace('TeXglass font check', bytes.slice().buffer).load(); } catch (e) { return still() ? { ok: false, error: 'This browser could not read “' + name + '” as a font.' } : gone; }
     }
-    const kept = await storage(win).putFile({ name, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), added: new Date().toISOString() });
+    if (!still()) return gone;
+    // checked again inside the write's transaction: IndexedDB runs writes to one store in turn
+    const kept = await storage(win).putFile({ name, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), added: new Date().toISOString() }, still);
+    if (kept === 'superseded') return gone;
     if (!kept) return { ok: false, error: 'The font could not be kept in this browser (storage full or private browsing).' };
     lsOf(win).set(KEYS.use, '1');
     await useStored(doc);
@@ -725,10 +739,12 @@
   /** Back to the font made here (or the usual hand): forgets the loaded file. */
   async function removeFile(doc) {
     const win = doc.defaultView;
+    fileTurn(win); // a load still under way gives way (see loadFile)
     await storage(win).removeFile();
     await useStored(doc);
     announce(win);
   }
+  const fileTurn = (win) => (win.__tgHandFontFileOp = (win.__tgHandFontFileOp || 0) + 1);
   /** The loaded font file's name, or null. */
   async function fileName(win) {
     const f = await storage(win).getFile();
@@ -1159,7 +1175,7 @@
       if (!file) return;
       status('Loading ' + file.name + '…');
       const r = await loadFile(doc, file);
-      if (closed) return;
+      if (closed || r.superseded) return; // a later choice (or Remove it) took over
       if (!r.ok) { status(r.error); return; }
       pageStale = false;
       useIn.checked = true;
