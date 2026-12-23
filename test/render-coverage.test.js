@@ -856,6 +856,13 @@ Section \csname ref\endcsname{s}. Note\csname footnote\endcsname{A note.} \csnam
   assert.match(built, /class="fn"/);
   assert.match(built, /A note\./);
   assert.doesNotMatch(built, /nosuchname/);
+  // decided at the dispatch, before anything is read: a macro holding an unknown command
+  // still expands, and an unknown name's group is drawn once
+  assert.match(render(String.raw`\sample. \csname sample\endcsname.`, String.raw`\newcommand{\sample}{Before \foreign{content} after}`),
+    /Before content after\. Before content after\./);
+  const once = render(String.raw`A\csname nosuchname\endcsname{\footnote{once}} B.`);
+  assert.equal((once.match(/class="fn"/g) || []).length, 1);
+  assert.match(once, /id="fnref-1"/);
 });
 
 test('a delimited argument may hold \\par only in a \\long macro', () => {

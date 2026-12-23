@@ -4972,6 +4972,9 @@
 
     command(name, src, i, inline) {
       const res = (html, end, extra) => Object.assign({ html, end }, extra);
+      // asked by \csname…\endcsname whether anything handles this name (only this dispatch)
+      const probe = this.csnameProbe === name;
+      this.csnameProbe = null;
 
       if (name === 'begin') {
         const a = readArg(src, i);
@@ -5090,12 +5093,10 @@
           const after = e + '\\endcsname'.length;
           // just that command with its own arguments (the rest of the paper keeps its blocks),
           // a built-in one (\ref, \footnote) too; a name nothing handles means \relax
-          const warned = this.warnings.length;
-          const unknownBefore = this.unknownHits || 0;
+          // (command() tells at its own dispatch, before reading any arguments)
+          this.csnameProbe = nm;
           const r = this.command(nm, src, skipAfterWord(src, after), inline);
-          if ((this.unknownHits || 0) === unknownBefore) return r;
-          this.warnings.length = warned;
-          return res('', after);
+          return r.relax ? res('', after) : r;
         }
       }
       // ifthen's \ifthenelse{\equal{\x}{yes}}{…}{…} in text: \equal and \isempty
@@ -6495,8 +6496,9 @@
         if (mr) return res(this.flow(mr.text, true), mr.end);
       }
 
-      // Unknown command: drop the name, show its arguments.
-      this.unknownHits = (this.unknownHits || 0) + 1;
+      // Unknown command: drop the name, show its arguments (a name made by \csname
+      // that nothing handles is \relax: nothing is read)
+      if (probe) return res('', i, { relax: true });
       let j = readStar(src, i).end;
       let html = '';
       for (;;) {
