@@ -2715,8 +2715,9 @@
     return body.replace(/##|#(\d)/g, (all, d, at) => {
       if (all === '##') return '#';
       let a = args[d - 1] !== undefined ? args[d - 1] : '';
-      // \csname#1 with #1 = texttt stays \csname texttt, not \csnametexttt
-      if (/^[A-Za-z@]/.test(a) && /\\[A-Za-z@]+$/.test(body.slice(Math.max(0, at - 40), at)) && !/(^|[^\\])(\\\\)+[A-Za-z@]+$/.test(body.slice(Math.max(0, at - 40), at))) a = ' ' + a;
+      // \csname#1 with #1 = texttt stays \csname texttt, not \csnametexttt (only there:
+      // \ifx#1i with letters is a token test the converter can't run, better left unknown)
+      if (/^[A-Za-z@]/.test(a) && /(^|[^\\])(\\\\)*\\csname$/.test(body.slice(Math.max(0, at - 40), at))) a = ' ' + a;
       return /\\[A-Za-z@]+$/.test(a) && /^[A-Za-z@]/.test(body.slice(at + 2)) ? a + '{}' : a;
     });
   }
