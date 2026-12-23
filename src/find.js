@@ -898,9 +898,21 @@
       input.select();
     }
 
+    /** Give the keyboard to the page, even a short one that cannot scroll (not focusable on its own). */
+    function focusPage() {
+      if (!scroller.hasAttribute('tabindex')) {
+        scroller.setAttribute('tabindex', '-1');
+        scroller.addEventListener('blur', () => scroller.removeAttribute('tabindex'), { once: true });
+      }
+      scroller.focus({ preventScroll: true });
+    }
+
     function close() {
       if (bar.hidden) return;
       queries[mode] = input.value;
+      // Move the keyboard out before hiding the bar: a focused box that disappears
+      // leaves the keys with nothing (the page's body at best).
+      if (doc.activeElement === input || bar.contains(doc.activeElement)) focusPage();
       bar.hidden = true;
       clearPaint();
       list.hidden = true;
@@ -915,7 +927,6 @@
       }
       matches = [];
       current = -1;
-      if (doc.activeElement === input || bar.contains(doc.activeElement)) scroller.focus({ preventScroll: true });
     }
 
     // --- events ---
