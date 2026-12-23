@@ -2452,10 +2452,13 @@
   };
   // quantum notation (\bra, \ket and \braket are KaTeX's own)
   // \ketbra{a}{b} (also \dyad, \outerproduct) is |a⟩⟨b|, and |a⟩⟨a| with one argument
+  // (starred: delimiters at their normal size)
   MATH_MACROS['\\ketbra'] = (ctx) => {
+    const star = peekText(ctx) === '*';
+    if (star) ctx.popToken();
     const a = group(ctx);
     const b = peekText(ctx) === '{' ? group(ctx) : a;
-    return `\\left\\vert ${a} \\middle\\rangle\\!\\middle\\langle ${b} \\right\\vert`;
+    return star ? `\\vert ${a} \\rangle\\!\\langle ${b} \\vert` : `\\left\\vert ${a} \\middle\\rangle\\!\\middle\\langle ${b} \\right\\vert`;
   };
   MATH_MACROS['\\dyad'] = MATH_MACROS['\\ketbra'];
   MATH_MACROS['\\outerproduct'] = MATH_MACROS['\\ketbra'];

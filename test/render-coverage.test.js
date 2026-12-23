@@ -682,6 +682,11 @@ test('physics: spaced words, \\ketbra with one or two arguments, replacing the p
   clean(html);
   assert.match(mathmlOf(html), /<mtext>for<\/mtext>/);
   assert.match(mathmlOf(html), /<mtext>and<\/mtext>/);
+  // starred forms keep both arguments (normal-size delimiters)
+  const starred = render(String.raw`$\ketbra*{a}{b}$ $\dyad*{c}$`, '\\usepackage{physics}');
+  clean(starred);
+  assert.match(mathmlOf(starred), /<mi>a<\/mi>[\s\S]*<mi>b<\/mi>/);
+  assert.doesNotMatch(mathmlOf(starred), /<mo>\*<\/mo>|<mi>\*<\/mi>/);
   // without physics the paper's own two-argument macro stays
   assert.match(render(String.raw`$\ketbra{a}{b}$`, String.raw`\newcommand{\ketbra}[2]{#2#1}`), /<mi>b<\/mi><mi>a<\/mi>/);
   // spaced words too: a definition before \usepackage{physics} is replaced, one after it wins
