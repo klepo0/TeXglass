@@ -330,6 +330,21 @@
     if (editing && e.target !== pane && !editing.el.contains(e.target) && !e.altKey) closeBox();
   });
 
+  // Alt let go after an Alt+click must not reach VS Code: on Windows and Linux
+  // it would take the keyboard to the menu bar (window.customMenuBarAltFocus),
+  // away from the box that just opened, so Esc and typing went nowhere. VS Code
+  // hears the webview's keys from a listener on its window; a capture listener
+  // there runs first. A bare Alt press still opens the menu bar.
+  let altClicked = false;
+  window.addEventListener('keydown', (e) => { if (e.key === 'Alt') altClicked = false; }, true);
+  window.addEventListener('mousedown', (e) => { if (e.altKey) altClicked = true; }, true);
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt' && altClicked) {
+      altClicked = false;
+      e.stopPropagation();
+    }
+  }, true);
+
   // --- the margin: \marginpar and \todo, and the reader's highlights and notes ---------
 
   // The reader's notes live in a file next to the .tex (paper.texglass.json),

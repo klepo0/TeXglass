@@ -302,3 +302,37 @@ test('a copy of the next paragraph pasted above the open box shows up above it',
     await browser.close();
   }
 });
+
+test('Alt let go after an Alt+click does not reach VS Code (it would focus the menu bar)', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  const file = webviewPage();
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 700 } });
+    await page.goto('file://' + file);
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'ready'));
+    const post = (m) => page.evaluate((msg) => window.postMessage(msg, '*'), m);
+    // VS Code's webview hears keys with a listener like this one, on the window
+    await page.evaluate(() => { window.__altUps = 0; window.addEventListener('keyup', (e) => { if (e.key === 'Alt') window.__altUps++; }); });
+    const text = PAPER(SECOND);
+    await post({ type: 'doc', uri: 'file:///paper.tex' });
+    await post(renderMessage(text));
+    await page.waitForTimeout(200);
+    const s = text.indexOf(SECOND);
+    // the reader holds Alt until the box is open, then lets go
+    await page.keyboard.down('Alt');
+    await page.locator('#preview > .src-block', { hasText: 'Second paragraph' }).click({ modifiers: ['Alt'], position: { x: 20, y: 5 } });
+    await post({ type: 'edit-source', id: 4, s, e: s + SECOND.length, text: SECOND, caret: 0, where: '', context: '' });
+    await page.locator('#preview > .inline-editor').waitFor();
+    await page.keyboard.up('Alt');
+    assert.equal(await page.evaluate(() => window.__altUps), 0, 'VS Code does not hear the Alt of an Alt+click');
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), 'TEXTAREA');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#preview > .inline-editor').count(), 0, 'Esc closes the box');
+    // Alt on its own still goes to VS Code (its menu bar)
+    await page.keyboard.press('Alt');
+    assert.equal(await page.evaluate(() => window.__altUps), 1);
+  } finally {
+    await browser.close();
+  }
+});
