@@ -1144,6 +1144,47 @@ function flashLine(ed, line) {
   return flash;
 }
 
+/**
+ * For each block's HTML, the source lines it comes from as [from, to, file]
+ * (null for a block without a source range): where the editor and the
+ * preview scroll to each other. A block made from more than one file (an
+ * \input inside a paragraph) also gets, as a fourth item, its lines in each
+ * file, for lighting up the editor's selection.
+ */
+function blockRanges(project, blocks) {
+  const lineOf = project.files.map((f) => lineIndex(project.texts[f] || ''));
+  return blocks.map((html) => {
+    const h = BLOCK_HEAD.exec(html);
+    if (!h) return null;
+    const s = Number(h[1]);
+    const e = Number(h[2]);
+    const a = locate(project, s);
+    const b = locate(project, Math.max(s, e - 1));
+    const line = lineOf[a.file](a.offset);
+    const range = [line, b.file === a.file ? Math.max(line, lineOf[a.file](b.offset)) : line, a.file];
+    const spans = fileSpans(project, s, e, lineOf);
+    if (spans) range.push(spans);
+    return range;
+  });
+}
+
+/**
+ * The source lines that the assembled text [s, e) comes from, one
+ * [from, to, file] per piece of a source file, or null when it is all one
+ * piece (the block's own range says it then).
+ */
+function fileSpans(project, s, e, lineOf) {
+  const spans = [];
+  for (const seg of project.segments || []) {
+    if (seg.generated || seg.end <= s || seg.start >= e || seg.end <= seg.start) continue;
+    const a = seg.at + (Math.max(s, seg.start) - seg.start);
+    const b = seg.at + (Math.min(e, seg.end) - 1 - seg.start);
+    const from = lineOf[seg.file](a);
+    spans.push([from, Math.max(from, lineOf[seg.file](b)), seg.file]);
+  }
+  return spans.length > 1 ? spans : null;
+}
+
 class Preview {
   constructor(context, converter, panel, uri) {
     this.context = context;
@@ -1615,15 +1656,7 @@ ${INK_FILTERS}
         this.post({ type: 'error', text: m.error });
       } else {
         const r = m.result;
-        const lineOf = project.files.map((f) => lineIndex(project.texts[f] || ''));
-        const lines = r.blocks.map((html) => {
-          const h = BLOCK_HEAD.exec(html);
-          if (!h) return null;
-          const a = locate(project, Number(h[1]));
-          const b = locate(project, Math.max(Number(h[1]), Number(h[2]) - 1));
-          const line = lineOf[a.file](a.offset);
-          return [line, b.file === a.file ? Math.max(line, lineOf[a.file](b.offset)) : line, a.file];
-        });
+        const lines = blockRanges(project, r.blocks);
         this.project = project;
         this.renderedChanges(changesRead);
         this.renderedText = text;
@@ -3382,4 +3415,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, lineIndex, findInBlock, Preview, myHandFont, fetchMyHand, boxBody }; // Preview, myHandFont, fetchMyHand and boxBody for the tests
+module.exports = { activate, deactivate, lineIndex, findInBlock, Preview, myHandFont, fetchMyHand, boxBody, blockRanges }; // Preview, myHandFont, fetchMyHand, boxBody and blockRanges for the tests

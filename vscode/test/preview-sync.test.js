@@ -397,3 +397,20 @@ test('the editor\'s selection goes to the preview as line ranges, once per chang
     [], // (the cursor alone, then the other file: one message)
   ]);
 });
+
+const { multiRanges } = require('./fixtures/multifile.js');
+
+test('a block made from two files has its lines in each, and still scrolls to the main file', () => {
+  const { project, blocks, ranges } = multiRanges();
+  const part = project.files.findIndex((f) => f.endsWith('part.tex'));
+  const thm = project.files.findIndex((f) => f.endsWith('thm.tex'));
+  const at = (re) => blocks.findIndex((h) => re.test(h));
+  const para = ranges[at(/from the included file/)];
+  assert.deepEqual(para.slice(0, 3), [4, 4, 0], 'scrolling uses the main file\'s line');
+  assert.ok(para[3].some(([from, to, file]) => file === part && from === 0 && to === 0), 'and its line in part.tex is there too');
+  assert.ok(para[3].some(([, , file]) => file === 0));
+  const theorem = ranges[at(/with a spoke/)];
+  assert.ok(theorem[3] && theorem[3].some(([from, , file]) => file === thm && from === 0), 'the theorem has its line in thm.tex');
+  // blocks of one file only carry no extra list
+  assert.equal(ranges[at(/First paragraph/)].length, 3);
+});

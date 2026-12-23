@@ -255,3 +255,42 @@ test('text selected in the editor lights up its blocks, and stays lit across a r
     fs.rmSync(path.dirname(file), { recursive: true, force: true });
   }
 });
+
+test('text selected in an \\input file lights up the main-file paragraph or theorem it sits in', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  const file = webviewPage();
+  try {
+    const { multiRanges } = require('./fixtures/multifile.js');
+    const { blocks, ranges, names } = multiRanges();
+    const page = await browser.newPage({ viewport: { width: 700, height: 700 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('file://' + file);
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'ready'));
+    const post = (m) => page.evaluate((msg) => window.postMessage(msg, '*'), m);
+    await post({ type: 'doc', uri: 'file:///proj/main.tex' });
+    await post({ type: 'render', blocks, lines: ranges, toc: [], labels: {}, warnings: [], defs: null, files: names });
+    await page.waitForTimeout(200);
+    const lit = () => page.evaluate(() => Array.from(document.querySelectorAll('#preview > .src-block.editor-sel')).map((b) => b.textContent.replace(/\s+/g, ' ').trim()));
+    // the phrase in part.tex (its only line)
+    await post({ type: 'selection', ranges: [{ file: names.indexOf('part.tex'), from: 0, to: 0 }] });
+    let got = await lit();
+    assert.equal(got.length, 1);
+    assert.match(got[0], /The phrase from the included file ends here/);
+    // the words in thm.tex: the theorem
+    await post({ type: 'selection', ranges: [{ file: names.indexOf('thm.tex'), from: 0, to: 0 }] });
+    got = await lit();
+    assert.equal(got.length, 1);
+    assert.match(got[0], /Every widget with a spoke is blue/);
+    // the main file's own line of that paragraph still works
+    await post({ type: 'selection', ranges: [{ file: 0, from: 4, to: 4 }] });
+    got = await lit();
+    assert.equal(got.length, 1);
+    assert.match(got[0], /The phrase/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});

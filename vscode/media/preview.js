@@ -154,7 +154,7 @@
 
   function findAnchors() {
     // Blocks with a source range, for scrolling in step with the editor.
-    allAnchors = shown.filter((e) => e.range && e.nodes[0] && e.nodes[0].nodeType === 1).map((e) => ({ el: e.nodes[0], line: e.range[0], end: e.range[1], file: e.range[2] || 0 }));
+    allAnchors = shown.filter((e) => e.range && e.nodes[0] && e.nodes[0].nodeType === 1).map((e) => ({ el: e.nodes[0], line: e.range[0], end: e.range[1], file: e.range[2] || 0, spans: e.range[3] || null }));
     applyFolds();
     markSelection();
     if (margin) margin.refresh();
@@ -876,7 +876,11 @@
     const want = new Set();
     if (selection) {
       for (const r of selection) {
-        for (const a of allAnchors) if (a.file === r.file && a.line <= r.to && a.end >= r.from) want.add(a.el);
+        for (const a of allAnchors) {
+          // (a block made from more than one file has its lines in each: see fileSpans in extension.js)
+          const spans = a.spans || [[a.line, a.end, a.file]];
+          if (spans.some(([from, to, file]) => file === r.file && from <= r.to && to >= r.from)) want.add(a.el);
+        }
       }
     }
     for (const el of preview.querySelectorAll(':scope > .editor-sel')) if (!want.has(el)) el.classList.remove('editor-sel');
