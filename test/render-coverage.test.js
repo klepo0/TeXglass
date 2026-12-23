@@ -786,3 +786,14 @@ test('\\ifthenelse with \\equal in text picks a branch (edit macros made with \\
   assert.doesNotMatch(html, /hidden note|yes/);
   assert.equal((html.match(/kept words/g) || []).length, 1);
 });
+
+test('\\csname…\\endcsname in text, as bibliography styles use it', () => {
+  const html = render(String.raw`\btitle{A made-up title} and \csname nosuchname\endcsname done.`, String.raw`\makeatletter
+\def\set@bibl@cmd#1{\expandafter\def\csname #1\endcsname##1{{\csname #1@style\endcsname##1}}}
+\set@bibl@cmd{btitle}
+\let\btitle@style\itshape
+\makeatother`);
+  clean(html);
+  assert.match(html, /<em[^>]*>A made-up title<\/em>|<i[^>]*>A made-up title<\/i>|class="[^"]*it[^"]*"[^>]*>A made-up title/);
+  assert.doesNotMatch(html, /style|nosuchname|csname/);
+});

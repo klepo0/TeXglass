@@ -2715,9 +2715,10 @@
     return body.replace(/##|#(\d)/g, (all, d, at) => {
       if (all === '##') return '#';
       let a = args[d - 1] !== undefined ? args[d - 1] : '';
-      // \csname#1 with #1 = texttt stays \csname texttt, not \csnametexttt (only there:
+      // \csname#1 with #1 = texttt stays \csname texttt, not \csnametexttt, and so does
+      // \endcsname#1 (only there:
       // \ifx#1i with letters is a token test the converter can't run, better left unknown)
-      if (/^[A-Za-z@]/.test(a) && /(^|[^\\])(\\\\)*\\csname$/.test(body.slice(Math.max(0, at - 40), at))) a = ' ' + a;
+      if (/^[A-Za-z@]/.test(a) && /(^|[^\\])(\\\\)*\\(end)?csname$/.test(body.slice(Math.max(0, at - 40), at))) a = ' ' + a;
       return /\\[A-Za-z@]+$/.test(a) && /^[A-Za-z@]/.test(body.slice(at + 2)) ? a + '{}' : a;
     });
   }
@@ -5069,6 +5070,18 @@
           else if (this.counters[m[2]]) { c.parent = m[2]; delete c.zeroParent; }
         }
         return res('', a.end);
+      }
+      // \csname name\endcsname in text is \name (a name with nothing behind it is \relax:
+      // nothing), as bibliography styles use it: {\csname btitle@style\endcsname #1}
+      if (name === 'csname' && !this.macros[name]) {
+        const e = src.indexOf('\\endcsname', i);
+        const nm = e >= 0 ? src.slice(i, e).trim() : '';
+        if (/^[A-Za-z@]+$/.test(nm)) {
+          const after = e + '\\endcsname'.length;
+          const known = this.macros[nm] || nm in DECLARATIONS || nm in TEXT_STYLES || nm in SYMBOLS || NOOPS.has(nm);
+          if (!known) return res('', after);
+          return res(this.flow(`\\${nm} ${src.slice(after)}`, inline), src.length);
+        }
       }
       // ifthen's \ifthenelse{\equal{\x}{yes}}{…}{…} in text: \equal and \isempty
       // (with \not, \AND, \OR) compare the words after argument-free macros are expanded;
