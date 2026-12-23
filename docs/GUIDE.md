@@ -2569,7 +2569,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   and a rule (shown as `\mathbb`); page sizes and spacing (`\textwidth 16cm`,
   `\vskip 2pt plus 1pt`) are skipped without leaving their sizes in the text.
   Plain TeX's `\cases{…}` keeps its second column as text when it holds
-  `$…$` (`0 & if $x<0$\cr`), and `\mathaccent"705E` gives its accent.
+  `$…$` (`0 & if $x<0$\cr`), and `\mathaccent"705E` gives its accent
+  Displays written with `$$\eqalignno{a &= b & (1)\cr …}$$` (and
+  `\leqalignno`) line up at `&` with the third column as the equation's
+  number, and maths families set up with `\newfam\msbfam
+  \textfont\msbfam=\tenmsb` make `{\fam\msbfam R}` that font's letters.
 - **AMS-TeX**: papers written with `\input amstex` and
   `\documentstyle{amsppt}` read as LaTeX: `\define` and `\redefine`, the
   top matter (`\title … \endtitle`, `\author`, `\abstract`, `\thanks`),

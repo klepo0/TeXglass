@@ -2295,6 +2295,30 @@
   MATH_MACROS['\\derivative'] = MATH_MACROS['\\dv'];
   MATH_MACROS['\\pdv'] = derivative('\\partial');
   MATH_MACROS['\\partialderivative'] = MATH_MACROS['\\pdv'];
+  // plain TeX's \eqalignno{a &= b & (7)\cr …}: aligned rows, the third
+  // column the row's number (set on the right, also for \leqalignno)
+  const eqalignno = (ctx) => {
+    const rows = splitTop(group(ctx), commandSep('cr')).filter((r) => r.trim());
+    const out = rows.map((r) => {
+      const [a = '', b = '', ...tag] = splitTop(r, cellSep);
+      const t = tag.join('&').trim();
+      return `${a}&${b}${t ? ` \\tag*{${t}}` : ''}`;
+    });
+    return `\\begin{align*}${out.join('\\\\')}\\end{align*}`;
+  };
+  MATH_MACROS['\\eqalignno'] = eqalignno;
+  MATH_MACROS['\\leqalignno'] = eqalignno;
+  // plain TeX's \fam: a family number (\fam0, \fam\z@, \fam\itfam) is
+  // left out; a family a paper set up with a font (\fam\msbfam) is that
+  // font's alphabet, by the family's own macro, which is read next
+  MATH_MACROS['\\fam'] = (ctx) => {
+    ctx.consumeSpaces();
+    const t = ctx.future().text;
+    if (/^\d$/.test(t)) {
+      while (/^\d$/.test(ctx.future().text)) ctx.popToken();
+    } else if (/^\\(?:z@|@ne|tw@|thr@@|itfam|bffam|ttfam|slfam)$/.test(t)) ctx.popToken();
+    return '';
+  };
   // quantum notation (\bra, \ket and \braket are KaTeX's own)
   MATH_MACROS['\\expval'] = (ctx) => {
     const a = group(ctx);
@@ -5865,6 +5889,22 @@
           this._katexMacros = null;
           return res('', i + font[0].length);
         }
+        case 'textfont': case 'scriptfont': case 'scriptscriptfont': {
+          // plain TeX's maths family set up with a font (\newfam\msbfam
+          // \textfont\msbfam=\tenmsb): \fam\msbfam then switches to that
+          // font's alphabet, as \tenmsb does
+          const m = /^\\([A-Za-z@]+)\s*=?\s*\\([A-Za-z@]+)/.exec(src.slice(i));
+          if (!m) break;
+          const font = this.macros[m[2]];
+          if (name === 'textfont' && font && font.plainFont && (!this.macros[m[1]] || this.macros[m[1]].plainFont)) {
+            this.macros[m[1]] = { nargs: 0, def: null, body: font.body, plainFont: true };
+            this._katexMacros = null;
+          }
+          return res('', i + m[0].length);
+        }
+        case 'newfam':
+          if (/^\\[A-Za-z@]+/.test(src.slice(i))) return res('', i + /^\\[A-Za-z@]+/.exec(src.slice(i))[0].length);
+          break;
         case 'newtcblisting': {
           const init = readOpt(src, i);
           const listing = readArg(src, init ? init.end : i);
