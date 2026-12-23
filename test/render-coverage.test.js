@@ -709,6 +709,11 @@ test('plain TeX symbols by position: msam \\char, the Yoneda よ, \\symbol', () 
 
 test('proof.sty from TeX\'s library gives \\infer; tabmac tableaux are drawn', () => {
   clean(render(String.raw`$\infer{C}{A & B}$`, '\\usepackage{proof}'));
+  // also in snippets (notation index) and slider redraws
+  const opts = { renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }) };
+  const doc = '\\documentclass{article}\n\\usepackage{proof}\n\\begin{document}\n$\\infer{C}{A & B}$\n\\end{document}';
+  clean(TeXglass.renderSnippets(TeXglass.render(doc, opts).defs, [String.raw`\infer{C}{A & B}`], opts)[0]);
+  clean(TeXglass.renderLive(doc, { tex: String.raw`\infer{C}{A & B}` }, {}, opts));
   const tab = render(String.raw`$\tableau[Y]{~,1,2|3,4}$ and $\tableau[F]{1,2}$`, String.raw`\def\tb@tableauB{}\def\tableau{\bgroup\tb@tableauB}`);
   clean(tab);
   assert.match(tab, /#a5[0-9a-f]{4}/);
@@ -758,6 +763,10 @@ test('TikZ: matrix cells that are nodes, \\put, \\foreach remember and evaluate,
   ok(String.raw`\foreach \a in {-3,-1,...,3} \foreach[evaluate={\z=int(16*\a*\a+9*\b*\b);}] \b in {2}{ \ifnum \z<100 { \fill (\a,\b) circle(0.08); } \fi }`);
   // matrix of math nodes puts a cell's own \node in maths too
   assert.match(ok(String.raw`\matrix[matrix of math nodes] { \node[blue] (s) {\sigma_i^2}; & \node {\text{fixed}}; \\ };`), /\$\\sigma_i\^2\$/);
+  // a named matrix's (m-1-1) is the cell's own node, so lines to it stop at its border
+  const named = T.tikzpicture(String.raw`\matrix (m) { \node[draw,minimum size=1cm] (a) {A}; & \node[draw] (b) {B}; \\ }; \draw[->] (m-1-1) -- (b);`, cb);
+  const data = JSON.parse(named.match(/data-tikz="([^"]*)"/)[1].replace(/&quot;/g, '"'));
+  assert.deepEqual(data.paths[0].segs ? data.paths[0].segs[0] : data.paths[0][0], ['M', { n: 0 }]);
   // a cell with other drawing commands is still not drawn
   assert.match(T.tikzpicture(String.raw`\matrix{ \draw (0,0) -- (1,1); & B \\ };`, cb), /tikz-note|tikz-fallback/);
 });

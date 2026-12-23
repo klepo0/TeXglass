@@ -4509,6 +4509,8 @@
 
     setPreamble(pre) {
       this.preamble = pre;
+      // proof.sty's \infer (also for redraws and snippets, see renderLive/renderSnippets)
+      this.proofSty = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*proof\s*(?:,[^{}]*)?\}/.test(pre);
       // natbib set to numbers (\usepackage[numbers]{natbib}, \setcitestyle{numbers}, or a class
       // that loads it so, as elsarticle does unless told authoryear): bracketed labels, not names
       const cls = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{\s*([^{}]*?)\s*\}/.exec(pre);
@@ -4551,7 +4553,6 @@
       // siunitx v3's \qty{3}{\metre}, unless the physics package (whose \qty is a bracket) is loaded
       this.siunitxQty = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*siunitx\s*(?:,[^{}]*)?\}/.test(pre)
         && !/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*physics\s*(?:,[^{}]*)?\}/.test(pre);
-      this.proofSty = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*proof\s*(?:,[^{}]*)?\}/.test(pre);
       this.amsmidx = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*amsmidx\s*(?:,[^{}]*)?\}/.test(pre);
       if (/\\chapter\b/.test(src)) {
         this.topLevel = 'chapter';
@@ -9579,7 +9580,7 @@
       // Math definitions for the notation index (src/insight.js) and renderSnippets.
       defs: {
         macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary, envs: second.envs,
-        acronyms: second.acronyms, toggles: second.toggles,
+        acronyms: second.acronyms, toggles: second.toggles, proofSty: second.proofSty,
         taylorDiagrams: second.taylorDiagrams, diagramArrows: second.diagramArrows,
       },
       warnings,
@@ -9605,6 +9606,7 @@
       Object.assign(r.envs, defs.envs || {});
       if (defs.triple) r.triple = defs.triple.slice();
       r.taylorDiagrams = defs.taylorDiagrams === true;
+      r.proofSty = defs.proofSty === true;
       if (defs.diagramArrows) r.diagramArrows = Object.assign(Object.create(null), defs.diagramArrows);
     }
     return texs.map((t) => r.renderMath(String(t), !!options?.displayMode));

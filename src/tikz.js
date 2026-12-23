@@ -2204,9 +2204,9 @@
       const py = cy + height / 2 - rowH / 2 - i * (rowH + rowSep + 0.2);
       // (matrix of math nodes puts every node in maths, a cell's own \node too)
       const label = cell ? (math && !(node && cell.includes('$')) ? `$${cell}$` : cell) : '';
-      text += `\\node[${nodeOpts.concat(node ? node.opts : []).join(',')}]${id} at (${px.toFixed(3)}cm,${py.toFixed(3)}cm) {${label}};\n`;
-      // the cell's own name and the matrix's (m-1-2) both lead to it
-      if (node && node.name && name) text += `\\coordinate (${name}-${i + 1}-${j + 1}) at (${node.name});\n`;
+      // the cell's own name and the matrix's (m-1-2) both name the node
+      const alias = node && node.name && name ? [`alias=${name}-${i + 1}-${j + 1}`] : [];
+      text += `\\node[${nodeOpts.concat(node ? node.opts : [], alias).join(',')}]${id} at (${px.toFixed(3)}cm,${py.toFixed(3)}cm) {${label}};\n`;
     }));
     this.run(text, flat);
     return undefined;
@@ -2756,6 +2756,7 @@
   TikzParser.prototype.node = function (s, i, st, isCoord, ctx) {
     let opts = '';
     let name = null;
+    const aliases = [];
     let at = null;
     for (;;) {
       i = skipWs(s, i);
@@ -2848,6 +2849,7 @@
       } else if (k === 'label' || k === 'pin') labels.push(v || '');
       else if (this.isColor(k)) n.col = this.color(k);
       else if (k === 'name') name = v;
+      else if (k === 'alias' && v) aliases.push(v.trim());
     }
     // a size command around the whole text: {\tiny{$0$}} or {\small label}
     const sz = /^\s*\\(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)(?![A-Za-z])\s*/.exec(text);
@@ -2880,6 +2882,8 @@
       const c = ctx.cur();
       n.at = c ? this.toXY(c) : [0, 0];
     }
+    // alias=other: a second name for the same node (as a matrix's (m-1-2) for a cell's own node)
+    for (const a of aliases) this.names[a] = k;
     if (name) {
       this.names[name] = k;
       n.name = name;
