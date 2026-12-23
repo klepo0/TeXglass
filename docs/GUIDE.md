@@ -135,6 +135,10 @@ letters are ignored while you type in a text field.
 | <kbd>Ctrl+click</kbd> or double-click | In the preview: put the editor's cursor on that spot of the source, its line lit up for a moment. |
 | <kbd>Alt+click</kbd> (<kbd>Option+click</kbd> on a Mac) | In the preview: edit that paragraph, equation or theorem's LaTeX right there. <kbd>Esc</kbd> or <kbd>Ctrl+Enter</kbd> finishes, <kbd>Ctrl+S</kbd> saves, <kbd>↑</kbd> at its start or <kbd>↓</kbd> at its end moves to the neighbouring block. |
 
+The preview's keys (<kbd>Ctrl+F</kbd> to <kbd>Ctrl+0</kbd> above) work while
+the keyboard is in the preview. In the terminal, the chat or a sidebar box they
+keep their usual VS Code meaning, even with the preview open beside them.
+
 Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
 `texglass.`.
 

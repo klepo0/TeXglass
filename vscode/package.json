@@ -1932,81 +1932,81 @@
         "command": "texglass.find",
         "key": "ctrl+f",
         "mac": "cmd+f",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.goTo",
         "key": "ctrl+g",
         "mac": "cmd+g",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.back",
         "key": "alt+left",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.forward",
         "key": "alt+right",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.findNext",
         "key": "f3",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.findPrevious",
         "key": "shift+f3",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.zoomIn",
         "key": "ctrl+=",
         "mac": "cmd+=",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.zoomIn",
         "key": "ctrl+shift+=",
         "mac": "cmd+shift+=",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.zoomIn",
         "key": "ctrl+numpad_add",
         "mac": "cmd+numpad_add",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.zoomOut",
         "key": "ctrl+-",
         "mac": "cmd+-",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.zoomOut",
         "key": "ctrl+shift+-",
         "mac": "cmd+shift+-",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.zoomOut",
         "key": "ctrl+numpad_subtract",
         "mac": "cmd+numpad_subtract",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.resetZoom",
         "key": "ctrl+0",
         "mac": "cmd+0",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       },
       {
         "command": "texglass.resetZoom",
         "key": "ctrl+numpad0",
         "mac": "cmd+numpad0",
-        "when": "activeWebviewPanelId == 'texglass.preview'"
+        "when": "activeWebviewPanelId == 'texglass.preview' && editorAreaFocus"
       }
     ],
     "configuration": {
