@@ -561,3 +561,87 @@ test('a title with formulas is plain text for the page title and file names, not
   assert.equal(own(String.raw`\newcommand{\nrm}[1]{\|#1\|}\newcommand{\Sp}[1][H]{L^2(#1)}`, String.raw`$\nrm{f}$ in $\Sp$`), '‖f‖ in L²(H)');
   assert.equal(own(String.raw`\newcommand{\Sp}[1][H]{L^2(#1)}\newcommand{\Pair}[2][H]{\langle{#2}\rangle_#1}`, String.raw`$\Sp[V]$, $\Pair[V]{x}$, $\Pair{y}$`), 'L²(V), ⟨x⟩_V, ⟨y⟩_H');
 });
+
+test('plain TeX \\eqalignno displays and \\newfam maths families', () => {
+  const aligned = render(String.raw`$$\eqalignno{f(x) &= x^2 + 1 & (2.1)\cr g(y) &\le y & \cr}$$`);
+  clean(aligned);
+  assert.match(aligned, /\(2\.1\)/);
+  assert.doesNotMatch(aligned, /katex-display leqno/);
+  // plain TeX's \crcr ends a row too
+  const crcr = render(String.raw`$$\eqalignno{a &= b & (1)\crcr c &= d & (2)\crcr}$$`);
+  clean(crcr);
+  assert.match(crcr, /\(1\)[\s\S]*\(2\)/);
+  // the number column is maths, as in plain TeX
+  const mathTag = render(String.raw`$$\eqalignno{a &= b & \alpha\cr c &= d & (1^*)\cr}$$`);
+  clean(mathTag);
+  assert.match(mathTag, /α/);
+  // \leqalignno through the paper's own macro still numbers on the left
+  assert.match(render(String.raw`\def\leftsystem#1{\leqalignno{#1}}
+$$\leftsystem{a &= b & (1)\cr}$$`), /class="katex-display leqno"/);
+  assert.match(render(String.raw`\let\lal\leqalignno
+$$\lal{a &= b & (1)\cr}$$`), /class="katex-display leqno"/);
+  // \leqalignno (and a lone \leqno) put the numbers on the left
+  const left = render(String.raw`$$\leqalignno{u &= v & (3)\cr w &= z & (4)\cr}$$`);
+  clean(left);
+  assert.match(left, /class="katex-display leqno"/);
+  assert.match(left, /\(3\)[\s\S]*\(4\)/);
+  assert.match(render(String.raw`$$a = b \leqno (5)$$`), /class="katex-display leqno"/);
+  assert.doesNotMatch(render(String.raw`$$a = b \eqno (5)$$`), /leqno/);
+  // a family set up with a blackboard font draws its letters; family numbers are dropped
+  const fam = render(String.raw`\font\tenmsb=msbm10 \newfam\msbfam \textfont\msbfam=\tenmsb
+$x \in {\fam\msbfam R}$, $` + String.raw`{\fam0 sin}\,y$, $` + String.raw`{\fam\z@ d}t$`);
+  clean(fam);
+  assert.match(fam, /mathbb/);
+  // TeX's integer assignment (=, signs) is read as part of the number, not drawn
+  const mathml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1]).join('');
+  for (const f of ['\\fam=-1 R', '\\fam=0 R', '\\fam = 1 R', '\\fam-1 R', '\\fam12 R']) {
+    const ml = mathml(render(`$x{${f}}$`));
+    assert.match(ml, /<mi>R<\/mi>/, f);
+    assert.doesNotMatch(ml, /<mo>(?:=|−|-)<\/mo>|<mn>/, f);
+  }
+  // also when \fam comes from a macro (KaTeX expands it)
+  const viaMacro = mathml(render(String.raw`\def\myfam{\fam=0 }$x{\myfam R}$`));
+  assert.match(viaMacro, /<mi>R<\/mi>/);
+  assert.doesNotMatch(viaMacro, /<mo>=<\/mo>|<mn>/);
+  // an = before a named family keeps the family
+  assert.match(mathml(render(String.raw`\font\tenmsb=msbm10 \newfam\msbfam \textfont\msbfam=\tenmsb
+$x{\fam=\msbfam R}$`)), /mathvariant="double-struck"/);
+  // the family switches the rest of its group, past a \relax, like the \font switch itself
+  const bb = (ml) => (ml.match(/mathvariant="double-struck"/g) || []).length;
+  const setup = String.raw`\font\tenmsb=msbm10 \newfam\msbfam \textfont\msbfam=\tenmsb
+`;
+  const group = mathml(render(setup + String.raw`$x+{\fam\msbfam R+Z}+y$`));
+  assert.equal(bb(group), 2, group);
+  assert.match(group, /<mi>x<\/mi>[\s\S]*<mi>y<\/mi>/);
+  assert.doesNotMatch(group, /<mi mathvariant="double-struck">[xy]<\/mi>/);
+  assert.equal(bb(mathml(render(setup + String.raw`$ {\fam\msbfam\relax R}$`))), 1);
+  assert.equal(bb(mathml(render(setup + String.raw`$ {\tenmsb Q+C}$`))), 2);
+  // ... and stops at the end of an array cell
+  const cells = mathml(render(setup + String.raw`$\begin{matrix}\tenmsb N & M\end{matrix}$`));
+  assert.equal(bb(cells), 1, cells);
+  // ... but an environment or \left … \right inside the switch keeps its own cells and delimiters
+  const inner = render(setup + String.raw`$ {\tenmsb Q+\begin{matrix}R & Z\\ N & C\end{matrix}}$`);
+  clean(inner);
+  assert.equal(bb(mathml(inner)), 5);
+  const fenced = render(setup + String.raw`$ {\tenmsb Q+\left(R\middle| Z\right)}+y$`);
+  clean(fenced);
+  assert.equal(bb(mathml(fenced)), 3);
+  // ... with \begingroup … \endgroup as a group, and \left/\right that come from macros
+  const scoped = mathml(render(setup + String.raw`$\begingroup\tenmsb R\endgroup+x$`));
+  assert.equal(bb(scoped), 1, scoped);
+  assert.match(scoped, /<mi>x<\/mi>/);
+  const viaOpen = render(setup + String.raw`\def\open{\left(}\def\close{\right)}
+$\tenmsb R+\open Z\right)+\left(Q\close$`);
+  clean(viaOpen);
+  assert.equal(bb(mathml(viaOpen)), 3);
+  // a definition inside the switch is made before its macro is used
+  const defined = render(setup + String.raw`$ {\tenmsb \def\pt{Q}\pt+R}$`);
+  clean(defined);
+  assert.equal(bb(mathml(defined)), 2);
+  // ... and the cell that holds the switch still ends at its own &
+  const outer = render(setup + String.raw`$\begin{matrix}\tenmsb Q+\begin{matrix}R & Z\end{matrix} & M\end{matrix}$`);
+  clean(outer);
+  assert.equal(bb(mathml(outer)), 3);
+  // a family the paper never set up stays an error, not a silent guess
+  assert.match(render(String.raw`$\fam\nofam R$`), /math-error|katex-error|color:#cc0000/);
+});

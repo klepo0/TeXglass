@@ -1031,7 +1031,10 @@
     '\\texglassMathOnly': (ctx) => {
       const body = group(ctx);
       const next = ctx.future().text;
-      return ctx.mode === 'math' && next !== '}' && next !== 'EOF' && next !== '&' ? body : '';
+      if (ctx.mode !== 'math' || next === '}' || next === 'EOF' || next === '&') return '';
+      // a font switch: the rest of its group in that alphabet ({\tenmsb R+Z}), as
+      // KaTeX's \Bbb and \frak take one argument; a \relax after the switch ends nothing
+      return `${body}{${restOfGroup(ctx).replace(/^\s*(?:\\relax(?![A-Za-z@])\s*)+/, '')}}`;
     },
     // yfrak's Fraktur in text, used in formulas
     '\\textfrak': '\\mathfrak{#1}',
@@ -1330,6 +1333,61 @@
       else { arg = s[j] || ''; j++; }
       out.push(`${c}{${arg}}`);
       i = j;
+    }
+    return out;
+  };
+  /**
+   * KaTeX's tokens up to the end of the current group (an unmatched } or
+   * \endgroup, &, \\, \cr, \crcr, \end, \right or \middle, or the end of the
+   * formula), as TeX source; the token
+   * that ends it is left in place.
+   */
+  const restOfGroup = (ctx) => {
+    let out = '';
+    // braces and \begingroup … \endgroup, environments and \left … \right opened
+    // inside keep their own ends, &, \\, \cr, \middle
+    let depth = 0;
+    let envs = 0;
+    let lefts = 0;
+    // macros are expanded on the way, so a \left or \right one brings counts; after a
+    // definition (\def\x{…}\x) the rest is taken as written, to be expanded after it
+    let raw = false;
+    for (let n = 0; n < 4000; n++) {
+      const t = raw ? ctx.popToken() : ctx.expandNextToken();
+      const x = t.text;
+      if (x === 'EOF') { ctx.pushToken(t); break; }
+      if (depth === 0 && (x === '}' || x === '\\endgroup'
+        || (!envs && /^(?:&|\\\\|\\cr|\\crcr|\\end)$/.test(x))
+        || (!lefts && /^\\(?:right|middle)$/.test(x)))) {
+        ctx.pushToken(t);
+        break;
+      }
+      if (x === '{' || x === '\\begingroup') depth++;
+      else if (x === '}' || x === '\\endgroup') depth--;
+      else if (x === '\\begin') envs++;
+      else if (x === '\\end') envs--;
+      else if (x === '\\left') lefts++;
+      else if (x === '\\right') lefts--;
+      else if (/^\\(?:[gex]?def|let|futurelet|global|long|(?:re|provide)?newcommand|DeclareMathOperator|newenvironment)$/.test(x)) raw = true;
+      out += /^\\[A-Za-z@]+$/.test(x) ? x + ' ' : x;
+      // a text box's arguments as written: what is in them expands in text mode, later
+      if (!raw && /^\\(?:text[a-z]*|mbox|hbox|vbox|vtop|fbox|framebox|makebox|raisebox|parbox|operatorname\*?)$/.test(x)) {
+        for (let a = 0; a < 4; a++) {
+          ctx.consumeSpaces();
+          const open = ctx.future().text;
+          if (open !== '{' && open !== '[') break;
+          const close = open === '{' ? '}' : ']';
+          let d = 0;
+          for (let m = 0; m < 4000; m++) {
+            const u = ctx.popToken();
+            if (u.text === 'EOF') { ctx.pushToken(u); break; }
+            if (u.text === open) d++;
+            else if (u.text === close) d--;
+            out += /^\\[A-Za-z@]+$/.test(u.text) ? u.text + ' ' : u.text;
+            if (d === 0) break;
+          }
+        }
+      }
     }
     return out;
   };
@@ -2295,6 +2353,43 @@
   MATH_MACROS['\\derivative'] = MATH_MACROS['\\dv'];
   MATH_MACROS['\\pdv'] = derivative('\\partial');
   MATH_MACROS['\\partialderivative'] = MATH_MACROS['\\pdv'];
+  // plain TeX's \eqalignno{a &= b & (7)\cr …}: aligned rows, the third
+  // column the row's number, set in maths as TeX does (\leqalignno: on the
+  // left, by KaTeX's leqno look, which renderMathBody adds once it has run)
+  let leftTagsSeen = false;
+  const eqalignno = (ctx) => {
+    const rows = splitTop(group(ctx), (t, k) => commandSep('crcr')(t, k) || commandSep('cr')(t, k)).filter((r) => r.trim());
+    const out = rows.map((r) => {
+      const [a = '', b = '', ...tag] = splitTop(r, cellSep);
+      const t = tag.join('&').trim();
+      return `${a}&${b}${t ? ` \\tag*{$${t}$}` : ''}`;
+    });
+    return `\\begin{align*}${out.join('\\\\')}\\end{align*}`;
+  };
+  MATH_MACROS['\\eqalignno'] = eqalignno;
+  MATH_MACROS['\\leqalignno'] = (ctx) => {
+    leftTagsSeen = true;
+    return eqalignno(ctx);
+  };
+  // plain TeX's \fam: a family number (\fam0, \fam\z@, \fam\itfam) is
+  // left out; a family a paper set up with a font (\fam\msbfam) is that
+  // font's alphabet, by the family's own macro, which is read next
+  MATH_MACROS['\\fam'] = (ctx) => {
+    // TeX's integer assignment: an optional =, signs, then the number
+    const skip = (re) => {
+      ctx.consumeSpaces();
+      if (!re.test(ctx.future().text)) return false;
+      ctx.popToken();
+      return true;
+    };
+    skip(/^=$/);
+    while (skip(/^[+-]$/));
+    ctx.consumeSpaces();
+    if (/^\d$/.test(ctx.future().text)) {
+      while (/^\d$/.test(ctx.future().text)) ctx.popToken();
+    } else skip(/^\\(?:z@|@ne|tw@|thr@@|m@ne|itfam|bffam|ttfam|slfam)$/);
+    return '';
+  };
   // quantum notation (\bra, \ket and \braket are KaTeX's own)
   MATH_MACROS['\\expval'] = (ctx) => {
     const a = group(ctx);
@@ -3363,7 +3458,7 @@
     tex = tex.replace(/(?<!\\)(\\hspace\*?\s*\{[^{}]*\})(\s*)(?=[\^_'])/g, '$1{}$2');
     // font-family settings (\fam0, and \afterassignment\gobble\fam0 in a range of
     // references): KaTeX has no font families by number, so they draw nothing
-    tex = tex.replace(/(?<!\\)\\afterassignment\s*\\[A-Za-z@]+/g, '').replace(/(?<!\\)\\fam\s*\d+\s*/g, '');
+    tex = tex.replace(/(?<!\\)\\afterassignment\s*\\[A-Za-z@]+/g, '').replace(/(?<!\\)\\fam\s*=?\s*(?:[+-]\s*)*\d+\s*/g, '');
     // KaTeX already inserts no space for a null delimiter.
     tex = tex.replace(/(?<!\\)\\kern\s*[+-]?\s*\\nulldelimiterspace(?![A-Za-z@])/g, '');
     // The table still has KaTeX's default column padding.
@@ -3791,12 +3886,17 @@
       // a formula that uses a \tgparam: a mark with its TeX, to draw it again when a slider moves
       const live = this.params.size && !this.inPicture ? this.liveMark(tex, display ? ' data-tg-display=""' : '') : '';
       if (this.params.size) tex = this.putValues(tex);
+      // plain TeX's left-hand numbers (\leqalignno, one \leqno): KaTeX's leqno look
+      const leftTags = display && (/\\leqalignno(?![A-Za-z@])/.test(tex)
+        || (/\\leqno(?![A-Za-z@])/.test(tex) && tex.match(/\\l?eqno(?![A-Za-z@])/g).length === 1));
       tex = plainTexMath(tex, display);
       const refs = () => (missing ? Array.from(missing, (key) => `<span hidden data-math-ref-missing="${escapeHtml(key)}"></span>`).join('') : '');
       try {
         // the paper's own definitions (macros, paired delimiters, …) win over the probes
         const macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
-        const html = closeEmptyMathml(this.renderMathFn(tex, display, macros));
+        leftTagsSeen = false;
+        let html = closeEmptyMathml(this.renderMathFn(tex, display, macros));
+        if (leftTags || leftTagsSeen) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
         let out = this.trees && /color:#a5[0-9a-f]{4}/.test(html) ? this.putTrees(html) : html;
         if (this.mathImages && this.mathImages.size) out = this.putImages(out);
         return out + refs() + live;
@@ -5865,6 +5965,22 @@
           this._katexMacros = null;
           return res('', i + font[0].length);
         }
+        case 'textfont': case 'scriptfont': case 'scriptscriptfont': {
+          // plain TeX's maths family set up with a font (\newfam\msbfam
+          // \textfont\msbfam=\tenmsb): \fam\msbfam then switches to that
+          // font's alphabet, as \tenmsb does
+          const m = /^\\([A-Za-z@]+)\s*=?\s*\\([A-Za-z@]+)/.exec(src.slice(i));
+          if (!m) break;
+          const font = this.macros[m[2]];
+          if (name === 'textfont' && font && font.plainFont && (!this.macros[m[1]] || this.macros[m[1]].plainFont)) {
+            this.macros[m[1]] = { nargs: 0, def: null, body: font.body, plainFont: true };
+            this._katexMacros = null;
+          }
+          return res('', i + m[0].length);
+        }
+        case 'newfam':
+          if (/^\\[A-Za-z@]+/.test(src.slice(i))) return res('', i + /^\\[A-Za-z@]+/.exec(src.slice(i))[0].length);
+          break;
         case 'newtcblisting': {
           const init = readOpt(src, i);
           const listing = readArg(src, init ? init.end : i);
