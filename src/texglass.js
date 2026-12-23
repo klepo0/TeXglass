@@ -1867,14 +1867,14 @@
       }
       return null;
     };
-    const conjunction = () => {
-      let v = atom();
-      while (v !== null && word() === 'AND') { take('AND'); const w = atom(); v = w === null ? null : v && w; }
-      return v;
-    };
+    // ifthen gives \AND and \OR no precedence: read left to right
     disjunction = () => {
-      let v = conjunction();
-      while (v !== null && word() === 'OR') { take('OR'); const w = conjunction(); v = w === null ? null : v || w; }
+      let v = atom();
+      for (let w = word(); v !== null && (w === 'AND' || w === 'OR'); w = word()) {
+        take(w);
+        const b = atom();
+        v = b === null ? null : w === 'AND' ? v && b : v || b;
+      }
       return v;
     };
     const value = disjunction();
@@ -6555,8 +6555,12 @@
         }
         return null;
       };
-      const conjunction = () => { let v = atom(); while (v !== null && word() === 'AND') { take(); const w = atom(); v = w === null ? null : v && w; } return v; };
-      disjunction = () => { let v = conjunction(); while (v !== null && word() === 'OR') { take(); const w = conjunction(); v = w === null ? null : v || w; } return v; };
+      // \AND and \OR have no precedence in ifthen: read left to right
+      disjunction = () => {
+        let v = atom();
+        for (let w = word(); v !== null && (w === 'AND' || w === 'OR'); w = word()) { take(); const b = atom(); v = b === null ? null : w === 'AND' ? v && b : v || b; }
+        return v;
+      };
       const v = disjunction();
       return v !== null && !test.slice(i).trim() ? v : null;
     }

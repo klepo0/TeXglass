@@ -782,6 +782,8 @@ test('TikZ: matrix cells that are nodes, \\put, \\foreach remember and evaluate,
   assert.deepEqual(at(String.raw`\foreach[evaluate={\x=2*\x;}] \x in {1,2} {\node at (\x,0) {\x};}`), ['2,0', '4,0']);
   // \unitlength set in a scope stays there
   assert.deepEqual(at(String.raw`\setlength{\unitlength}{1cm} \begin{scope}\setlength{\unitlength}{2cm}\put(1,1){A}\end{scope} \put(1,1){B}`), ['2,2', '1,1']);
+  // picture drawing commands inside \put are not text: the picture says it is not fully drawn
+  assert.match(T.tikzpicture(String.raw`\put(0,0){\circle{10}}`, cb), /tikz-note|tikz-fallback/);
   // a cell with other drawing commands is still not drawn
   assert.match(T.tikzpicture(String.raw`\matrix{ \draw (0,0) -- (1,1); & B \\ };`, cb), /tikz-note|tikz-fallback/);
 });
@@ -819,6 +821,10 @@ test('\\ifthenelse with \\equal in text picks a branch (edit macros made with \\
   const grouped = render(String.raw`\ifthenelse{\equal{a}{a} \AND \(\equal{b}{b} \OR \equal{c}{d}\)}{VISIBLE}{HIDDEN}`, '\\usepackage{ifthen}');
   assert.match(grouped, /VISIBLE/);
   assert.doesNotMatch(grouped, /HIDDEN/);
+  // \AND and \OR have no precedence: (a=a OR b=c) AND d=e is false
+  const order = render(String.raw`\ifthenelse{\equal{a}{a} \OR \equal{b}{c} \AND \equal{d}{e}}{TRUE}{FALSE}`, '\\usepackage{ifthen}');
+  assert.match(order, /FALSE/);
+  assert.doesNotMatch(order, /TRUE/);
   // spaces inside the braces count
   const spaced = render(String.raw`\ifthenelse{\equal{draft }{draft}}{EQUAL}{DIFFERENT}`, '\\usepackage{ifthen}');
   assert.match(spaced, /DIFFERENT/);

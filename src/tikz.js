@@ -1897,6 +1897,8 @@
         const k = m ? at + m[0].length : -1;
         if (!m || whole[k] !== '{') { this.partial = true; return undefined; }
         const e = matchGroup(whole, k);
+        // picture drawing commands in the \put aren't text: not drawn, and said so
+        if (/\\(?:circle|line|vector|oval|qbezier|bezier|multiput|framebox|dashbox|makebox|thicklines|thinlines)(?![A-Za-z])/.test(whole.slice(k, e))) { this.partial = true; this.skipTo = e; return undefined; }
         const u = st.unitlength || 1 / 28.45;
         const flat = cloneState(st);
         flat.tf = [1, 0, 0, 1, 0, 0];
