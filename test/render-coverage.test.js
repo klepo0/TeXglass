@@ -566,12 +566,33 @@ test('plain TeX \\eqalignno displays and \\newfam maths families', () => {
   const aligned = render(String.raw`$$\eqalignno{f(x) &= x^2 + 1 & (2.1)\cr g(y) &\le y & \cr}$$`);
   clean(aligned);
   assert.match(aligned, /\(2\.1\)/);
-  clean(render(String.raw`$$\leqalignno{u &= v & (3)\cr}$$`));
+  assert.doesNotMatch(aligned, /katex-display leqno/);
+  // \leqalignno (and a lone \leqno) put the numbers on the left
+  const left = render(String.raw`$$\leqalignno{u &= v & (3)\cr w &= z & (4)\cr}$$`);
+  clean(left);
+  assert.match(left, /class="katex-display leqno"/);
+  assert.match(left, /\(3\)[\s\S]*\(4\)/);
+  assert.match(render(String.raw`$$a = b \leqno (5)$$`), /class="katex-display leqno"/);
+  assert.doesNotMatch(render(String.raw`$$a = b \eqno (5)$$`), /leqno/);
   // a family set up with a blackboard font draws its letters; family numbers are dropped
   const fam = render(String.raw`\font\tenmsb=msbm10 \newfam\msbfam \textfont\msbfam=\tenmsb
 $x \in {\fam\msbfam R}$, $` + String.raw`{\fam0 sin}\,y$, $` + String.raw`{\fam\z@ d}t$`);
   clean(fam);
   assert.match(fam, /mathbb/);
+  // TeX's integer assignment (=, signs) is read as part of the number, not drawn
+  const mathml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1]).join('');
+  for (const f of ['\\fam=-1 R', '\\fam=0 R', '\\fam = 1 R', '\\fam-1 R', '\\fam12 R']) {
+    const ml = mathml(render(`$x{${f}}$`));
+    assert.match(ml, /<mi>R<\/mi>/, f);
+    assert.doesNotMatch(ml, /<mo>(?:=|−|-)<\/mo>|<mn>/, f);
+  }
+  // also when \fam comes from a macro (KaTeX expands it)
+  const viaMacro = mathml(render(String.raw`\def\myfam{\fam=0 }$x{\myfam R}$`));
+  assert.match(viaMacro, /<mi>R<\/mi>/);
+  assert.doesNotMatch(viaMacro, /<mo>=<\/mo>|<mn>/);
+  // an = before a named family keeps the family
+  assert.match(mathml(render(String.raw`\font\tenmsb=msbm10 \newfam\msbfam \textfont\msbfam=\tenmsb
+$x{\fam=\msbfam R}$`)), /mathvariant="double-struck"/);
   // a family the paper never set up stays an error, not a silent guess
   assert.match(render(String.raw`$\fam\nofam R$`), /math-error|katex-error|color:#cc0000/);
 });

@@ -2312,11 +2312,19 @@
   // left out; a family a paper set up with a font (\fam\msbfam) is that
   // font's alphabet, by the family's own macro, which is read next
   MATH_MACROS['\\fam'] = (ctx) => {
+    // TeX's integer assignment: an optional =, signs, then the number
+    const skip = (re) => {
+      ctx.consumeSpaces();
+      if (!re.test(ctx.future().text)) return false;
+      ctx.popToken();
+      return true;
+    };
+    skip(/^=$/);
+    while (skip(/^[+-]$/));
     ctx.consumeSpaces();
-    const t = ctx.future().text;
-    if (/^\d$/.test(t)) {
+    if (/^\d$/.test(ctx.future().text)) {
       while (/^\d$/.test(ctx.future().text)) ctx.popToken();
-    } else if (/^\\(?:z@|@ne|tw@|thr@@|itfam|bffam|ttfam|slfam)$/.test(t)) ctx.popToken();
+    } else skip(/^\\(?:z@|@ne|tw@|thr@@|m@ne|itfam|bffam|ttfam|slfam)$/);
     return '';
   };
   // quantum notation (\bra, \ket and \braket are KaTeX's own)
@@ -3387,7 +3395,7 @@
     tex = tex.replace(/(?<!\\)(\\hspace\*?\s*\{[^{}]*\})(\s*)(?=[\^_'])/g, '$1{}$2');
     // font-family settings (\fam0, and \afterassignment\gobble\fam0 in a range of
     // references): KaTeX has no font families by number, so they draw nothing
-    tex = tex.replace(/(?<!\\)\\afterassignment\s*\\[A-Za-z@]+/g, '').replace(/(?<!\\)\\fam\s*\d+\s*/g, '');
+    tex = tex.replace(/(?<!\\)\\afterassignment\s*\\[A-Za-z@]+/g, '').replace(/(?<!\\)\\fam\s*=?\s*(?:[+-]\s*)*\d+\s*/g, '');
     // KaTeX already inserts no space for a null delimiter.
     tex = tex.replace(/(?<!\\)\\kern\s*[+-]?\s*\\nulldelimiterspace(?![A-Za-z@])/g, '');
     // The table still has KaTeX's default column padding.
@@ -3815,12 +3823,16 @@
       // a formula that uses a \tgparam: a mark with its TeX, to draw it again when a slider moves
       const live = this.params.size && !this.inPicture ? this.liveMark(tex, display ? ' data-tg-display=""' : '') : '';
       if (this.params.size) tex = this.putValues(tex);
+      // plain TeX's left-hand numbers (\leqalignno, one \leqno): KaTeX's leqno look
+      const leftTags = display && (/\\leqalignno(?![A-Za-z@])/.test(tex)
+        || (/\\leqno(?![A-Za-z@])/.test(tex) && tex.match(/\\l?eqno(?![A-Za-z@])/g).length === 1));
       tex = plainTexMath(tex, display);
       const refs = () => (missing ? Array.from(missing, (key) => `<span hidden data-math-ref-missing="${escapeHtml(key)}"></span>`).join('') : '');
       try {
         // the paper's own definitions (macros, paired delimiters, …) win over the probes
         const macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
-        const html = closeEmptyMathml(this.renderMathFn(tex, display, macros));
+        let html = closeEmptyMathml(this.renderMathFn(tex, display, macros));
+        if (leftTags) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
         let out = this.trees && /color:#a5[0-9a-f]{4}/.test(html) ? this.putTrees(html) : html;
         if (this.mathImages && this.mathImages.size) out = this.putImages(out);
         return out + refs() + live;
