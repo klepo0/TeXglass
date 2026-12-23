@@ -749,6 +749,8 @@ test('TikZ: matrix cells that are nodes, \\put, \\foreach remember and evaluate,
   ok(String.raw`\foreach \i in {1,...,5} { \node (u\i) at (\i*72:1.5) {}; }
   \foreach \i [remember=\i as \last (initially 5)] in {1,...,5} { \draw (u\last) -- (u\i); }`);
   ok(String.raw`\foreach \a in {-3,-1,...,3} \foreach[evaluate={\z=int(16*\a*\a+9*\b*\b);}] \b in {2}{ \ifnum \z<100 { \fill (\a,\b) circle(0.08); } \fi }`);
+  // matrix of math nodes puts a cell's own \node in maths too
+  assert.match(ok(String.raw`\matrix[matrix of math nodes] { \node[blue] (s) {\sigma_i^2}; & \node {\text{fixed}}; \\ };`), /\$\\sigma_i\^2\$/);
   // a cell with other drawing commands is still not drawn
   assert.match(T.tikzpicture(String.raw`\matrix{ \draw (0,0) -- (1,1); & B \\ };`, cb), /tikz-note|tikz-fallback/);
 });
@@ -766,4 +768,21 @@ $\ZZ$ and \csname relax\endcsname.`);
   clean(html);
   assert.match(html, /Text/);
   assert.match(html, /double-struck/);
+});
+
+test('\\ifthenelse with \\equal in text picks a branch (edit macros made with \\csname)', () => {
+  const html = render(String.raw`\dkedit{kept words} and \dkcomment{hidden note} end.`, String.raw`\usepackage{ifthen}
+\makeatletter
+\def\@SuppressEdits{yes}
+\newcommand{\@edit}[2]{\ifthenelse{\equal{\@SuppressEdits}{yes}}{#2}{\textcolor{#1}{#2}}}
+\newcommand{\@comment}[2]{\ifthenelse{\equal{\@SuppressEdits}{yes}}{}{\textcolor{#1}{#2}}}
+\newcommand{\addauthor}[2]{%
+\expandafter\def\csname #1edit\endcsname ##1{\@edit{#2}{##1}}
+\expandafter\def\csname #1comment\endcsname ##1{\@comment{#2}{##1}}}
+\makeatother
+\addauthor{dk}{blue}`);
+  clean(html);
+  assert.match(html, /kept words/);
+  assert.doesNotMatch(html, /hidden note|yes/);
+  assert.equal((html.match(/kept words/g) || []).length, 1);
 });

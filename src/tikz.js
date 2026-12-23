@@ -2202,7 +2202,8 @@
       const id = node && node.name ? ` (${node.name})` : name ? ` (${name}-${i + 1}-${j + 1})` : '';
       const px = cx - total / 2 + xs[j];
       const py = cy + height / 2 - rowH / 2 - i * (rowH + rowSep + 0.2);
-      const label = cell ? (math && !node ? `$${cell}$` : cell) : '';
+      // (matrix of math nodes puts every node in maths, a cell's own \node too)
+      const label = cell ? (math && !(node && cell.includes('$')) ? `$${cell}$` : cell) : '';
       text += `\\node[${nodeOpts.concat(node ? node.opts : []).join(',')}]${id} at (${px.toFixed(3)}cm,${py.toFixed(3)}cm) {${label}};\n`;
       // the cell's own name and the matrix's (m-1-2) both lead to it
       if (node && node.name && name) text += `\\coordinate (${name}-${i + 1}-${j + 1}) at (${node.name});\n`;

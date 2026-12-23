@@ -2529,7 +2529,8 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   environment (`\def\be{\begin{equation}}` … `\ee`) work, also through a
   paper's own name for `\begin` (`\def\bg{\begin}`), and TeX
   conditionals in macros (`\ifx`, `\ifmmode`, `\ifnum`, flags made with
-  `\newif`, `\iffalse … \fi` around text) show only the branch TeX would
+  `\newif`, `\iffalse … \fi` around text, ifthen's
+  `\ifthenelse{\equal{…}{…}}`) show only the branch TeX would
   take. A paper's own environments (`\newenvironment`) work inside formulas
   too. A paper that redefines a standard symbol with low-level TeX keeps the
   usual symbol. Plain TeX fonts made with `\font` work: Computer Modern
@@ -2636,7 +2637,8 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   values with `\pgfmathsetmacro` work; a `\shade` is filled with its colour.
   A TikZ `\matrix of math nodes` (commutative diagrams drawn before
   `tikz-cd`) places its cells as nodes `(m-1-2)` that the arrows connect, and
-  perpendicular coordinates such as `(a |- b)` work. Trees built with
+  perpendicular coordinates such as `(a |- b)` work (a cell's own `\node` is
+  in maths there too). Trees built with
   `child { node … }` (with `level distance`, `sibling distance`, `grow` and
   `edge from parent` labels), 3D coordinates `(x,y,z)`, colours defined
   inside a picture, `rand`, and macros that hold arithmetic

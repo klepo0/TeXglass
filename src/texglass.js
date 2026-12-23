@@ -5069,6 +5069,18 @@
         }
         return res('', a.end);
       }
+      // ifthen's \ifthenelse{\equal{\x}{yes}}{…}{…} in text: \equal and \isempty
+      // (with \not, \AND, \OR) compare the words after argument-free macros are expanded;
+      // any other test is left as written
+      if (name === 'ifthenelse' && !this.macros[name]) {
+        const t = readArg(src, i);
+        const value = this.ifthenText(t.content);
+        if (value !== null) {
+          const yes = readArg(src, t.end);
+          const no = readArg(src, yes.end);
+          return res(this.flow(value ? yes.content : no.content, true), no.end);
+        }
+      }
       if (NOOPS.has(name)) return res('', i);
 
       if (name in TEXT_STYLES) {
@@ -6465,6 +6477,50 @@
       }
       if (!this.known) this.warnings.push(`Unknown command \\${name}.`);
       return res(html, j);
+    }
+
+    /** The words of text once argument-free macros are expanded (null if anything else is left). */
+    plainWords(text) {
+      let out = text;
+      for (let k = 0; k < 20 && /\\[A-Za-z@]+/.test(out); k++) {
+        let stuck = false;
+        out = out.replace(/\\([A-Za-z@]+)\s*/g, (all, n) => {
+          const m = this.macros[n];
+          if (m && !m.nargs && m.body != null && !m.def) return m.body;
+          stuck = true;
+          return all;
+        });
+        if (stuck) return null;
+      }
+      return /[\\{}$]/.test(out) ? null : out.trim();
+    }
+
+    /** ifthen's test in text: \equal, \isempty, \not, \AND, \OR; null when it can't be decided. */
+    ifthenText(test) {
+      let i = 0;
+      const word = () => { const m = /^\s*(\\[A-Za-z]+|\(|\))/.exec(test.slice(i)); return m ? m[1].replace(/^\\/, '') : null; };
+      const take = () => { i += /^\s*(\\[A-Za-z]+|\(|\))/.exec(test.slice(i))[0].length; };
+      let disjunction;
+      const atom = () => {
+        const w = word();
+        if (w === 'not' || w === 'NOT') { take(); const v = atom(); return v === null ? null : !v; }
+        if (w === '(') { take(); const v = disjunction(); if (v === null || word() !== ')') return null; take(); return v; }
+        if (w === 'equal' || w === 'isempty') {
+          take();
+          const x = readArg(test, i);
+          const a = this.plainWords(x.content);
+          if (w === 'isempty') { i = x.end; return a === null ? null : a === ''; }
+          const y = readArg(test, x.end);
+          i = y.end;
+          const b = this.plainWords(y.content);
+          return a === null || b === null ? null : a === b;
+        }
+        return null;
+      };
+      const conjunction = () => { let v = atom(); while (v !== null && word() === 'AND') { take(); const w = atom(); v = w === null ? null : v && w; } return v; };
+      disjunction = () => { let v = conjunction(); while (v !== null && word() === 'OR') { take(); const w = conjunction(); v = w === null ? null : v || w; } return v; };
+      const v = disjunction();
+      return v !== null && !test.slice(i).trim() ? v : null;
     }
 
     /** Run the test of a conditional that starts at i; returns where reading goes on. */
