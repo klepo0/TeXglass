@@ -1741,6 +1741,13 @@ body.text-resizing #preview { transition: none; }
 .diagram-fraction { display: inline-grid; text-align: center; vertical-align: middle; }
 .diagram-fraction > span { padding: 0.2em 0.25em; }
 .diagram-fraction > span + span { border-top: 1px solid currentColor; }
+.diagram-cases { display: inline-flex; align-items: stretch; vertical-align: middle; gap: 0.3em; }
+.diagram-cases-right { flex-direction: row-reverse; }
+.diagram-cases-right .diagram-brace { transform: scaleX(-1); }
+.diagram-brace { width: 0.55em; flex: none; }
+.diagram-stack-under > span + span, .diagram-stack-over > span + span { border-top: 0; }
+/* the small limit of \underset / \overset */
+.diagram-stack-under > span + span, .diagram-stack-over > span:first-child { font-size: 0.75em; padding: 0; }
 .diagram-grid { display: inline-grid; vertical-align: middle; align-items: center; }
 .diagram-grid > .diagram-cell { padding: 0.3em 0.5em; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
 .diagram-tag { flex: 1 0 0; min-width: max-content; padding-left: 1em; text-align: right; }

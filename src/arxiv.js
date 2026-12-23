@@ -436,7 +436,7 @@
   function imageResolver(urls, source) {
     const dirs = [''];
     // (not one in a comment: %\graphicspath{{old/}} before the real one)
-    const gp = /\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}/.exec(stripComments(source || ''));
+    const gp = /\\graphicspath\s*\{((?:\s*,?\s*\{[^}]*\})+)\s*\}/.exec(stripComments(source || ''));
     if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) dirs.push(m[1].replace(/\/?$/, '/'));
     const exts = ['', '.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.eps', '.ps', '.pdf', '.epsi', '.epsf', '.mps'];
     const folded = new Map();

@@ -188,7 +188,7 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   can't be drawn, the author's `-eps-converted-to.pdf` copy is shown instead.
   Young diagrams from `youngtab` (`\yng(3,2,1)`) and `ytableau`
   (`\ydiagram`, `\ytableaushort` and the `ytableau` environment, with their
-  entries) and small inline `\tikz` drawings inside formulas (also with
+  entries), Young tableaux from `tabmac` (`\tableau{~,1,2|3,4}`) and small inline `\tikz` drawings inside formulas (also with
   nodes, such as a circled number) are drawn too. **pgfplots** charts are
   drawn: line and scatter plots from coordinates, tables (written in the
   paper or in its data files) and formulas, log axes, bar charts, filled
@@ -2496,7 +2496,7 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
 - **Math**: `$…$`, `\(…\)`, `\[…\]`, `equation`, `align`, `gather`,
   `multline`, `alignat`, `eqnarray`, mhequ's `equ` and `equs`, with `\tag`,
   `\nonumber`, `\notag`. The physics package's macros (`\abs`, `\norm`,
-  `\qty`, `\dv`, …) work out of the box, and so does amsmath's `\sideset`
+  `\qty`, `\dv`, `\ketbra`, `\qand`, `\qfor`, …) work out of the box, and so does amsmath's `\sideset`
   (`\sideset{}{'}\sum`). Common symbols from other packages that KaTeX lacks
   (`\centernot`, `\bigtimes`, `\longhookrightarrow`, `\lightning`, `\agt`,
   `\mapsfrom`, `\iddots`, astronomy's `\fdg` and `\Sun`, `\dddot`, `\Sha`,
@@ -2621,7 +2621,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   show the diagram's source instead. expl3 look-ahead tests at the end of a
   macro (`\peek_meaning:NTF . {…}{…}`) are decided by the character that
   follows the macro; ones that can't be decided are shown as written. An `array` whose cells hold diagrams is drawn as a grid, with its
-  `|` column rules and `\hline`s. TikZ pictures are drawn with `\clip`, hatching patterns, braces,
+  `|` column rules and `\hline`s; so are `cases` with a picture in a case
+  (with the brace), and pictures under `\underset` or `\overset` or in a
+  `minipage` in a display. In a TikZ `\matrix`, cells that are each one
+  `\node (name) {…};` are drawn with their names, and `\put(x,y){…}` inside
+  a TikZ picture places its text in `\unitlength`s. TikZ pictures are drawn with `\clip`, hatching patterns, braces,
   pictures inside nodes, macros that hold paths, and `\resizebox` to the
   column width (pictures wider than the column shrink to fit). Tree symbols
   declared with `\DeclareSymbol` (as in regularity structures papers) are

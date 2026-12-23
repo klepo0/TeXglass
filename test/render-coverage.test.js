@@ -645,3 +645,110 @@ $\tenmsb R+\open Z\right)+\left(Q\close$`);
   // a family the paper never set up stays an error, not a silent guess
   assert.match(render(String.raw`$\fam\nofam R$`), /math-error|katex-error|color:#cc0000/);
 });
+
+// --- December 2026 round 2: sets 2 to 4 ---------------------------------------
+
+const mathmlOf = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1]).join('');
+
+test('a picture under \\underset or \\overset, in cases, or in a minipage in a display is drawn whole', () => {
+  const pic = String.raw`\begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}`;
+  const under = render(String.raw`$$\underset{\Psi(a)}{${pic}} = \overset{top}{${pic}}$$`, '\\usepackage{tikz}');
+  clean(under);
+  assert.match(under, /diagram-stack-under/);
+  assert.match(under, /diagram-stack-over/);
+  const cases = render(String.raw`\begin{align*} t &= \begin{cases} \vcenter{\hbox{${pic}}} , & \text{if $x>0$,} \\ 0, & \text{otherwise.} \end{cases} \end{align*}`, '\\usepackage{tikz}');
+  clean(cases);
+  assert.match(cases, /class="diagram-cases diagram-cases-left"/);
+  assert.equal((cases.match(/class="diagram-cell"/g) || []).length, 4);
+  const mini = render(String.raw`\begin{align*}\begin{minipage}[b]{0.4\linewidth}\xymatrix{A \ar[r] & B}\end{minipage}\begin{minipage}[b]{0.4\linewidth}\xymatrix{C}\end{minipage}\end{align*}`, '\\usepackage[all]{xy}');
+  clean(mini);
+  assert.doesNotMatch(mini.replace(/data-tex="[^"]*"/g, ''), /minipage/);
+  assert.equal((mini.match(/tg-cd/g) || []).length, 2);
+});
+
+test('a glossary sub-entry without a name takes its parent\'s', () => {
+  const html = render(String.raw`$a\gls{join}b$ and \gls{join}`, String.raw`\usepackage{glossaries}
+\newglossaryentry{joinone}{name={\ensuremath{\uplus}}, description={one}}
+\newglossaryentry{join}{
+%   name={\ensuremath{\cup}},
+  description={two}, parent=joinone}`);
+  clean(html);
+  assert.match(html, /⊎/);
+});
+
+test('physics: spaced words, \\ketbra with one or two arguments, replacing the paper\'s earlier definition', () => {
+  const html = render(String.raw`$X \qfor Y \qand Z$, $\ketbra{a}$, $\ketbra{a}{b}_n$`, String.raw`\newcommand{\ketbra}[2]{\ket{#1}\bra{#2}}
+\usepackage{physics}`);
+  clean(html);
+  assert.match(mathmlOf(html), /<mtext>for<\/mtext>/);
+  assert.match(mathmlOf(html), /<mtext>and<\/mtext>/);
+  // without physics the paper's own two-argument macro stays
+  assert.match(render(String.raw`$\ketbra{a}{b}$`, String.raw`\newcommand{\ketbra}[2]{#2#1}`), /<mi>b<\/mi><mi>a<\/mi>/);
+});
+
+test('plain TeX symbols by position: msam \\char, the Yoneda よ, \\symbol', () => {
+  const html = render(String.raw`$X \leqsim Y \geqsim Z$, $\yo(c)$, $\text{\symbol{65}}$`, String.raw`\font\sym=msam10
+\newcommand{\leqsim}{\,\text{\sym \char46}\,}
+\newcommand{\geqsim}{\,\text{\sym \char"26}\,}
+\newcommand{\yo}{\text{\usefont{U}{min}{m}{n}\symbol{'110}}}`);
+  clean(html);
+  assert.match(html, /≲/);
+  assert.match(html, /≳/);
+  assert.match(html, /よ/);
+  assert.match(mathmlOf(html), /<mtext>A<\/mtext>/);
+  // a position with no symbol is shown as an error, not guessed
+  assert.match(render(String.raw`$\text{\sym\char57}$`, '\\font\\sym=msam10'), /color:#cc0000/);
+});
+
+test('proof.sty from TeX\'s library gives \\infer; tabmac tableaux are drawn', () => {
+  clean(render(String.raw`$\infer{C}{A & B}$`, '\\usepackage{proof}'));
+  const tab = render(String.raw`$\tableau[Y]{~,1,2|3,4}$ and $\tableau[F]{1,2}$`, String.raw`\def\tb@tableauB{}\def\tableau{\bgroup\tb@tableauB}`);
+  clean(tab);
+  assert.match(tab, /#a5[0-9a-f]{4}/);
+  assert.match(tab, /\[tableau:/);
+});
+
+test('class macros (Springer \\E, PASJ \\MO), bare \\mod, \\L in a text box, w{l}{2ex} columns', () => {
+  // (only with the class)
+  assert.match(render(String.raw`$w\E^{-at}\D x$`), /math-error|color:#cc0000/);
+  const html = TeXglass.render(String.raw`\documentclass{svmult}
+\begin{document}
+$w\E^{-at}$, $\mod$, $a \mod{n}$, \[a = b \quad \text{by \L{}ojasiewicz}\]
+$\begin{array}{w{l}{2ex}W{c}{1ex}l} a & b & c \end{array}$
+\end{document}`, { renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }) }).html;
+  clean(html);
+  assert.match(html, /Ł/);
+  const pasj = TeXglass.render('\\documentclass{pasj00}\n\\begin{document}\n$10^6 \\MO$\n\\end{document}', { renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }) }).html;
+  clean(pasj);
+  assert.match(pasj, /⊙/);
+});
+
+test('## in a definition made by a macro, \\csname in maths, names built from other macros', () => {
+  const html = render(String.raw`$\progress(x)$`, String.raw`\newcommand{\ProcNameSty}[1]{\textsc{#1}}
+\newcommand{\SetProcNameSty}[1]{\renewcommand{\ProcNameSty}[1]{\textnormal{\csname#1\endcsname{##1}}\unskip}}
+\SetProcNameSty{texttt}
+\newcommand{\lname}{listofthings}
+\expandafter\newcommand\csname\lname\endcsname{x}
+\DeclareMathOperator{\progress}{\ProcNameSty{Prog}}`);
+  clean(html);
+  assert.match(html, /Prog/);
+});
+
+test('TikZ: matrix cells that are nodes, \\put, \\foreach remember and evaluate, keys over two lines', () => {
+  const T = require('../src/tikz.js');
+  const cb = { math: (t) => katex.renderToString(t, { throwOnError: false }), text: (t) => t };
+  const ok = (src) => {
+    const html = T.tikzpicture(src, cb);
+    assert.doesNotMatch(html, /tikz-fallback|tikz-note/, src);
+    return html;
+  };
+  ok(String.raw`[->] \matrix[row sep=1cm,column sep=1cm,ampersand
+  replacement=\&]{ \node (a) {$A$}; \& \node[draw] (c) {$C$}; \\ \node (b) {$B$}; \& \node (d) {D};\\ };
+  \draw (a) -- (c) node[above,midway]{$K$}; \draw (a)--(b); \draw (c)--(d);`);
+  ok(String.raw`[scale=0.7] \setlength{\unitlength}{0.7cm} \draw (0,0) -- (1,1); \put(0.25,0.33){$x$}; \put(2,0){\dots}`);
+  ok(String.raw`\foreach \i in {1,...,5} { \node (u\i) at (\i*72:1.5) {}; }
+  \foreach \i [remember=\i as \last (initially 5)] in {1,...,5} { \draw (u\last) -- (u\i); }`);
+  ok(String.raw`\foreach \a in {-3,-1,...,3} \foreach[evaluate={\z=int(16*\a*\a+9*\b*\b);}] \b in {2}{ \ifnum \z<100 { \fill (\a,\b) circle(0.08); } \fi }`);
+  // a cell with other drawing commands is still not drawn
+  assert.match(T.tikzpicture(String.raw`\matrix{ \draw (0,0) -- (1,1); & B \\ };`, cb), /tikz-note|tikz-fallback/);
+});

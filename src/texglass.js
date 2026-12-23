@@ -161,6 +161,9 @@
         (_, a, kind) => `${a}{${kind === 'truncate' ? Math.trunc(+value) : value}}`);
   }
 
+  // the brace of cases around a grid of pictures, stretched to its height
+  const CASES_BRACE = '<svg class="diagram-brace" viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true">' +
+    '<path d="M9 1 Q4 1 4 8 L4 42 Q4 50 1 50 Q4 50 4 58 L4 92 Q4 99 9 99" fill="none" stroke="currentColor" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>';
   const DIAGRAM_RE = /\\begin\s*\{(tikzcd|tikzpicture|diagram|picture|xy)\}|\\xymatrix(?![A-Za-z])|\\xy(?![A-Za-z])/;
 
   // --- diagrams inside maths: where they end, unwrapping, balancing ----------
@@ -254,7 +257,7 @@
    * diagrams (they would be cut in half), turning their row breaks into spaces.
    */
   function unwrapDiagrams(tex) {
-    const re = /\\begin\s*\{(array|gathered|aligned|matrix|split)(\*?)\}/g;
+    const re = /\\begin\s*\{(array|gathered|aligned|matrix|split|minipage)(\*?)\}/g;
     let m;
     for (let guard = 0; guard < 50 && (m = re.exec(tex)); guard++) {
       const name = m[1] + m[2];
@@ -262,6 +265,8 @@
       let body = tex.slice(m.index + m[0].length, e.contentEnd);
       if (!DIAGRAM_RE.test(body)) continue;
       if (m[1] === 'array') body = body.replace(/^\s*\{[^}]*\}/, '');
+      // a minipage around pictures in a display: its position and width
+      if (m[1] === 'minipage') body = body.replace(/^\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\}/, '');
       // a table (columns or rules) is drawn as a grid by mathWithDiagrams
       if (/^(?:array|matrix)$/.test(name) && isDiagramGrid(body)) continue;
       // row breaks outside the diagrams become spaces
@@ -1654,7 +1659,44 @@
     '\\typeout': (ctx) => { group(ctx); return ''; },
     '\\addtocounter': (ctx) => { group(ctx); group(ctx); return ''; },
     '\\fontsize': (ctx) => { group(ctx); group(ctx); return ''; },
-    '\\usefont': (ctx) => { ctx.consumeArgs(4); return ''; },
+    // the Yoneda embedding's よ, from the Japanese min font (\usefont{U}{min}{m}{n}\symbol{'110})
+    '\\usefont': (ctx) => {
+      const [enc, fam] = ctx.consumeArgs(4).map(tokText);
+      if (enc.trim() !== 'U' || fam.trim() !== 'min' || peekText(ctx) !== '\\symbol') return '';
+      ctx.popToken();
+      const code = tokText(ctx.consumeArgs(1)[0]).trim();
+      if (code === "'110" || code === "'210" || code === '72' || code === '"48') return ctx.mode === 'text' ? '\u3088' : '\\text{\u3088}';
+      return `\\textcolor{#cc0000}{\\text{\\textbackslash symbol}}`;
+    },
+    // \symbol{65}, {'101} or {"41}: the character at that position (ASCII and Latin-1)
+    '\\symbol': (ctx) => {
+      const code = tokText(ctx.consumeArgs(1)[0]).trim();
+      const m = /^(?:'([0-7]+)|"([0-9A-Fa-f]+)|(\d+))$/.exec(code);
+      const n = m && (m[1] ? parseInt(m[1], 8) : m[2] ? parseInt(m[2], 16) : +m[3]);
+      if (!n || n < 32 || n > 255 || n === 127) return `\\textcolor{#cc0000}{\\text{\\textbackslash symbol}}`;
+      const ch = String.fromCharCode(n);
+      return `\\text{${/[\\{}#$%&_^~]/.test(ch) ? '\\' + ch : ch}}`;
+    },
+    '\\unskip': '',
+    // \csname texttt\endcsname: the command of that name (a name of letters)
+    '\\csname': (ctx) => {
+      let name = '';
+      for (let guard = 0; guard < 60; guard++) {
+        const t = ctx.popToken().text;
+        if (t === '\\endcsname' || t === 'EOF') break;
+        name += t;
+      }
+      name = name.trim();
+      return /^[A-Za-z@]+$/.test(name) ? `\\${name} ` : `\\textcolor{#cc0000}{\\text{\\textbackslash csname}}`;
+    },
+    // amsmath's \mod{m}, and a bare $\mod$ (the word, as TeX sets it with nothing to take)
+    '\\mod': (ctx) => {
+      const next = peekText(ctx);
+      if (next === 'EOF' || next === '}' || next === '&' || next === '\\\\') return '\\mathrm{mod}';
+      return `\\mathchoice{\\kern18mu}{\\kern12mu}{\\kern12mu}{\\kern12mu}{\\rm mod}\\,\\,{${group(ctx)}}`;
+    },
+    // \* (a breakpoint showing × only at a line break) shows nothing
+    '\\*': '',
     '\\marginpar': (ctx) => { optBracket(ctx); group(ctx); return ''; },
   });
 
@@ -1962,8 +2004,9 @@
   for (const n of ['\\hrulefill', '\\leftarrowfill', '\\rightarrowfill', '\\strut']) MATH_MACROS[n] = mathIn(MATH_MACROS[n]);
   MATH_MACROS['\\qed'] = mathIn('\\square');
   // \L and \l (Ł, ł) are text letters, but TeX prints them in a formula too
-  MATH_MACROS['\\L'] = (ctx) => (ctx.mode === 'text' ? { tokens: [{ text: '\\L', noexpand: true }], numArgs: 0 } : '\\text{\u0141}');
-  MATH_MACROS['\\l'] = (ctx) => (ctx.mode === 'text' ? { tokens: [{ text: '\\l', noexpand: true }], numArgs: 0 } : '\\text{\u0142}');
+  // (KaTeX's text mode has no \L or \l: the letters themselves)
+  MATH_MACROS['\\L'] = (ctx) => (ctx.mode === 'text' ? '\u0141' : '\\text{\u0141}');
+  MATH_MACROS['\\l'] = (ctx) => (ctx.mode === 'text' ? '\u0142' : '\\text{\u0142}');
   MATH_MACROS['\\O'] = (ctx) => (ctx.mode === 'text' ? { tokens: [{ text: '\\O', noexpand: true }], numArgs: 0 } : '\\text{\u00d8}');
   MATH_MACROS['\\o'] = (ctx) => (ctx.mode === 'text' ? { tokens: [{ text: '\\o', noexpand: true }], numArgs: 0 } : '\\text{\u00f8}');
   MATH_MACROS['\\qedsymbol'] = mathIn('\\square');
@@ -1973,9 +2016,19 @@
    * space after it, for maps f\co X\to Y) and REVTeX 3's \bbox (bold maths),
    * \case (a small fraction) and \alt (less than or about).
    */
+  // the physics package's commands that TeXglass draws (MATH_MACROS)
+  const PHYSICS_COMMANDS = ['abs', 'absolutevalue', 'norm', 'qty', 'pqty', 'bqty', 'vqty', 'Bqty', 'order', 'dd', 'dv', 'derivative',
+    'pdv', 'partialderivative', 'ketbra', 'dyad', 'outerproduct', 'expval', 'ev', 'mel', 'matrixel', 'comm', 'commutator',
+    'acomm', 'anticommutator', 'tr', 'Tr', 'rank', 'vb', 'vu', 'grad', 'curl', 'divergence', 'laplacian', 'cross', 'vdot', 'qq', 'qc'];
+  const SPRINGER = { E: { nargs: 0, body: '\\mathrm{e}' }, D: { nargs: 0, body: '\\mathrm{d}' }, I: { nargs: 0, body: '\\mathrm{i}' } };
   const CLASS_MACROS = {
     gtart: { co: { nargs: 0, body: '\\colon\\thinspace' } },
     agtart: { co: { nargs: 0, body: '\\colon\\thinspace' } },
+    // Springer's classes: upright e, d and i (\E^{x}, \D x, \I)
+    svmult: SPRINGER, svmono: SPRINGER,
+    // PASJ: the solar mass
+    pasj00: { MO: { nargs: 0, body: 'M_\\odot' }, Mo: { nargs: 0, body: 'M_\\odot' } },
+    pasj01: { MO: { nargs: 0, body: 'M_\\odot' }, Mo: { nargs: 0, body: 'M_\\odot' } },
     revtex: {
       bbox: { nargs: 1, body: '\\boldsymbol{#1}' },
       case: { nargs: 2, body: '{\\textstyle\\frac{#1}{#2}}' },
@@ -2391,6 +2444,14 @@
     return '';
   };
   // quantum notation (\bra, \ket and \braket are KaTeX's own)
+  // \ketbra{a}{b} (also \dyad, \outerproduct) is |a⟩⟨b|, and |a⟩⟨a| with one argument
+  MATH_MACROS['\\ketbra'] = (ctx) => {
+    const a = group(ctx);
+    const b = peekText(ctx) === '{' ? group(ctx) : a;
+    return `\\left\\vert ${a} \\middle\\rangle\\!\\middle\\langle ${b} \\right\\vert`;
+  };
+  MATH_MACROS['\\dyad'] = MATH_MACROS['\\ketbra'];
+  MATH_MACROS['\\outerproduct'] = MATH_MACROS['\\ketbra'];
   MATH_MACROS['\\expval'] = (ctx) => {
     const a = group(ctx);
     const b = optGroup(ctx);
@@ -2417,6 +2478,11 @@
   MATH_MACROS['\\vdot'] = '\\cdot';
   MATH_MACROS['\\qq'] = '\\quad\\text{#1}\\quad';
   MATH_MACROS['\\qc'] = ',\\quad';
+  // physics' spaced words: \qand is \quad and \quad, \qcc the complex conjugate
+  for (const w of ['if', 'then', 'else', 'otherwise', 'unless', 'given', 'using', 'assume', 'since', 'let', 'for', 'all', 'even', 'odd', 'integer', 'and', 'or', 'as', 'in']) {
+    MATH_MACROS['\\q' + w] = `\\quad\\text{${w}}\\quad`;
+  }
+  MATH_MACROS['\\qcc'] = '\\quad\\text{c.c.}\\quad';
   // ulem inside formulas (as in \text{\uline{…}}); KaTeX has \underline and \sout
   MATH_MACROS['\\uline'] = '\\underline{#1}';
   MATH_MACROS['\\uuline'] = '\\underline{\\underline{#1}}';
@@ -2449,6 +2515,8 @@
       for (let guard = 0; guard < 10 && /[@!<>]\s*\{/.test(spec); guard++) {
         spec = spec.replace(/[@!<>]\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, '');
       }
+      // array's w{c}{2em} and W{l}{1ex}: a column of that alignment (its width left out)
+      spec = spec.replace(/[wW]\s*\{\s*([lcr])\s*\}\s*\{[^{}]*\}/g, '$1');
       spec = spec.replace(/[pmbw]\s*\{[^{}]*\}/g, 'l');
       // *{20}{c}: twenty c columns, written out (KaTeX has no * in a column spec)
       spec = spec.replace(/\*\s*\{\s*(\d+)\s*\}\s*\{([^{}]*)\}/g, (_, n, cols) => cols.repeat(Math.min(Number(n), 64)));
@@ -2641,8 +2709,12 @@
    * #1 = \\short is \\short{}suffix, not \\shortsuffix).
    */
   function putArgs(body, args) {
-    return body.replace(/#(\d)/g, (_, d, at) => {
-      const a = args[d - 1] !== undefined ? args[d - 1] : '';
+    // ## is a # of a definition made inside the body (\renewcommand{\x}[1]{…##1…})
+    return body.replace(/##|#(\d)/g, (all, d, at) => {
+      if (all === '##') return '#';
+      let a = args[d - 1] !== undefined ? args[d - 1] : '';
+      // \csname#1 with #1 = texttt stays \csname texttt, not \csnametexttt
+      if (/^[A-Za-z@]/.test(a) && /\\[A-Za-z@]+$/.test(body.slice(Math.max(0, at - 40), at)) && !/(^|[^\\])(\\\\)+[A-Za-z@]+$/.test(body.slice(Math.max(0, at - 40), at))) a = ' ' + a;
       return /\\[A-Za-z@]+$/.test(a) && /^[A-Za-z@]/.test(body.slice(at + 2)) ? a + '{}' : a;
     });
   }
@@ -2965,6 +3037,38 @@
     return out;
   }
   // \texglassCyr: the letters after it, up to the end of the group, in Cyrillic
+  // The AMS symbol font msam by position (\font\sym=msam10 … {\sym\char46} is \lesssim)
+  const MSAM = ('boxdot boxplus boxtimes square blacksquare centerdot lozenge blacklozenge circlearrowright circlearrowleft ' +
+    'rightleftharpoons leftrightharpoons boxminus Vdash Vvdash vDash twoheadrightarrow twoheadleftarrow leftleftarrows ' +
+    'rightrightarrows upuparrows downdownarrows upharpoonright downharpoonright upharpoonleft downharpoonleft rightarrowtail ' +
+    'leftarrowtail leftrightarrows rightleftarrows Lsh Rsh rightsquigarrow leftrightsquigarrow looparrowleft looparrowright ' +
+    'circeq succsim gtrsim gtrapprox multimap therefore because doteqdot triangleq precsim lesssim lessapprox eqslantless ' +
+    'eqslantgtr curlyeqprec curlyeqsucc preccurlyeq leqq leqslant lessgtr backprime - risingdotseq fallingdotseq succcurlyeq ' +
+    'geqq geqslant gtrless sqsubset sqsupset vartriangleright vartriangleleft trianglerighteq trianglelefteq bigstar between ' +
+    'blacktriangledown blacktriangleright blacktriangleleft dashrightarrow dashleftarrow vartriangle blacktriangle triangledown ' +
+    'eqcirc lesseqgtr gtreqless lesseqqgtr gtreqqless yen Rrightarrow Lleftarrow checkmark veebar barwedge doublebarwedge angle ' +
+    'measuredangle sphericalangle varpropto smallsmile smallfrown Subset Supset Cup Cap curlywedge curlyvee leftthreetimes ' +
+    'rightthreetimes subseteqq supseteqq bumpeq Bumpeq lll ggg ulcorner urcorner circledR circledS pitchfork dotplus backsim ' +
+    'backsimeq llcorner lrcorner maltese complement intercal circledcirc circledast circleddash').split(' ');
+  /** \char's number after it: 46, '56 (octal) or "2E (hex); null without one. */
+  const charCode = (ctx) => {
+    if (peekText(ctx) !== '\\char') return null;
+    ctx.popToken();
+    let base = 10;
+    let t = peekText(ctx);
+    if (t === "'" || t === '"') { base = t === "'" ? 8 : 16; ctx.popToken(); }
+    let digits = '';
+    const ok = base === 16 ? /^[0-9A-F]$/ : base === 8 ? /^[0-7]$/ : /^[0-9]$/;
+    while (ok.test((t = ctx.future().text))) { digits += t; ctx.popToken(); }
+    return digits ? parseInt(digits, base) : null;
+  };
+  MATH_MACROS['\\texglassMsam'] = (ctx) => {
+    const n = charCode(ctx);
+    if (n == null) return '';
+    const name = MSAM[n];
+    if (!name || name === '-') return `\\textcolor{#cc0000}{\\text{\\textbackslash char${n}}}`;
+    return ctx.mode === 'text' ? `$\\${name}$` : `\\${name}`;
+  };
   MATH_MACROS['\\texglassCyr'] = (ctx) => {
     let letters = '';
     while (/^[ A-Za-z]$/.test(ctx.future().text)) {
@@ -4244,6 +4348,8 @@
           else if (name === 'inferrule' && this.macros['mpr@inferrule']) m['\\inferrule'] = (ctx) => inferenceRule(ctx, true);
           else m['\\' + name] = low ? lowLevelMacro('\\' + name, own) : own;
         }
+        // proof.sty loaded from TeX's own library (not shipped with the paper): \infer as it draws it
+        if (this.proofSty && !this.macros.infer) m['\\infer'] = (ctx) => inferenceRule(ctx, false);
         // Frank Pfenning's macros for proof trees build rules from box registers and \halign,
         // which KaTeX has not got: \inrulean{premises}{conclusion}{label} is a fraction with the
         // label beside it, \inrulegap a gap with a label, \vcalignhbox rules side by side
@@ -4326,6 +4432,23 @@
           };
           m['\\texglassYtableau'] = (ctx) => draw(ctx, splitTop(group(ctx), rowSep)
             .map((row) => splitTop(row, cellSep).map((c) => (/^\s*\\none\s*$/.test(c) ? null : c.replace(/^\s*\*\([^)]*\)/, '').trim()))));
+        }
+        // Glenn Tesler's tabmac.sty (shipped with the paper): \tableau[opts]{a,b|c} as a Young
+        // tableau, ~ / \sk / \bl cells without a box; Ferrers diagrams and special cells left as source
+        if (this.macros.tableau && /tb@/.test(this.macros.tableau.body || '')) {
+          m['\\tableau'] = (ctx) => {
+            const star = optStar(ctx);
+            const opts = optBracket(ctx) || '';
+            const body = group(ctx);
+            const unsupported = `\\text{[tableau: \\texttt{${body.replace(/[\\{}#$%&_^~]/g, (c) => `\\char${c.charCodeAt(0)}`)}}]}`;
+            if (/F/.test(opts) || /\\(?:overlay|tf|fl|arrow|bullet)(?![A-Za-z])|[@*]/.test(body)) return unsupported;
+            const rows = splitTop(body, (t, k) => (!star && t[k] === '|' ? 1 : rowSep(t, k)));
+            if (rows.length > 1 && !rows[rows.length - 1].trim()) rows.pop();
+            const cells = rows.map((r) => splitTop(r, (t, k) => (!star && t[k] === ',' ? 1 : cellSep(t, k)))
+              .map((c) => (/^\s*(?:~|\\sk|\\bl)\s*$/.test(c) ? null : c.trim())));
+            const side = /s/.test(opts) ? 0.9 : /l/.test(opts) ? 1.8 : 1.2;
+            return this.youngTableau(cells, side) || unsupported;
+          };
         }
         if (this.siunitxQty && !this.macros.qty) m['\\qty'] = MATH_MACROS['\\SI'];
         // KaTeX's own (undefined) \tikz, for pictures drawn no other way
@@ -4418,6 +4541,7 @@
       // siunitx v3's \qty{3}{\metre}, unless the physics package (whose \qty is a bracket) is loaded
       this.siunitxQty = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*siunitx\s*(?:,[^{}]*)?\}/.test(pre)
         && !/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*physics\s*(?:,[^{}]*)?\}/.test(pre);
+      this.proofSty = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*proof\s*(?:,[^{}]*)?\}/.test(pre);
       this.amsmidx = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*amsmidx\s*(?:,[^{}]*)?\}/.test(pre);
       if (/\\chapter\b/.test(src)) {
         this.topLevel = 'chapter';
@@ -4928,6 +5052,11 @@
         const a = readArg(src, o ? o.end : readStar(src, i).end);
         const opts = name === 'captionsetup' ? `${o ? o.content : ''},${a.content}`
           : /(^|,)\s*(caption|subcaption)\s*(,|$)/.test(a.content) && o ? o.content : '';
+        // physics declares its commands with \DeclareDocumentCommand, replacing
+        // the paper's own definitions made before it is loaded
+        if (name !== 'captionsetup' && /(^|,)\s*physics\s*(,|$)/.test(a.content)) {
+          for (const n of PHYSICS_COMMANDS) if (this.macros[n]) { delete this.macros[n]; this._katexMacros = null; }
+        }
         for (const m of opts.matchAll(/\b(figure|table)within\s*=\s*\{?\s*([A-Za-z]+)/g)) {
           const c = this.counters[m[1]];
           if (m[2] === 'none') Object.assign(c, { parent: null, resets: [] });
@@ -5299,13 +5428,19 @@
           if (this.macros[name]) break;
           const key = readArg(src, i);
           const fields = readArg(src, key.end);
-          for (const field of splitTop(fields.content, (s, pos) => s[pos] === ',' ? 1 : 0)) {
-            const found = /^\s*name\s*=\s*([\s\S]*)$/.exec(field);
-            if (!found) continue;
-            const value = found[1].trim();
-            this.glossary[key.content.trim()] = value[0] === '{' ? readGroup(value, 0).content : value;
+          const vals = {};
+          for (const field of splitTop(fields.content.replace(/(^|[^\\])%.*$/gm, '$1'), (s, pos) => s[pos] === ',' ? 1 : 0)) {
+            const found = /^\s*(name|parent)\s*=\s*([\s\S]*)$/.exec(field);
+            if (!found || vals[found[1]] !== undefined) continue;
+            const value = found[2].trim();
+            vals[found[1]] = value[0] === '{' ? readGroup(value, 0).content : value;
+          }
+          // a sub-entry without a name (a homograph) takes its parent's name
+          const parent = vals.parent !== undefined && this.glossary[vals.parent.trim()];
+          const label = vals.name !== undefined ? vals.name : parent;
+          if (label !== undefined && label !== false) {
+            this.glossary[key.content.trim()] = label;
             this._katexMacros = null;
-            break;
           }
           return res('', fields.end);
         }
@@ -5699,6 +5834,8 @@
             const e = src.indexOf('\\endcsname', nm.end);
             const cs = e >= 0 && src.slice(nm.end, e).trim();
             if (cs && /^[A-Za-z@]+$/.test(cs)) nm = { content: '\\' + cs, end: e + '\\endcsname'.length };
+            // a name made from other macros: defined out of the way, never as \csname itself
+            else if (e >= 0) nm = { content: '\\texglass@csname', end: e + '\\endcsname'.length };
           }
           let j = nm.end;
           const nargs = readOpt(src, j);
@@ -5763,6 +5900,8 @@
             const e = src.indexOf('\\endcsname', nm.end);
             const cs = e >= 0 && src.slice(nm.end, e).trim();
             if (cs && /^[A-Za-z@]+$/.test(cs)) nm = { content: '\\' + cs, end: e + '\\endcsname'.length };
+            // a name made from other macros: defined out of the way, never as \csname itself
+            else if (e >= 0) nm = { content: '\\texglass@csname', end: e + '\\endcsname'.length };
           }
           let j = nm.end;
           // The parameter text runs up to the body's brace. Besides #1#2 it
@@ -5866,6 +6005,8 @@
             const e = src.indexOf('\\endcsname', nm.end);
             const cs = e >= 0 && src.slice(nm.end, e).trim();
             if (cs && /^[A-Za-z@]+$/.test(cs)) nm = { content: '\\' + cs, end: e + '\\endcsname'.length };
+            // a name made from other macros: defined out of the way, never as \csname itself
+            else if (e >= 0) nm = { content: '\\texglass@csname', end: e + '\\endcsname'.length };
           }
           const body = readArg(src, nm.end);
           this.macros[nm.content.trim().replace(/^\\/, '')] = {
@@ -5959,7 +6100,7 @@
         case 'font': {
           // Plain TeX font declarations used as text selectors in math boxes.
           const font = /^\\([A-Za-z@]+)\s*=\s*([a-z]+?)(\d+)(?![A-Za-z0-9])(?:\s*(?:at\s*[\d.]+\s*(?:pt|truept)|scaled\s*(?:\\magstep\s*h?\d*|\d+)))?/.exec(src.slice(i));
-          const body = font && (/^wncy[rbi]$/.test(font[2]) ? '\\texglassCyr' : PLAIN_FONTS[font[2]]);
+          const body = font && (/^wncy[rbi]$/.test(font[2]) ? '\\texglassCyr' : font[2] === 'msam' ? '\\texglassMsam' : PLAIN_FONTS[font[2]]);
           if (body == null || this.macros[font[1]] && !this.macros[font[1]].plainFont) break;
           this.macros[font[1]] = { nargs: 0, def: null, body, plainFont: true };
           this._katexMacros = null;
@@ -7908,35 +8049,40 @@
         // A diagram can be a numerator or denominator. Render each complete
         // argument, so neither the fraction nor its diagrams are cut in half.
         let fraction = null;
-        for (const f of rest.matchAll(/\\(?:frac|dfrac|tfrac)\s*(?=\{)/g)) {
+        // \underset{below}{picture} and \overset{above}{picture} stack the same way, without the bar
+        for (const f of rest.matchAll(/\\(frac|dfrac|tfrac|underset|overset|stackrel)\s*(?=\{)/g)) {
           if (f.index >= m.index) break;
           const numerator = readGroup(rest, f.index + f[0].length);
           const bottom = skipWhite(rest, numerator.end);
           if (rest[bottom] !== '{') continue;
           const denominator = readGroup(rest, bottom);
           if (rest[denominator.end - 1] !== '}' || m.index >= denominator.end) continue;
-          fraction = { at: f.index, numerator, denominator };
+          fraction = f[1] === 'underset'
+            ? { at: f.index, numerator: denominator, denominator: numerator, end: denominator.end, stack: 'under' }
+            : { at: f.index, numerator, denominator, end: denominator.end, stack: /frac/.test(f[1]) ? '' : 'over' };
           break;
         }
         // A table with diagrams in its cells (an array with rules between
         // pictures): each cell drawn on its own, in a grid.
         let grid = null;
-        for (const g of rest.matchAll(/\\begin\s*\{(array|matrix)\}/g)) {
+        // Cases with a picture in a case: the same grid, with the brace.
+        for (const g of rest.matchAll(/\\begin\s*\{(array|matrix|cases|dcases|rcases)\}/g)) {
           if (g.index >= m.index) break;
           const e = findEnvEnd(rest, g.index + g[0].length, g[1]);
           if (m.index >= e.contentEnd) continue;
           let body = rest.slice(g.index + g[0].length, e.contentEnd);
-          let spec = '';
+          let spec = /cases/.test(g[1]) ? 'll' : '';
           if (g[1] === 'array') {
             const at = skipWhite(body, 0);
             if (body[at] === '{') { const s = readGroup(body, at); spec = s.content; body = body.slice(s.end); }
           }
-          if (isDiagramGrid(body)) grid = { at: g.index, end: e.end, spec, body };
+          if (/cases/.test(g[1]) || isDiagramGrid(body)) grid = { at: g.index, end: e.end, spec, body, brace: /cases/.test(g[1]) ? (g[1] === 'rcases' ? 'right' : 'left') : '' };
           break;
         }
         if (grid && (!fraction || grid.at < fraction.at)) {
           piece(rest.slice(0, grid.at));
-          out.push(this.diagramGrid(grid.spec, grid.body));
+          const table = this.diagramGrid(grid.spec, grid.body);
+          out.push(grid.brace ? `<span class="diagram-cases diagram-cases-${grid.brace}">${CASES_BRACE}${table}</span>` : table);
           rest = rest.slice(grid.end);
           continue;
         }
@@ -7944,8 +8090,8 @@
           piece(rest.slice(0, fraction.at));
           const top = this.mathWithDiagrams(fraction.numerator.content);
           const bottom = this.mathWithDiagrams(fraction.denominator.content);
-          out.push(`<span class="diagram-fraction"><span>${top}</span><span>${bottom}</span></span>`);
-          rest = rest.slice(fraction.denominator.end);
+          out.push(`<span class="diagram-fraction${fraction.stack ? ` diagram-stack-${fraction.stack}` : ''}"><span>${top}</span><span>${bottom}</span></span>`);
+          rest = rest.slice(fraction.end);
           continue;
         }
         piece(rest.slice(0, m.index));
