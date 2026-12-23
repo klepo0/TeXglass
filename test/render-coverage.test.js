@@ -684,6 +684,13 @@ test('physics: spaced words, \\ketbra with one or two arguments, replacing the p
   assert.match(mathmlOf(html), /<mtext>and<\/mtext>/);
   // without physics the paper's own two-argument macro stays
   assert.match(render(String.raw`$\ketbra{a}{b}$`, String.raw`\newcommand{\ketbra}[2]{#2#1}`), /<mi>b<\/mi><mi>a<\/mi>/);
+  // spaced words too: a definition before \usepackage{physics} is replaced, one after it wins
+  const before = render(String.raw`$x \qand y$`, String.raw`\newcommand{\qand}{\text{CUSTOM}}
+\usepackage{physics}`);
+  assert.doesNotMatch(mathmlOf(before), /CUSTOM/);
+  assert.match(mathmlOf(before), /<mtext>and<\/mtext>/);
+  assert.match(mathmlOf(render(String.raw`$x \qand y$`, String.raw`\usepackage{physics}
+\newcommand{\qand}{\text{CUSTOM}}`)), /CUSTOM/);
 });
 
 test('plain TeX symbols by position: msam \\char, the Yoneda よ, \\symbol', () => {
@@ -796,4 +803,33 @@ test('\\csname…\\endcsname in text, as bibliography styles use it', () => {
   clean(html);
   assert.match(html, /<em[^>]*>A made-up title<\/em>|<i[^>]*>A made-up title<\/i>|class="[^"]*it[^"]*"[^>]*>A made-up title/);
   assert.doesNotMatch(html, /style|nosuchname|csname/);
+});
+
+test('\\csname…\\endcsname at the top level runs only that command; paragraphs keep their blocks', () => {
+  const r = TeXglass.render(String.raw`\documentclass{article}
+\newcommand{\greeting}{Hello}
+\begin{document}
+\csname greeting\endcsname{} world.
+
+Second paragraph.
+
+Third paragraph.
+\end{document}`, { sourceMap: true });
+  assert.equal((r.html.match(/class="src-block"/g) || []).length, 3);
+  assert.doesNotMatch(r.html, /<p>(?:(?!<\/p>)[\s\S])*<p>/, 'no nested paragraphs');
+  assert.match(r.html, /Hello world\./);
+});
+
+test('a delimited argument may hold \\par only in a \\long macro', () => {
+  const body = String.raw`\boxit First.\par Second.\STOP
+
+After.`;
+  for (const prefix of ['\\long', '\\global\\long']) {
+    const html = render(body, prefix + String.raw`\def\boxit#1\STOP{\textbf{#1}}`);
+    assert.match(html, /<strong>First\.\s*Second\.<\/strong>/, prefix);
+  }
+  // without \long it is a runaway argument: the macro is left out, the text kept
+  const plain = render(body, String.raw`\def\boxit#1\STOP{\textbf{#1}}`);
+  assert.doesNotMatch(plain, /<strong>/);
+  assert.match(plain, /First\.[\s\S]*Second\.[\s\S]*After\./);
 });

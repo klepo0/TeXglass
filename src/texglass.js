@@ -2018,10 +2018,13 @@
    * space after it, for maps f\co X\to Y) and REVTeX 3's \bbox (bold maths),
    * \case (a small fraction) and \alt (less than or about).
    */
-  // the physics package's commands that TeXglass draws (MATH_MACROS)
+  // physics' spaced words (\qand is \quad and \quad)
+  const PHYSICS_QWORDS = ['if', 'then', 'else', 'otherwise', 'unless', 'given', 'using', 'assume', 'since', 'let', 'for', 'all', 'even', 'odd', 'integer', 'and', 'or', 'as', 'in'];
+  // the physics package's commands that TeXglass draws (MATH_MACROS); one list for
+  // registering them and for \usepackage{physics} replacing a paper's earlier definitions
   const PHYSICS_COMMANDS = ['abs', 'absolutevalue', 'norm', 'qty', 'pqty', 'bqty', 'vqty', 'Bqty', 'order', 'dd', 'dv', 'derivative',
     'pdv', 'partialderivative', 'ketbra', 'dyad', 'outerproduct', 'expval', 'ev', 'mel', 'matrixel', 'comm', 'commutator',
-    'acomm', 'anticommutator', 'tr', 'Tr', 'rank', 'vb', 'vu', 'grad', 'curl', 'divergence', 'laplacian', 'cross', 'vdot', 'qq', 'qc'];
+    'acomm', 'anticommutator', 'tr', 'Tr', 'rank', 'vb', 'vu', 'grad', 'curl', 'divergence', 'laplacian', 'cross', 'vdot', 'qq', 'qc', 'qcc', ...PHYSICS_QWORDS.map((w) => 'q' + w)];
   const SPRINGER = { E: { nargs: 0, body: '\\mathrm{e}' }, D: { nargs: 0, body: '\\mathrm{d}' }, I: { nargs: 0, body: '\\mathrm{i}' } };
   const CLASS_MACROS = {
     gtart: { co: { nargs: 0, body: '\\colon\\thinspace' } },
@@ -2481,7 +2484,7 @@
   MATH_MACROS['\\qq'] = '\\quad\\text{#1}\\quad';
   MATH_MACROS['\\qc'] = ',\\quad';
   // physics' spaced words: \qand is \quad and \quad, \qcc the complex conjugate
-  for (const w of ['if', 'then', 'else', 'otherwise', 'unless', 'given', 'using', 'assume', 'since', 'let', 'for', 'all', 'even', 'odd', 'integer', 'and', 'or', 'as', 'in']) {
+  for (const w of PHYSICS_QWORDS) {
     MATH_MACROS['\\q' + w] = `\\quad\\text{${w}}\\quad`;
   }
   MATH_MACROS['\\qcc'] = '\\quad\\text{c.c.}\\quad';
@@ -5080,7 +5083,8 @@
           const after = e + '\\endcsname'.length;
           const known = this.macros[nm] || nm in DECLARATIONS || nm in TEXT_STYLES || nm in SYMBOLS || NOOPS.has(nm);
           if (!known) return res('', after);
-          return res(this.flow(`\\${nm} ${src.slice(after)}`, inline), src.length);
+          // just that command with its own arguments (the rest of the paper keeps its blocks)
+          return this.command(nm, src, skipAfterWord(src, after), inline);
         }
       }
       // ifthen's \ifthenelse{\equal{\x}{yes}}{…}{…} in text: \equal and \isempty
@@ -5944,6 +5948,9 @@
           const body = readArg(src, k);
           const mac = { nargs: parts.length - 1, def: null, body: body.content };
           if (parts.some((p) => p.trim())) mac.delims = parts.map((p) => p.trim());
+          // \long\def (also \global\long, \long\protected…): its delimited arguments may hold a \par
+          const at = src.lastIndexOf('\\' + name, i);
+          if (at >= 0 && /\\long(?![A-Za-z@])(?:\s*\\(?:global|protected|outer)(?![A-Za-z@]))*\s*$/.test(src.slice(Math.max(0, at - 60), at))) mac.long = true;
           // Tree symbols in the style of regularity structures papers:
           // \DeclareSymbol{name}{baseline}{TikZ} with \def\<#1>{\csname …#1\endcsname}.
           // KaTeX has no \csname, so \<b0> goes through \texglassTree, which
@@ -6725,7 +6732,7 @@
           // only found after a blank line is a runaway argument (package code such
           // as breqn's \expandafter\@tempa\end{#1}\@nil, which takes its text from
           // an expansion), so the macro is left out rather than eat the paper
-          if (/\n[ \t]*\n|\\par(?![A-Za-z@])/.test(src.slice(j, e))) return { html: '', end: i };
+          if (!m.long && /\n[ \t]*\n|\\par(?![A-Za-z@])/.test(src.slice(j, e))) return { html: '', end: i };
           args.push(src.slice(j, e).trim());
           j = Math.min(src.length, e + stop.length);
           continue;
