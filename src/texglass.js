@@ -3082,6 +3082,9 @@
   const FN_SYMBOLS = ['∗', '†', '‡', '§', '¶', '‖', '∗∗', '††', '‡‡'];
 
   const TG_COMMANDS = new Set(['tgdefine', 'tguses', 'tgparam', 'tgvalue', 'tgstep', 'tghide', 'tgonly']);
+  // LaTeX's own \begin and \end (and \csname) as packages shipped with a paper redefine them
+  // (breqn: \def\end#1{\csname end#1\endcsname…}): the converter reads environments itself
+  const KERNEL_COMMANDS = new Set(['begin', 'end', 'csname', 'endcsname']);
   const TG_ENVS = new Set(['tghide', 'tgonly']);
   /** HTML of only the empty markers they leave. */
   const TG_MARKERS = /^(?:<span class="tg-(?:define|param|stepmark)"[^>]*><\/span>\s*)+$/;
@@ -5852,7 +5855,7 @@
           const oldStyle = /^(\\[A-Za-z@]+)\s*\[(\d+)\]$/.exec(nameSource);
           if (oldStyle) { implicitNargs = Number(oldStyle[2]); nameSource = oldStyle[1]; }
           const key = nameSource.replace(/^\\/, '');
-          if (TG_COMMANDS.has(key) || this.lockedDef(key)) return res('', body.end);
+          if (TG_COMMANDS.has(key) || KERNEL_COMMANDS.has(key) || this.lockedDef(key)) return res('', body.end);
           // newcommandx's optional arguments anywhere: \newcommandx{\x}[3][1=,3=]{…}
           const xopts = name === 'newcommandx' && def && /^\s*\d+\s*=/.test(def.content) ? def.content : null;
           if (xopts && (name !== 'providecommand' || !this.macros[key])) {
@@ -5881,7 +5884,7 @@
           let nameSource = nm.content.trim();
           if (nameSource[0] === '{' && readGroup(nameSource, 0).end === nameSource.length) nameSource = readGroup(nameSource, 0).content.trim();
           const key = nameSource.replace(/^\\/, '');
-          if (!/^[A-Za-z@]+$/.test(key) || TG_COMMANDS.has(key) || this.lockedDef(key)) return res('', body.end);
+          if (!/^[A-Za-z@]+$/.test(key) || TG_COMMANDS.has(key) || KERNEL_COMMANDS.has(key) || this.lockedDef(key)) return res('', body.end);
           if (!/^Provide/.test(name) || !this.macros[key]) {
             const xparse = parseXparseSpec(spec.content);
             // only mandatory arguments: an ordinary macro
@@ -5918,7 +5921,7 @@
           // KaTeX has no \csname, so \<b0> goes through \texglassTree, which
           // draws the symbol (see treeMarker).
           if (nm.content === '\\<' && /\\csname/.test(mac.body)) mac.body = '\\texglassTree{#1}';
-          if (TG_COMMANDS.has(nm.content.replace(/^\\/, '')) || this.lockedDef(nm.content.replace(/^\\/, ''))) return res('', body.end);
+          if (TG_COMMANDS.has(nm.content.replace(/^\\/, '')) || KERNEL_COMMANDS.has(nm.content.replace(/^\\/, '')) || this.lockedDef(nm.content.replace(/^\\/, ''))) return res('', body.end);
           this.macros[nm.content.replace(/^\\/, '')] = mac;
           if (nm.content === '\\arraystretch' && (name === 'gdef' || name === 'xdef')) this.arrayStretchGlobal = mac;
           // a global \the… outlives the groups it is made in (see begingroup)
@@ -6646,6 +6649,11 @@
         const stop = m.delims && m.delims[k + 1];
         if (stop) {
           const e = findDelim(src, j, stop);
+          // TeX ends a (non-\long) macro's argument at a paragraph: a delimiter
+          // only found after a blank line is a runaway argument (package code such
+          // as breqn's \expandafter\@tempa\end{#1}\@nil, which takes its text from
+          // an expansion), so the macro is left out rather than eat the paper
+          if (/\n[ \t]*\n|\\par(?![A-Za-z@])/.test(src.slice(j, e))) return { html: '', end: i };
           args.push(src.slice(j, e).trim());
           j = Math.min(src.length, e + stop.length);
           continue;

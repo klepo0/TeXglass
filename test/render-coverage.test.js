@@ -752,3 +752,18 @@ test('TikZ: matrix cells that are nodes, \\put, \\foreach remember and evaluate,
   // a cell with other drawing commands is still not drawn
   assert.match(T.tikzpicture(String.raw`\matrix{ \draw (0,0) -- (1,1); & B \\ };`, cb), /tikz-note|tikz-fallback/);
 });
+
+test('a delimited macro whose delimiter only comes after a paragraph is left out, not run over the paper', () => {
+  const html = render(String.raw`\makeatletter
+\def\@tempa#1\endcsname#2\@nil{\def\later##1{#2}}
+\expandafter\@tempa\end{x}\@nil
+\makeatother
+
+Text $a+b$ stays.
+
+\newcommand\ZZ{{\mathbb Z}}
+$\ZZ$ and \csname relax\endcsname.`);
+  clean(html);
+  assert.match(html, /Text/);
+  assert.match(html, /double-struck/);
+});
