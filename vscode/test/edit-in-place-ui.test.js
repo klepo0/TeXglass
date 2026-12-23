@@ -306,8 +306,10 @@ test('a copy of the next paragraph pasted above the open box shows up above it',
 
 /** Opens the webview page with a window keyup counter standing in for VS Code's
  *  key forwarding, and the two-paragraph paper rendered. */
-async function altPage(browser, bodyAttrs) {
+async function altPage(browser, bodyAttrs, platform = 'Win32') {
   const page = await browser.newPage({ viewport: { width: 800, height: 700 } });
+  // the webview leaves out macOS by navigator.platform; pin it so the test runs the same anywhere
+  await page.addInitScript((p) => Object.defineProperty(Navigator.prototype, 'platform', { get: () => p }), platform);
   await page.goto('file://' + webviewPage(bodyAttrs));
   await page.waitForFunction(() => window.__sent.some((m) => m.type === 'ready'));
   const post = (m) => page.evaluate((msg) => window.postMessage(msg, '*'), m);
@@ -366,11 +368,14 @@ test('Where Alt has no menu bar to focus (VS Code for the Web, macOS), the Alt r
   const browser = await launch(t);
   if (!browser) return;
   try {
-    const { page, ups, altClickOpen } = await altPage(browser, ' data-alt-menu="false"');
-    await altClickOpen();
-    assert.equal(await ups(), 1, 'VS Code hears the release (and clears its modifier state)');
-    await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#preview > .inline-editor').count(), 0);
+    for (const [attrs, platform] of [[' data-alt-menu="false"', 'Win32'], [' data-alt-menu="true"', 'MacIntel']]) {
+      const { page, ups, altClickOpen } = await altPage(browser, attrs, platform);
+      await altClickOpen();
+      assert.equal(await ups(), 1, `VS Code hears the release (and clears its modifier state) on ${platform}${attrs}`);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#preview > .inline-editor').count(), 0);
+      await page.close();
+    }
   } finally {
     await browser.close();
   }
