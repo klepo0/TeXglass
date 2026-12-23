@@ -713,7 +713,7 @@ test('class macros (Springer \\E, PASJ \\MO), bare \\mod, \\L in a text box, w{l
   assert.match(render(String.raw`$w\E^{-at}\D x$`), /math-error|color:#cc0000/);
   const html = TeXglass.render(String.raw`\documentclass{svmult}
 \begin{document}
-$w\E^{-at}$, $\mod$, $a \mod{n}$, \[a = b \quad \text{by \L{}ojasiewicz}\]
+$w\E^{-at}$, $\mod$, $a \mod{n}$, $a \mod\left(b, n\right)$, \[a = b \quad \text{by \L{}ojasiewicz}\]
 $\begin{array}{w{l}{2ex}W{c}{1ex}l} a & b & c \end{array}$
 \end{document}`, { renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }) }).html;
   clean(html);

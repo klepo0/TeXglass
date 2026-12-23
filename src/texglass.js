@@ -1693,7 +1693,9 @@
     '\\mod': (ctx) => {
       const next = peekText(ctx);
       if (next === 'EOF' || next === '}' || next === '&' || next === '\\\\') return '\\mathrm{mod}';
-      return `\\mathchoice{\\kern18mu}{\\kern12mu}{\\kern12mu}{\\kern12mu}{\\rm mod}\\,\\,{${group(ctx)}}`;
+      const arg = group(ctx);
+      // braced only when written braced: \mod\left(…\right) keeps \left next to its delimiter
+      return `\\mathchoice{\\kern18mu}{\\kern12mu}{\\kern12mu}{\\kern12mu}{\\rm mod}\\,\\,${next === '{' ? `{${arg}}` : arg}`;
     },
     // \* (a breakpoint showing × only at a line break) shows nothing
     '\\*': '',
