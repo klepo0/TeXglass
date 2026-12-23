@@ -1337,31 +1337,57 @@
     return out;
   };
   /**
-   * KaTeX's tokens up to the end of the current group (an unmatched }, &,
-   * \\, \cr, \end, \right or \middle, or the end of the formula), as TeX
-   * source; the token
+   * KaTeX's tokens up to the end of the current group (an unmatched } or
+   * \endgroup, &, \\, \cr, \crcr, \end, \right or \middle, or the end of the
+   * formula), as TeX source; the token
    * that ends it is left in place.
    */
   const restOfGroup = (ctx) => {
     let out = '';
+    // braces and \begingroup … \endgroup, environments and \left … \right opened
+    // inside keep their own ends, &, \\, \cr, \middle
     let depth = 0;
-    // environments and \left … \right opened inside keep their own &, \\, \cr, \middle
     let envs = 0;
     let lefts = 0;
+    // macros are expanded on the way, so a \left or \right one brings counts; after a
+    // definition (\def\x{…}\x) the rest is taken as written, to be expanded after it
+    let raw = false;
     for (let n = 0; n < 4000; n++) {
-      const t = ctx.future();
-      if (t.text === 'EOF') break;
-      if (t.text === '}' && depth === 0) break;
-      if (depth === 0 && !envs && /^(?:&|\\\\|\\cr|\\end)$/.test(t.text)) break;
-      if (depth === 0 && !lefts && /^\\(?:right|middle)$/.test(t.text)) break;
-      ctx.popToken();
-      if (t.text === '{') depth++;
-      else if (t.text === '}') depth--;
-      else if (t.text === '\\begin') envs++;
-      else if (t.text === '\\end') envs--;
-      else if (t.text === '\\left') lefts++;
-      else if (t.text === '\\right') lefts--;
-      out += /^\\[A-Za-z@]+$/.test(t.text) ? t.text + ' ' : t.text;
+      const t = raw ? ctx.popToken() : ctx.expandNextToken();
+      const x = t.text;
+      if (x === 'EOF') { ctx.pushToken(t); break; }
+      if (depth === 0 && (x === '}' || x === '\\endgroup'
+        || (!envs && /^(?:&|\\\\|\\cr|\\crcr|\\end)$/.test(x))
+        || (!lefts && /^\\(?:right|middle)$/.test(x)))) {
+        ctx.pushToken(t);
+        break;
+      }
+      if (x === '{' || x === '\\begingroup') depth++;
+      else if (x === '}' || x === '\\endgroup') depth--;
+      else if (x === '\\begin') envs++;
+      else if (x === '\\end') envs--;
+      else if (x === '\\left') lefts++;
+      else if (x === '\\right') lefts--;
+      else if (/^\\(?:[gex]?def|let|futurelet|global|long|(?:re|provide)?newcommand|DeclareMathOperator|newenvironment)$/.test(x)) raw = true;
+      out += /^\\[A-Za-z@]+$/.test(x) ? x + ' ' : x;
+      // a text box's arguments as written: what is in them expands in text mode, later
+      if (!raw && /^\\(?:text[a-z]*|mbox|hbox|vbox|vtop|fbox|framebox|makebox|raisebox|parbox|operatorname\*?)$/.test(x)) {
+        for (let a = 0; a < 4; a++) {
+          ctx.consumeSpaces();
+          const open = ctx.future().text;
+          if (open !== '{' && open !== '[') break;
+          const close = open === '{' ? '}' : ']';
+          let d = 0;
+          for (let m = 0; m < 4000; m++) {
+            const u = ctx.popToken();
+            if (u.text === 'EOF') { ctx.pushToken(u); break; }
+            if (u.text === open) d++;
+            else if (u.text === close) d--;
+            out += /^\\[A-Za-z@]+$/.test(u.text) ? u.text + ' ' : u.text;
+            if (d === 0) break;
+          }
+        }
+      }
     }
     return out;
   };
@@ -2332,7 +2358,7 @@
   // left, by KaTeX's leqno look, which renderMathBody adds once it has run)
   let leftTagsSeen = false;
   const eqalignno = (ctx) => {
-    const rows = splitTop(group(ctx), commandSep('cr')).filter((r) => r.trim());
+    const rows = splitTop(group(ctx), (t, k) => commandSep('crcr')(t, k) || commandSep('cr')(t, k)).filter((r) => r.trim());
     const out = rows.map((r) => {
       const [a = '', b = '', ...tag] = splitTop(r, cellSep);
       const t = tag.join('&').trim();

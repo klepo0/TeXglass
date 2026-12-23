@@ -567,6 +567,10 @@ test('plain TeX \\eqalignno displays and \\newfam maths families', () => {
   clean(aligned);
   assert.match(aligned, /\(2\.1\)/);
   assert.doesNotMatch(aligned, /katex-display leqno/);
+  // plain TeX's \crcr ends a row too
+  const crcr = render(String.raw`$$\eqalignno{a &= b & (1)\crcr c &= d & (2)\crcr}$$`);
+  clean(crcr);
+  assert.match(crcr, /\(1\)[\s\S]*\(2\)/);
   // the number column is maths, as in plain TeX
   const mathTag = render(String.raw`$$\eqalignno{a &= b & \alpha\cr c &= d & (1^*)\cr}$$`);
   clean(mathTag);
@@ -622,6 +626,18 @@ $x{\fam=\msbfam R}$`)), /mathvariant="double-struck"/);
   const fenced = render(setup + String.raw`$ {\tenmsb Q+\left(R\middle| Z\right)}+y$`);
   clean(fenced);
   assert.equal(bb(mathml(fenced)), 3);
+  // ... with \begingroup … \endgroup as a group, and \left/\right that come from macros
+  const scoped = mathml(render(setup + String.raw`$\begingroup\tenmsb R\endgroup+x$`));
+  assert.equal(bb(scoped), 1, scoped);
+  assert.match(scoped, /<mi>x<\/mi>/);
+  const viaOpen = render(setup + String.raw`\def\open{\left(}\def\close{\right)}
+$\tenmsb R+\open Z\right)+\left(Q\close$`);
+  clean(viaOpen);
+  assert.equal(bb(mathml(viaOpen)), 3);
+  // a definition inside the switch is made before its macro is used
+  const defined = render(setup + String.raw`$ {\tenmsb \def\pt{Q}\pt+R}$`);
+  clean(defined);
+  assert.equal(bb(mathml(defined)), 2);
   // ... and the cell that holds the switch still ends at its own &
   const outer = render(setup + String.raw`$\begin{matrix}\tenmsb Q+\begin{matrix}R & Z\end{matrix} & M\end{matrix}$`);
   clean(outer);
