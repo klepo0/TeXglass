@@ -819,6 +819,10 @@ test('\\ifthenelse with \\equal in text picks a branch (edit macros made with \\
   const grouped = render(String.raw`\ifthenelse{\equal{a}{a} \AND \(\equal{b}{b} \OR \equal{c}{d}\)}{VISIBLE}{HIDDEN}`, '\\usepackage{ifthen}');
   assert.match(grouped, /VISIBLE/);
   assert.doesNotMatch(grouped, /HIDDEN/);
+  // spaces inside the braces count
+  const spaced = render(String.raw`\ifthenelse{\equal{draft }{draft}}{EQUAL}{DIFFERENT}`, '\\usepackage{ifthen}');
+  assert.match(spaced, /DIFFERENT/);
+  assert.doesNotMatch(spaced, /EQUAL/);
 });
 
 test('\\csname…\\endcsname in text, as bibliography styles use it', () => {
@@ -845,6 +849,13 @@ Third paragraph.
   assert.equal((r.html.match(/class="src-block"/g) || []).length, 3);
   assert.doesNotMatch(r.html, /<p>(?:(?!<\/p>)[\s\S])*<p>/, 'no nested paragraphs');
   assert.match(r.html, /Hello world\./);
+  // built-in commands by name too; a name nothing handles is \relax
+  const built = render(String.raw`\section{Intro}\label{s}
+Section \csname ref\endcsname{s}. Note\csname footnote\endcsname{A note.} \csname nosuchname\endcsname end.`);
+  assert.match(built, /Section <a class="ref"[^>]*>1<\/a>\./);
+  assert.match(built, /class="fn"/);
+  assert.match(built, /A note\./);
+  assert.doesNotMatch(built, /nosuchname/);
 });
 
 test('a delimited argument may hold \\par only in a \\long macro', () => {

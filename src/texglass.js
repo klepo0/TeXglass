@@ -5088,10 +5088,14 @@
         const nm = e >= 0 ? src.slice(i, e).trim() : '';
         if (/^[A-Za-z@]+$/.test(nm)) {
           const after = e + '\\endcsname'.length;
-          const known = this.macros[nm] || nm in DECLARATIONS || nm in TEXT_STYLES || nm in SYMBOLS || NOOPS.has(nm);
-          if (!known) return res('', after);
-          // just that command with its own arguments (the rest of the paper keeps its blocks)
-          return this.command(nm, src, skipAfterWord(src, after), inline);
+          // just that command with its own arguments (the rest of the paper keeps its blocks),
+          // a built-in one (\ref, \footnote) too; a name nothing handles means \relax
+          const warned = this.warnings.length;
+          const unknownBefore = this.unknownHits || 0;
+          const r = this.command(nm, src, skipAfterWord(src, after), inline);
+          if ((this.unknownHits || 0) === unknownBefore) return r;
+          this.warnings.length = warned;
+          return res('', after);
         }
       }
       // ifthen's \ifthenelse{\equal{\x}{yes}}{…}{…} in text: \equal and \isempty
@@ -6492,6 +6496,7 @@
       }
 
       // Unknown command: drop the name, show its arguments.
+      this.unknownHits = (this.unknownHits || 0) + 1;
       let j = readStar(src, i).end;
       let html = '';
       for (;;) {
@@ -6520,7 +6525,8 @@
         });
         if (stuck) return null;
       }
-      return /[\\{}$]/.test(out) ? null : out.trim();
+      // (spaces inside the braces count, as in ifthen: {draft } is not {draft})
+      return /[\\{}$]/.test(out) ? null : out;
     }
 
     /** ifthen's test in text: \equal, \isempty, \not, \AND, \OR; null when it can't be decided. */
