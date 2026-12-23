@@ -567,6 +567,15 @@ test('plain TeX \\eqalignno displays and \\newfam maths families', () => {
   clean(aligned);
   assert.match(aligned, /\(2\.1\)/);
   assert.doesNotMatch(aligned, /katex-display leqno/);
+  // the number column is maths, as in plain TeX
+  const mathTag = render(String.raw`$$\eqalignno{a &= b & \alpha\cr c &= d & (1^*)\cr}$$`);
+  clean(mathTag);
+  assert.match(mathTag, /α/);
+  // \leqalignno through the paper's own macro still numbers on the left
+  assert.match(render(String.raw`\def\leftsystem#1{\leqalignno{#1}}
+$$\leftsystem{a &= b & (1)\cr}$$`), /class="katex-display leqno"/);
+  assert.match(render(String.raw`\let\lal\leqalignno
+$$\lal{a &= b & (1)\cr}$$`), /class="katex-display leqno"/);
   // \leqalignno (and a lone \leqno) put the numbers on the left
   const left = render(String.raw`$$\leqalignno{u &= v & (3)\cr w &= z & (4)\cr}$$`);
   clean(left);
@@ -593,6 +602,19 @@ $x \in {\fam\msbfam R}$, $` + String.raw`{\fam0 sin}\,y$, $` + String.raw`{\fam\
   // an = before a named family keeps the family
   assert.match(mathml(render(String.raw`\font\tenmsb=msbm10 \newfam\msbfam \textfont\msbfam=\tenmsb
 $x{\fam=\msbfam R}$`)), /mathvariant="double-struck"/);
+  // the family switches the rest of its group, past a \relax, like the \font switch itself
+  const bb = (ml) => (ml.match(/mathvariant="double-struck"/g) || []).length;
+  const setup = String.raw`\font\tenmsb=msbm10 \newfam\msbfam \textfont\msbfam=\tenmsb
+`;
+  const group = mathml(render(setup + String.raw`$x+{\fam\msbfam R+Z}+y$`));
+  assert.equal(bb(group), 2, group);
+  assert.match(group, /<mi>x<\/mi>[\s\S]*<mi>y<\/mi>/);
+  assert.doesNotMatch(group, /<mi mathvariant="double-struck">[xy]<\/mi>/);
+  assert.equal(bb(mathml(render(setup + String.raw`$ {\fam\msbfam\relax R}$`))), 1);
+  assert.equal(bb(mathml(render(setup + String.raw`$ {\tenmsb Q+C}$`))), 2);
+  // ... and stops at the end of an array cell
+  const cells = mathml(render(setup + String.raw`$\begin{matrix}\tenmsb N & M\end{matrix}$`));
+  assert.equal(bb(cells), 1, cells);
   // a family the paper never set up stays an error, not a silent guess
   assert.match(render(String.raw`$\fam\nofam R$`), /math-error|katex-error|color:#cc0000/);
 });

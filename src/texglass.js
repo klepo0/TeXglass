@@ -1031,7 +1031,10 @@
     '\\texglassMathOnly': (ctx) => {
       const body = group(ctx);
       const next = ctx.future().text;
-      return ctx.mode === 'math' && next !== '}' && next !== 'EOF' && next !== '&' ? body : '';
+      if (ctx.mode !== 'math' || next === '}' || next === 'EOF' || next === '&') return '';
+      // a font switch: the rest of its group in that alphabet ({\tenmsb R+Z}), as
+      // KaTeX's \Bbb and \frak take one argument; a \relax after the switch ends nothing
+      return `${body}{${restOfGroup(ctx).replace(/^\s*(?:\\relax(?![A-Za-z@])\s*)+/, '')}}`;
     },
     // yfrak's Fraktur in text, used in formulas
     '\\textfrak': '\\mathfrak{#1}',
@@ -1330,6 +1333,28 @@
       else { arg = s[j] || ''; j++; }
       out.push(`${c}{${arg}}`);
       i = j;
+    }
+    return out;
+  };
+  /**
+   * KaTeX's tokens up to the end of the current group (an unmatched }, &,
+   * \\, \cr, \end, \right or \middle, or the end), as TeX source; the token
+   * that ends it is left in place.
+   */
+  const restOfGroup = (ctx) => {
+    let out = '';
+    let depth = 0;
+    let envs = 0;
+    for (let n = 0; n < 4000; n++) {
+      const t = ctx.future();
+      if (t.text === 'EOF') break;
+      if (depth === 0 && (/^(?:\}|&|\\\\|\\cr|\\right|\\middle)$/.test(t.text) || (t.text === '\\end' && !envs))) break;
+      ctx.popToken();
+      if (t.text === '{') depth++;
+      else if (t.text === '}') depth--;
+      else if (t.text === '\\begin') envs++;
+      else if (t.text === '\\end') envs--;
+      out += /^\\[A-Za-z@]+$/.test(t.text) ? t.text + ' ' : t.text;
     }
     return out;
   };
@@ -2296,18 +2321,23 @@
   MATH_MACROS['\\pdv'] = derivative('\\partial');
   MATH_MACROS['\\partialderivative'] = MATH_MACROS['\\pdv'];
   // plain TeX's \eqalignno{a &= b & (7)\cr …}: aligned rows, the third
-  // column the row's number (set on the right, also for \leqalignno)
+  // column the row's number, set in maths as TeX does (\leqalignno: on the
+  // left, by KaTeX's leqno look, which renderMathBody adds once it has run)
+  let leftTagsSeen = false;
   const eqalignno = (ctx) => {
     const rows = splitTop(group(ctx), commandSep('cr')).filter((r) => r.trim());
     const out = rows.map((r) => {
       const [a = '', b = '', ...tag] = splitTop(r, cellSep);
       const t = tag.join('&').trim();
-      return `${a}&${b}${t ? ` \\tag*{${t}}` : ''}`;
+      return `${a}&${b}${t ? ` \\tag*{$${t}$}` : ''}`;
     });
     return `\\begin{align*}${out.join('\\\\')}\\end{align*}`;
   };
   MATH_MACROS['\\eqalignno'] = eqalignno;
-  MATH_MACROS['\\leqalignno'] = eqalignno;
+  MATH_MACROS['\\leqalignno'] = (ctx) => {
+    leftTagsSeen = true;
+    return eqalignno(ctx);
+  };
   // plain TeX's \fam: a family number (\fam0, \fam\z@, \fam\itfam) is
   // left out; a family a paper set up with a font (\fam\msbfam) is that
   // font's alphabet, by the family's own macro, which is read next
@@ -3831,8 +3861,9 @@
       try {
         // the paper's own definitions (macros, paired delimiters, …) win over the probes
         const macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
+        leftTagsSeen = false;
         let html = closeEmptyMathml(this.renderMathFn(tex, display, macros));
-        if (leftTags) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
+        if (leftTags || leftTagsSeen) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
         let out = this.trees && /color:#a5[0-9a-f]{4}/.test(html) ? this.putTrees(html) : html;
         if (this.mathImages && this.mathImages.size) out = this.putImages(out);
         return out + refs() + live;
