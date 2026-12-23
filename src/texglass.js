@@ -1338,22 +1338,29 @@
   };
   /**
    * KaTeX's tokens up to the end of the current group (an unmatched }, &,
-   * \\, \cr, \end, \right or \middle, or the end), as TeX source; the token
+   * \\, \cr, \end, \right or \middle, or the end of the formula), as TeX
+   * source; the token
    * that ends it is left in place.
    */
   const restOfGroup = (ctx) => {
     let out = '';
     let depth = 0;
+    // environments and \left … \right opened inside keep their own &, \\, \cr, \middle
     let envs = 0;
+    let lefts = 0;
     for (let n = 0; n < 4000; n++) {
       const t = ctx.future();
       if (t.text === 'EOF') break;
-      if (depth === 0 && (/^(?:\}|&|\\\\|\\cr|\\right|\\middle)$/.test(t.text) || (t.text === '\\end' && !envs))) break;
+      if (t.text === '}' && depth === 0) break;
+      if (depth === 0 && !envs && /^(?:&|\\\\|\\cr|\\end)$/.test(t.text)) break;
+      if (depth === 0 && !lefts && /^\\(?:right|middle)$/.test(t.text)) break;
       ctx.popToken();
       if (t.text === '{') depth++;
       else if (t.text === '}') depth--;
       else if (t.text === '\\begin') envs++;
       else if (t.text === '\\end') envs--;
+      else if (t.text === '\\left') lefts++;
+      else if (t.text === '\\right') lefts--;
       out += /^\\[A-Za-z@]+$/.test(t.text) ? t.text + ' ' : t.text;
     }
     return out;

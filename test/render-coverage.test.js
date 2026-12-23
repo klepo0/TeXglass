@@ -615,6 +615,17 @@ $x{\fam=\msbfam R}$`)), /mathvariant="double-struck"/);
   // ... and stops at the end of an array cell
   const cells = mathml(render(setup + String.raw`$\begin{matrix}\tenmsb N & M\end{matrix}$`));
   assert.equal(bb(cells), 1, cells);
+  // ... but an environment or \left … \right inside the switch keeps its own cells and delimiters
+  const inner = render(setup + String.raw`$ {\tenmsb Q+\begin{matrix}R & Z\\ N & C\end{matrix}}$`);
+  clean(inner);
+  assert.equal(bb(mathml(inner)), 5);
+  const fenced = render(setup + String.raw`$ {\tenmsb Q+\left(R\middle| Z\right)}+y$`);
+  clean(fenced);
+  assert.equal(bb(mathml(fenced)), 3);
+  // ... and the cell that holds the switch still ends at its own &
+  const outer = render(setup + String.raw`$\begin{matrix}\tenmsb Q+\begin{matrix}R & Z\end{matrix} & M\end{matrix}$`);
+  clean(outer);
+  assert.equal(bb(mathml(outer)), 3);
   // a family the paper never set up stays an error, not a silent guess
   assert.match(render(String.raw`$\fam\nofam R$`), /math-error|katex-error|color:#cc0000/);
 });
