@@ -1888,7 +1888,7 @@
         const m = /^\s*\{?\s*\\unitlength\s*\}?\s*\{\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(cm|mm|pt|in|bp|em|ex)\s*\}/.exec(whole.slice(at));
         if (!m) { this.partial = true; return undefined; }
         const CM = { cm: 1, mm: 0.1, pt: 1 / 28.45, in: 2.54, bp: 1 / 28.35, em: 0.35, ex: 0.15 };
-        this.unitlength = parseFloat(m[1]) * CM[m[2]];
+        st.unitlength = parseFloat(m[1]) * CM[m[2]];
         this.skipTo = at + m[0].length;
         return undefined;
       }
@@ -1897,7 +1897,7 @@
         const k = m ? at + m[0].length : -1;
         if (!m || whole[k] !== '{') { this.partial = true; return undefined; }
         const e = matchGroup(whole, k);
-        const u = this.unitlength || 1 / 28.45;
+        const u = st.unitlength || 1 / 28.45;
         const flat = cloneState(st);
         flat.tf = [1, 0, 0, 1, 0, 0];
         this.run(`\\node[anchor=south west,inner sep=0pt] at (${(parseFloat(m[1]) * u).toFixed(4)}cm,${(parseFloat(m[2]) * u).toFixed(4)}cm) {${whole.slice(k + 1, e - 1)}};`, flat);
@@ -2284,7 +2284,12 @@
       for (const [n, expr] of assigns) {
         let e = expr;
         for (const [m, v] of subs.slice().sort((a, c) => c[0].length - a[0].length)) e = e.replace(new RegExp('\\\\' + m + '(?![A-Za-z])', 'g'), () => v);
-        try { subs.push([n, String(round(evaluate(e).v))]); } catch (err) { /* left as written */ }
+        try {
+          // evaluate={\x=2*\x} reassigns: the new value replaces the old binding
+          const v = String(round(evaluate(e).v));
+          const had = subs.find((x) => x[0] === n);
+          if (had) had[1] = v; else subs.push([n, v]);
+        } catch (err) { /* left as written */ }
       }
       if (remember) previous = value(remember[0]);
       subs.sort((a, c) => c[0].length - a[0].length);

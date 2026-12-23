@@ -691,6 +691,10 @@ test('physics: spaced words, \\ketbra with one or two arguments, replacing the p
   assert.match(mathmlOf(before), /<mtext>and<\/mtext>/);
   assert.match(mathmlOf(render(String.raw`$x \qand y$`, String.raw`\usepackage{physics}
 \newcommand{\qand}{\text{CUSTOM}}`)), /CUSTOM/);
+  // loading physics again changes nothing (LaTeX loads a package once)
+  assert.match(render(String.raw`$\ketbra{a}{b}$`, String.raw`\usepackage{physics}
+\renewcommand{\ketbra}[2]{#2#1}
+\RequirePackage{physics}`), /<mi>b<\/mi><mi>a<\/mi>/);
 });
 
 test('plain TeX symbols by position: msam \\char, the Yoneda よ, \\symbol', () => {
@@ -740,6 +744,8 @@ $\begin{array}{w{l}{2ex}W{c}{1ex}l} a & b & c \end{array}$
 });
 
 test('## in a definition made by a macro, \\csname in maths, names built from other macros', () => {
+  // \##1 is a hash sign, then the argument
+  assert.match(render(String.raw`Issue \issue{42}.`, String.raw`\newcommand{\issue}[1]{\##1}`), /Issue #42\./);
   const html = render(String.raw`$\progress(x)$`, String.raw`\newcommand{\ProcNameSty}[1]{\textsc{#1}}
 \newcommand{\SetProcNameSty}[1]{\renewcommand{\ProcNameSty}[1]{\textnormal{\csname#1\endcsname{##1}}\unskip}}
 \SetProcNameSty{texttt}
@@ -771,6 +777,11 @@ test('TikZ: matrix cells that are nodes, \\put, \\foreach remember and evaluate,
   const named = T.tikzpicture(String.raw`\matrix (m) { \node[draw,minimum size=1cm] (a) {A}; & \node[draw] (b) {B}; \\ }; \draw[->] (m-1-1) -- (b);`, cb);
   const data = JSON.parse(named.match(/data-tikz="([^"]*)"/)[1].replace(/&quot;/g, '"'));
   assert.deepEqual(data.paths[0].segs ? data.paths[0].segs[0] : data.paths[0][0], ['M', { n: 0 }]);
+  const at = (src) => JSON.parse(T.tikzpicture(src, cb).match(/data-tikz="([^"]*)"/)[1].replace(/&quot;/g, '"')).nodes.map((n) => n.at.join(','));
+  // evaluate= may reassign the loop variable
+  assert.deepEqual(at(String.raw`\foreach[evaluate={\x=2*\x;}] \x in {1,2} {\node at (\x,0) {\x};}`), ['2,0', '4,0']);
+  // \unitlength set in a scope stays there
+  assert.deepEqual(at(String.raw`\setlength{\unitlength}{1cm} \begin{scope}\setlength{\unitlength}{2cm}\put(1,1){A}\end{scope} \put(1,1){B}`), ['2,2', '1,1']);
   // a cell with other drawing commands is still not drawn
   assert.match(T.tikzpicture(String.raw`\matrix{ \draw (0,0) -- (1,1); & B \\ };`, cb), /tikz-note|tikz-fallback/);
 });
@@ -805,6 +816,9 @@ test('\\ifthenelse with \\equal in text picks a branch (edit macros made with \\
   assert.match(html, /kept words/);
   assert.doesNotMatch(html, /hidden note|yes/);
   assert.equal((html.match(/kept words/g) || []).length, 1);
+  const grouped = render(String.raw`\ifthenelse{\equal{a}{a} \AND \(\equal{b}{b} \OR \equal{c}{d}\)}{VISIBLE}{HIDDEN}`, '\\usepackage{ifthen}');
+  assert.match(grouped, /VISIBLE/);
+  assert.doesNotMatch(grouped, /HIDDEN/);
 });
 
 test('\\csname…\\endcsname in text, as bibliography styles use it', () => {

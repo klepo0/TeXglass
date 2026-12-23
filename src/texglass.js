@@ -2717,7 +2717,9 @@
    */
   function putArgs(body, args) {
     // ## is a # of a definition made inside the body (\renewcommand{\x}[1]{…##1…})
-    return body.replace(/##|#(\d)/g, (all, d, at) => {
+    // (\\ and \# are kept as they are: \##1 is a hash sign before the argument)
+    return body.replace(/\\[\\#]|##|#(\d)/g, (all, d, at) => {
+      if (all[0] === '\\') return all;
       if (all === '##') return '#';
       let a = args[d - 1] !== undefined ? args[d - 1] : '';
       // \csname#1 with #1 = texttt stays \csname texttt, not \csnametexttt, and so does
@@ -5067,7 +5069,9 @@
           : /(^|,)\s*(caption|subcaption)\s*(,|$)/.test(a.content) && o ? o.content : '';
         // physics declares its commands with \DeclareDocumentCommand, replacing
         // the paper's own definitions made before it is loaded
-        if (name !== 'captionsetup' && /(^|,)\s*physics\s*(,|$)/.test(a.content)) {
+        // (only the first time: LaTeX doesn't load a package twice)
+        if (name !== 'captionsetup' && !this.physicsLoaded && /(^|,)\s*physics\s*(,|$)/.test(a.content)) {
+          this.physicsLoaded = true;
           for (const n of PHYSICS_COMMANDS) if (this.macros[n]) { delete this.macros[n]; this._katexMacros = null; }
         }
         for (const m of opts.matchAll(/\b(figure|table)within\s*=\s*\{?\s*([A-Za-z]+)/g)) {
@@ -6522,8 +6526,10 @@
     /** ifthen's test in text: \equal, \isempty, \not, \AND, \OR; null when it can't be decided. */
     ifthenText(test) {
       let i = 0;
-      const word = () => { const m = /^\s*(\\[A-Za-z]+|\(|\))/.exec(test.slice(i)); return m ? m[1].replace(/^\\/, '') : null; };
-      const take = () => { i += /^\s*(\\[A-Za-z]+|\(|\))/.exec(test.slice(i))[0].length; };
+      // ifthen groups its tests with \( … \)
+      const TOKEN = /^\s*(\\[A-Za-z]+|\\?\(|\\?\))/;
+      const word = () => { const m = TOKEN.exec(test.slice(i)); return m ? m[1].replace(/^\\/, '') : null; };
+      const take = () => { i += TOKEN.exec(test.slice(i))[0].length; };
       let disjunction;
       const atom = () => {
         const w = word();
