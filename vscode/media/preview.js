@@ -330,6 +330,25 @@
     if (editing && e.target !== pane && !editing.el.contains(e.target) && !e.altKey) closeBox();
   });
 
+  // Alt let go after an Alt+click that opened the box must not reach VS Code:
+  // in desktop VS Code on Windows and Linux (window.customMenuBarAltFocus) it
+  // would take the keyboard to the menu bar, away from the box that just opened,
+  // so Esc and typing went nowhere. VS Code hears the webview's keys from a
+  // listener on its window; a capture listener there runs first. The extension
+  // sets data-alt-menu only where that menu-bar focus exists, so VS Code for the
+  // Web, which also clears its "modifier held" state on this keyup, still gets
+  // it. Any other Alt release (a bare Alt, an Alt+click that opened nothing)
+  // still reaches VS Code.
+  const altMenu = document.body.dataset.altMenu === 'true' && !/^Mac|^iP/.test(navigator.platform);
+  let altOpened = false;
+  window.addEventListener('keydown', (e) => { if (e.key === 'Alt') altOpened = false; }, true);
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt' && altOpened) {
+      altOpened = false;
+      e.stopPropagation();
+    }
+  }, true);
+
   // --- the margin: \marginpar and \todo, and the reader's highlights and notes ---------
 
   // The reader's notes live in a file next to the .tex (paper.texglass.json),
@@ -950,6 +969,7 @@
       sendBox();
       msg.type = 'edit-open';
       vscode.postMessage(msg);
+      if (altMenu) altOpened = true;
       return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
