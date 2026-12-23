@@ -703,6 +703,10 @@ test('plain TeX symbols by position: msam \\char, the Yoneda よ, \\symbol', () 
   assert.match(html, /≳/);
   assert.match(html, /よ/);
   assert.match(mathmlOf(html), /<mtext>A<\/mtext>/);
+  // characters that are commands when escaped come out as themselves
+  const specials = render(String.raw`$\symbol{92}\symbol{94}\symbol{126}\symbol{35}$`);
+  clean(specials);
+  assert.match(mathmlOf(specials), /<mtext>\\\^~#<\/mtext>/);
   // a position with no symbol is shown as an error, not guessed
   assert.match(render(String.raw`$\text{\sym\char57}$`, '\\font\\sym=msam10'), /color:#cc0000/);
 });

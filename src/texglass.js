@@ -1675,7 +1675,9 @@
       const n = m && (m[1] ? parseInt(m[1], 8) : m[2] ? parseInt(m[2], 16) : +m[3]);
       if (!n || n < 32 || n > 255 || n === 127) return `\\textcolor{#cc0000}{\\text{\\textbackslash symbol}}`;
       const ch = String.fromCharCode(n);
-      return `\\text{${/[\\{}#$%&_^~]/.test(ch) ? '\\' + ch : ch}}`;
+      // \ ^ ~ have no escaped form in text (\\ is a line break, \^ and \~ accents)
+      const special = { '\\': '\\textbackslash', '^': '\\textasciicircum', '~': '\\textasciitilde' };
+      return `\\text{${special[ch] || (/[{}#$%&_]/.test(ch) ? '\\' + ch : ch)}}`;
     },
     '\\unskip': '',
     // \csname texttt\endcsname: the command of that name (a name of letters)
