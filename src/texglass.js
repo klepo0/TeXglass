@@ -8451,6 +8451,8 @@
             pgfplots: this.pgfplotsStyles || '',
             colors: this.tikzColors || null,
             macros: this.macros,
+            // the document's \unitlength, for \put inside a TikZ picture
+            unitlength: this.unitlength || null,
           });
         } finally {
           this.inPicture--;

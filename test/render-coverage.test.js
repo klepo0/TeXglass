@@ -782,6 +782,10 @@ test('TikZ: matrix cells that are nodes, \\put, \\foreach remember and evaluate,
   assert.deepEqual(at(String.raw`\foreach[evaluate={\x=2*\x;}] \x in {1,2} {\node at (\x,0) {\x};}`), ['2,0', '4,0']);
   // \unitlength set in a scope stays there
   assert.deepEqual(at(String.raw`\setlength{\unitlength}{1cm} \begin{scope}\setlength{\unitlength}{2cm}\put(1,1){A}\end{scope} \put(1,1){B}`), ['2,2', '1,1']);
+  // \unitlength set in the document before the picture is the unit of \put
+  const doc = TeXglass.render('\\documentclass{article}\n\\usepackage{tikz}\n\\begin{document}\n\\setlength{\\unitlength}{1cm}\n' +
+    String.raw`\begin{tikzpicture}\draw (0,0)--(1,1);\put(1,1){A}\end{tikzpicture}` + '\n\\end{document}').html;
+  assert.deepEqual(JSON.parse(doc.match(/data-tikz="([^"]*)"/)[1].replace(/&quot;/g, '"')).nodes[0].at, [1, 1]);
   // picture drawing commands inside \put are not text: the picture says it is not fully drawn
   assert.match(T.tikzpicture(String.raw`\put(0,0){\circle{10}}`, cb), /tikz-note|tikz-fallback/);
   // a cell with other drawing commands is still not drawn

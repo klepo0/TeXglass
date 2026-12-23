@@ -4252,6 +4252,8 @@ function splitStatements(s) {
     const p = new TikzParser(cb);
     const st = baseState();
     let baseline = null;
+    // \unitlength set in the document before the picture (in cm here)
+    if (cb && cb.unitlength) { const pt = picLength(String(cb.unitlength), NaN); if (pt > 0) st.unitlength = pt / 28.45; }
     if (cb.styles) { try { p.expand(cb.styles); } catch (e) { /* ignore */ } }
     const i = skipWs(s, 0);
     if (s[i] === '[') {
