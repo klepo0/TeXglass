@@ -15,8 +15,9 @@ try { playwright = require('playwright'); } catch (e) { /* not installed */ }
 
 const root = path.join(__dirname, '..');
 
-/** The webview page from extension.js html(), with file:// URLs and a recording acquireVsCodeApi. */
-function webviewPage() {
+/** The webview page from extension.js html(), with file:// URLs and a recording acquireVsCodeApi.
+ *  `bodyAttrs` stands in for what html() puts on <body> (e.g. data-alt-menu). */
+function webviewPage(bodyAttrs = '') {
   const ext = fs.readFileSync(path.join(root, 'extension.js'), 'utf8');
   let html = ext.slice(ext.indexOf('return `<!doctype html>') + 8);
   html = html.slice(0, html.indexOf('</html>`') + 7);
@@ -27,7 +28,7 @@ function webviewPage() {
     .replace(/\$\{INK_FILTERS\}/, '')
     .replace(/\$\{nonce\}/g, 'n')
     .replace(/\$\{look\.(\w+)\}/g, '')
-    .replace(/<body[^>]*>/, '<body><script>window.__sent=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>window.__sent.push(m),getState:()=>window.__state,setState:(s)=>{window.__state=s;}});</script>');
+    .replace(/<body[^>]*>/, '<body' + bodyAttrs + '><script>window.__sent=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>window.__sent.push(m),getState:()=>window.__state,setState:(s)=>{window.__state=s;}});</script>');
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-sync-')), 'preview.html');
   fs.writeFileSync(out, html);
   return out;
@@ -303,35 +304,73 @@ test('a copy of the next paragraph pasted above the open box shows up above it',
   }
 });
 
-test('Alt let go after an Alt+click does not reach VS Code (it would focus the menu bar)', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
-  const browser = await launch(t);
-  if (!browser) return;
-  const file = webviewPage();
-  try {
-    const page = await browser.newPage({ viewport: { width: 800, height: 700 } });
-    await page.goto('file://' + file);
-    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'ready'));
-    const post = (m) => page.evaluate((msg) => window.postMessage(msg, '*'), m);
-    // VS Code's webview hears keys with a listener like this one, on the window
-    await page.evaluate(() => { window.__altUps = 0; window.addEventListener('keyup', (e) => { if (e.key === 'Alt') window.__altUps++; }); });
-    const text = PAPER(SECOND);
-    await post({ type: 'doc', uri: 'file:///paper.tex' });
-    await post(renderMessage(text));
-    await page.waitForTimeout(200);
+/** Opens the webview page with a window keyup counter standing in for VS Code's
+ *  key forwarding, and the two-paragraph paper rendered. */
+async function altPage(browser, bodyAttrs) {
+  const page = await browser.newPage({ viewport: { width: 800, height: 700 } });
+  await page.goto('file://' + webviewPage(bodyAttrs));
+  await page.waitForFunction(() => window.__sent.some((m) => m.type === 'ready'));
+  const post = (m) => page.evaluate((msg) => window.postMessage(msg, '*'), m);
+  // VS Code's webview hears keys with a listener like this one, on the window
+  await page.evaluate(() => { window.__altUps = 0; window.addEventListener('keyup', (e) => { if (e.key === 'Alt') window.__altUps++; }); });
+  const text = PAPER(SECOND);
+  await post({ type: 'doc', uri: 'file:///paper.tex' });
+  await post(renderMessage(text));
+  await page.waitForTimeout(200);
+  const ups = () => page.evaluate(() => window.__altUps);
+  const opens = () => page.evaluate(() => window.__sent.filter((m) => m.type === 'edit-open').length);
+  /** Hold Alt, Alt+click the second paragraph, and let go once the box is open. */
+  const altClickOpen = async () => {
     const s = text.indexOf(SECOND);
-    // the reader holds Alt until the box is open, then lets go
     await page.keyboard.down('Alt');
     await page.locator('#preview > .src-block', { hasText: 'Second paragraph' }).click({ modifiers: ['Alt'], position: { x: 20, y: 5 } });
+    const sent = await page.evaluate(() => window.__sent.filter((m) => m.type === 'edit-open').pop());
+    assert.ok(sent && sent.s <= s && s < sent.e, 'the click itself asks for the block');
     await post({ type: 'edit-source', id: 4, s, e: s + SECOND.length, text: SECOND, caret: 0, where: '', context: '' });
     await page.locator('#preview > .inline-editor').waitFor();
     await page.keyboard.up('Alt');
-    assert.equal(await page.evaluate(() => window.__altUps), 0, 'VS Code does not hear the Alt of an Alt+click');
+  };
+  return { page, ups, opens, altClickOpen };
+}
+
+test('Alt let go after an Alt+click that opened the box does not reach desktop VS Code (it would focus the menu bar)', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { page, ups, opens, altClickOpen } = await altPage(browser, ' data-alt-menu="true"');
+    await altClickOpen();
+    assert.equal(await ups(), 0, 'VS Code does not hear the Alt of an Alt+click');
     assert.equal(await page.evaluate(() => document.activeElement.tagName), 'TEXTAREA');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#preview > .inline-editor').count(), 0, 'Esc closes the box');
     // Alt on its own still goes to VS Code (its menu bar)
     await page.keyboard.press('Alt');
-    assert.equal(await page.evaluate(() => window.__altUps), 1);
+    assert.equal(await ups(), 1);
+    // an Alt+click that opens nothing (outside the paper, a right click) keeps its Alt release
+    const before = await opens();
+    await page.keyboard.down('Alt');
+    await page.mouse.click(790, 690, { modifiers: ['Alt'] });
+    await page.keyboard.up('Alt');
+    assert.equal(await ups(), 2, 'Alt+click outside the paper');
+    await page.keyboard.down('Alt');
+    await page.locator('#preview > .src-block', { hasText: 'Second paragraph' }).click({ button: 'right', modifiers: ['Alt'], position: { x: 20, y: 5 } });
+    await page.keyboard.up('Alt');
+    assert.equal(await ups(), 3, 'Alt+right-click');
+    assert.equal(await opens(), before, 'neither asked for a block');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Where Alt has no menu bar to focus (VS Code for the Web, macOS), the Alt release still reaches VS Code', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { page, ups, altClickOpen } = await altPage(browser, ' data-alt-menu="false"');
+    await altClickOpen();
+    assert.equal(await ups(), 1, 'VS Code hears the release (and clears its modifier state)');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#preview > .inline-editor').count(), 0);
   } finally {
     await browser.close();
   }

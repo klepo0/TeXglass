@@ -908,6 +908,15 @@ function setFeatureSetting(id, on) {
   return setConfig(f.vscode, !!on);
 }
 
+/** True where letting go of Alt on its own sends the keyboard to VS Code's menu
+ *  bar: desktop VS Code with window.customMenuBarAltFocus (Windows and Linux; the
+ *  webview leaves out macOS itself). The preview then keeps the Alt of an
+ *  Alt+click that opened the edit box from VS Code. */
+function altMenuFocus() {
+  if (!vscode.env || !vscode.UIKind || vscode.env.uiKind !== vscode.UIKind.Desktop) return false;
+  return vscode.workspace.getConfiguration('window').get('customMenuBarAltFocus', true) !== false;
+}
+
 function clickToCopy() {
   return vscode.workspace.getConfiguration('texglass').get('clickToCopyMath', true) !== false;
 }
@@ -1517,7 +1526,7 @@ class Preview {
 <link rel="stylesheet" href="${res('media', 'preview.css')}">
 <link rel="stylesheet" href="${res('media', 'notes.css')}">
 </head>
-<body data-preview-version="${this.documentVersion}">
+<body data-preview-version="${this.documentVersion}" data-alt-menu="${altMenuFocus()}">
 ${INK_FILTERS}
 <main class="panes"><nav class="toc-pane" id="toc-pane" aria-label="Table of contents" hidden><div class="toc-pane-head"><div class="toc-pane-title">Contents</div><button id="toc-side" class="toc-side" type="button" aria-label="Move the contents to the right" title="Move the contents to the right"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg></button><button id="toc-close" class="toc-close" type="button" aria-label="Close the side panel" title="Close the side panel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><ol id="toc-list" class="toc-list"></ol></nav><section class="pane" id="preview-pane"><article id="preview" class="document"></article></section></main>
 <div id="ref-popover" class="ref-popover" hidden></div>
