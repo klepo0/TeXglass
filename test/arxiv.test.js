@@ -99,6 +99,10 @@ test('imageResolver follows \\graphicspath', () => {
   const r = A.imageResolver({ 'figs/plot.jpg': 'blob:p' }, '\\graphicspath{{figs/}{other/}}');
   assert.equal(r('plot'), 'blob:p');
   assert.equal(r('nothing'), null);
+  // folders parted by commas, written with ./
+  const c = A.imageResolver({ 'pics/a.pdf': 'blob:a', 'more/b.pdf': 'blob:b' }, '\\graphicspath{{./pics/},{./more/}}');
+  assert.equal(c('a.pdf'), 'blob:a');
+  assert.equal(c('b.pdf'), 'blob:b');
 });
 
 test('flatten honours \\includeonly, keeps only a subfile\'s body and reports where files start', () => {

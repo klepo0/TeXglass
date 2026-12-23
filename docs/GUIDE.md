@@ -188,7 +188,7 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   can't be drawn, the author's `-eps-converted-to.pdf` copy is shown instead.
   Young diagrams from `youngtab` (`\yng(3,2,1)`) and `ytableau`
   (`\ydiagram`, `\ytableaushort` and the `ytableau` environment, with their
-  entries) and small inline `\tikz` drawings inside formulas (also with
+  entries), Young tableaux from `tabmac` (`\tableau{~,1,2|3,4}`) and small inline `\tikz` drawings inside formulas (also with
   nodes, such as a circled number) are drawn too. **pgfplots** charts are
   drawn: line and scatter plots from coordinates, tables (written in the
   paper or in its data files) and formulas, log axes, bar charts, filled
@@ -2496,7 +2496,7 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
 - **Math**: `$…$`, `\(…\)`, `\[…\]`, `equation`, `align`, `gather`,
   `multline`, `alignat`, `eqnarray`, mhequ's `equ` and `equs`, with `\tag`,
   `\nonumber`, `\notag`. The physics package's macros (`\abs`, `\norm`,
-  `\qty`, `\dv`, …) work out of the box, and so does amsmath's `\sideset`
+  `\qty`, `\dv`, `\ketbra`, `\qand`, `\qfor`, …) work out of the box, and so does amsmath's `\sideset`
   (`\sideset{}{'}\sum`). Common symbols from other packages that KaTeX lacks
   (`\centernot`, `\bigtimes`, `\longhookrightarrow`, `\lightning`, `\agt`,
   `\mapsfrom`, `\iddots`, astronomy's `\fdg` and `\Sun`, `\dddot`, `\Sha`,
@@ -2529,7 +2529,8 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   environment (`\def\be{\begin{equation}}` … `\ee`) work, also through a
   paper's own name for `\begin` (`\def\bg{\begin}`), and TeX
   conditionals in macros (`\ifx`, `\ifmmode`, `\ifnum`, flags made with
-  `\newif`, `\iffalse … \fi` around text) show only the branch TeX would
+  `\newif`, `\iffalse … \fi` around text, ifthen's
+  `\ifthenelse{\equal{…}{…}}`) show only the branch TeX would
   take. A paper's own environments (`\newenvironment`) work inside formulas
   too. A paper that redefines a standard symbol with low-level TeX keeps the
   usual symbol. Plain TeX fonts made with `\font` work: Computer Modern
@@ -2621,7 +2622,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   show the diagram's source instead. expl3 look-ahead tests at the end of a
   macro (`\peek_meaning:NTF . {…}{…}`) are decided by the character that
   follows the macro; ones that can't be decided are shown as written. An `array` whose cells hold diagrams is drawn as a grid, with its
-  `|` column rules and `\hline`s. TikZ pictures are drawn with `\clip`, hatching patterns, braces,
+  `|` column rules and `\hline`s; so are `cases` with a picture in a case
+  (with the brace), and pictures under `\underset` or `\overset` or in a
+  `minipage` in a display. In a TikZ `\matrix`, cells that are each one
+  `\node (name) {…};` are drawn with their names, and `\put(x,y){…}` inside
+  a TikZ picture places its text in `\unitlength`s. TikZ pictures are drawn with `\clip`, hatching patterns, braces,
   pictures inside nodes, macros that hold paths, and `\resizebox` to the
   column width (pictures wider than the column shrink to fit). Tree symbols
   declared with `\DeclareSymbol` (as in regularity structures papers) are
@@ -2632,7 +2637,8 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   values with `\pgfmathsetmacro` work; a `\shade` is filled with its colour.
   A TikZ `\matrix of math nodes` (commutative diagrams drawn before
   `tikz-cd`) places its cells as nodes `(m-1-2)` that the arrows connect, and
-  perpendicular coordinates such as `(a |- b)` work. Trees built with
+  perpendicular coordinates such as `(a |- b)` work (a cell's own `\node` is
+  in maths there too). Trees built with
   `child { node … }` (with `level distance`, `sibling distance`, `grow` and
   `edge from parent` labels), 3D coordinates `(x,y,z)`, colours defined
   inside a picture, `rand`, and macros that hold arithmetic

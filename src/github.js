@@ -563,7 +563,7 @@
     const images = {};
     const maxImages = options.maxImages || 40;
     const dirs = [''];
-    const gp = /\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}/.exec(stripComments(source));
+    const gp = /\\graphicspath\s*\{((?:\s*,?\s*\{[^}]*\})+)\s*\}/.exec(stripComments(source));
     if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) dirs.push(m[1].replace(/\/?$/, '/'));
     const figures = [];
     source.replace(FIGURES, (m, pre, arg) => {

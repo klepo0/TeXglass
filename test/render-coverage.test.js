@@ -645,3 +645,251 @@ $\tenmsb R+\open Z\right)+\left(Q\close$`);
   // a family the paper never set up stays an error, not a silent guess
   assert.match(render(String.raw`$\fam\nofam R$`), /math-error|katex-error|color:#cc0000/);
 });
+
+// --- December 2026 round 2: sets 2 to 4 ---------------------------------------
+
+const mathmlOf = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1]).join('');
+
+test('a picture under \\underset or \\overset, in cases, or in a minipage in a display is drawn whole', () => {
+  const pic = String.raw`\begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}`;
+  const under = render(String.raw`$$\underset{\Psi(a)}{${pic}} = \overset{top}{${pic}}$$`, '\\usepackage{tikz}');
+  clean(under);
+  assert.match(under, /diagram-stack-under/);
+  assert.match(under, /diagram-stack-over/);
+  const cases = render(String.raw`\begin{align*} t &= \begin{cases} \vcenter{\hbox{${pic}}} , & \text{if $x>0$,} \\ 0, & \text{otherwise.} \end{cases} \end{align*}`, '\\usepackage{tikz}');
+  clean(cases);
+  assert.match(cases, /class="diagram-cases diagram-cases-left"/);
+  assert.equal((cases.match(/class="diagram-cell"/g) || []).length, 4);
+  const mini = render(String.raw`\begin{align*}\begin{minipage}[b]{0.4\linewidth}\xymatrix{A \ar[r] & B}\end{minipage}\begin{minipage}[b]{0.4\linewidth}\xymatrix{C}\end{minipage}\end{align*}`, '\\usepackage[all]{xy}');
+  clean(mini);
+  assert.doesNotMatch(mini.replace(/data-tex="[^"]*"/g, ''), /minipage/);
+  assert.equal((mini.match(/tg-cd/g) || []).length, 2);
+});
+
+test('a glossary sub-entry without a name takes its parent\'s', () => {
+  const html = render(String.raw`$a\gls{join}b$ and \gls{join}`, String.raw`\usepackage{glossaries}
+\newglossaryentry{joinone}{name={\ensuremath{\uplus}}, description={one}}
+\newglossaryentry{join}{
+%   name={\ensuremath{\cup}},
+  description={two}, parent=joinone}`);
+  clean(html);
+  assert.match(html, /⊎/);
+});
+
+test('physics: spaced words, \\ketbra with one or two arguments, replacing the paper\'s earlier definition', () => {
+  const html = render(String.raw`$X \qfor Y \qand Z$, $\ketbra{a}$, $\ketbra{a}{b}_n$`, String.raw`\newcommand{\ketbra}[2]{\ket{#1}\bra{#2}}
+\usepackage{physics}`);
+  clean(html);
+  assert.match(mathmlOf(html), /<mtext>for<\/mtext>/);
+  assert.match(mathmlOf(html), /<mtext>and<\/mtext>/);
+  // starred forms keep both arguments (normal-size delimiters)
+  const starred = render(String.raw`$\ketbra*{a}{b}$ $\dyad*{c}$`, '\\usepackage{physics}');
+  clean(starred);
+  assert.match(mathmlOf(starred), /<mi>a<\/mi>[\s\S]*<mi>b<\/mi>/);
+  assert.doesNotMatch(mathmlOf(starred), /<mo>\*<\/mo>|<mi>\*<\/mi>/);
+  // without physics the paper's own two-argument macro stays
+  assert.match(render(String.raw`$\ketbra{a}{b}$`, String.raw`\newcommand{\ketbra}[2]{#2#1}`), /<mi>b<\/mi><mi>a<\/mi>/);
+  // spaced words too: a definition before \usepackage{physics} is replaced, one after it wins
+  const before = render(String.raw`$x \qand y$`, String.raw`\newcommand{\qand}{\text{CUSTOM}}
+\usepackage{physics}`);
+  assert.doesNotMatch(mathmlOf(before), /CUSTOM/);
+  assert.match(mathmlOf(before), /<mtext>and<\/mtext>/);
+  assert.match(mathmlOf(render(String.raw`$x \qand y$`, String.raw`\usepackage{physics}
+\newcommand{\qand}{\text{CUSTOM}}`)), /CUSTOM/);
+  // loading physics again changes nothing (LaTeX loads a package once)
+  assert.match(render(String.raw`$\ketbra{a}{b}$`, String.raw`\usepackage{physics}
+\renewcommand{\ketbra}[2]{#2#1}
+\RequirePackage{physics}`), /<mi>b<\/mi><mi>a<\/mi>/);
+});
+
+test('plain TeX symbols by position: msam \\char, the Yoneda よ, \\symbol', () => {
+  const html = render(String.raw`$X \leqsim Y \geqsim Z$, $\yo(c)$, $\text{\symbol{65}}$`, String.raw`\font\sym=msam10
+\newcommand{\leqsim}{\,\text{\sym \char46}\,}
+\newcommand{\geqsim}{\,\text{\sym \char"26}\,}
+\newcommand{\yo}{\text{\usefont{U}{min}{m}{n}\symbol{'110}}}`);
+  clean(html);
+  assert.match(html, /≲/);
+  assert.match(html, /≳/);
+  assert.match(html, /よ/);
+  assert.match(mathmlOf(html), /<mtext>A<\/mtext>/);
+  // characters that are commands when escaped come out as themselves
+  const specials = render(String.raw`$\symbol{92}\symbol{94}\symbol{126}\symbol{35}$`);
+  clean(specials);
+  assert.match(mathmlOf(specials), /<mtext>\\\^~#<\/mtext>/);
+  // a position with no symbol is shown as an error, not guessed
+  assert.match(render(String.raw`$\text{\sym\char57}$`, '\\font\\sym=msam10'), /color:#cc0000/);
+});
+
+test('proof.sty from TeX\'s library gives \\infer; tabmac tableaux are drawn', () => {
+  clean(render(String.raw`$\infer{C}{A & B}$`, '\\usepackage{proof}'));
+  // also in snippets (notation index) and slider redraws
+  const opts = { renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }) };
+  const doc = '\\documentclass{article}\n\\usepackage{proof}\n\\begin{document}\n$\\infer{C}{A & B}$\n\\end{document}';
+  clean(TeXglass.renderSnippets(TeXglass.render(doc, opts).defs, [String.raw`\infer{C}{A & B}`], opts)[0]);
+  clean(TeXglass.renderLive(doc, { tex: String.raw`\infer{C}{A & B}` }, {}, opts));
+  const tab = render(String.raw`$\tableau[Y]{~,1,2|3,4}$ and $\tableau[F]{1,2}$`, String.raw`\def\tb@tableauB{}\def\tableau{\bgroup\tb@tableauB}`);
+  clean(tab);
+  assert.match(tab, /#a5[0-9a-f]{4}/);
+  assert.match(tab, /\[tableau:/);
+});
+
+test('class macros (Springer \\E, PASJ \\MO), bare \\mod, \\L in a text box, w{l}{2ex} columns', () => {
+  // (only with the class)
+  assert.match(render(String.raw`$w\E^{-at}\D x$`), /math-error|color:#cc0000/);
+  const html = TeXglass.render(String.raw`\documentclass{svmult}
+\begin{document}
+$w\E^{-at}$, $\mod$, $a \mod{n}$, $a \mod\left(b, n\right)$, \[a = b \quad \text{by \L{}ojasiewicz}\]
+$\begin{array}{w{l}{2ex}W{c}{1ex}l} a & b & c \end{array}$
+\end{document}`, { renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }) }).html;
+  clean(html);
+  assert.match(html, /Ł/);
+  const pasj = TeXglass.render('\\documentclass{pasj00}\n\\begin{document}\n$10^6 \\MO$\n\\end{document}', { renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }) }).html;
+  clean(pasj);
+  assert.match(pasj, /⊙/);
+});
+
+test('## in a definition made by a macro, \\csname in maths, names built from other macros', () => {
+  // \##1 is a hash sign, then the argument
+  assert.match(render(String.raw`Issue \issue{42}.`, String.raw`\newcommand{\issue}[1]{\##1}`), /Issue #42\./);
+  const html = render(String.raw`$\progress(x)$`, String.raw`\newcommand{\ProcNameSty}[1]{\textsc{#1}}
+\newcommand{\SetProcNameSty}[1]{\renewcommand{\ProcNameSty}[1]{\textnormal{\csname#1\endcsname{##1}}\unskip}}
+\SetProcNameSty{texttt}
+\newcommand{\lname}{listofthings}
+\expandafter\newcommand\csname\lname\endcsname{x}
+\DeclareMathOperator{\progress}{\ProcNameSty{Prog}}`);
+  clean(html);
+  assert.match(html, /Prog/);
+});
+
+test('TikZ: matrix cells that are nodes, \\put, \\foreach remember and evaluate, keys over two lines', () => {
+  const T = require('../src/tikz.js');
+  const cb = { math: (t) => katex.renderToString(t, { throwOnError: false }), text: (t) => t };
+  const ok = (src) => {
+    const html = T.tikzpicture(src, cb);
+    assert.doesNotMatch(html, /tikz-fallback|tikz-note/, src);
+    return html;
+  };
+  ok(String.raw`[->] \matrix[row sep=1cm,column sep=1cm,ampersand
+  replacement=\&]{ \node (a) {$A$}; \& \node[draw] (c) {$C$}; \\ \node (b) {$B$}; \& \node (d) {D};\\ };
+  \draw (a) -- (c) node[above,midway]{$K$}; \draw (a)--(b); \draw (c)--(d);`);
+  ok(String.raw`[scale=0.7] \setlength{\unitlength}{0.7cm} \draw (0,0) -- (1,1); \put(0.25,0.33){$x$}; \put(2,0){\dots}`);
+  ok(String.raw`\foreach \i in {1,...,5} { \node (u\i) at (\i*72:1.5) {}; }
+  \foreach \i [remember=\i as \last (initially 5)] in {1,...,5} { \draw (u\last) -- (u\i); }`);
+  ok(String.raw`\foreach \a in {-3,-1,...,3} \foreach[evaluate={\z=int(16*\a*\a+9*\b*\b);}] \b in {2}{ \ifnum \z<100 { \fill (\a,\b) circle(0.08); } \fi }`);
+  // matrix of math nodes puts a cell's own \node in maths too
+  assert.match(ok(String.raw`\matrix[matrix of math nodes] { \node[blue] (s) {\sigma_i^2}; & \node {\text{fixed}}; \\ };`), /\$\\sigma_i\^2\$/);
+  // a named matrix's (m-1-1) is the cell's own node, so lines to it stop at its border
+  const named = T.tikzpicture(String.raw`\matrix (m) { \node[draw,minimum size=1cm] (a) {A}; & \node[draw] (b) {B}; \\ }; \draw[->] (m-1-1) -- (b);`, cb);
+  const data = JSON.parse(named.match(/data-tikz="([^"]*)"/)[1].replace(/&quot;/g, '"'));
+  assert.deepEqual(data.paths[0].segs ? data.paths[0].segs[0] : data.paths[0][0], ['M', { n: 0 }]);
+  const at = (src) => JSON.parse(T.tikzpicture(src, cb).match(/data-tikz="([^"]*)"/)[1].replace(/&quot;/g, '"')).nodes.map((n) => n.at.join(','));
+  // evaluate= may reassign the loop variable
+  assert.deepEqual(at(String.raw`\foreach[evaluate={\x=2*\x;}] \x in {1,2} {\node at (\x,0) {\x};}`), ['2,0', '4,0']);
+  // \unitlength set in a scope stays there
+  assert.deepEqual(at(String.raw`\setlength{\unitlength}{1cm} \begin{scope}\setlength{\unitlength}{2cm}\put(1,1){A}\end{scope} \put(1,1){B}`), ['2,2', '1,1']);
+  // \unitlength set in the document before the picture is the unit of \put
+  const doc = TeXglass.render('\\documentclass{article}\n\\usepackage{tikz}\n\\begin{document}\n\\setlength{\\unitlength}{1cm}\n' +
+    String.raw`\begin{tikzpicture}\draw (0,0)--(1,1);\put(1,1){A}\end{tikzpicture}` + '\n\\end{document}').html;
+  assert.deepEqual(JSON.parse(doc.match(/data-tikz="([^"]*)"/)[1].replace(/&quot;/g, '"')).nodes[0].at, [1, 1]);
+  // picture drawing commands inside \put are not text: the picture says it is not fully drawn
+  assert.match(T.tikzpicture(String.raw`\put(0,0){\circle{10}}`, cb), /tikz-note|tikz-fallback/);
+  // a cell with other drawing commands is still not drawn
+  assert.match(T.tikzpicture(String.raw`\matrix{ \draw (0,0) -- (1,1); & B \\ };`, cb), /tikz-note|tikz-fallback/);
+});
+
+test('a delimited macro whose delimiter only comes after a paragraph is left out, not run over the paper', () => {
+  const html = render(String.raw`\makeatletter
+\def\@tempa#1\endcsname#2\@nil{\def\later##1{#2}}
+\expandafter\@tempa\end{x}\@nil
+\makeatother
+
+Text $a+b$ stays.
+
+\newcommand\ZZ{{\mathbb Z}}
+$\ZZ$ and \csname relax\endcsname.`);
+  clean(html);
+  assert.match(html, /Text/);
+  assert.match(html, /double-struck/);
+});
+
+test('\\ifthenelse with \\equal in text picks a branch (edit macros made with \\csname)', () => {
+  const html = render(String.raw`\dkedit{kept words} and \dkcomment{hidden note} end.`, String.raw`\usepackage{ifthen}
+\makeatletter
+\def\@SuppressEdits{yes}
+\newcommand{\@edit}[2]{\ifthenelse{\equal{\@SuppressEdits}{yes}}{#2}{\textcolor{#1}{#2}}}
+\newcommand{\@comment}[2]{\ifthenelse{\equal{\@SuppressEdits}{yes}}{}{\textcolor{#1}{#2}}}
+\newcommand{\addauthor}[2]{%
+\expandafter\def\csname #1edit\endcsname ##1{\@edit{#2}{##1}}
+\expandafter\def\csname #1comment\endcsname ##1{\@comment{#2}{##1}}}
+\makeatother
+\addauthor{dk}{blue}`);
+  clean(html);
+  assert.match(html, /kept words/);
+  assert.doesNotMatch(html, /hidden note|yes/);
+  assert.equal((html.match(/kept words/g) || []).length, 1);
+  const grouped = render(String.raw`\ifthenelse{\equal{a}{a} \AND \(\equal{b}{b} \OR \equal{c}{d}\)}{VISIBLE}{HIDDEN}`, '\\usepackage{ifthen}');
+  assert.match(grouped, /VISIBLE/);
+  assert.doesNotMatch(grouped, /HIDDEN/);
+  // \AND and \OR have no precedence: (a=a OR b=c) AND d=e is false
+  const order = render(String.raw`\ifthenelse{\equal{a}{a} \OR \equal{b}{c} \AND \equal{d}{e}}{TRUE}{FALSE}`, '\\usepackage{ifthen}');
+  assert.match(order, /FALSE/);
+  assert.doesNotMatch(order, /TRUE/);
+  // spaces inside the braces count
+  const spaced = render(String.raw`\ifthenelse{\equal{draft }{draft}}{EQUAL}{DIFFERENT}`, '\\usepackage{ifthen}');
+  assert.match(spaced, /DIFFERENT/);
+  assert.doesNotMatch(spaced, /EQUAL/);
+});
+
+test('\\csname…\\endcsname in text, as bibliography styles use it', () => {
+  const html = render(String.raw`\btitle{A made-up title} and \csname nosuchname\endcsname done.`, String.raw`\makeatletter
+\def\set@bibl@cmd#1{\expandafter\def\csname #1\endcsname##1{{\csname #1@style\endcsname##1}}}
+\set@bibl@cmd{btitle}
+\let\btitle@style\itshape
+\makeatother`);
+  clean(html);
+  assert.match(html, /<em[^>]*>A made-up title<\/em>|<i[^>]*>A made-up title<\/i>|class="[^"]*it[^"]*"[^>]*>A made-up title/);
+  assert.doesNotMatch(html, /style|nosuchname|csname/);
+});
+
+test('\\csname…\\endcsname at the top level runs only that command; paragraphs keep their blocks', () => {
+  const r = TeXglass.render(String.raw`\documentclass{article}
+\newcommand{\greeting}{Hello}
+\begin{document}
+\csname greeting\endcsname{} world.
+
+Second paragraph.
+
+Third paragraph.
+\end{document}`, { sourceMap: true });
+  assert.equal((r.html.match(/class="src-block"/g) || []).length, 3);
+  assert.doesNotMatch(r.html, /<p>(?:(?!<\/p>)[\s\S])*<p>/, 'no nested paragraphs');
+  assert.match(r.html, /Hello world\./);
+  // built-in commands by name too; a name nothing handles is \relax
+  const built = render(String.raw`\section{Intro}\label{s}
+Section \csname ref\endcsname{s}. Note\csname footnote\endcsname{A note.} \csname nosuchname\endcsname end.`);
+  assert.match(built, /Section <a class="ref"[^>]*>1<\/a>\./);
+  assert.match(built, /class="fn"/);
+  assert.match(built, /A note\./);
+  assert.doesNotMatch(built, /nosuchname/);
+  // decided at the dispatch, before anything is read: a macro holding an unknown command
+  // still expands, and an unknown name's group is drawn once
+  assert.match(render(String.raw`\sample. \csname sample\endcsname.`, String.raw`\newcommand{\sample}{Before \foreign{content} after}`),
+    /Before content after\. Before content after\./);
+  const once = render(String.raw`A\csname nosuchname\endcsname{\footnote{once}} B.`);
+  assert.equal((once.match(/class="fn"/g) || []).length, 1);
+  assert.match(once, /id="fnref-1"/);
+});
+
+test('a delimited argument may hold \\par only in a \\long macro', () => {
+  const body = String.raw`\boxit First.\par Second.\STOP
+
+After.`;
+  for (const prefix of ['\\long', '\\global\\long']) {
+    const html = render(body, prefix + String.raw`\def\boxit#1\STOP{\textbf{#1}}`);
+    assert.match(html, /<strong>First\.\s*Second\.<\/strong>/, prefix);
+  }
+  // without \long it is a runaway argument: the macro is left out, the text kept
+  const plain = render(body, String.raw`\def\boxit#1\STOP{\textbf{#1}}`);
+  assert.doesNotMatch(plain, /<strong>/);
+  assert.match(plain, /First\.[\s\S]*Second\.[\s\S]*After\./);
+});

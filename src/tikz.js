@@ -104,9 +104,10 @@
       const c = opt[i];
       if (c === '{') depth++;
       else if (c === '}') depth--;
-      else if (c === '=' && depth === 0) return [opt.slice(0, i).trim(), unbrace(opt.slice(i + 1).trim())];
+      // (spaces in a key's name are one space to pgfkeys: "ampersand<newline>replacement")
+      else if (c === '=' && depth === 0) return [opt.slice(0, i).trim().replace(/\s+/g, ' '), unbrace(opt.slice(i + 1).trim())];
     }
-    return [opt.trim(), null];
+    return [opt.trim().replace(/\s+/g, ' '), null];
   }
 
   function unbrace(s) {
@@ -1777,7 +1778,7 @@
 
   const NO_SEMI = new Set(['foreach', 'def', 'tikzstyle', 'pgfmathsetmacro', 'pgfmathtruncatemacro', 'tikzset', 'newcommand', 'renewcommand',
     'usetikzlibrary', 'pgfsetlinewidth', 'pgfdeclarelayer', 'pgfsetlayers', 'small', 'footnotesize', 'scriptsize', 'tiny', 'large',
-    'normalsize', 'centering', 'noindent', 'definecolor', 'colorlet']);
+    'normalsize', 'centering', 'noindent', 'definecolor', 'colorlet', 'put', 'setlength']);
 
   const STATEMENTS = new Set(['draw', 'fill', 'filldraw', 'shade', 'shadedraw', 'path', 'useasboundingbox', 'clip', 'node', 'coordinate', 'tikzstyle', 'begin', 'end']);
 
@@ -1879,6 +1880,30 @@
       case 'usetikzlibrary': case 'pgfsetlinewidth': case 'pgfdeclarelayer': case 'pgfsetlayers': {
         const k = skipWs(whole, at);
         this.skipTo = whole[k] === '{' ? matchGroup(whole, k) : k;
+        return undefined;
+      }
+      // LaTeX's picture commands inside a TikZ picture: \setlength{\unitlength}{…} and
+      // \put(x,y){text}, the text's lower left corner at (x, y) units
+      case 'setlength': {
+        const m = /^\s*\{?\s*\\unitlength\s*\}?\s*\{\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(cm|mm|pt|in|bp|em|ex)\s*\}/.exec(whole.slice(at));
+        if (!m) { this.partial = true; return undefined; }
+        const CM = { cm: 1, mm: 0.1, pt: 1 / 28.45, in: 2.54, bp: 1 / 28.35, em: 0.35, ex: 0.15 };
+        st.unitlength = parseFloat(m[1]) * CM[m[2]];
+        this.skipTo = at + m[0].length;
+        return undefined;
+      }
+      case 'put': {
+        const m = /^\s*\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*\)\s*/.exec(whole.slice(at));
+        const k = m ? at + m[0].length : -1;
+        if (!m || whole[k] !== '{') { this.partial = true; return undefined; }
+        const e = matchGroup(whole, k);
+        // picture drawing commands in the \put aren't text: not drawn, and said so
+        if (/\\(?:circle|line|vector|oval|qbezier|bezier|multiput|framebox|dashbox|makebox|thicklines|thinlines)(?![A-Za-z])/.test(whole.slice(k, e))) { this.partial = true; this.skipTo = e; return undefined; }
+        const u = st.unitlength || 1 / 28.45;
+        const flat = cloneState(st);
+        flat.tf = [1, 0, 0, 1, 0, 0];
+        this.run(`\\node[anchor=south west,inner sep=0pt] at (${(parseFloat(m[1]) * u).toFixed(4)}cm,${(parseFloat(m[2]) * u).toFixed(4)}cm) {${whole.slice(k + 1, e - 1)}};`, flat);
+        this.skipTo = /^\s*;/.test(whole.slice(e)) ? whole.indexOf(';', e) + 1 : e;
         return undefined;
       }
       // colours defined inside the picture (as GeoGebra's export does)
@@ -2080,11 +2105,14 @@
     return text;
   };
 
+  // --- matrices, \foreach and \ifnum -------------------------------------------
+
   /**
    * \matrix (m) [matrix of math nodes, row sep=2em, column sep=3em] { A & B \\ C & D \\ };
    * the cells become nodes m-1-1, m-1-2, … on a grid (centred on the matrix's
-   * position), which the paths that follow connect. Cells that are not text
-   * (a \node of their own) are not drawn.
+   * position), which the paths that follow connect. A cell that is one
+   * \node[opts] (name) {text}; is drawn there with its own name and options;
+   * cells with other drawing commands are not drawn.
    */
   TikzParser.prototype.matrix = function (stmt, st) {
     let rest = stmt.trim();
@@ -2129,7 +2157,27 @@
     const amp = opts.map((o) => keyVal(o)).find(([k]) => k === 'ampersand replacement');
     const cellSep = amp ? amp[1].trim() : '&';
     const rows = splitTop(body, '\\\\').map((r) => r.replace(/^\s*\[[^\]]*\]/, '')).filter((r, k, all) => r.trim() || k < all.length - 1);
-    const grid = rows.map((r) => (cellSep === '&' ? splitTop(r, '&') : r.split(cellSep)).map((c) => c.trim()));
+    // a plain matrix's cells can each be one node, \node[opts] (name) {text}; drawn
+    // at that cell with its own name and options
+    const own = rows.map(() => []);
+    const grid = rows.map((r, i) => (cellSep === '&' ? splitTop(r, '&') : r.split(cellSep)).map((c, j) => {
+      c = c.trim();
+      const m = /^\\node(?![A-Za-z])\s*/.exec(c);
+      if (!m) return c;
+      let k = m[0].length;
+      const cell = { opts: [], name: null };
+      for (let guard = 0; guard < 6; guard++) {
+        if (c[k] === '[') { const e = matchGroup(c, k); cell.opts.push(c.slice(k + 1, e - 1)); k = skipWs(c, e); continue; }
+        const n = /^\(([^()]*)\)\s*/.exec(c.slice(k));
+        if (n) { cell.name = n[1].trim(); k += n[0].length; continue; }
+        break;
+      }
+      if (c[k] !== '{') return c;
+      const e = matchGroup(c, k);
+      if (!/^\s*;?\s*$/.test(c.slice(e))) return c;
+      own[i][j] = cell;
+      return c.slice(k + 1, e - 1).trim();
+    }));
     if (!grid.length || grid.some((r) => r.some((c) => /\\(?:node|draw|path|matrix)\b/.test(c)))) { this.partial = true; return undefined; }
     // column widths and row heights from the length of what is in them
     const cols = Math.max(...grid.map((r) => r.length));
@@ -2152,11 +2200,15 @@
       text += `\\path[${frame.join(',')}] (${(cx - total / 2 - pad).toFixed(3)}cm,${(cy - height / 2 - pad).toFixed(3)}cm) rectangle (${(cx + total / 2 + pad).toFixed(3)}cm,${(cy + height / 2 + pad).toFixed(3)}cm);\n`;
     }
     grid.forEach((row, i) => row.forEach((cell, j) => {
-      const own = name ? ` (${name}-${i + 1}-${j + 1})` : '';
+      const node = own[i][j];
+      const id = node && node.name ? ` (${node.name})` : name ? ` (${name}-${i + 1}-${j + 1})` : '';
       const px = cx - total / 2 + xs[j];
       const py = cy + height / 2 - rowH / 2 - i * (rowH + rowSep + 0.2);
-      const label = cell ? (math ? `$${cell}$` : cell) : '';
-      text += `\\node[${nodeOpts.join(',')}]${own} at (${px.toFixed(3)}cm,${py.toFixed(3)}cm) {${label}};\n`;
+      // (matrix of math nodes puts every node in maths, a cell's own \node too)
+      const label = cell ? (math && !(node && cell.includes('$')) ? `$${cell}$` : cell) : '';
+      // the cell's own name and the matrix's (m-1-2) both name the node
+      const alias = node && node.name && name ? [`alias=${name}-${i + 1}-${j + 1}`] : [];
+      text += `\\node[${nodeOpts.concat(node ? node.opts : [], alias).join(',')}]${id} at (${px.toFixed(3)}cm,${py.toFixed(3)}cm) {${label}};\n`;
     }));
     this.run(text, flat);
     return undefined;
@@ -2177,11 +2229,18 @@
     i += vars[0].length;
     let count = null;
     let evalVar = null;
+    const assigns = []; // evaluate={\z=int(\a*\a);}: [name, expression]
+    let remember = null; // remember=\x as \last (initially 5): [from, to, first value]
     for (const [from, e] of [lead, whole[i] === '[' ? [i, matchGroup(whole, i)] : null].filter(Boolean)) {
       for (const o of splitTop(whole.slice(from + 1, e - 1), ',')) {
         const [k, v] = keyVal(o);
         if (k === 'count') count = v.replace(/\s+from.*$/, '').trim().slice(1);
-        if (k === 'evaluate') { const m = /^\\(\w+)\s+as\s+\\(\w+)\s+using\s+(.*)$/.exec(v || ''); if (m) evalVar = m.slice(1); }
+        if (k === 'evaluate') {
+          const m = /^\\(\w+)\s+as\s+\\(\w+)\s+using\s+(.*)$/.exec(v || '');
+          if (m) evalVar = m.slice(1);
+          else for (const a of unbrace(v || '').split(';')) { const n = /^\s*\\(\w+)\s*=\s*([\s\S]+?)\s*$/.exec(a); if (n) assigns.push([n[1], n[2]]); }
+        }
+        if (k === 'remember') { const m = /^\\(\w+)\s+as\s+\\(\w+)\s*(?:\(\s*initially\s+([^()]*)\))?\s*$/.exec(v || ''); if (m) remember = [m[1], m[2], (m[3] || '').trim()]; }
       }
       if (from === i) i = skipWs(whole, e);
     }
@@ -2210,6 +2269,7 @@
       resume = e + 1;
     }
     const items = expandList(this.subst(listText));
+    let previous = null;
     items.forEach((item, idx) => {
       const vals = splitTop(item, '/');
       let b = body;
@@ -2221,6 +2281,19 @@
           subs.push([evalVar[1], String(round(evaluate(expr).v))]);
         } catch (e) { /* ignore */ }
       }
+      const value = (n) => subs.find((x) => x[0] === n)?.[1];
+      if (remember) subs.push([remember[1], idx ? previous : remember[2]]);
+      for (const [n, expr] of assigns) {
+        let e = expr;
+        for (const [m, v] of subs.slice().sort((a, c) => c[0].length - a[0].length)) e = e.replace(new RegExp('\\\\' + m + '(?![A-Za-z])', 'g'), () => v);
+        try {
+          // evaluate={\x=2*\x} reassigns: the new value replaces the old binding
+          const v = String(round(evaluate(e).v));
+          const had = subs.find((x) => x[0] === n);
+          if (had) had[1] = v; else subs.push([n, v]);
+        } catch (err) { /* left as written */ }
+      }
+      if (remember) previous = value(remember[0]);
       subs.sort((a, c) => c[0].length - a[0].length);
       for (const [n, v] of subs) b = b.replace(new RegExp('\\\\' + n + '(?![A-Za-z])', 'g'), () => v);
       this.run(b, st);
@@ -2690,6 +2763,7 @@
   TikzParser.prototype.node = function (s, i, st, isCoord, ctx) {
     let opts = '';
     let name = null;
+    const aliases = [];
     let at = null;
     for (;;) {
       i = skipWs(s, i);
@@ -2782,6 +2856,7 @@
       } else if (k === 'label' || k === 'pin') labels.push(v || '');
       else if (this.isColor(k)) n.col = this.color(k);
       else if (k === 'name') name = v;
+      else if (k === 'alias' && v) aliases.push(v.trim());
     }
     // a size command around the whole text: {\tiny{$0$}} or {\small label}
     const sz = /^\s*\\(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)(?![A-Za-z])\s*/.exec(text);
@@ -2814,6 +2889,8 @@
       const c = ctx.cur();
       n.at = c ? this.toXY(c) : [0, 0];
     }
+    // alias=other: a second name for the same node (as a matrix's (m-1-2) for a cell's own node)
+    for (const a of aliases) this.names[a] = k;
     if (name) {
       this.names[name] = k;
       n.name = name;
@@ -4175,6 +4252,8 @@ function splitStatements(s) {
     const p = new TikzParser(cb);
     const st = baseState();
     let baseline = null;
+    // \unitlength set in the document before the picture (in cm here)
+    if (cb && cb.unitlength) { const pt = picLength(String(cb.unitlength), NaN); if (pt > 0) st.unitlength = pt / 28.45; }
     if (cb.styles) { try { p.expand(cb.styles); } catch (e) { /* ignore */ } }
     const i = skipWs(s, 0);
     if (s[i] === '[') {
