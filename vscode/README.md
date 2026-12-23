@@ -30,7 +30,8 @@ lists all commands, settings and shortcuts.
   preview to put the cursor on that spot of the source (its line lights up for
   a moment); **Ctrl+K V** (or
   **Ctrl+K J**) brings the spot you are editing to the preview, highlighted,
-  opening the preview first if it is closed.
+  opening the preview first if it is closed. Text selected in the editor gets
+  a tinted box around its paragraphs or equations in the preview.
 - **Edit in the preview**: Alt+click (Option+click on a Mac) a paragraph or
   equation to edit its LaTeX in a box right there, drawn live under it. Edits
   go straight into the `.tex`, so undo and save work as usual; Esc finishes.

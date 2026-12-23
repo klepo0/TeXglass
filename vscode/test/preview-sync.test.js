@@ -379,3 +379,38 @@ for (const bad of ['unreadable', 'malformed', 'empty']) test(bad + ' sidecar sho
   assert.equal(writes[0].notes.find((n) => n.id === 'old').note, 'Edited the cached note');
   assert.equal(state.unavailable, false);
 });
+
+test('the editor\'s selection goes to the preview as line ranges, once per change', () => {
+  const { p, sent } = makePreview();
+  const sel = (a, b, c, d) => ({ start: { line: a, character: b }, end: { line: c, character: d }, isEmpty: a === c && b === d });
+  const ed = (selections, uri = FILE) => ({ document: { uri: uriOf(uri) }, selections });
+  const ranges = () => sent.filter((m) => m.type === 'selection').map((m) => m.ranges);
+  p.showSelection(ed([sel(3, 2, 5, 4)]));
+  p.showSelection(ed([sel(3, 2, 5, 4)])); // the same lines: nothing new to send
+  p.showSelection(ed([sel(3, 0, 6, 0)])); // whole lines 3–5 end at the start of line 6
+  p.showSelection(ed([sel(8, 1, 8, 1), sel(9, 0, 9, 3)])); // only the cursor with text selected counts
+  p.showSelection(ed([sel(8, 1, 8, 1)])); // just a cursor: no box
+  p.showSelection(ed([sel(1, 0, 2, 0)], 'file:///other.tex')); // not this document: no box either
+  assert.deepEqual(ranges(), [
+    [{ file: 0, from: 3, to: 5 }], // (sent once for both selections ending on lines 3–5)
+    [{ file: 0, from: 9, to: 9 }],
+    [], // (the cursor alone, then the other file: one message)
+  ]);
+});
+
+const { multiRanges } = require('./fixtures/multifile.js');
+
+test('a block made from two files has its lines in each, and still scrolls to the main file', () => {
+  const { project, blocks, ranges } = multiRanges();
+  const part = project.files.findIndex((f) => f.endsWith('part.tex'));
+  const thm = project.files.findIndex((f) => f.endsWith('thm.tex'));
+  const at = (re) => blocks.findIndex((h) => re.test(h));
+  const para = ranges[at(/from the included file/)];
+  assert.deepEqual(para.slice(0, 3), [4, 4, 0], 'scrolling uses the main file\'s line');
+  assert.ok(para[3].some(([from, to, file]) => file === part && from === 0 && to === 0), 'and its line in part.tex is there too');
+  assert.ok(para[3].some(([, , file]) => file === 0));
+  const theorem = ranges[at(/with a spoke/)];
+  assert.ok(theorem[3] && theorem[3].some(([from, , file]) => file === thm && from === 0), 'the theorem has its line in thm.tex');
+  // blocks of one file only carry no extra list
+  assert.equal(ranges[at(/First paragraph/)].length, 3);
+});
