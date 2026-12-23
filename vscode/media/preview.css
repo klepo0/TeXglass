@@ -42,4 +42,12 @@ body { padding: 0; }
   0%, 45% { opacity: 1; }
   100% { opacity: 0; }
 }
+/* The blocks that text selected in the editor comes from (see markSelection
+   in preview.js): tinted, with a thin ring a little outside the text. */
+#preview > .src-block.editor-sel {
+  border-radius: 3px;
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 5px var(--accent-soft), 0 0 0 6px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+@media print { #preview > .src-block.editor-sel { background: none; box-shadow: none; } }
 .inline-where { font: 12px/1.4 system-ui, sans-serif; color: var(--muted); padding: 0 2px 4px; }

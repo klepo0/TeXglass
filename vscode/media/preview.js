@@ -156,6 +156,7 @@
     // Blocks with a source range, for scrolling in step with the editor.
     allAnchors = shown.filter((e) => e.range && e.nodes[0] && e.nodes[0].nodeType === 1).map((e) => ({ el: e.nodes[0], line: e.range[0], end: e.range[1], file: e.range[2] || 0 }));
     applyFolds();
+    markSelection();
     if (margin) margin.refresh();
   }
 
@@ -862,6 +863,24 @@
     // The editor stays where it is: this scroll is not one to follow. (Set
     // after starting it, as starting it ends a jump that was under way.)
     ignoreScrollUntil = Infinity;
+  }
+
+  // --- the editor's selection ------------------------------------------------------
+
+  // Text selected in the editor lights up the blocks it covers (a box around
+  // each), and the box goes away when the selection does. Kept across
+  // re-renders: findAnchors puts it back on the new blocks.
+  let selection = null; // [{ file, from, to }] lines, from the extension
+
+  function markSelection() {
+    const want = new Set();
+    if (selection) {
+      for (const r of selection) {
+        for (const a of allAnchors) if (a.file === r.file && a.line <= r.to && a.end >= r.from) want.add(a.el);
+      }
+    }
+    for (const el of preview.querySelectorAll(':scope > .editor-sel')) if (!want.has(el)) el.classList.remove('editor-sel');
+    for (const el of want) el.classList.add('editor-sel');
   }
 
   /** The source file and line at the top of the preview. */
@@ -1608,6 +1627,10 @@
         break;
       case 'show-line':
         showLine(m.line, m.file);
+        break;
+      case 'selection':
+        selection = m.ranges && m.ranges.length ? m.ranges : null;
+        markSelection();
         break;
       default:
     }

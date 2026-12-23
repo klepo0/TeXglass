@@ -205,3 +205,53 @@ test('the extension holds the editor still while you type and puts the preview b
   assert.match(ext, /this\.flushLine\(\);\s*this\.followEditor\(seq\);/, 'each render follows the edited editor');
   assert.match(ext, /async syncFromPreview[\s\S]{0,700}this\.lastEdit/, 'the preview does not scroll the editor right after an edit');
 });
+
+test('text selected in the editor lights up its blocks, and stays lit across a redraw', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  const file = webviewPage();
+  try {
+    const page = await browser.newPage({ viewport: { width: 700, height: 700 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('file://' + file);
+    await page.waitForFunction(() => window.__sent.some((m) => m.type === 'ready'));
+    const post = (m) => page.evaluate((msg) => window.postMessage(msg, '*'), m);
+    await post({ type: 'doc', uri: 'file:///paper.tex' });
+    const text = paper();
+    const message = renderMessage(text);
+    await post(message);
+    await page.waitForTimeout(200);
+    const lines = text.split('\n');
+    const at = (k) => lines.findIndex((l) => l.startsWith(`Paragraph ${k}:`));
+    // the lit blocks, by the paragraph number they start with
+    const lit = () => page.evaluate(() => Array.from(document.querySelectorAll('#preview > .src-block.editor-sel'))
+      .map((b) => (/Paragraph (\d+):/.exec(b.textContent) || [, b.textContent.slice(0, 20)])[1]));
+
+    // a few words in paragraph 1
+    await post({ type: 'selection', ranges: [{ file: 0, from: at(1), to: at(1) }] });
+    assert.deepEqual(await lit(), ['1']);
+    // from paragraph 1's second line into paragraph 2: both
+    await post({ type: 'selection', ranges: [{ file: 0, from: at(1) + 1, to: at(2) }] });
+    assert.deepEqual(await lit(), ['1', '2']);
+    // the ring is drawn (not clipped away by the block's paint containment)
+    const shadow = await page.evaluate(() => getComputedStyle(document.querySelector('.editor-sel')).boxShadow);
+    assert.notEqual(shadow, 'none');
+    // a redraw (typing) keeps it on the new blocks
+    await post(renderMessage(paper({ 5: 'typed ' })));
+    await page.waitForTimeout(100);
+    assert.deepEqual(await lit(), ['1', '2']);
+    // another file of the document: nothing here
+    await post({ type: 'selection', ranges: [{ file: 1, from: at(1), to: at(2) }] });
+    assert.deepEqual(await lit(), []);
+    // the selection goes away: so does the box
+    await post({ type: 'selection', ranges: [{ file: 0, from: at(3), to: at(3) }] });
+    assert.deepEqual(await lit(), ['3']);
+    await post({ type: 'selection', ranges: [] });
+    assert.deepEqual(await lit(), []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});

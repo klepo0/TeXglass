@@ -1651,6 +1651,8 @@ ${INK_FILTERS}
         this.post({ type: 'render', editing, blocks: r.blocks, lines, toc: r.toc, labels: r.labels, warnings: project.warnings.concat(r.warnings), defs, files, compare, texFallback, texPreamble });
         this.flushLine();
         this.followEditor(seq);
+        // (the files may have changed; with the preview focused there is no editor to ask)
+        if (vscode.window.activeTextEditor) this.showSelection(vscode.window.activeTextEditor);
         if (r.title) this.panel.title = `Preview ${r.title.length > 40 ? r.title.slice(0, 39) + '…' : r.title}`;
       }
     } finally {
@@ -1841,6 +1843,7 @@ ${INK_FILTERS}
         refreshMyHand(this.context);
         this.renderedText = null;
         this.defsJson = null;
+        this.selectionKey = null; // a new webview: tell it the editor's selection again
         this.render().then(() => {
           if (!this.isCurrentDocument(version)) return;
           if (this.pendingLine) return this.flushLine();
@@ -2430,6 +2433,25 @@ ${INK_FILTERS}
     if (file < 0 || !ed.visibleRanges.length) return;
     this.lastEditorScroll = Date.now();
     this.post({ type: 'scroll-to', line: ed.visibleRanges[0].start.line, file });
+  }
+
+  /**
+   * Light up, in the preview, the blocks that the text selected in `ed` comes
+   * from; nothing when no text is selected or `ed` is not one of the
+   * document's files. Sent only when that changes.
+   */
+  showSelection(ed) {
+    const file = ed ? this.fileIndex(ed.document.uri) : -1;
+    const ranges = file < 0 || !ed.selections ? [] : ed.selections.filter((sel) => !sel.isEmpty).map((sel) => ({
+      file,
+      from: sel.start.line,
+      // a selection of whole lines ends at the start of the next one
+      to: sel.end.character === 0 && sel.end.line > sel.start.line ? sel.end.line - 1 : sel.end.line,
+    }));
+    const key = JSON.stringify(ranges);
+    if (key === this.selectionKey) return;
+    this.selectionKey = key;
+    this.post({ type: 'selection', ranges });
   }
 
   /** Keep the editor from scrolling the preview for a moment. */
@@ -3324,6 +3346,8 @@ function activate(context) {
     // The preview follows the LaTeX file you are editing, unless that file is
     // part of the document it shows already.
     vscode.window.onDidChangeActiveTextEditor(async (ed) => {
+      // (the focus going to the preview itself leaves no active editor: keep the box then)
+      if (preview && ed) preview.showSelection(ed);
       if (!preview || !ed || !isTex(ed.document)) return;
       if (preview.hasFile(ed.document.uri)) {
         preview.syncFromEditor(ed);
@@ -3332,6 +3356,10 @@ function activate(context) {
       const target = preview;
       const root = await rootOf(ed.document.uri, ed.document.getText());
       if (preview === target && vscode.window.activeTextEditor === ed) target.setDocument(root);
+    }),
+    // Text selected in the editor: its blocks light up in the preview.
+    vscode.window.onDidChangeTextEditorSelection((e) => {
+      if (preview && e.textEditor === vscode.window.activeTextEditor) preview.showSelection(e.textEditor);
     }),
     vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
       if (preview && preview.fileIndex(e.textEditor.document.uri) >= 0) preview.syncFromEditor(e.textEditor);
