@@ -1388,3 +1388,13 @@ test('count registers: a numbered register still 0 at a row; arithmetic on one i
   assert.ok(adv.includes('data-num="2-$5$"'), String(adv.match(/data-num="[^"]*"/)));
   assert.match(adv, /After 8\./);
 });
+
+test('count registers: a numbered register as the operand in a register tag', () => {
+  for (const by of [String.raw`\count254`, String.raw`\the\count254`]) {
+    const html = render(String.raw`$\global\count255=6\global\count254=2$ \begin{equation}x\tag{\the\n-$\global\advance\count255 by` + by + String.raw`\relax\the\count255$}\label{r}\end{equation} $\global\count255=8$ See \eqref{r}, \eqref{r}. After \the\count255.`, String.raw`\newcount\n\n=2`);
+    clean(html);
+    assert.ok(html.includes('data-num="2-$8$"'), String(html.match(/data-num="[^"]*"/)));
+    assert.match(html, /See <a[^>]*>\(2-<span[\s\S]*?<\/a>, <a/);
+    assert.match(html, /After 8\./);
+  }
+});

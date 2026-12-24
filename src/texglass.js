@@ -4449,7 +4449,8 @@
         };
         const isReg = (n) => this.registers && this.registers.has(n);
         const name = '\\\\([A-Za-z@]+)(?![A-Za-z@])';
-        const operand = `[-+\\s]*(?:\\d+|\\\\(?:the|number)\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\[A-Za-z@]+(?![A-Za-z@]))`;
+        // (a numbered register too: by\count254, by\the\count254)
+        const operand = `[-+\\s]*(?:\\d+|(?:\\\\(?:the|number)\\s*)?\\\\count\\s*\\d+|\\\\(?:the|number)\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\[A-Za-z@]+(?![A-Za-z@]))`;
         // (a read first: \the\n is not an assignment to \the)
         const step = new RegExp(`\\\\(?:the|number)\\s*${name}|(\\\\global\\s*)?(?:\\\\(?:advance|multiply|divide)\\s*${name}\\s*(?:by)?|${name}\\s*=?)(${operand})(\\s*\\\\relax(?![A-Za-z@]))?`, 'g');
         // (a formula is a group, and so is each {…} in it: \tag{…$ {\n=7}\the\n$} reads 2)
