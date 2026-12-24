@@ -4138,9 +4138,23 @@
      */
     mathDraw(tex) {
       if (this.renderMathFn !== this.noDraw || !this.registers || !this.registers.size) return this.renderMathFn;
-      if (!this.registerPattern || this.registerPattern.size !== this.registers.size) {
-        const names = [...this.registers].map((n) => n.replace(/[@]/g, '\\$&'));
-        this.registerPattern = Object.assign(new RegExp('\\\\(?:count|' + names.join('|') + ')(?![A-Za-z@])'), { size: this.registers.size });
+      // the registers, and the paper's macros that reach one (\def\bump{\global\advance\n
+      // by1}\def\alias{\bump}: $x\alias$ counts too)
+      const stamp = this.registers.size + ':' + Object.keys(this.macros).length;
+      if (!this.registerPattern || this.registerPattern.stamp !== stamp) {
+        const reach = new Set(['count', ...this.registers]);
+        const word = /\\([A-Za-z@]+)/g;
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const [n, m] of Object.entries(this.macros)) {
+            if (reach.has(n) || !m || typeof m.body !== 'string') continue;
+            for (const w of m.body.matchAll(word)) {
+              if (reach.has(w[1])) { reach.add(n); grew = true; break; }
+            }
+          }
+        }
+        const names = [...reach].map((n) => n.replace(/[@]/g, '\\$&'));
+        this.registerPattern = Object.assign(new RegExp('\\\\(?:' + names.join('|') + ')(?![A-Za-z@])'), { stamp });
       }
       if (!this.registerPattern.test(tex)) return this.renderMathFn;
       const draw = this.options.renderMath || defaultRenderMath;
@@ -5269,7 +5283,7 @@
 
       if (name in SECTIONS) return this.section(name, src, i);
 
-      if (name.length === 1 && ACCENTS[name] !== undefined && /[cuvHrkdb]/.test(name)) {
+      if (name.length === 1 && ACCENTS[name] !== undefined && /[cuvHrkdb]/.test(name) && !(this.registers && this.registers.has(name))) {
         const a = readArg(src, i);
         const base = a.content === '\\i' ? 'ı' : a.content === '\\j' ? 'ȷ' : a.content;
         return res(escapeHtml((base + ACCENTS[name]).normalize('NFC')), a.end);
@@ -5280,7 +5294,8 @@
         const alias = mac && !mac.nargs && !mac.delims && /^\s*\\(label|ref|eqref|cref|Cref)\s*$/.exec(mac.body);
         if (alias && name !== alias[1]) return this.command(alias[1], src, i, inline);
       }
-      if (name in SYMBOLS) return res(SYMBOLS[name], i);
+      // (a register of the paper's own, \newcount\i, is not the symbol: see count registers)
+      if (name in SYMBOLS && !(this.registers && this.registers.has(name))) return res(SYMBOLS[name], i);
       if ((name === 'begingroup' || name === 'endgroup') && !this.macros[name]) {
         // \begingroup\renewcommand\thetheo{\Alph{theo}} … \endgroup: how counters look is set back
         // at the end of the group (\the… commands only; counter values are global in LaTeX)
@@ -6968,7 +6983,7 @@
         if (name === 'undefined' || name === '@undefined') return 'undefined';
         if (name === 'empty' || name === '@empty') return 'macro:0:';
         const m = this.macros[name];
-        if (!m) return this.isCond(name) || name in SYMBOLS || NOOPS.has(name) || name in TEXT_STYLES || name in SECTIONS ? 'prim:' + name : 'undefined';
+        if (!m) return this.isCond(name) || (this.registers && this.registers.has(name)) || name in SYMBOLS || NOOPS.has(name) || name in TEXT_STYLES || name in SECTIONS ? 'prim:' + name : 'undefined';
         // \let\a\b: \a means what \b means
         if (m.let) { tok = m.body; continue; }
         return `macro:${m.nargs}:${m.delims ? m.delims.join('#') : ''}:${m.body}`;
@@ -8848,6 +8863,10 @@
         if (/^\s*(?:\\the[A-Za-z@]+|\\(?:arabic|alph|Alph|roman|Roman)\s*\{[A-Za-z@]+\})(?:\s*(?:\\the[A-Za-z@]+|\\(?:arabic|alph|Alph|roman|Roman)\s*\{[A-Za-z@]+\}|[-.,:()a-zA-Z0-9]))*\s*$/.test(num) &&
             [...num.matchAll(/\\the([A-Za-z@]+)|\{([A-Za-z@]+)\}/g)].every((x) => this.counters[x[1] || x[2]])) {
           num = stripTags(this.flow(num, true)).trim();
+        }
+        // a register's value: \tag{\the\EqNo} keeps the number it has here, for references too
+        if (this.registers) {
+          num = num.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers.has(n) ? String((this.counts && this.counts[n]) || 0) : m));
         }
         tag = `\\tag${t[1]}{${num}}`;
       } else if (numbered) {

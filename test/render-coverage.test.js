@@ -1017,3 +1017,15 @@ A \mytitle{Made Up} B
   assert.match(html, /T: Made Up/);
   clean(render(String.raw`$^{\text{\textregistered}\,\text{\texttrademark}}$`));
 });
+
+test('count registers: through macros in the first pass, \ifdefined, symbol names, \tag{\the\n}', () => {
+  const pre = String.raw`\newcount\n \n=2 \def\bump{\global\advance\n by1}\def\alias{\bump}`;
+  const html = render(String.raw`\tableofcontents $x\alias$ \section{Result \the\n}\label{r} \nameref{r}.`, pre);
+  assert.doesNotMatch(html, /Result 2/);
+  assert.equal((html.match(/Result 3/g) || []).length, 3);
+  assert.match(render(String.raw`\ifdefined\n\else\newcount\n\fi Value \the\n.`, String.raw`\newcount\n \n=3`), /Value 3\./);
+  const sym = render(String.raw`\i=2 Value \the\i. $\the\i$`, String.raw`\newcount\i`);
+  assert.match(sym, /<p>Value 2\./);
+  const tag = render(String.raw`\n=1 \begin{equation}x\tag{\the\n}\label{one}\end{equation} \n=2 See \eqref{one}.`, String.raw`\newcount\n`);
+  assert.match(tag, /See <a[^>]*>\(1\)<\/a>/);
+});
