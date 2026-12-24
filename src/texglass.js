@@ -1385,9 +1385,20 @@
         }, { texglassCount: 'op' });
       }
       // a register-numbered \tag's mark (see numberRow): the values where it is drawn
+      // (it stands at the end of the row, inside its group: \advance\n by1 … \tag{\the\n}
+      // reads the row's own value, which \texglasstaguse puts back where KaTeX draws the
+      // tag, after the row's group has ended)
+      const snaps = new Map();
       macros['\\texglasstagmark'] = (ctx) => {
         const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
-        if (onTag) onTag(mark, Object.fromEntries([...own].map((n) => [canon(n), get(ctx, n)])));
+        const values = Object.fromEntries([...own].map((n) => [canon(n), get(ctx, n)]));
+        snaps.set(mark, values);
+        if (onTag) onTag(mark, values);
+        return '';
+      };
+      macros['\\texglasstaguse'] = (ctx) => {
+        const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
+        for (const [k, v] of Object.entries(snaps.get(mark) || {})) ctx.macros.set('\\texglass count ' + k, { tokens: [], numArgs: 0, texglassCount: v });
         return '';
       };
       for (const cs of ['the', 'number']) {
@@ -4410,7 +4421,8 @@
         };
         let out = '';
         let at = 0;
-        for (const m of tex.matchAll(/\$[^$]*\$/g)) {
+        // ($…$, \(…\) and \ensuremath{…})
+        for (const m of tex.matchAll(/\$[^$]*\$|\\\([\s\S]*?\\\)|\\ensuremath\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g)) {
           out += stripTags(this.flow(tex.slice(at, m.index), true));
           out += formula(m[0]);
           at = m.index + m[0].length;
@@ -9209,7 +9221,7 @@
           // \texglasstagmark notes the registers where KaTeX draws this row's tag
           const mark = (this.tagMarks = (this.tagMarks || 0) + 1);
           const tex = num;
-          tag = `\\tag${t[1]}{\\texglasstagmark{${mark}}${num}}`;
+          tag = `\\texglasstagmark{${mark}}\\tag${t[1]}{\\texglasstaguse{${mark}}${num}}`;
           num = this.registerValues(tex);
           (this.registerTags || (this.registerTags = [])).push({ keys: labels.slice(), pending: this.pendingEqLabels ? this.pendingEqLabels.map((p) => p.key) : [], id, tex, mark });
         }

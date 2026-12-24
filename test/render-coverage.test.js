@@ -1265,3 +1265,16 @@ test('count registers: groups inside a register tag formula', () => {
   clean(c);
   assert.match(c, /data-num="\$ ?3\$-3"/);
 });
+
+test('count registers: a row-local value in its tag; other inline maths in register tags', () => {
+  const local = render(String.raw`\begin{equation}\advance\n by1 x=\the\n\tag{\the\n}\label{r}\end{equation} See \eqref{r}. After \the\n.`, String.raw`\newcount\n\n=2`);
+  clean(local);
+  assert.match(local, /See <a[^>]*>\(3\)<\/a>\. After 2\./);
+  assert.match(local, /<mtext>\(3\)<\/mtext>|<mn>3<\/mn><mo stretchy="false">\)|\(<\/mtext><mn>3/);
+  for (const [math, stored] of [[String.raw`\(A\)`, String.raw`2-\(A\)`], [String.raw`\ensuremath{A}`, String.raw`2-\ensuremath{A}`]]) {
+    const html = render(String.raw`\begin{equation}x\tag{\the\n-` + math + String.raw`}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+    clean(html);
+    assert.ok(html.includes(`data-num="${stored.replace(/\\/g, '\\')}"`), stored);
+    assert.match(html, /See <a[^>]*>\(2-<span class="math/);
+  }
+});
