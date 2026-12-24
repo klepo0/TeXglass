@@ -1278,3 +1278,10 @@ test('count registers: a row-local value in its tag; other inline maths in regis
     assert.match(html, /See <a[^>]*>\(2-<span class="math/);
   }
 });
+
+test('count registers: a nested \\ensuremath group in a register tag is kept whole', () => {
+  const html = render(String.raw`\begin{equation}x\tag{\the\n-\ensuremath{\frac{1}{\frac{2}{\frac{3}{\the\n}}}}}\label{a}\end{equation} See \eqref{a}.`, String.raw`\newcount\n\n=2`);
+  clean(html);
+  assert.ok(html.includes(String.raw`data-num="2-\ensuremath{\frac{1}{\frac{2}{\frac{3}{2}}}}"`), html.match(/data-num="[^"]*"/));
+  assert.match(html, /See <a[^>]*>\(2-<span class="math/);
+});

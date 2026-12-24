@@ -4424,10 +4424,13 @@
         let out = '';
         let at = 0;
         // ($…$, \(…\) and \ensuremath{…})
-        for (const m of tex.matchAll(/\$[^$]*\$|\\\([\s\S]*?\\\)|\\ensuremath\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g)) {
+        const maths = /\$[^$]*\$|\\\([\s\S]*?\\\)|\\ensuremath\s*(?=\{)/g;
+        for (let m; (m = maths.exec(tex));) {
+          let end = m.index + m[0].length;
+          if (m[0][1] === 'e') end = readGroup(tex, end).end;
           out += stripTags(this.flow(tex.slice(at, m.index), true));
-          out += formula(m[0]);
-          at = m.index + m[0].length;
+          out += formula(tex.slice(m.index, end));
+          at = maths.lastIndex = end;
         }
         out += stripTags(this.flow(tex.slice(at), true));
         return out.trim();
