@@ -1331,3 +1331,15 @@ test('count registers: tag aliases end with their group; a tag defines nothing f
   assert.match(leak, /Good/);
   assert.doesNotMatch(leak, /Leaked/);
 });
+
+test('count registers: tag conditionals see formula aliases; \\global through a macro with arguments in maths; \\count255 before \\newcount', () => {
+  const cond = render(String.raw`\begin{equation}x\tag{\the\n-$\let\saved\n\ifnum\saved>1 A\else B\fi\the\n$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(cond);
+  assert.match(cond, /data-num="2-\$A\s*2\$"/);
+  const bump = render(String.raw`$\global\bump{1}$ After \the\n.`, String.raw`\newcount\n\n=2\def\bump#1{\advance\n by#1}`);
+  clean(bump);
+  assert.match(bump, /After 3\./);
+  const early = render(String.raw`$\global\count255=3$ \newcount\n\n=\count255 \section{Result \the\n}\label{r} See \nameref{r}.`);
+  clean(early);
+  assert.match(early, /See <a[^>]*>Result 3<\/a>/);
+});

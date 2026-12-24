@@ -2584,13 +2584,13 @@
    * A macro that is the paper's own (or KaTeX's, as a string or token list), not one
    * of the register macros: an assignment reads on through it.
    */
-  function userMacro(ctx, name) {
+  function userMacro(ctx, name, withArgs) {
     if (!/^\\[A-Za-z@]+$/.test(name)) return false;
     const m = ctx.macros.get(name);
     if (m === undefined) return false;
-    if (typeof m === 'function') return typeof m.texglassBody === 'string' && !/#/.test(m.texglassBody);
+    if (typeof m === 'function') return typeof m.texglassBody === 'string' && (withArgs || !/#/.test(m.texglassBody));
     if (typeof m === 'string') return true;
-    return !!m.tokens && !m.numArgs && m.texglassCount === undefined && !m.unexpandable;
+    return !!m.tokens && (withArgs || !m.numArgs) && m.texglassCount === undefined && !m.unexpandable;
   }
 
   // \special{…} is for the DVI driver and shows nothing, except Scientific Word's
@@ -2604,8 +2604,9 @@
   MATH_MACROS['\\global'] = (ctx) => {
     ctx.consumeSpaces();
     // a macro of the paper's before an assignment (\def\bump{\advance\n by1}: \global\bump)
-    // is opened first, a step at a time, as TeX reads on to the assignment
-    for (let k = 0; k < 8 && userMacro(ctx, ctx.future().text); k++) {
+    // is opened first, a step at a time, as TeX reads on to the assignment (one with
+    // arguments too, which it takes: \def\bump#1{\advance\n by#1}, \global\bump{1})
+    for (let k = 0; k < 8 && userMacro(ctx, ctx.future().text, true); k++) {
       const name = ctx.future().text;
       const body = ctx.macros.get(name);
       const text = typeof body === 'string' ? body : typeof body === 'function' ? body.texglassBody : body && body.tokens ? body.tokens.map((x) => x.text).reverse().join('') : '';
@@ -3077,7 +3078,9 @@
       for (let t = lexer.lex(); t.text !== 'EOF'; t = lexer.lex()) out.push(t);
       return out;
     };
-    return (ctx) => {
+    // (texglassBody, for one with arguments: what it says, for \global, which looks
+    // through it to an assignment, see userMacro)
+    const draw = (ctx) => {
       if (!body || mode !== ctx.mode) {
         // A macro such as AV${}_\infty$ or $x$ leaves and re-enters math in
         // text, but the shifts are redundant already in math. Do not apply
@@ -3117,6 +3120,7 @@
       }
       return { tokens: body, numArgs: m.nargs, delimiters: delimiters || undefined };
     };
+    return m.nargs || m.delims ? Object.assign(draw, { texglassBody: m.body }) : draw;
   }
 
   // --- maths or text: hand-drawn letters, math-only commands, separators -----
@@ -4218,7 +4222,8 @@
      */
     mathDraw(tex) {
       if (this.renderMathFn !== this.noDraw) return this.renderMathFn;
-      const registers = this.registers && this.registers.size && this.registerReach().test(tex);
+      // (\count255 before any \newcount too: $\global\count255=3$ \newcount\n\n=\count255)
+      const registers = this.registers && this.registers.size ? this.registerReach().test(tex) : /\\count(?![A-Za-z@])/.test(tex);
       // (and one that empties a box saved in text, \box0, also through a macro)
       const boxes = !registers && this.boxes && Object.values(this.boxes).some((b) => b != null) && this.registerReach().box.test(tex);
       if (!registers && !boxes) return this.renderMathFn;
@@ -4441,6 +4446,18 @@
             let local = new Map();
             const scopes = [];
             const regOf = (n) => (local.has(n) ? local.get(n) : isReg(n) ? n : null);
+            // (a conditional's test sees them too: $\let\saved\n\ifnum\saved>1 …$; the names
+            // are copies here, see above)
+            const withLocal = (fn) => {
+              const names = this.registers;
+              const aliases = this.registerAliases;
+              this.registers = new Set(names || []);
+              this.registerAliases = new Map(aliases || []);
+              for (const [a, b] of local) {
+                if (b) { this.registers.add(a); this.registerAliases.set(a, this.regName(b)); } else this.registers.delete(a);
+              }
+              try { return fn(); } finally { this.registers = names; this.registerAliases = aliases; }
+            };
             const scan = new RegExp(`\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
             let out = '';
             let last = 0;
@@ -4463,7 +4480,7 @@
                   const s = skipConditional(src, last, false, this.isCond);
                   jump(s ? s.end : src.length);
                 } else if (/^if/.test(cond) && this.isCond(cond)) {
-                  const j = cond === 'ifmmode' ? last : this.conditional(cond, src, last);
+                  const j = cond === 'ifmmode' ? last : withLocal(() => this.conditional(cond, src, last));
                   if (src.slice(j - 3, j) !== '\\fi') open++;
                   jump(j);
                 } else out += t;
@@ -10001,7 +10018,7 @@
       ctx.macros.set(key, mine, true);
       if (LOW_LEVEL_FALLBACK[key.slice(1)]) return LOW_LEVEL_FALLBACK[key.slice(1)];
       return typeof own === 'function' ? own(ctx) : own;
-    }, { texglassBody: typeof own === 'string' ? own : undefined });
+    }, { texglassBody: typeof own === 'string' ? own : own && own.texglassBody });
   }
 
   function attachHead(head, content) {
