@@ -1015,4 +1015,5 @@ test('usebox shows a saved box, thispagestyle takes one argument, string begin d
 A \mytitle{Made Up} B
 \end{document}`, { renderMath: (t) => t }).html;
   assert.match(html, /T: Made Up/);
+  clean(render(String.raw`$^{\text{\textregistered}\,\text{\texttrademark}}$`));
 });

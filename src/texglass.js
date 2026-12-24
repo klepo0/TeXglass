@@ -758,6 +758,7 @@
   }
 
   const MATH_MACROS = {
+    '\\texttrademark': '\\text{™}',
     '\\hdots': '\\ldots',
     '\\boxbar': '\\mathbin{\\text{◫}}',
     '\\Tilde': '\\tilde{#1}',
