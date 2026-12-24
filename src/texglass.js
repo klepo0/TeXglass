@@ -7172,6 +7172,8 @@
           }
         }
       }
+      // --- more text commands not in the switch: \special, box registers ------
+
       // \special{…}: for the DVI driver, nothing to show (but see specialPicture)
       if (name === 'special' && !this.macros.special && src[skipInline(src, i)] === '{') {
         const a = readArg(src, i);
