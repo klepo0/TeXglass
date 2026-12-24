@@ -1189,3 +1189,17 @@ test('count registers: maths in a register tag kept for references; aliases in f
   clean(same);
   assert.match(same, /<mi>S<\/mi>/);
 });
+
+test('count registers: snippets keep the registers; reachability follows register names', () => {
+  const doc = TeXglass.render(String.raw`\documentclass{article}\newcount\n\n=2\let\other\n\def\term{x_{\the\n}}\begin{document}$\term$\end{document}`, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  });
+  const [snip] = TeXglass.renderSnippets(JSON.parse(JSON.stringify(doc.defs)), [String.raw`\term + \the\other`], {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  });
+  assert.doesNotMatch(snip, /math-error/);
+  assert.match(snip, /<mn>2<\/mn>[\s\S]*<mo>\+<\/mo><mn>2<\/mn>/);
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const swap = render(String.raw`$x$ \let\saved\undefined \let\other\n $\global\other=3 x$ \section{Result \the\n}\label{r} See \nameref{r}.`, String.raw`\newcount\n\n=2\let\saved\n`);
+  assert.match(text(swap), /See Result 3/);
+});

@@ -4213,7 +4213,8 @@
      */
     registerReach() {
       const entries = Object.entries(this.macros);
-      const size = this.registers ? this.registers.size : 0;
+      // (the names themselves: one \let name can go and another come, same count)
+      const size = this.registers ? [...this.registers].join(' ') : '';
       const seen = this.registerPattern && this.registerPattern.seen;
       const same = seen && seen.registers === size && seen.macros.size === entries.length && entries.every(([n, m]) => seen.macros.get(n) === m);
       if (!same) {
@@ -10240,6 +10241,8 @@
         macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary, envs: second.envs,
         acronyms: second.acronyms, toggles: second.toggles, proofSty: second.proofSty,
         taylorDiagrams: second.taylorDiagrams, diagramArrows: second.diagramArrows,
+        // the paper's count registers (\newcount), their values at the end and \let names
+        registers: second.registers ? { names: [...second.registers], counts: Object.assign({}, second.counts), aliases: second.registerAliases ? [...second.registerAliases] : [] } : undefined,
       },
       warnings,
       unknownCommands: Array.from(new Set(first.warnings.filter((w) => /^Unknown command/.test(w)).map((w) => w.slice(16, -1)))),
@@ -10266,6 +10269,11 @@
       r.taylorDiagrams = defs.taylorDiagrams === true;
       r.proofSty = defs.proofSty === true;
       if (defs.diagramArrows) r.diagramArrows = Object.assign(Object.create(null), defs.diagramArrows);
+      if (defs.registers && Array.isArray(defs.registers.names)) {
+        r.registers = new Set(defs.registers.names);
+        r.counts = Object.assign({}, defs.registers.counts || {});
+        if (Array.isArray(defs.registers.aliases) && defs.registers.aliases.length) r.registerAliases = new Map(defs.registers.aliases);
+      }
     }
     return texs.map((t) => r.renderMath(String(t), !!options?.displayMode));
   }
