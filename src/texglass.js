@@ -1254,7 +1254,7 @@
   // The registers belong to one document (one Renderer): countMacros(counts) gives
   // \count and \loop working on `counts`, and the paper's own registers (\newcount\EqNo,
   // `names`) with \advance, \multiply, \divide, \the and \number, shared with the text.
-  const countMacros = (counts, names = [], onGlobal = null) => {
+  const countMacros = (counts, names = [], onGlobal = null, onTag = null) => {
     const macros = {};
     // a package's internal registers (\eq@lines, with @) are left to KaTeX, as before
     const own = new Set(names.filter((n) => !n.includes('@')));
@@ -1363,6 +1363,12 @@
           return '';
         }, { texglassCount: 'op' });
       }
+      // a register-numbered \tag's mark (see numberRow): the values where it is drawn
+      macros['\\texglasstagmark'] = (ctx) => {
+        const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
+        if (onTag) onTag(mark, Object.fromEntries([...own].map((n) => [n, get(ctx, n)])));
+        return '';
+      };
       for (const cs of ['the', 'number']) {
         macros['\\' + cs] = (ctx) => {
           const t = peekText(ctx);
@@ -4313,15 +4319,19 @@
     // --- count and box registers: local and \global assignments, groups -----
 
     /** Text with \the / \number of the paper's registers written as their values now. */
-    registerValues(tex) {
-      const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String((this.counts && this.counts[n]) || 0) : m));
+    registerValues(tex, values) {
+      const counts = values || this.counts || {};
+      const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String(counts[n] || 0) : m));
       return /\\/.test(v) ? stripTags(this.flow(v, true)).trim() : v.trim();
     }
 
     /** The numbers of equations tagged \tag{\the\EqNo}, once their formula is drawn. */
     resolveRegisterTags() {
       for (const r of this.registerTags.splice(0)) {
-        const num = this.registerValues(r.tex);
+        // the values where its row's tag was drawn (rows of one display are drawn together)
+        const seen = this.tagValues && this.tagValues.get(r.mark);
+        if (this.tagValues) this.tagValues.delete(r.mark);
+        const num = this.registerValues(r.tex, seen);
         for (const key of [...r.keys, ...r.pending]) {
           const info = this.labels[key.trim()];
           if (info && info.kind === 'equation' && !info.outer) Object.assign(info, { num, name: num });
@@ -4344,8 +4354,8 @@
       this.setRegister('c:' + n, v, global);
     }
 
-    setBox(n, content) {
-      this.setRegister('b:' + n, content, false);
+    setBox(n, content, global) {
+      this.setRegister('b:' + n, content, !!global);
     }
 
     /**
@@ -4438,7 +4448,7 @@
 
     katexMacros(tex) {
       if (!this._katexMacros) {
-        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setCount(n, v, true)));
+        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setCount(n, v, true), (mark, values) => (this.tagValues || (this.tagValues = new Map())).set(mark, values)));
         if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
@@ -6789,6 +6799,11 @@
       }
       // \global before an assignment to a register (before anything else \global is
       // left to what handled it until now)
+      // (and before \setbox: the box lasts past the group, see setBox)
+      if (name === 'global' && !this.macros.global && !this.macros.setbox && /^\s*\\setbox(?![A-Za-z@])/.test(src.slice(i, i + 40))) {
+        this.countGlobalNext = true;
+        return res('', i);
+      }
       if (name === 'global' && !this.macros.global && this.registers) {
         const t = readToken(src, i);
         const after = /^\\(?:advance|multiply|divide)$/.test(t.tok) ? readToken(src, t.end).tok : '';
@@ -6838,7 +6853,8 @@
         const m = /^\s*(\d+|\\[A-Za-z@]+)\s*=?\s*\\(?:hbox|vbox|vtop)(?![A-Za-z@])(?:\s*(?:to|spread)[^{]*)?\s*(?=\{)/.exec(src.slice(i));
         if (m) {
           const g = readGroup(src, i + m[0].length);
-          this.setBox(m[1], this.countGroup(() => this.flow(g.content, true)));
+          const global = this.takeGlobal();
+          this.setBox(m[1], this.countGroup(() => this.flow(g.content, true)), global);
           return res('', g.end);
         }
       }
@@ -8987,9 +9003,12 @@
         const registerTag = this.registers && [...num.matchAll(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g)].some((x) => this.registers.has(x[1]));
         tag = `\\tag${t[1]}{${num}}`;
         if (registerTag) {
+          // \texglasstagmark notes the registers where KaTeX draws this row's tag
+          const mark = (this.tagMarks = (this.tagMarks || 0) + 1);
           const tex = num;
+          tag = `\\tag${t[1]}{\\texglasstagmark{${mark}}${num}}`;
           num = this.registerValues(tex);
-          (this.registerTags || (this.registerTags = [])).push({ keys: labels.slice(), pending: this.pendingEqLabels ? this.pendingEqLabels.map((p) => p.key) : [], id, tex });
+          (this.registerTags || (this.registerTags = [])).push({ keys: labels.slice(), pending: this.pendingEqLabels ? this.pendingEqLabels.map((p) => p.key) : [], id, tex, mark });
         }
       } else if (numbered) {
         this.step('equation');

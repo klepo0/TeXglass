@@ -1079,3 +1079,11 @@ Out \the\n.
 \end{document}`, { sourceMap: true, renderMath: (t) => t }).html;
   assert.match(html, /In 8\.[\s\S]*Out 2\./);
 });
+
+test('count registers: each align row keeps its own tag value; \global\setbox lasts past its group', () => {
+  const html = render(String.raw`\begin{align}\global\advance\n by1 a\tag{\the\n}\label{a}\\ \global\advance\n by1 b\tag{\the\n}\label{b}\end{align} See \eqref{a} and \eqref{b}.`, String.raw`\newcount\n \n=2`);
+  clean(html);
+  assert.match(html, /See <a[^>]*>\(3\)<\/a> and <a[^>]*>\(4\)<\/a>/);
+  assert.match(render(String.raw`\setbox0=\hbox{Outer}{\global\setbox0=\hbox{Global}}[\copy0]`), /\[Global\]/);
+  assert.match(render(String.raw`\setbox0=\hbox{Outer}{\setbox0=\hbox{Local}}[\copy0]`), /\[Outer\]/);
+});
