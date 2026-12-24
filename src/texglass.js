@@ -1352,6 +1352,8 @@
           return '';
         }, { texglassCount: 'register' });
       }
+      // a \let name is the register's own macro, so \ifx\saved\n sees one meaning
+      for (const name of own) if (canon(name) !== name && macros['\\' + canon(name)]) macros['\\' + name] = macros['\\' + canon(name)];
       for (const op of ['advance', 'multiply', 'divide']) {
         macros['\\' + op] = Object.assign(later('\\texglass ' + op), { texglassCount: 'op' });
         macros['\\texglass ' + op] = Object.assign((ctx) => {
@@ -4355,7 +4357,14 @@
       this.countFrames = [];
       try {
         // read left to right, as TeX does: \tag{\bump\the\n} reads \n after \bump
-        return /\\/.test(tex) ? stripTags(this.flow(tex, true)).trim() : tex.trim();
+        if (!/\\/.test(tex)) return tex.trim();
+        // formulas in it stay TeX (a reference draws them, as for \tag{2-$A$}), set aside
+        // while the text is read and given the registers' values there
+        const maths = [];
+        const text = tex.replace(/\$[^$]*\$/g, (m) => `\uE000${maths.push(m) - 1}\uE001`);
+        const out = stripTags(this.flow(text, true)).trim();
+        const counts = this.counts || {};
+        return out.replace(/\uE000(\d+)\uE001/g, (m, k) => maths[k].replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (x, n) => (this.registers && this.registers.has(n) ? String(counts[this.regName(n)] || 0) : x)));
       } finally {
         Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global, _katexMacros: saved.katex });
       }

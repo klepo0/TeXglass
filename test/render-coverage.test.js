@@ -1180,3 +1180,12 @@ test('count registers: formulas after a tag with maths see the real registers; s
   const used = render(String.raw`\setbox\saved=\hbox{Saved}\usebox{\saved} after. \copy\saved\ next.`, String.raw`\newbox\saved`);
   assert.match(text(used), /Saved after\. Saved next\./);
 });
+
+test('count registers: maths in a register tag kept for references; aliases in formula conditionals', () => {
+  const tagged = render(String.raw`\begin{equation}x\tag{\the\n-$A$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(tagged);
+  assert.match(tagged, /data-num="2-\$A\$">\(2-<span class="math math-inline" data-tex="A">/);
+  const same = render(String.raw`$\ifx\saved\n S\else D\fi$`, String.raw`\newcount\n\let\saved\n`);
+  clean(same);
+  assert.match(same, /<mi>S<\/mi>/);
+});
