@@ -4556,6 +4556,8 @@
       return null;
     }
 
+    // --- KaTeX macros for formulas: the paper's definitions, packages, probes -----
+
     katexMacros(tex) {
       if (!this._katexMacros) {
         const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setRegister('c:' + n, v, true), (mark, values) => (this.tagValues || (this.tagValues = new Map())).set(mark, values), this.registerAliases));
