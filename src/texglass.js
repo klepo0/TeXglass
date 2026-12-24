@@ -1290,13 +1290,13 @@
     const unknown = (name) => `\\textcolor{#cc0000}{\\text{\\textbackslash ${name}}}`;
     if (own.size) {
       for (const name of own) {
-        macros['\\' + name] = (ctx) => {
+        macros['\\' + name] = Object.assign((ctx) => {
           counts[name] = value(ctx);
           return '';
-        };
+        }, { texglassCount: 'register' });
       }
       for (const op of ['advance', 'multiply', 'divide']) {
-        macros['\\' + op] = (ctx) => {
+        macros['\\' + op] = Object.assign((ctx) => {
           const t = peekText(ctx);
           const r = t === '\\count' ? (ctx.popToken(), register(ctx)) : own.has(t.slice(1)) ? ctx.popToken().text.slice(1) : null;
           if (r === null) return unknown(op);
@@ -1309,7 +1309,7 @@
           const was = counts[r] || 0;
           counts[r] = op === 'advance' ? was + v : op === 'multiply' ? was * v : v ? Math.trunc(was / v) : was;
           return '';
-        };
+        }, { texglassCount: 'op' });
       }
       for (const cs of ['the', 'number']) {
         macros['\\' + cs] = (ctx) => {
@@ -2494,9 +2494,35 @@
     ctx.consumeSpaces();
     const next = ctx.future().text;
     if (next === '\\global') return '';
-    if (!Object.prototype.hasOwnProperty.call(GLOBAL_PREFIXED, next)) return '';
-    const t = ctx.popToken();
-    return { tokens: [new t.constructor(GLOBAL_PREFIXED[next], t.loc)], numArgs: 0 };
+    if (Object.prototype.hasOwnProperty.call(GLOBAL_PREFIXED, next)) {
+      const t = ctx.popToken();
+      return { tokens: [new t.constructor(GLOBAL_PREFIXED[next], t.loc)], numArgs: 0 };
+    }
+    // \global\expandafter\edef\csname … (a definition under a built name): the global
+    // definition, after the name is built (KaTeX's tokens are listed last first)
+    if (next === '\\expandafter') {
+      const ex = ctx.popToken();
+      ctx.consumeSpaces();
+      const def = ctx.future().text;
+      if (Object.prototype.hasOwnProperty.call(GLOBAL_PREFIXED, def)) {
+        const t = ctx.popToken();
+        return { tokens: [new t.constructor(GLOBAL_PREFIXED[def], t.loc), ex], numArgs: 0 };
+      }
+      ctx.pushToken(ex);
+    }
+    // an assignment this file runs (a paper's register, \advance of one, a box); before
+    // anything else KaTeX's own error, as it gives it, so the formula is shown as written
+    const mark = (cs) => ctx.macros.get(cs)?.texglassCount;
+    let ok = /^\\(?:setbox|count|@ignoretrue|@ignorefalse)$/.test(next) || mark(next) === 'register';
+    if (!ok && mark(next) === 'op') {
+      const op = ctx.popToken();
+      ctx.consumeSpaces();
+      const r = ctx.future().text;
+      ok = r === '\\count' || mark(r) === 'register';
+      ctx.pushToken(op);
+    }
+    if (!ok) throw new Error('Invalid token after macro prefix');
+    return '';
   };
   // LaTeX's switch for ignoring the spaces after an environment: nothing to draw
   MATH_MACROS['\\@ignoretrue'] = '';

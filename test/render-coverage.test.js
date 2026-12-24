@@ -928,6 +928,20 @@ test('\\global in formulas: dropped before an assignment, KaTeX\'s own before a 
   assert.equal((mathml[1].match(/<mi>Q<\/mi>/g) || []).length, 3);
   // \the of something that is no register stays an unknown command, drawn red
   assert.match(render(String.raw`$\the\textwidth$`, String.raw`\newcount\n`), /color:#cc0000|math-error/);
+  // ... also a definition under a built name, as plain TeX labelling macros make them
+  const built = render(String.raw`$a=b\slabel{one}$ and $c\slabel{two}$`, String.raw`\newcount\eqnocounter
+\def\slabel#1{\global\advance\eqnocounter by1 \global\expandafter\edef\csname eqno#1\endcsname{(\number\eqnocounter)}(\number\eqnocounter)}`);
+  clean(built);
+  assert.match(built, /<mn>1<\/mn>[\s\S]*<mn>2<\/mn>/);
+  // \global before something else stays KaTeX's error: the formula is shown as written
+  // (KaTeX told to draw what it can, as in the viewer: the error still stops the formula)
+  const lenient = (body, pre = '') => TeXglass.render(`\\documentclass{article}\n${pre}\n\\begin{document}\n${body}\n\\end{document}`, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: false, strict: 'ignore' }),
+  }).html;
+  for (const f of [String.raw`$\global\advance\dimen0 by 2pt x$`, String.raw`$\global\foo x$`, String.raw`$\global\@endpetrue x$`]) {
+    assert.match(lenient(f, String.raw`\newcount\n`), /katex-error|math-error/, f);
+  }
+  assert.doesNotMatch(lenient(String.raw`$\global\advance\n by 1 x$`, String.raw`\newcount\n`), /katex-error|math-error|color:#cc0000/);
   // \advance of a register the paper never made stays an error too
   assert.match(render(String.raw`$\advance\dimen0 by 2pt x$`, String.raw`\newcount\n`), /color:#cc0000|math-error/);
 });
