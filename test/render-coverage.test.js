@@ -1102,7 +1102,7 @@ test('count registers: tags read through macros keep their row; text boxes in fo
   assert.match(alias, /See <a[^>]*>\(1\)<\/a>/);
   const box = render(String.raw`\setbox0=\hbox{$x$} Text [\copy0]. Math $a+\copy0$. $b+\box0$ [\copy0]`);
   clean(box);
-  assert.equal(ml(box).replace(/\|/g, ' '), 'x a+x b+x');
+  assert.equal((box.match(/class="mord tg-math-box"/g) || []).length, 2);
   assert.match(box, /\[\]$|\[\]<\/p>/);
 });
 
@@ -1114,4 +1114,17 @@ test('count registers: a macro giving a signed number, in a formula', () => {
   assert.match(html, /x<\/mi><mo>=<\/mo><mo>−<\/mo><mn>1<\/mn>/);
   assert.match(html, /y<\/mi><mo>=<\/mo><mo>−<\/mo><mn>3<\/mn>/);
   assert.match(html, /z<\/mi><mo>=<\/mo><mn>3<\/mn>/);
+});
+
+test('count registers: a text box in a formula is the box as typeset, not run again', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+  const frozen = render(String.raw`\setbox0=\hbox{$\shown$}\n=8 Text [\copy0]. Math $a+\copy0$.`, String.raw`\newcount\n \n=2 \def\shown{\the\n}`);
+  clean(frozen);
+  assert.match(text(frozen), /Text \[2\]\. Math a\+2\./);
+  const once = render(String.raw`\setbox0=\hbox{$\global\advance\n by1 x=\the\n$}Math $\copy0$, then \the\n.`, String.raw`\newcount\n \n=2`);
+  assert.match(text(once), /x=3.*then 3\./);
+  const inner = render(String.raw`\setbox0=\hbox{\n=7 Value \the\n} Text [\copy0] Math $\copy0$`, String.raw`\newcount\n \n=2`);
+  assert.equal((text(inner).match(/Value 7/g) || []).length, 2);
+  const viaMacro = render(String.raw`\setbox0=\hbox{$x$}\def\show{\copy0} $a+\show$`);
+  assert.equal((viaMacro.match(/class="mord tg-math-box"/g) || []).length, 1);
 });

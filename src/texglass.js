@@ -4239,7 +4239,8 @@
       try {
         // the paper's own definitions (macros, paired delimiters, …) win over the probes
         let macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
-        if (this.boxes && /\\(?:box|copy)(?![A-Za-z@])/.test(tex)) macros = Object.assign({}, macros, this.textBoxes());
+        // (also when a macro of the paper's reads the box: \def\show{\copy0})
+        if (this.boxes && Object.values(this.boxes).some((b) => b != null)) macros = Object.assign({}, macros, this.textBoxes());
         leftTagsSeen = false;
         let html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
         if (leftTags || leftTagsSeen) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
@@ -4381,7 +4382,9 @@
 
     /**
      * Boxes saved in text, for \box and \copy in formulas (MATH_MACROS['\\setbox'] keeps
-     * the same shape): \box there empties the text box too.
+     * the same shape): \box there empties the text box too. A formula gets the box as it
+     * was typeset when it was set (a marker swapped for its HTML, see boxMarker), so
+     * nothing in it is run again.
      */
     textBoxes() {
       const out = {};
@@ -4391,7 +4394,7 @@
         out['\\texglassBox@' + n] = {
           tokens: [],
           numArgs: 0,
-          get texglassBox() { return renderer.boxes[n] == null ? undefined : renderer.boxes[n].tex; },
+          get texglassBox() { return renderer.boxes[n] == null ? undefined : renderer.boxMarker(renderer.boxes[n].html); },
           set texglassBox(v) { if (v === undefined) renderer.voidBox(n); },
         };
       }
@@ -6906,9 +6909,8 @@
         if (m) {
           const g = readGroup(src, i + m[0].length);
           const global = this.takeGlobal();
-          // what formulas get of it (see textBoxes): its TeX, with the registers' values now
-          const tex = g.content.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (x, n) => (this.registers && this.registers.has(n) ? String((this.counts && this.counts[n]) || 0) : x));
-          this.setBox(m[1], { html: this.countGroup(() => this.flow(g.content, true)), tex }, global);
+          // (formulas get the same typeset box, see textBoxes)
+          this.setBox(m[1], { html: this.countGroup(() => this.flow(g.content, true)) }, global);
           return res('', g.end);
         }
       }
@@ -8604,12 +8606,24 @@
       }
     }
 
+    /** A text box in a formula: a rule tinted as mathImage's, which putImages swaps for the box. */
+    boxMarker(html) {
+      const list = this.mathImages || (this.mathImages = new Map());
+      const color = this.markerColor(list);
+      const r = (x) => Math.round(x * 1000) / 1000;
+      // about the box's width, for how KaTeX spaces it; the HTML takes its own room
+      const w = r(Math.max(0.5, stripTags(html).length * 0.5));
+      list.set(color, { html, size: `border-right-width:${w}em;border-top-width:0.7em;`, cls: 'tg-math-box' });
+      // (KaTeX's hex colour without '#': a macro's result reads # as a parameter)
+      return `\\textcolor{${color.slice(1)}}{\\rule{${w}em}{0.7em}}`;
+    }
+
     /** Put the figures where mathImage left their rules in KaTeX's output. */
     putImages(html) {
       return html.replace(/<span class="mord rule( mtight)?" style="color:(#[0-9a-f]{6});([^"]*)"><\/span>/g, (m, tight, color, style) => {
         // only this formula's markers, by colour and size
         const img = this.mathImages.get(color);
-        return img && style.startsWith(img.size) ? `<span class="mord tg-math-figure${tight || ''}">${img.html}</span>` : m;
+        return img && style.startsWith(img.size) ? `<span class="mord ${img.cls || 'tg-math-figure'}${tight || ''}">${img.html}</span>` : m;
       });
     }
 
