@@ -2584,7 +2584,7 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\the\EqNo`, also inside formulas) number results and equations as
   TeX does (a change lasts to the end of its group unless `\global`), boxes
   saved with `\setbox0=\hbox{…}` show where `\box0`, `\copy0` or `\usebox`
-  reads them, and maths families set up with `\newfam\msbfam
+  reads them, Scientific Word pictures (tcilatex `\FRAME{…}`) show as figures, and maths families set up with `\newfam\msbfam
   \textfont\msbfam=\tenmsb` make `{\fam\msbfam R}` that font's letters.
 - **AMS-TeX**: papers written with `\input amstex` and
   `\documentstyle{amsppt}` read as LaTeX: `\define` and `\redefine`, the
