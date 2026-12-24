@@ -1005,3 +1005,14 @@ test('count registers: \begingroup, text styles and \edef keep TeX\'s timing; bo
   const once = render(String.raw`\setbox0=\hbox{\global\advance\n by 1}\copy0\copy0\copy0 now \the\n.`, pre);
   assert.match(once, /now 3\./);
 });
+
+test('usebox shows a saved box, thispagestyle takes one argument, string begin document is text', () => {
+  assert.match(render(String.raw`\setbox1=\hbox{Saved}\leavevmode\rlap{\usebox1}|\usebox{1}|`), /Saved\|Saved\|/);
+  assert.match(render(String.raw`\thispagestyle{plain}{\centering Kept} \vspace{1em}{Also}`), /Kept[\s\S]*Also/);
+  const html = require('../src/texglass.js').render(String.raw`\documentclass{article}
+\def\mytitle#1{\typeout{put \string\mytitle\space before \string\begin{document}}{\centering T: #1}}
+\begin{document}
+A \mytitle{Made Up} B
+\end{document}`, { renderMath: (t) => t }).html;
+  assert.match(html, /T: Made Up/);
+});

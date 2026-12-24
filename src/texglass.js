@@ -3768,6 +3768,17 @@
     return null;
   }
 
+  /**
+   * How many {…} arguments some of DROP_ARGS take: a group after them is the text's own
+   * (\thispagestyle{plain}{\center …}). The others drop every group that follows.
+   */
+  const DROP_ARG_COUNT = {
+    pagestyle: 1, thispagestyle: 1, vspace: 1, hspace: 1, phantom: 1, hphantom: 1, vphantom: 1,
+    markright: 1, pagenumbering: 1, linespread: 1, newlength: 1, bibliographystyle: 1, typeout: 1,
+    hyphenation: 1,
+    setlength: 2, addtolength: 2, markboth: 2, settowidth: 2,
+  };
+
   /** Commands whose arguments are dropped entirely. */
   const DROP_ARGS = new Set([
     'usepackage', 'RequirePackage', 'setlength', 'addtolength', 'vspace', 'hspace', 'pagestyle',
@@ -5416,7 +5427,7 @@
           ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`
           : this.flow(email, true), a.end);
       }
-      if (DROP_ARGS.has(name)) return res('', dropArgs(src, i));
+      if (DROP_ARGS.has(name)) return res('', dropArgs(src, i, DROP_ARG_COUNT[name]));
 
       switch (name) {
         // diagrams.sty, unless the paper defines a command of that name itself
@@ -6726,8 +6737,10 @@
           return res('', g.end);
         }
       }
-      if (/^(?:box|copy|unhbox|unhcopy|unvbox|unvcopy)$/.test(name) && !this.macros[name] && this.boxes) {
-        const m = /^\s*(\d+|\\[A-Za-z@]+)/.exec(src.slice(i));
+      if (/^(?:box|copy|unhbox|unhcopy|unvbox|unvcopy|usebox)$/.test(name) && !this.macros[name] && this.boxes) {
+        // (\usebox{\name} as \copy\name)
+        const m = name === 'usebox' ? /^\s*\{\s*(\d+|\\[A-Za-z@]+)\s*\}|^\s*(\d+|\\[A-Za-z@]+)/.exec(src.slice(i)) : /^\s*(\d+|\\[A-Za-z@]+)/.exec(src.slice(i));
+        if (m && m[1] === undefined) m[1] = m[2];
         if (m && Object.prototype.hasOwnProperty.call(this.boxes, m[1])) {
           const content = this.boxes[m[1]];
           // \box leaves the register void (null), which shows nothing
@@ -9195,6 +9208,8 @@
     // the first one that is not inside such a definition
     for (const m of src.matchAll(new RegExp(String.raw`\\${which}\s*\{document\}`, 'g'))) {
       const line = src.slice(src.lastIndexOf('\n', m.index) + 1, m.index);
+      // \string\begin{document} in a message (\typeout{… \string\begin{document}}) is text
+      if (/\\(?:string|noexpand)\s*$/.test(line)) continue;
       if (!/\\(?:(?:re)?newcommand|providecommand|[gex]?def)(?![A-Za-z@])/.test(line)) return { at: m.index, length: m[0].length };
     }
     const def = new RegExp(String.raw`\\(?:(?:re)?newcommand\*?\s*\{?\s*|def\s*)\\([A-Za-z]+)\s*\}?\s*\{\s*\\${which}\s*\{document\}\s*\}`).exec(src);
@@ -9642,16 +9657,18 @@
     return i;
   }
 
-  function dropArgs(src, i) {
+  function dropArgs(src, i, count) {
     let j = readStar(src, i).end;
-    for (;;) {
+    for (let n = 0; count === undefined || n < count; ) {
       const k = skipInline(src, j);
       if (src[k] === '[') {
         const o = readOpt(src, k);
         if (!o) break;
         j = o.end;
-      } else if (src[k] === '{') j = readGroup(src, k).end;
-      else break;
+      } else if (src[k] === '{') {
+        j = readGroup(src, k).end;
+        n++;
+      } else break;
     }
     return j;
   }
