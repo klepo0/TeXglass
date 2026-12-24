@@ -1233,3 +1233,14 @@ test('count registers: a \let name keeps its register when the original name mov
   const renewed = render(String.raw`\let\saved\n\let\n\relax\newcount\n \n=9 \the\saved, \the\n.`, String.raw`\newcount\n\n=2`);
   assert.match(text(renewed), /2, 9\./);
 });
+
+test('count registers: assignments in a register tag formula run once and are left out of its reference', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const tagged = render(String.raw`\begin{equation}x\tag{\the\n-$\global\advance\n by1\relax\the\n$}\label{c}\end{equation} After \the\n. \eqref{c} \eqref{c} Then \the\n.`, String.raw`\newcount\n\n=2`);
+  clean(tagged);
+  assert.match(tagged, /data-num="2-\$3\$"/);
+  assert.match(text(tagged), /After 3\..*Then 3\./);
+  const rows = render(String.raw`\begin{align}\global\advance\saved by1 a\tag{\the\saved}\label{a}\\ \global\advance\saved by1 b\tag{\the\saved}\label{b}\end{align} See \eqref{a} and \eqref{b}.`, String.raw`\newcount\n\n=2\let\saved\n\let\n\undefined`);
+  clean(rows);
+  assert.match(rows, /See <a[^>]*>\(3\)<\/a> and <a[^>]*>\(4\)<\/a>/);
+});

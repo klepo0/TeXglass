@@ -4362,12 +4362,9 @@
       try {
         // read left to right, as TeX does: \tag{\bump\the\n} reads \n after \bump
         if (!/\\/.test(tex)) return tex.trim();
-        // formulas in it stay TeX (a reference draws them, as for \tag{2-$A$}), set aside
-        // while the text is read and given the registers' values there
-        const maths = [];
-        const text = tex.replace(/\$[^$]*\$/g, (m) => `\uE000${maths.push(m) - 1}\uE001`);
-        const out = stripTags(this.flow(text, true)).trim();
-        const counts = this.counts || {};
+        // formulas in it stay TeX (a reference draws them, as for \tag{2-$A$}); the text
+        // around them and they are read in turn, a formula's register reads given the
+        // values reached there and its assignments done on the copies and left out
         // (the paper's macros that read a register are written out first: $\shown$)
         const reach = this.registerReach();
         const expand = (t) => {
@@ -4381,7 +4378,26 @@
           }
           return t;
         };
-        return out.replace(/\uE000(\d+)\uE001/g, (m, k) => expand(maths[k]).replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (x, n) => (this.registers && this.registers.has(n) ? String(counts[this.regName(n)] || 0) : x)));
+        const isReg = (n) => this.registers && this.registers.has(n);
+        const name = '\\\\([A-Za-z@]+)(?![A-Za-z@])';
+        const operand = `[-+\\s]*(?:\\d+|\\\\(?:the|number)\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\[A-Za-z@]+(?![A-Za-z@]))`;
+        // (a read first: \the\n is not an assignment to \the)
+        const step = new RegExp(`\\\\(?:the|number)\\s*${name}|(\\\\global\\s*)?(?:\\\\(?:advance|multiply|divide)\\s*${name}\\s*(?:by)?|${name}\\s*=?)(${operand})(\\s*\\\\relax(?![A-Za-z@]))?`, 'g');
+        const formula = (m) => expand(m).replace(step, (x, read, global, op, reg) => {
+          if (read !== undefined) return isReg(read) ? String((this.counts || {})[this.regName(read)] || 0) : x;
+          if (!isReg(op || reg)) return x;
+          this.flow(x, true);
+          return '';
+        });
+        let out = '';
+        let at = 0;
+        for (const m of tex.matchAll(/\$[^$]*\$/g)) {
+          out += stripTags(this.flow(tex.slice(at, m.index), true));
+          out += formula(m[0]);
+          at = m.index + m[0].length;
+        }
+        out += stripTags(this.flow(tex.slice(at), true));
+        return out.trim();
       } finally {
         Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global, _katexMacros: saved.katex });
       }
