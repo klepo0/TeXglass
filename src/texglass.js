@@ -4410,7 +4410,11 @@
             // (conditionals are decided as they are reached, so a skipped branch neither
             // assigns nor reads: $\iffalse\n=7\fi\the\n$; \ifmmode is true here)
             const src = expand(m);
-            const scan = new RegExp(`\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
+            // (\let in it names a register for the rest of the formula: $\let\saved\n\the\saved$,
+            // or stops a name being one: $\let\n\relax$)
+            const local = new Map();
+            const regOf = (n) => (local.has(n) ? local.get(n) : isReg(n) ? n : null);
+            const scan = new RegExp(`\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
             let out = '';
             let last = 0;
             let open = 0;
@@ -4419,6 +4423,12 @@
               const [t, cond, read, global, op, reg] = x;
               out += src.slice(last, x.index);
               last = scan.lastIndex;
+              if (/^\\let(?![A-Za-z@])/.test(t)) {
+                const [, a, b] = /^\\let\s*\\([A-Za-z@]+)\s*=?\s*\\([A-Za-z@]+)/.exec(t);
+                if (regOf(b) || regOf(a)) local.set(a, regOf(b));
+                else out += t;
+                continue;
+              }
               if (cond !== undefined) {
                 if (cond === 'fi' && open) open--;
                 else if ((cond === 'else' || cond === 'or') && open) {
@@ -4435,9 +4445,10 @@
               if (t === '{') { this.openCountFrame(); out += t; continue; }
               if (t === '}') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); out += t; continue; }
               if (t[0] === '\\' && (t[1] === '{' || t[1] === '}') && t.length === 2) { out += t; continue; }
-              if (read !== undefined) { out += isReg(read) ? String((this.counts || {})[this.regName(read)] || 0) : t; continue; }
-              if (!isReg(op || reg)) { out += t; continue; }
-              this.flow(t, true);
+              if (read !== undefined) { out += regOf(read) ? String((this.counts || {})[this.regName(regOf(read))] || 0) : t; continue; }
+              if (!regOf(op || reg)) { out += t; continue; }
+              // (an alias's assignment is its register's; a read in the operand likewise)
+              this.flow(t.replace(/\\([A-Za-z@]+)(?![A-Za-z@])/g, (w, n) => (local.has(n) && local.get(n) ? '\\' + local.get(n) : w)), true);
             }
             return out + src.slice(last);
           } finally {

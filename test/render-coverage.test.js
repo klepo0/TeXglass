@@ -1297,3 +1297,12 @@ test('count registers: register tags keep text groups around formulas and follow
   clean(branch);
   assert.match(branch, /data-num="\$\s*5\$"/);
 });
+
+test('count registers: \\let names a register for the rest of a tag formula', () => {
+  const html = render(String.raw`\begin{equation}x\tag{\the\n-$\let\saved\n\the\saved$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(html);
+  assert.ok(html.includes('data-num="2-$2$"'), html.match(/data-num="[^"]*"/));
+  const set = render(String.raw`\begin{equation}x\tag{$\let\saved\n\saved=4 \the\n$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(set);
+  assert.match(set, /data-num="\$\s*4\$"/);
+});
