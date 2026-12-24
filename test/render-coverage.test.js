@@ -1062,3 +1062,20 @@ test('count registers: a tag after the row\'s own step, and macros redefined lat
   assert.doesNotMatch(later, /Result 0/);
   assert.equal((later.match(/Result 1/g) || []).length, 3);
 });
+
+test('count registers: operands and steps through the paper macros; layout environments are groups', () => {
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  const ops = render(String.raw`\advance\n by\step Result \the\n. \n=\step A \the\n. $\advance\n by\step x=\the\n$`, String.raw`\newcount\n \n=2 \def\step{3}`);
+  clean(ops);
+  assert.match(ops, /Result 5\. A 3\./);
+  assert.equal(ml(ops), 'x=6');
+  const bump = render(String.raw`$\global\bump x$ After \the\n.`, String.raw`\newcount\n \n=2 \def\bump{\advance\n by1}`);
+  clean(bump);
+  assert.match(bump, /After 3\./);
+  const html = require('../src/texglass.js').render(String.raw`\documentclass{article}\newcount\n \n=2
+\begin{document}
+\begin{spacing}{1}\n=8 In \the\n.\end{spacing}
+Out \the\n.
+\end{document}`, { sourceMap: true, renderMath: (t) => t }).html;
+  assert.match(html, /In 8\.[\s\S]*Out 2\./);
+});

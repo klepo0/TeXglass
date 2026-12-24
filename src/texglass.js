@@ -1308,7 +1308,13 @@
       if (ctx.future().text === '=') ctx.popToken();
       let sign = 1;
       while (/^[-+]$/.test(peekText(ctx))) if (ctx.popToken().text === '-') sign = -sign;
-      const t = peekText(ctx);
+      let t = peekText(ctx);
+      // a macro of the paper's that gives the number (\def\step{3}): expanded first
+      for (let k = 0; k < 8 && userMacro(ctx, t); k++) {
+        ctx.expandOnce();
+        ctx.consumeSpaces();
+        t = peekText(ctx);
+      }
       if (t === '\\the' || t === '\\number') {
         const cs = ctx.popToken();
         const v = value(ctx);
@@ -2534,6 +2540,19 @@
   // own \global, through its internal \\globallong, which reads what follows as \global
   // does (expanding macros: \global\tag@false with \def\tag@false{\let…}); so do a
   // package's internal registers (see countMacros).
+  /**
+   * A macro that is the paper's own (or KaTeX's, as a string or token list), not one
+   * of the register macros: an assignment reads on through it.
+   */
+  function userMacro(ctx, name) {
+    if (!/^\\[A-Za-z@]+$/.test(name)) return false;
+    const m = ctx.macros.get(name);
+    if (m === undefined) return false;
+    if (typeof m === 'function') return typeof m.texglassBody === 'string' && !/#/.test(m.texglassBody);
+    if (typeof m === 'string') return true;
+    return !!m.tokens && !m.numArgs && m.texglassCount === undefined && !m.unexpandable;
+  }
+
   // \special{…} is for the DVI driver and shows nothing, except Scientific Word's
   // graphics (tcilatex \FRAME, \GRAPHIC): \special{language "Scientific Word";…
   // filename 'fig.gif';…} is that picture (see specialPicture)
@@ -2544,6 +2563,17 @@
   };
   MATH_MACROS['\\global'] = (ctx) => {
     ctx.consumeSpaces();
+    // a macro of the paper's before an assignment (\def\bump{\advance\n by1}: \global\bump)
+    // is opened first, a step at a time, as TeX reads on to the assignment
+    for (let k = 0; k < 8 && userMacro(ctx, ctx.future().text); k++) {
+      const name = ctx.future().text;
+      const body = ctx.macros.get(name);
+      const text = typeof body === 'string' ? body : typeof body === 'function' ? body.texglassBody : body && body.tokens ? body.tokens.map((x) => x.text).reverse().join('') : '';
+      // only one that leads to one of the paper's registers (else KaTeX's \global reads it)
+      if (!/\\(?:advance|multiply|divide|count)(?![A-Za-z@])/.test(text) && !/^\s*\\[A-Za-z@]+/.test(text)) break;
+      ctx.expandOnce();
+      ctx.consumeSpaces();
+    }
     const t = ctx.future();
     const mark = (cs) => ctx.macros.get(cs)?.texglassCount;
     const mine = (cs) => mark(cs) === 'register' || cs === '\\count';
@@ -4390,6 +4420,18 @@
       }
       // (spaces after a control word are not text)
       const past = (k) => k + /^[ \t]*/.exec(src.slice(k, k + 40))[0].length;
+      // a macro of the paper's that gives the number (\def\step{3}: \advance\n by\step)
+      const mac = /^\\[A-Za-z@]+$/.test(t.tok) && this.macros[t.tok.slice(1)];
+      if (mac && !mac.nargs && !mac.delims && typeof mac.body === 'string' && (this.countDepth || 0) < 8) {
+        this.countDepth = (this.countDepth || 0) + 1;
+        try {
+          const body = mac.body.trim();
+          const v = this.countNumber(body, 0);
+          if (v && body.slice(v.end).trim() === '') return { value: sign * v.value, end: past(t.end) };
+        } finally {
+          this.countDepth--;
+        }
+      }
       if (this.registers && this.registers.has(t.tok.slice(1))) return { value: sign * (this.counts[t.tok.slice(1)] || 0), end: past(t.end) };
       return null;
     }
@@ -5283,7 +5325,8 @@
           this.trackBase = saved.base + from;
           let parts;
           try {
-            this.flow(src.slice(from, e.contentEnd), false); // a group: what it sets ends with it
+            // a group: what it sets ends with it (count and box registers too, see countGroup)
+            this.countGroup(() => this.flow(src.slice(from, e.contentEnd), false));
             parts = this.blocks || [];
           } finally {
             this.trackDepth = saved.depth;
@@ -9623,14 +9666,15 @@
    * the internals may sit in a branch a conditional skips.
    */
   function lowLevelMacro(key, own) {
-    return (ctx) => {
+    // (texglassBody: what it says, for readers that look through it, see userMacro)
+    return Object.assign((ctx) => {
       const mine = ctx.macros.get(key);
       ctx.macros.set(key, undefined, true);
       if (ctx.isDefined(key)) return key;
       ctx.macros.set(key, mine, true);
       if (LOW_LEVEL_FALLBACK[key.slice(1)]) return LOW_LEVEL_FALLBACK[key.slice(1)];
       return typeof own === 'function' ? own(ctx) : own;
-    };
+    }, { texglassBody: typeof own === 'string' ? own : undefined });
   }
 
   function attachHead(head, content) {
