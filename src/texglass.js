@@ -4184,9 +4184,20 @@
      */
     mathDraw(tex) {
       if (this.renderMathFn !== this.noDraw || !this.registers || !this.registers.size) return this.renderMathFn;
-      // the registers, and the paper's macros that reach one (\def\bump{\global\advance\n
-      // by1}\def\alias{\bump}: $x\alias$ counts too)
-      // (worked out again when a register or any macro is added or redefined)
+      if (!this.registerReach().test(tex)) return this.renderMathFn;
+      const draw = this.options.renderMath || defaultRenderMath;
+      return (t, d, m) => {
+        try { draw(t, d, m); } catch (e) { /* drawn (and its error shown) in the second pass */ }
+        return '';
+      };
+    }
+
+    /**
+     * A pattern for the registers, and the paper's macros that reach one (\def\bump{\global
+     * \advance\n by1}\def\alias{\bump}: $x\alias$ counts too). Worked out again when a
+     * register or any macro is added or redefined.
+     */
+    registerReach() {
       const entries = Object.entries(this.macros);
       const seen = this.registerPattern && this.registerPattern.seen;
       const same = seen && seen.registers === this.registers.size && seen.macros.size === entries.length && entries.every(([n, m]) => seen.macros.get(n) === m);
@@ -4205,12 +4216,7 @@
         const names = [...reach].map((n) => n.replace(/[@]/g, '\\$&'));
         this.registerPattern = Object.assign(new RegExp('\\\\(?:' + names.join('|') + ')(?![A-Za-z@])'), { seen: { registers: this.registers.size, macros: new Map(entries) } });
       }
-      if (!this.registerPattern.test(tex)) return this.renderMathFn;
-      const draw = this.options.renderMath || defaultRenderMath;
-      return (t, d, m) => {
-        try { draw(t, d, m); } catch (e) { /* drawn (and its error shown) in the second pass */ }
-        return '';
-      };
+      return this.registerPattern;
     }
 
     renderMathBody(tex, display, missing) {
@@ -4225,7 +4231,8 @@
       const refs = () => (missing ? Array.from(missing, (key) => `<span hidden data-math-ref-missing="${escapeHtml(key)}"></span>`).join('') : '');
       try {
         // the paper's own definitions (macros, paired delimiters, …) win over the probes
-        const macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
+        let macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
+        if (this.boxes && /\\(?:box|copy)(?![A-Za-z@])/.test(tex)) macros = Object.assign({}, macros, this.textBoxes());
         leftTagsSeen = false;
         let html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
         if (leftTags || leftTagsSeen) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
@@ -4320,9 +4327,16 @@
 
     /** Text with \the / \number of the paper's registers written as their values now. */
     registerValues(tex, values) {
-      const counts = values || this.counts || {};
-      const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String(counts[n] || 0) : m));
-      return /\\/.test(v) ? stripTags(this.flow(v, true)).trim() : v.trim();
+      // (the paper's macros in it read the same values: \tag{\the\n-\shown})
+      const saved = this.counts;
+      if (values) this.counts = Object.assign({}, saved, values);
+      try {
+        const counts = this.counts || {};
+        const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String(counts[n] || 0) : m));
+        return /\\/.test(v) ? stripTags(this.flow(v, true)).trim() : v.trim();
+      } finally {
+        this.counts = saved;
+      }
     }
 
     /** The numbers of equations tagged \tag{\the\EqNo}, once their formula is drawn. */
@@ -4356,6 +4370,25 @@
 
     setBox(n, content, global) {
       this.setRegister('b:' + n, content, !!global);
+    }
+
+    /**
+     * Boxes saved in text, for \box and \copy in formulas (MATH_MACROS['\\setbox'] keeps
+     * the same shape): \box there empties the text box too.
+     */
+    textBoxes() {
+      const out = {};
+      for (const [n, content] of Object.entries(this.boxes)) {
+        if (content == null) continue;
+        const renderer = this;
+        out['\\texglassBox@' + n] = {
+          tokens: [],
+          numArgs: 0,
+          get texglassBox() { return renderer.boxes[n] == null ? undefined : renderer.boxes[n].tex; },
+          set texglassBox(v) { if (v === undefined) renderer.voidBox(n); },
+        };
+      }
+      return out;
     }
 
     /**
@@ -6866,7 +6899,9 @@
         if (m) {
           const g = readGroup(src, i + m[0].length);
           const global = this.takeGlobal();
-          this.setBox(m[1], this.countGroup(() => this.flow(g.content, true)), global);
+          // what formulas get of it (see textBoxes): its TeX, with the registers' values now
+          const tex = g.content.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (x, n) => (this.registers && this.registers.has(n) ? String((this.counts && this.counts[n]) || 0) : x));
+          this.setBox(m[1], { html: this.countGroup(() => this.flow(g.content, true)), tex }, global);
           return res('', g.end);
         }
       }
@@ -6878,7 +6913,7 @@
           const content = this.boxes[m[1]];
           // \box leaves the register void (null), which shows nothing
           if (/^(?:box|unhbox|unvbox)$/.test(name)) this.voidBox(m[1]);
-          return res(content == null ? '' : content, skipInline(src, i + m[0].length));
+          return res(content == null ? '' : content.html, skipInline(src, i + m[0].length));
         }
       }
 
@@ -9012,7 +9047,8 @@
         // a register's value: \tag{\the\EqNo} is drawn by KaTeX after what the row does
         // first (\global\advance\EqNo by1 … \tag{\the\EqNo}); references get the value
         // it has once the formula is drawn (see resolveRegisterTags), not a later one
-        const registerTag = this.registers && [...num.matchAll(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g)].some((x) => this.registers.has(x[1]));
+        // (also through the paper's macros: \tag{\tagno} with \def\tagno{\the\n})
+        const registerTag = this.registers && this.registers.size && this.registerReach().test(num);
         tag = `\\tag${t[1]}{${num}}`;
         if (registerTag) {
           // \texglasstagmark notes the registers where KaTeX draws this row's tag

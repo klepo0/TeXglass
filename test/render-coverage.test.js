@@ -1092,3 +1092,16 @@ test('count registers: \global before a macro holding the step, in text', () => 
   const pre = String.raw`\newcount\n \n=2 \def\bump{\advance\n by1}\def\alias{\bump}`;
   assert.match(render(String.raw`{\global\bump} After \the\n. {\global\alias} Then \the\n. {\bump} Still \the\n.`, pre), /After 3\. *Then 4\. *Still 4\./);
 });
+
+test('count registers: tags read through macros keep their row; text boxes in formulas', () => {
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  const rows = render(String.raw`\begin{align}\global\advance\n by1 a\tag{\the\n-\shown}\label{a}\\ \global\advance\n by1 b\tag{\the\n-\shown}\label{b}\end{align} See \eqref{a} and \eqref{b}.`, String.raw`\newcount\n \n=2 \def\shown{\the\n}`);
+  clean(rows);
+  assert.match(rows, /See <a[^>]*>\(3-3\)<\/a> and <a[^>]*>\(4-4\)<\/a>/);
+  const alias = render(String.raw`\n=1\begin{equation}x\tag{\tagno}\label{one}\end{equation}\n=2 See \eqref{one}.`, String.raw`\newcount\n\def\tagno{\the\n}`);
+  assert.match(alias, /See <a[^>]*>\(1\)<\/a>/);
+  const box = render(String.raw`\setbox0=\hbox{$x$} Text [\copy0]. Math $a+\copy0$. $b+\box0$ [\copy0]`);
+  clean(box);
+  assert.equal(ml(box).replace(/\|/g, ' '), 'x a+x b+x');
+  assert.match(box, /\[\]$|\[\]<\/p>/);
+});
