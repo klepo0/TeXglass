@@ -2582,7 +2582,9 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\leqalignno`, numbers on the left, as with a single `\leqno`) line up
   at `&` with the third column as the equation's number; count registers (`\newcount\EqNo`, `\global\advance\EqNo by 1`,
   `\the\EqNo`, also inside formulas) number results and equations as
-  TeX does, and maths families set up with `\newfam\msbfam
+  TeX does (a change lasts to the end of its group unless `\global`), boxes
+  saved with `\setbox0=\hbox{…}` show where `\box0`, `\copy0` or `\usebox`
+  reads them, and maths families set up with `\newfam\msbfam
   \textfont\msbfam=\tenmsb` make `{\fam\msbfam R}` that font's letters.
 - **AMS-TeX**: papers written with `\input amstex` and
   `\documentstyle{amsppt}` read as LaTeX: `\define` and `\redefine`, the
