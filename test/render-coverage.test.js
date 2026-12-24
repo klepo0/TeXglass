@@ -1306,3 +1306,12 @@ test('count registers: \\let names a register for the rest of a tag formula', ()
   clean(set);
   assert.match(set, /data-num="\$\s*4\$"/);
 });
+
+test('count registers: macros with arguments: \\global before one, its reads frozen in a tag', () => {
+  const bump = render(String.raw`{\global\bump{1}} After \the\n.`, String.raw`\newcount\n\n=2\def\bump#1{\advance\n by#1}`);
+  clean(bump);
+  assert.match(bump, /After 3\./);
+  const shown = render(String.raw`\begin{equation}x\tag{\the\n-$\shown{a}$}\label{r}\end{equation}\n=5 See \eqref{r}.`, String.raw`\newcount\n\n=2\def\shown#1{#1_{\the\n}}`);
+  clean(shown);
+  assert.ok(shown.includes('data-num="2-$a_{2}$"'), shown.match(/data-num="[^"]*"/));
+});

@@ -4387,12 +4387,33 @@
         // values reached there and its assignments done on the copies and left out
         // (the paper's macros that read a register are written out first: $\shown$)
         const reach = this.registerReach();
+        // (one with arguments too, its arguments put in: $\shown{a}$ with \def\shown#1{#1_{\the\n}})
         const expand = (t) => {
           for (let k = 0; k < 8; k++) {
-            const next = t.replace(/\\([A-Za-z@]+)(?![A-Za-z@])/g, (x, n) => {
-              const mac = this.macros[n];
-              return mac && !mac.nargs && !mac.delims && typeof mac.body === 'string' && reach.test(x) && !(this.registers && this.registers.has(n)) ? mac.body : x;
-            });
+            let next = '';
+            let last = 0;
+            const re = /\\([A-Za-z@]+)(?![A-Za-z@])|\\./g;
+            for (let x; (x = re.exec(t));) {
+              const n = x[1];
+              const mac = n && this.macros[n];
+              if (!mac || mac.delims || typeof mac.body !== 'string' || !reach.test(x[0]) || (this.registers && this.registers.has(n))) continue;
+              const args = [];
+              let j = re.lastIndex;
+              for (let a = 0; a < (mac.nargs || 0); a++) {
+                if (a === 0 && mac.def !== null && mac.def !== undefined) {
+                  const o = readOpt(t, j);
+                  args.push(o ? o.content : mac.def);
+                  if (o) j = o.end;
+                  continue;
+                }
+                const g = readArg(t, j);
+                args.push(g.content);
+                j = g.end;
+              }
+              next += t.slice(last, x.index) + putArgs(mac.body, args);
+              last = re.lastIndex = j;
+            }
+            next += t.slice(last);
             if (next === t) break;
             t = next;
           }
@@ -7044,8 +7065,9 @@
       if (name === 'global' && !this.macros.global && this.registers) {
         let t = readToken(src, i);
         // a macro of the paper's that starts with the assignment (\def\bump{\advance\n by1}:
-        // \global\bump) is looked through, as TeX reads on to the assignment
-        for (let k = 0, mac; k < 8 && /^\\[A-Za-z@]+$/.test(t.tok) && (mac = this.macros[t.tok.slice(1)]) && !mac.nargs && !mac.delims && typeof mac.body === 'string'; k++) {
+        // \global\bump, or \def\bump#1{\advance\n by#1}: \global\bump{1}) is looked through,
+        // as TeX reads on to the assignment
+        for (let k = 0, mac; k < 8 && /^\\[A-Za-z@]+$/.test(t.tok) && (mac = this.macros[t.tok.slice(1)]) && typeof mac.body === 'string'; k++) {
           const look = readToken(mac.body, skipInline(mac.body, 0));
           const next = /^\\(?:advance|multiply|divide)$/.test(look.tok) ? readToken(mac.body, look.end).tok : '';
           if (this.registers.has(look.tok.slice(1)) || this.registers.has(next.slice(1))) {
