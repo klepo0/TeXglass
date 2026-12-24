@@ -4471,7 +4471,7 @@
               }
               try { return fn(); } finally { this.registers = names; this.registerAliases = aliases; }
             };
-            const scan = new RegExp(`\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
+            const scan = new RegExp(`\\\\(?:the|number)\\s*\\\\count\\s*\\d+|\\\\(?:begin|end)group(?![A-Za-z@])|\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
             let out = '';
             let last = 0;
             let open = 0;
@@ -4480,6 +4480,12 @@
               const [t, cond, read, global, op, reg] = x;
               out += src.slice(last, x.index);
               last = scan.lastIndex;
+              // (\the\count255 reads the numbered register; \begingroup … \endgroup is a group
+              // as {…} is)
+              const numbered = /^\\(?:the|number)\s*\\count\s*(\d+)$/.exec(t);
+              if (numbered) { out += String((this.counts || {})[numbered[1]] || 0); continue; }
+              if (t === '\\begingroup') { this.openCountFrame(); scopes.push(local); local = new Map(local); out += t; continue; }
+              if (t === '\\endgroup') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); if (scopes.length) local = scopes.pop(); out += t; continue; }
               if (/^\\let(?![A-Za-z@])/.test(t)) {
                 const [, a, b] = /^\\let\s*\\([A-Za-z@]+)\s*=?\s*\\([A-Za-z@]+)/.exec(t);
                 if (regOf(b) || regOf(a)) local.set(a, regOf(b));

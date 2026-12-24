@@ -1355,3 +1355,12 @@ test('count registers: a read after another command in a tag formula; a row-loca
   assert.match(row, /See <a[^>]*>\(7\)<\/a>\. After 2\./);
   assert.match(row.replace(/<annotation[\s\S]*?<\/annotation>/g, ''), /\(<\/span><span class="mord">7<\/span>|\(7\)/);
 });
+
+test('count registers: \\the\\count in a tag formula frozen; \\begingroup groups in a tag formula', () => {
+  const num = render(String.raw`$\global\count255=3$ \begin{equation}x\tag{\the\n-$\the\count255$}\label{r}\end{equation} $\global\count255=8$ See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(num);
+  assert.ok(num.includes('data-num="2-$3$"'), String(num.match(/data-num="[^"]*"/)));
+  const grp = render(String.raw`\begin{equation}x\tag{\the\n-$\begingroup{}\n=7\endgroup{}\the\n$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(grp);
+  assert.ok(grp.includes(String.raw`data-num="2-$\begingroup{}\endgroup{}2$"`), String(grp.match(/data-num="[^"]*"/)));
+});
