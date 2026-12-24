@@ -1329,7 +1329,7 @@
     const later = (cs) => (ctx) => ({ tokens: [new (ctx.future().constructor)(cs)], numArgs: 0, unexpandable: true });
     if (own.size) {
       for (const name of own) {
-        macros['\\' + name] = Object.assign(later('\\texglass set ' + name), { texglassCount: 'register' });
+        macros['\\' + name] = Object.assign(later('\\texglass set ' + name), { texglassCount: 'register', texglassValue: (ctx) => get(ctx, name) });
         macros['\\texglass set ' + name] = Object.assign((ctx) => {
           const v = value(ctx);
           if (v === null) { globalNext = false; return unknown(name); }
@@ -4288,6 +4288,14 @@
       this.setRegister('b:' + n, content, false);
     }
 
+    /**
+     * \box N used: the register is void from here on, at the level it was set — as in
+     * TeX nothing is saved for the group being read, so its end does not bring the box back.
+     */
+    voidBox(n) {
+      if (this.boxes) this.boxes[n] = null;
+    }
+
     setRegister(slot, v, global) {
       const store = slot[0] === 'c' ? this.counts || (this.counts = {}) : this.boxes || (this.boxes = {});
       const key = slot.slice(2);
@@ -4345,12 +4353,14 @@
         return v && { value: sign * v.value, end: v.end };
       }
       const CONSTANTS = { '\\z@': 0, '\\@ne': 1, '\\tw@': 2, '\\thr@@': 3, '\\m@ne': -1 };
-      if (Object.prototype.hasOwnProperty.call(CONSTANTS, t.tok)) return { value: sign * CONSTANTS[t.tok], end: t.end };
+      if (Object.prototype.hasOwnProperty.call(CONSTANTS, t.tok)) return { value: sign * CONSTANTS[t.tok], end: t.end + /^[ \t]*/.exec(src.slice(t.end, t.end + 40))[0].length };
       if (t.tok === '\\count') {
         const n = /^(\d+) ?/.exec(src.slice(t.end, t.end + 20));
         if (n) return { value: sign * ((this.counts || {})[n[1]] || 0), end: t.end + n[0].length };
       }
-      if (this.registers && this.registers.has(t.tok.slice(1))) return { value: sign * (this.counts[t.tok.slice(1)] || 0), end: t.end };
+      // (spaces after a control word are not text)
+      const past = (k) => k + /^[ \t]*/.exec(src.slice(k, k + 40))[0].length;
+      if (this.registers && this.registers.has(t.tok.slice(1))) return { value: sign * (this.counts[t.tok.slice(1)] || 0), end: past(t.end) };
       return null;
     }
 
@@ -6760,7 +6770,7 @@
         if (m && Object.prototype.hasOwnProperty.call(this.boxes, m[1])) {
           const content = this.boxes[m[1]];
           // \box leaves the register void (null), which shows nothing
-          if (/^(?:box|unhbox|unvbox)$/.test(name)) this.setBox(m[1], null);
+          if (/^(?:box|unhbox|unvbox)$/.test(name)) this.voidBox(m[1]);
           return res(content == null ? '' : content, skipInline(src, i + m[0].length));
         }
       }
@@ -6945,6 +6955,8 @@
           break;
         }
         case 'ifnum': case 'ifodd': {
+          // (a number may be one of the paper's count registers: \ifnum\EqNo>2)
+          const readNumber = (s, k) => (this.registers && this.countNumber(s, k)) || readNumberText(s, k);
           const a = readNumber(src, j);
           if (!a) break;
           if (name === 'ifodd') { value = a.value % 2 !== 0; j = a.end; break; }
@@ -6957,7 +6969,7 @@
           break;
         }
         case 'ifcase': {
-          const a = readNumber(src, j);
+          const a = (this.registers && this.countNumber(src, j)) || readNumber(src, j);
           let n = a ? a.value : 0;
           j = a ? a.end : j;
           while (n-- > 0) {
@@ -9367,6 +9379,7 @@
     const m = /^\s*([+-]?\s*\d+)\s?/.exec(src.slice(i, i + 40));
     return m ? { value: parseInt(m[1].replace(/\s/g, ''), 10), end: i + m[0].length } : null;
   }
+  const readNumberText = readNumber;
 
   /**
    * From inside a conditional, skip to its \fi (or, with `stop`, to an \else or
@@ -9384,7 +9397,11 @@
       if (isCond(n)) depth++;
       else if (n === 'fi') {
         if (depth-- === 0) return { end: m.index + m[0].length, at: 'fi' };
-      } else if (stop && depth === 0 && (n === 'else' || n === 'or')) return { end: m.index + m[0].length, at: n };
+      } else if (stop && depth === 0 && (n === 'else' || n === 'or')) {
+        // the branch starts after the spaces that end the control word (\else Even)
+        const end = m.index + m[0].length;
+        return { end: end + /^[ \t]*/.exec(src.slice(end, end + 40))[0].length, at: n };
+      }
     }
     return null;
   }
@@ -9437,6 +9454,20 @@
       while (t.text === ' ') t = ctx.popToken();
     }
     if (t.text === '-' || t.text === '+') { s = t.text; t = katexPop(ctx); }
+    // one of the paper's count registers, or \the / \number of one (see countMacros)
+    const register = (tok) => {
+      const m = ctx.macros.get(tok.text);
+      return m && m.texglassCount === 'register' && m.texglassValue ? m.texglassValue(ctx) : null;
+    };
+    if (t.text === '\\the' || t.text === '\\number') {
+      const next = katexPop(ctx);
+      const v = register(next);
+      if (v !== null) return s === '-' ? -v : v;
+      ctx.pushToken(next);
+    } else {
+      const v = register(t);
+      if (v !== null) return s === '-' ? -v : v;
+    }
     while (/^\d$/.test(t.text)) { s += t.text; t = ctx.popToken(); }
     if (t.text !== ' ') ctx.pushToken(t);
     return /\d/.test(s) ? parseInt(s, 10) : null;

@@ -1029,3 +1029,16 @@ test('count registers: through macros in the first pass, \ifdefined, symbol name
   const tag = render(String.raw`\n=1 \begin{equation}x\tag{\the\n}\label{one}\end{equation} \n=2 See \eqref{one}.`, String.raw`\newcount\n`);
   assert.match(tag, /See <a[^>]*>\(1\)<\/a>/);
 });
+
+test('count registers in \ifnum, \ifodd, \ifcase; \box in a group keeps the box empty', () => {
+  const pre = String.raw`\newcount\n \n=2`;
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  const text = render(String.raw`[\ifnum\n=2 Yes\else No\fi][\ifodd\n Odd\else Even\fi][\ifcase\n zero\or one\or two\fi][\ifnum\the\n>1 Big\fi]`, pre);
+  assert.match(text, /\[Yes\]\[Even\]\[two\]\[Big\]/);
+  const math = render(String.raw`$\ifnum\n=2 Y\else N\fi \ifodd\n O\else E\fi \ifcase\n a\or b\or c\fi$`, pre);
+  clean(math);
+  assert.equal(ml(math), 'YEc');
+  assert.match(render(String.raw`\setbox0=\hbox{Saved}[{\box0}][\copy0]`), /\[Saved\]\[\]/);
+  // a box set inside the group comes back to the outer one at its end
+  assert.match(render(String.raw`\setbox0=\hbox{Outer}{\setbox0=\hbox{Inner}\box0}[\copy0]`), /Inner\[Outer\]/);
+});
