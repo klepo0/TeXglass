@@ -4131,7 +4131,9 @@
       this.mathImages = null;
       this.mathImageTex = tex;
       try {
-        return markNegations(this.renderMathBody(tex, display, missing));
+        const html = markNegations(this.renderMathBody(tex, display, missing));
+        if (this.registerTags && this.registerTags.length) this.resolveRegisterTags();
+        return html;
       } finally {
         this.mathRefMissing = outerMissing;
         this.mathImages = outerImages;
@@ -4148,8 +4150,11 @@
       if (this.renderMathFn !== this.noDraw || !this.registers || !this.registers.size) return this.renderMathFn;
       // the registers, and the paper's macros that reach one (\def\bump{\global\advance\n
       // by1}\def\alias{\bump}: $x\alias$ counts too)
-      const stamp = this.registers.size + ':' + Object.keys(this.macros).length;
-      if (!this.registerPattern || this.registerPattern.stamp !== stamp) {
+      // (worked out again when a register or any macro is added or redefined)
+      const entries = Object.entries(this.macros);
+      const seen = this.registerPattern && this.registerPattern.seen;
+      const same = seen && seen.registers === this.registers.size && seen.macros.size === entries.length && entries.every(([n, m]) => seen.macros.get(n) === m);
+      if (!same) {
         const reach = new Set(['count', ...this.registers]);
         const word = /\\([A-Za-z@]+)/g;
         for (let grew = true; grew; ) {
@@ -4162,7 +4167,7 @@
           }
         }
         const names = [...reach].map((n) => n.replace(/[@]/g, '\\$&'));
-        this.registerPattern = Object.assign(new RegExp('\\\\(?:' + names.join('|') + ')(?![A-Za-z@])'), { stamp });
+        this.registerPattern = Object.assign(new RegExp('\\\\(?:' + names.join('|') + ')(?![A-Za-z@])'), { seen: { registers: this.registers.size, macros: new Map(entries) } });
       }
       if (!this.registerPattern.test(tex)) return this.renderMathFn;
       const draw = this.options.renderMath || defaultRenderMath;
@@ -4276,6 +4281,23 @@
     }
 
     // --- count and box registers: local and \global assignments, groups -----
+
+    /** Text with \the / \number of the paper's registers written as their values now. */
+    registerValues(tex) {
+      const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String((this.counts && this.counts[n]) || 0) : m));
+      return /\\/.test(v) ? stripTags(this.flow(v, true)).trim() : v.trim();
+    }
+
+    /** The numbers of equations tagged \tag{\the\EqNo}, once their formula is drawn. */
+    resolveRegisterTags() {
+      for (const r of this.registerTags.splice(0)) {
+        const num = this.registerValues(r.tex);
+        for (const key of [...r.keys, ...r.pending]) {
+          const info = this.labels[key.trim()];
+          if (info && info.kind === 'equation' && !info.outer) Object.assign(info, { num, name: num });
+        }
+      }
+    }
 
     /** Was the assignment being read prefixed with \global? (and forget it) */
     takeGlobal() {
@@ -8916,11 +8938,16 @@
             [...num.matchAll(/\\the([A-Za-z@]+)|\{([A-Za-z@]+)\}/g)].every((x) => this.counters[x[1] || x[2]])) {
           num = stripTags(this.flow(num, true)).trim();
         }
-        // a register's value: \tag{\the\EqNo} keeps the number it has here, for references too
-        if (this.registers) {
-          num = num.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers.has(n) ? String((this.counts && this.counts[n]) || 0) : m));
-        }
+        // a register's value: \tag{\the\EqNo} is drawn by KaTeX after what the row does
+        // first (\global\advance\EqNo by1 … \tag{\the\EqNo}); references get the value
+        // it has once the formula is drawn (see resolveRegisterTags), not a later one
+        const registerTag = this.registers && [...num.matchAll(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g)].some((x) => this.registers.has(x[1]));
         tag = `\\tag${t[1]}{${num}}`;
+        if (registerTag) {
+          const tex = num;
+          num = this.registerValues(tex);
+          (this.registerTags || (this.registerTags = [])).push({ keys: labels.slice(), pending: this.pendingEqLabels ? this.pendingEqLabels.map((p) => p.key) : [], id, tex });
+        }
       } else if (numbered) {
         this.step('equation');
         num = this.fmt('equation');

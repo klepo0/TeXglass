@@ -1053,3 +1053,12 @@ A \special{ps: 1 0 0 setrgbcolor} B $x\special{ps: gsave}y$`, pre);
   assert.match(html, /See Figure <a[^>]*>1<\/a>/);
   assert.doesNotMatch(html.replace(/<annotation[\s\S]*?<\/annotation>/g, '').replace(/data-tex="[^"]*"/g, ''), /setrgbcolor|gsave/);
 });
+
+test('count registers: a tag after the row\'s own step, and macros redefined later, agree in both passes', () => {
+  const tag = render(String.raw`\begin{equation}\global\advance\n by1 x\tag{\the\n}\label{r}\end{equation} \n=5 See \eqref{r}.`, String.raw`\newcount\n`);
+  assert.match(tag, /<mtext>\(1\)<\/mtext>|\(1\)/);
+  assert.match(tag, /See <a[^>]*>\(1\)<\/a>/);
+  const later = render(String.raw`\tableofcontents $x$ \def\bump{\global\advance\n by1} $\bump x$ \section{Result \the\n}\label{r} \nameref{r}.`, String.raw`\newcount\n \def\bump{x}`);
+  assert.doesNotMatch(later, /Result 0/);
+  assert.equal((later.match(/Result 1/g) || []).length, 3);
+});
