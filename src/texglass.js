@@ -1254,8 +1254,10 @@
   // The registers belong to one document (one Renderer): countMacros(counts) gives
   // \count and \loop working on `counts`, and the paper's own registers (\newcount\EqNo,
   // `names`) with \advance, \multiply, \divide, \the and \number, shared with the text.
-  const countMacros = (counts, names = [], onGlobal = null, onTag = null) => {
+  const countMacros = (counts, names = [], onGlobal = null, onTag = null, aliases = null) => {
     const macros = {};
+    // \let\saved\n: \saved is the register \n under another name
+    const canon = (n) => (aliases && aliases.get(n)) || n;
     // a package's internal registers (\eq@lines, with @) are left to KaTeX, as before
     const own = new Set(names.filter((n) => !n.includes('@')));
     const register = (ctx) => {
@@ -1282,10 +1284,10 @@
     // {…} in it, so an assignment is kept in KaTeX's own (grouped) macro table and
     // is gone at the end of its group; after \global (see MATH_MACROS['\\global'])
     // it goes to `counts` through onGlobal, for the rest of the paper.
-    const slot = (n) => '\\texglass count ' + n;
+    const slot = (n) => '\\texglass count ' + canon(n);
     const get = (ctx, n) => {
       const v = ctx.macros.get(slot(n));
-      return v && v.texglassCount !== undefined ? v.texglassCount : counts[n] || 0;
+      return v && v.texglassCount !== undefined ? v.texglassCount : counts[canon(n)] || 0;
     };
     let globalNext = false;
     macros['\\texglass global'] = () => {
@@ -1296,8 +1298,8 @@
       if (globalNext) {
         globalNext = false;
         ctx.macros.set(slot(n), undefined, true);
-        if (onGlobal) onGlobal(n, v);
-        else counts[n] = v;
+        if (onGlobal) onGlobal(canon(n), v);
+        else counts[canon(n)] = v;
       } else ctx.macros.set(slot(n), { tokens: [], numArgs: 0, texglassCount: v });
     };
     const CONSTANTS = { '\\z@': 0, '\\@ne': 1, '\\tw@': 2, '\\thr@@': 3, '\\m@ne': -1 };
@@ -4352,7 +4354,7 @@
       this.countFrames = [];
       try {
         const counts = this.counts || {};
-        const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String(counts[n] || 0) : m));
+        const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String(counts[this.regName(n)] || 0) : m));
         return /\\/.test(v) ? stripTags(this.flow(v, true)).trim() : v.trim();
       } finally {
         Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global });
@@ -4373,6 +4375,11 @@
       }
     }
 
+    /** A register's own name, for one \let gave another (\let\saved\n: n). */
+    regName(n) {
+      return (this.registerAliases && this.registerAliases.get(n)) || n;
+    }
+
     /** Was the assignment being read prefixed with \global? (and forget it) */
     takeGlobal() {
       const g = !!this.countGlobalNext;
@@ -4385,6 +4392,7 @@
      * value back at its end. Global: kept through the end of every group.
      */
     setCount(n, v, global) {
+      n = this.regName(n);
       this.setRegister('c:' + n, v, global);
     }
 
@@ -4497,13 +4505,13 @@
           this.countDepth--;
         }
       }
-      if (this.registers && this.registers.has(t.tok.slice(1))) return { value: sign * (this.counts[t.tok.slice(1)] || 0), end: past(t.end) };
+      if (this.registers && this.registers.has(t.tok.slice(1))) return { value: sign * (this.counts[this.regName(t.tok.slice(1))] || 0), end: past(t.end) };
       return null;
     }
 
     katexMacros(tex) {
       if (!this._katexMacros) {
-        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setCount(n, v, true), (mark, values) => (this.tagValues || (this.tagValues = new Map())).set(mark, values)));
+        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setCount(n, v, true), (mark, values) => (this.tagValues || (this.tagValues = new Map())).set(mark, values), this.registerAliases));
         if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
@@ -6411,6 +6419,16 @@
           if (!m) return res('', i);
           // \let\cmd\@undefined (or \undefined) forgets \cmd, as before redefining it
           const target = m[2].replace(/^\\/, '');
+          if (this.registerAliases) this.registerAliases.delete(m[1]);
+          // \let\saved\n of a register: the same register under another name
+          if (m[2][0] === '\\' && this.registers && this.registers.has(target) && !this.macros[target]) {
+            const own = this.regName(target);
+            (this.registerAliases || (this.registerAliases = new Map())).set(m[1], own);
+            this.registers.add(m[1]);
+            delete this.macros[m[1]];
+            this._katexMacros = null;
+            return res('', i + m[0].length);
+          }
           if (/^\\(@undefined|undefined)$/.test(m[2])) delete this.macros[m[1]];
           // \let\ifdone\iftrue: a flag set by hand
           else if (/^if[A-Za-z@]+$/.test(m[1]) && (target === 'iftrue' || target === 'iffalse')) this.flags.set(m[1], target === 'iftrue');
@@ -6889,8 +6907,8 @@
         }
         if (/^(?:advance|multiply|divide)$/.test(name) && !this.macros[name]) {
           const t = readToken(src, i);
-          const r = t.tok.slice(1);
-          if (this.registers.has(r)) {
+          const r = this.registers.has(t.tok.slice(1)) && this.regName(t.tok.slice(1));
+          if (r) {
             const by = /^\s*by/i.exec(src.slice(t.end, t.end + 8));
             const v = this.countNumber(src, by ? t.end + by[0].length : t.end);
             const global = this.takeGlobal();
@@ -6903,7 +6921,7 @@
         }
         if ((name === 'the' || name === 'number') && !this.macros[name]) {
           const t = readToken(src, i);
-          if (this.registers.has(t.tok.slice(1))) return res(String(this.counts[t.tok.slice(1)] || 0), t.end);
+          if (this.registers.has(t.tok.slice(1))) return res(String(this.counts[this.regName(t.tok.slice(1))] || 0), t.end);
         }
       }
       // \special{…}: for the DVI driver, nothing to show (but see specialPicture)
@@ -8300,7 +8318,8 @@
           // an empty cell under a \multirow is part of it
           if (!text && down[at] > 0) return '';
           if (rows > 1) for (let c = at; c < at + span; c++) next[c] = rows - 1;
-          const html = mathCells && !/\\begin\s*\{minipage\}/.test(text) ? this.inlineMath(text) : this.flow(text, true);
+          // (each cell is a TeX group: \n=7 in one is gone in the next)
+          const html = this.countGroup(() => (mathCells && !/\\begin\s*\{minipage\}/.test(text) ? this.inlineMath(text) : this.flow(text, true)));
           const attrs = (span > 1 ? ` colspan="${span}"` : '') + (rows > 1 ? ` rowspan="${rows}"` : '');
           return `<td${attrs} style="text-align:${align}${rows > 1 ? ';vertical-align:middle' : ''}">${html}</td>`;
         });
@@ -8624,18 +8643,25 @@
       const color = this.markerColor(list);
       const r = (x) => Math.round(x * 1000) / 1000;
       // about the box's width, for how KaTeX spaces it; the HTML takes its own room
-      const w = r(Math.max(0.5, stripTags(html).length * 0.5));
-      list.set(color, { html, size: `border-right-width:${w}em;border-top-width:0.7em;`, cls: 'tg-math-box' });
+      const text = stripTags(html.replace(/<math[\s\S]*?<\/math>/g, '')).replace(/\s+/g, ' ').trim();
+      const w = r(Math.max(0.5, text.length * 0.5));
+      list.set(color, { html, text, size: `border-right-width:${w}em;border-top-width:0.7em;`, cls: 'tg-math-box' });
       // (KaTeX's hex colour without '#': a macro's result reads # as a parameter)
       return `\\textcolor{${color.slice(1)}}{\\rule{${w}em}{0.7em}}`;
     }
 
     /** Put the figures where mathImage left their rules in KaTeX's output. */
     putImages(html) {
-      return html.replace(/<span class="mord rule( mtight)?" style="color:(#[0-9a-f]{6});([^"]*)"><\/span>/g, (m, tight, color, style) => {
+      // (in scripts and fractions KaTeX adds mtight or sizing classes, kept on what is put in)
+      html = html.replace(/<span class="mord rule((?: [A-Za-z0-9-]+)*)" style="color:(#[0-9a-f]{6});([^"]*)"><\/span>/g, (m, classes, color, style) => {
         // only this formula's markers, by colour and size
         const img = this.mathImages.get(color);
-        return img && style.startsWith(img.size) ? `<span class="mord ${img.cls || 'tg-math-figure'}${tight || ''}">${img.html}</span>` : m;
+        return img && style.startsWith(img.size) ? `<span class="mord ${img.cls || 'tg-math-figure'}${classes}">${img.html}</span>` : m;
+      });
+      // a text box's words in the MathML too, for screen readers and copying
+      return html.replace(/<mspace mathbackground="(#[0-9a-f]{6})"[^>]*>(?:<\/mspace>)?/g, (m, color) => {
+        const img = this.mathImages.get(color);
+        return img && img.text !== undefined ? `<mtext>${escapeHtml(img.text)}</mtext>` : m;
       });
     }
 

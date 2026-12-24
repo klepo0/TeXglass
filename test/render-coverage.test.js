@@ -1137,3 +1137,18 @@ test('count registers: tag macros that assign run once; \box in a formula emptie
   const taken = render(String.raw`\setbox0=\hbox{Saved} $\box0$ \section{\copy0}\label{r} See \nameref{r}.`);
   assert.doesNotMatch(taken.replace(/<math[\s\S]*?<\/math>/g, ''), /See[^.]*Saved/);
 });
+
+test('count registers: \let aliases, table cells as groups, text boxes in scripts', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const alias = render(String.raw`\n=2\let\saved\n Value \the\saved. \advance\saved by1 After \the\n. $\global\advance\saved by1 x=\the\saved$ Then \the\n.`, String.raw`\newcount\n`);
+  clean(alias);
+  assert.match(text(alias), /Value 2\. After 3\. x ?= ?4 Then 4\./);
+  const cells = render(String.raw`\n=2\begin{tabular}{cc}\n=7 Inside \the\n & Next \the\n\\ \global\n=5 A & B \the\n\end{tabular} After \the\n.`, String.raw`\newcount\n`);
+  assert.match(text(cells), /Inside 7 Next 2 .*B 5 .*After 5\./);
+  const scripts = render(String.raw`\setbox0=\hbox{$x$} $a_{\copy0}$ $a^{\copy0}$ $\frac{\copy0}{2}$`);
+  clean(scripts);
+  assert.doesNotMatch(scripts, /class="mord rule/);
+  assert.equal((scripts.match(/class="mord tg-math-box[^"]*"/g) || []).length, 3);
+  assert.doesNotMatch(scripts, /<mspace mathbackground/);
+  assert.equal((scripts.match(/<mtext>x<\/mtext>/g) || []).length, 3);
+});
