@@ -974,3 +974,13 @@ test('count registers: operands through \\the, local and global assignments, box
   assert.match(boxed, /\[A boxed claim\.\]\[A boxed claim\.\]\[\]/);
   assert.match(render(String.raw`\setbox2=\hbox{outer}{\setbox2=\hbox{inner}}[\box2]`), /\[outer\]/);
 });
+
+test('count registers changed in a formula: headings, references and contents agree', () => {
+  // local to the formula, as in TeX: 0 everywhere
+  const local = render(String.raw`\tableofcontents $\advance\n by 1 x$ \section{Result \the\n}\label{r} See \nameref{r}.`, String.raw`\newcount\n`);
+  assert.doesNotMatch(local, /Result 1/);
+  assert.equal((local.match(/Result 0/g) || []).length, 3);
+  const html = render(String.raw`\tableofcontents $\global\advance\n by 1 x$ \section{Result \the\n}\label{r} See \nameref{r}.`, String.raw`\newcount\n`);
+  assert.doesNotMatch(html, /Result 0/);
+  assert.equal((html.match(/Result 1/g) || []).length, 3);
+});

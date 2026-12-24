@@ -3877,7 +3877,8 @@
     constructor(options, known) {
       this.options = options;
       this.known = known; // results of the first pass, or null during it
-      this.renderMathFn = known ? options.renderMath || defaultRenderMath : () => '';
+      this.noDraw = () => '';
+      this.renderMathFn = known ? options.renderMath || defaultRenderMath : this.noDraw;
       this.labels = Object.create(null);
       this.toc = [];
       this.cites = Object.create(null);
@@ -4111,6 +4112,25 @@
       }
     }
 
+    /**
+     * What draws a formula. The first pass draws none, but a formula that touches one of
+     * the paper's count registers (\advance\EqNo by 1) is still run there, its drawing
+     * thrown away, so that headings, references and contents see the same numbers.
+     */
+    mathDraw(tex) {
+      if (this.renderMathFn !== this.noDraw || !this.registers || !this.registers.size) return this.renderMathFn;
+      if (!this.registerPattern || this.registerPattern.size !== this.registers.size) {
+        const names = [...this.registers].map((n) => n.replace(/[@]/g, '\\$&'));
+        this.registerPattern = Object.assign(new RegExp('\\\\(?:count|' + names.join('|') + ')(?![A-Za-z@])'), { size: this.registers.size });
+      }
+      if (!this.registerPattern.test(tex)) return this.renderMathFn;
+      const draw = this.options.renderMath || defaultRenderMath;
+      return (t, d, m) => {
+        try { draw(t, d, m); } catch (e) { /* drawn (and its error shown) in the second pass */ }
+        return '';
+      };
+    }
+
     renderMathBody(tex, display, missing) {
       tex = outsideMathVerb(tex, (part) => part.replace(/\\(qedhere|nonumber|notag)\b/g, '').replace(/\\label\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{[^{}]*\})*\}/g, ''));
       // a formula that uses a \tgparam: a mark with its TeX, to draw it again when a slider moves
@@ -4125,7 +4145,7 @@
         // the paper's own definitions (macros, paired delimiters, …) win over the probes
         const macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
         leftTagsSeen = false;
-        let html = closeEmptyMathml(this.renderMathFn(tex, display, macros));
+        let html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
         if (leftTags || leftTagsSeen) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
         let out = this.trees && /color:#a5[0-9a-f]{4}/.test(html) ? this.putTrees(html) : html;
         if (this.mathImages && this.mathImages.size) out = this.putImages(out);
@@ -4213,6 +4233,8 @@
       if (!this.macros.llbracket && !this.macros.rrbracket) tex = doubleBrackets(tex);
       return tex;
     }
+
+    // --- count and box registers: local and \global assignments, groups -----
 
     /** Was the assignment being read prefixed with \global? (and forget it) */
     takeGlobal() {
