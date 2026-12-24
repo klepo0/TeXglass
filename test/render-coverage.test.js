@@ -1225,3 +1225,11 @@ test('count registers: \ifcsname sees registers; a global box voided in its grou
   const counts = render(String.raw`\n=1{\n=2\global\n=5}\the\n {\global\n=6 \n=7}\the\n.`, String.raw`\newcount\n`);
   assert.match(text(counts), /56\./);
 });
+
+test('count registers: a \let name keeps its register when the original name moves', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const moved = render(String.raw`\let\saved\n\let\n\m\advance\saved by1 Saved \the\saved. New \the\n. $\global\advance\saved by1 \global\advance\n by1$ \the\saved, \the\m.`, String.raw`\newcount\n\n=2\newcount\m\m=7`);
+  assert.match(text(moved), /Saved 3\. New 7\. 4, 8\./);
+  const renewed = render(String.raw`\let\saved\n\let\n\relax\newcount\n \n=9 \the\saved, \the\n.`, String.raw`\newcount\n\n=2`);
+  assert.match(text(renewed), /2, 9\./);
+});

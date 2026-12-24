@@ -1355,7 +1355,8 @@
         }, { texglassCount: 'register' });
       }
       // a \let name is the register's own macro, so \ifx\saved\n sees one meaning
-      for (const name of own) if (canon(name) !== name && macros['\\' + canon(name)]) macros['\\' + name] = macros['\\' + canon(name)];
+      // (only while that name still is the register: after \let\n\m, \saved is not \n)
+      for (const name of own) if (canon(name) !== name && own.has(canon(name)) && canon(canon(name)) === canon(name)) macros['\\' + name] = macros['\\' + canon(name)];
       for (const op of ['advance', 'multiply', 'divide']) {
         macros['\\' + op] = Object.assign(later('\\texglass ' + op), { texglassCount: 'op' });
         macros['\\texglass ' + op] = Object.assign((ctx) => {
@@ -1379,7 +1380,7 @@
       // a register-numbered \tag's mark (see numberRow): the values where it is drawn
       macros['\\texglasstagmark'] = (ctx) => {
         const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
-        if (onTag) onTag(mark, Object.fromEntries([...own].map((n) => [n, get(ctx, n)])));
+        if (onTag) onTag(mark, Object.fromEntries([...own].map((n) => [canon(n), get(ctx, n)])));
         return '';
       };
       for (const cs of ['the', 'number']) {
@@ -4541,7 +4542,7 @@
 
     katexMacros(tex) {
       if (!this._katexMacros) {
-        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setCount(n, v, true), (mark, values) => (this.tagValues || (this.tagValues = new Map())).set(mark, values), this.registerAliases));
+        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setRegister('c:' + n, v, true), (mark, values) => (this.tagValues || (this.tagValues = new Map())).set(mark, values), this.registerAliases));
         if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
@@ -6901,8 +6902,20 @@
       if (name === 'newcount' && !this.macros.newcount) {
         const t = readToken(src, i);
         if (/^\\[A-Za-z@]+$/.test(t.tok)) {
-          (this.registers || (this.registers = new Set())).add(t.tok.slice(1));
-          (this.counts || (this.counts = {}))[t.tok.slice(1)] = 0;
+          const n = t.tok.slice(1);
+          (this.registers || (this.registers = new Set())).add(n);
+          // (what \let made of the name before is gone)
+          if (this.macros[n] && this.macros[n].let) delete this.macros[n];
+          this.counts = this.counts || {};
+          // a new register; if a \let name still holds the old one under this key, the new
+          // one gets a key of its own (\let\saved\n \let\n\relax \newcount\n)
+          if (this.registerAliases) this.registerAliases.delete(n);
+          if (this.registerAliases && [...this.registerAliases.values()].includes(n)) {
+            let k = 2;
+            while (Object.prototype.hasOwnProperty.call(this.counts, `${n}@${k}`)) k++;
+            this.registerAliases.set(n, `${n}@${k}`);
+            this.counts[`${n}@${k}`] = 0;
+          } else this.counts[n] = 0;
           this._katexMacros = null;
           return res('', t.end);
         }
@@ -6951,7 +6964,8 @@
             const global = this.takeGlobal();
             if (v) {
               const was = this.counts[r] || 0;
-              this.setCount(r, name === 'advance' ? was + v.value : name === 'multiply' ? was * v.value : v.value ? Math.trunc(was / v.value) : was, global);
+              // (r is the register's own key already: not looked up again, \let\n\m may have moved \n)
+              this.setRegister('c:' + r, name === 'advance' ? was + v.value : name === 'multiply' ? was * v.value : v.value ? Math.trunc(was / v.value) : was, global);
               return res('', v.end);
             }
           }
