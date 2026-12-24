@@ -1759,9 +1759,11 @@ test('\\count registers belong to one document: separate renders do not share th
   realMath(String.raw`$\count1=2$`);
   assert.equal(visible(realMath(loop).html), before, 'an assignment in another document does not leak');
   assert.ok(before.includes(visible(handMath('xxx'))));
-  // within one document the register carries over from formula to formula
-  assert.ok(visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('x'))));
-  assert.ok(!visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('xx'))));
+  // within one document a \global assignment carries over from formula to formula; a
+  // local one ends with its formula, which is a TeX group
+  assert.ok(visible(realMath(String.raw`$\global\count1=2$ ${loop}`).html).includes(visible(handMath('x'))));
+  assert.ok(!visible(realMath(String.raw`$\global\count1=2$ ${loop}`).html).includes(visible(handMath('xx'))));
+  assert.ok(visible(realMath(String.raw`$\count1=2$ ${loop}`).html).includes(visible(handMath('xxx'))));
 });
 
 test('preserves math shifts inside rotatebox in a user macro', () => {

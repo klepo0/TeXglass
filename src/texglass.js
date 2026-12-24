@@ -758,6 +758,7 @@
   }
 
   const MATH_MACROS = {
+    '\\texttrademark': '\\text{™}',
     '\\hdots': '\\ldots',
     '\\boxbar': '\\mathbin{\\text{◫}}',
     '\\Tilde': '\\tilde{#1}',
@@ -1251,9 +1252,16 @@
   // long: \count255=0 \loop \relbar \advance\count255 by1 \ifnum\count255<#1\repeat.
   // KaTeX has no registers or loops, so the loop is run here and its maths written out.
   // The registers belong to one document (one Renderer): countMacros(counts) gives
-  // \count and \loop working on `counts`.
-  const countMacros = (counts) => {
+  // \count and \loop working on `counts`, and the paper's own registers (\newcount\EqNo,
+  // `names`) with \advance, \multiply, \divide, \the and \number, shared with the text.
+  // a register group's mark for "keep the value it has at the end" (after \global)
+  const KEEP = Symbol('keep');
+  const countMacros = (counts, names = [], onGlobal = null, onTag = null, aliases = null) => {
     const macros = {};
+    // \let\saved\n: \saved is the register \n under another name
+    const canon = (n) => (aliases && aliases.get(n)) || n;
+    // a package's internal registers (\eq@lines, with @) are left to KaTeX, as before
+    const own = new Set(names.filter((n) => !n.includes('@')));
     const register = (ctx) => {
       // \count255 (a register number) as its name
       let n = '';
@@ -1267,12 +1275,155 @@
       while (/^[0-9]$/.test(ctx.future().text)) n += ctx.popToken().text;
       return sign * (parseInt(n, 10) || 0);
     };
+    // (a numbered register is local to its group as a named one is: $ {\count255=2}$;
+    // `set` and `get` below, defined before any formula runs)
     macros['\\count'] = (ctx) => {
       const r = register(ctx);
       if (peekText(ctx) === '=') ctx.popToken();
-      counts[r] = number(ctx);
+      set(ctx, r, number(ctx));
       return '';
     };
+    // The paper's registers in a formula: a formula is a TeX group, and so is every
+    // {…} in it, so an assignment is kept in KaTeX's own (grouped) macro table and
+    // is gone at the end of its group; after \global (see MATH_MACROS['\\global'])
+    // it goes to `counts` through onGlobal, for the rest of the paper.
+    // the register a control sequence is now, in the formula's own macro table (so a
+    // \let in the formula counts too: $\let\saved\n \advance\saved by1$); null if none
+    const regOf = (ctx, cs) => {
+      if (!/^\\[A-Za-z@]+$/.test(cs)) return null;
+      const m = ctx.macros.get(cs);
+      return m && m.texglassRegister && own.has(m.texglassRegister) ? m.texglassRegister : null;
+    };
+    const slot = (n) => '\\texglass count ' + canon(n);
+    const get = (ctx, n) => {
+      const v = ctx.macros.get(slot(n));
+      return v && v.texglassCount !== undefined ? v.texglassCount : counts[canon(n)] || 0;
+    };
+    let globalNext = false;
+    macros['\\texglass global'] = () => {
+      globalNext = true;
+      return '';
+    };
+    const numbered = new Set();
+    const set = (ctx, n, v) => {
+      if (/^\d+$/.test(n)) numbered.add(n);
+      if (globalNext) {
+        globalNext = false;
+        ctx.macros.set(slot(n), undefined, true);
+        if (onGlobal) onGlobal(canon(n), v);
+        else counts[canon(n)] = v;
+      } else ctx.macros.set(slot(n), { tokens: [], numArgs: 0, texglassCount: v });
+    };
+    const CONSTANTS = { '\\z@': 0, '\\@ne': 1, '\\tw@': 2, '\\thr@@': 3, '\\m@ne': -1 };
+    // the number an assignment reads: digits, a register (\EqNo, \count255), \the or
+    // \number of one, or plain TeX's \z@ … \m@ne; null if it is none of these
+    const value = (ctx) => {
+      ctx.consumeSpaces();
+      if (ctx.future().text === '=') ctx.popToken();
+      let sign = 1;
+      const signs = () => {
+        for (;;) {
+          ctx.consumeSpaces();
+          if (!/^[-+]$/.test(peekText(ctx))) return;
+          if (ctx.popToken().text === '-') sign = -sign;
+        }
+      };
+      signs();
+      let t = peekText(ctx);
+      // a macro of the paper's that gives the number (\def\step{3}, or {-3}): expanded first
+      for (let k = 0; k < 8 && userMacro(ctx, t); k++) {
+        ctx.expandOnce();
+        signs();
+        t = peekText(ctx);
+      }
+      if (t === '\\the' || t === '\\number') {
+        const cs = ctx.popToken();
+        const v = value(ctx);
+        if (v === null) { ctx.pushToken(cs); return null; }
+        return sign * v;
+      }
+      if (t === '\\count') { ctx.popToken(); return sign * get(ctx, register(ctx)); }
+      if (regOf(ctx, t)) { const r = regOf(ctx, t); ctx.popToken(); return sign * get(ctx, r); }
+      if (Object.prototype.hasOwnProperty.call(CONSTANTS, t)) { ctx.popToken(); return sign * CONSTANTS[t]; }
+      if (!/^\d$/.test(t)) return null;
+      return sign * number(ctx);
+    };
+    // what TeX cannot do here stays as an unknown command, drawn red, and changes nothing
+    const unknown = (name) => `\\textcolor{#cc0000}{\\text{\\textbackslash ${name}}}`;
+    // An assignment is done by a second macro the register's own one gives, marked
+    // unexpandable: an \edef then keeps \EqNo=7 (\advance …) in what it defines, to be
+    // done where that is used, as TeX does, instead of doing it while defining.
+    const later = (cs) => (ctx) => ({ tokens: [new (ctx.future().constructor)(cs)], numArgs: 0, unexpandable: true });
+    if (own.size) {
+      for (const name of own) {
+        macros['\\' + name] = Object.assign(later('\\texglass set ' + name), { texglassCount: 'register', texglassRegister: name, texglassValue: (ctx) => get(ctx, name) });
+        macros['\\texglass set ' + name] = Object.assign((ctx) => {
+          const v = value(ctx);
+          if (v === null) { globalNext = false; return unknown(name); }
+          set(ctx, name, v);
+          return '';
+        }, { texglassCount: 'register' });
+      }
+      // a \let name is the register's own macro, so \ifx\saved\n sees one meaning
+      // (only while that name still is the register: after \let\n\m, \saved is not \n)
+      for (const name of own) if (canon(name) !== name && own.has(canon(name)) && canon(canon(name)) === canon(name)) macros['\\' + name] = macros['\\' + canon(name)];
+      for (const op of ['advance', 'multiply', 'divide']) {
+        macros['\\' + op] = Object.assign(later('\\texglass ' + op), { texglassCount: 'op' });
+        macros['\\texglass ' + op] = Object.assign((ctx) => {
+          const t = peekText(ctx);
+          const isCount = t === '\\count';
+          const r = isCount ? (ctx.popToken(), register(ctx)) : regOf(ctx, t) ? (ctx.popToken(), regOf(ctx, t)) : null;
+          if (r === null) { globalNext = false; return unknown(op); }
+          if (/^b$/i.test(peekText(ctx))) {
+            const b = ctx.popToken();
+            if (/^y$/i.test(ctx.future().text)) ctx.popToken();
+            else ctx.pushToken(b);
+          }
+          const v = value(ctx);
+          if (v === null) { globalNext = false; return unknown(op); }
+          const was = get(ctx, r);
+          const now = op === 'advance' ? was + v : op === 'multiply' ? was * v : v ? Math.trunc(was / v) : was;
+          set(ctx, r, now);
+          return '';
+        }, { texglassCount: 'op' });
+      }
+      // a register-numbered \tag's mark (see numberRow): the values where it is drawn
+      // (it stands at the end of the row, inside its group: \advance\n by1 … \tag{\the\n}
+      // reads the row's own value, which \texglasstaguse puts back where KaTeX draws the
+      // tag, after the row's group has ended); so does what a name means there
+      // (\let\n\m x=\the\n\tag{\the\n}: binds, the names that are another register there)
+      const snaps = new Map();
+      macros['\\texglasstagmark'] = (ctx) => {
+        const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
+        const values = Object.fromEntries([...own].map((n) => [canon(n), get(ctx, n)]));
+        // (numbered registers too, as they are there: \global\count255=3 … \tag{$\the\count255$})
+        for (const k of new Set([...Object.keys(counts), ...numbered])) if (/^\d+$/.test(k)) values[k] = get(ctx, k);
+        const binds = {};
+        for (const n of own) {
+          const r = regOf(ctx, '\\' + n);
+          if (r && r !== n) binds[n] = r;
+        }
+        snaps.set(mark, { values, binds });
+        if (onTag) onTag(mark, values, binds);
+        return '';
+      };
+      macros['\\texglasstaguse'] = (ctx) => {
+        const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
+        const snap = snaps.get(mark) || { values: {}, binds: {} };
+        for (const [k, v] of Object.entries(snap.values)) ctx.macros.set('\\texglass count ' + k, { tokens: [], numArgs: 0, texglassCount: v });
+        for (const [n, r] of Object.entries(snap.binds)) ctx.macros.set('\\' + n, ctx.macros.get('\\' + r));
+        return '';
+      };
+      for (const cs of ['the', 'number']) {
+        macros['\\' + cs] = (ctx) => {
+          const t = peekText(ctx);
+          if (regOf(ctx, t)) { const r = regOf(ctx, t); ctx.popToken(); return String(get(ctx, r)); }
+          if (t === '\\count') { ctx.popToken(); return String(get(ctx, register(ctx))); }
+          if (cs === 'number' && /^[-+\d]$/.test(t)) return String(number(ctx));
+          return unknown(cs);
+        };
+      }
+    }
     macros['\\loop'] = (ctx) => {
       const toks = [];
       for (let t = ctx.popToken(); t.text !== '\\repeat' && t.text !== 'EOF'; t = ctx.popToken()) toks.push(t);
@@ -1281,10 +1432,11 @@
       if (!test) return body;
       const before = body.slice(0, test.index);
       const after = body.slice(test.index + test[0].length);
-      const value = (whole, reg) => (reg !== undefined ? counts[reg] || 0 : parseInt(whole, 10));
+      const value = (whole, reg) => (reg !== undefined ? get(ctx, reg) : parseInt(whole, 10));
       // \advance\count255 by1 changes the register and draws nothing
-      const step = (s) => s.replace(/(?:\\global\s*)?\\advance\s*\\count\s*(\d+)\s*(?:by)?\s*([+-]?\s*\d+)/g, (_, reg, by) => {
-        counts[reg] = (counts[reg] || 0) + parseInt(by.replace(/\s/g, ''), 10);
+      const step = (s) => s.replace(/(\\global\s*)?\\advance\s*\\count\s*(\d+)\s*(?:by)?\s*([+-]?\s*\d+)/g, (_, global, reg, by) => {
+        globalNext = !!global;
+        set(ctx, reg, get(ctx, reg) + parseInt(by.replace(/\s/g, ''), 10));
         return '';
       });
       let out = '';
@@ -1302,6 +1454,8 @@
 
   MATH_MACROS['\\resizebox'] = boxedMath(3);
   MATH_MACROS['\\scalebox'] = boxedMath(2);
+
+  // --- KaTeX macros: token helpers, physics package, TikZ in formulas -------
 
   // physics package: \abs, \norm, \qty, \dd, \dv, \pdv, \expval, … (a user's own
   // definition, e.g. with \DeclarePairedDelimiter, takes precedence over these).
@@ -2434,6 +2588,62 @@
   // plain TeX's \fam: a family number (\fam0, \fam\z@, \fam\itfam) is
   // left out; a family a paper set up with a font (\fam\msbfam) is that
   // font's alphabet, by the family's own macro, which is read next
+  // \global before an assignment to one of the paper's own registers (\global\advance\EqNo
+  // by 1, \global\PropNo=0 in a numbering macro; also \count255) is left
+  // out, as these last for the whole paper here anyway. Before anything else it is KaTeX's
+  // own \global, through its internal \\globallong, which reads what follows as \global
+  // does (expanding macros: \global\tag@false with \def\tag@false{\let…}); so do a
+  // package's internal registers (see countMacros).
+  /**
+   * A macro that is the paper's own (or KaTeX's, as a string or token list), not one
+   * of the register macros: an assignment reads on through it.
+   */
+  function userMacro(ctx, name, withArgs) {
+    if (!/^\\[A-Za-z@]+$/.test(name)) return false;
+    const m = ctx.macros.get(name);
+    if (m === undefined) return false;
+    if (typeof m === 'function') return typeof m.texglassBody === 'string' && (withArgs || !/#/.test(m.texglassBody));
+    if (typeof m === 'string') return true;
+    return !!m.tokens && (withArgs || !m.numArgs) && m.texglassCount === undefined && !m.unexpandable;
+  }
+
+  // \special{…} is for the DVI driver and shows nothing, except Scientific Word's
+  // graphics (tcilatex \FRAME, \GRAPHIC): \special{language "Scientific Word";…
+  // filename 'fig.gif';…} is that picture (see specialPicture)
+  MATH_MACROS['\\special'] = (ctx) => {
+    const text = ctx.consumeArg().tokens.map((t) => t.text).reverse().join('');
+    const file = specialPicture(text);
+    return file ? `\\includegraphics{${file}}` : '';
+  };
+  MATH_MACROS['\\global'] = (ctx) => {
+    ctx.consumeSpaces();
+    // a macro of the paper's before an assignment (\def\bump{\advance\n by1}: \global\bump)
+    // is opened first, a step at a time, as TeX reads on to the assignment (one with
+    // arguments too, which it takes: \def\bump#1{\advance\n by#1}, \global\bump{1})
+    for (let k = 0; k < 8 && userMacro(ctx, ctx.future().text, true); k++) {
+      const name = ctx.future().text;
+      const body = ctx.macros.get(name);
+      const text = typeof body === 'string' ? body : typeof body === 'function' ? body.texglassBody : body && body.tokens ? body.tokens.map((x) => x.text).reverse().join('') : '';
+      // only one that leads to one of the paper's registers (else KaTeX's \global reads it)
+      if (!/\\(?:advance|multiply|divide|count)(?![A-Za-z@])/.test(text) && !/^\s*\\[A-Za-z@]+/.test(text)) break;
+      ctx.expandOnce();
+      ctx.consumeSpaces();
+    }
+    const t = ctx.future();
+    const mark = (cs) => ctx.macros.get(cs)?.texglassCount;
+    const mine = (cs) => mark(cs) === 'register' || cs === '\\count';
+    let drop = mine(t.text);
+    if (!drop && mark(t.text) === 'op') {
+      const op = ctx.popToken();
+      ctx.consumeSpaces();
+      drop = mine(ctx.future().text);
+      ctx.pushToken(op);
+    }
+    // the assignment that follows is told it is global
+    // (unexpandable: an \edef keeps \global in what it defines, as TeX does)
+    if (drop) return { tokens: [new t.constructor('\\texglass global', t.loc)], numArgs: 0, unexpandable: true };
+    return { tokens: [new t.constructor('\\\\globallong', t.loc)], numArgs: 0, unexpandable: true };
+  };
   MATH_MACROS['\\fam'] = (ctx) => {
     // TeX's integer assignment: an optional =, signs, then the number
     const skip = (re) => {
@@ -2882,7 +3092,9 @@
       for (let t = lexer.lex(); t.text !== 'EOF'; t = lexer.lex()) out.push(t);
       return out;
     };
-    return (ctx) => {
+    // (texglassBody, for one with arguments: what it says, for \global, which looks
+    // through it to an assignment, see userMacro)
+    const draw = (ctx) => {
       if (!body || mode !== ctx.mode) {
         // A macro such as AV${}_\infty$ or $x$ leaves and re-enters math in
         // text, but the shifts are redundant already in math. Do not apply
@@ -2922,6 +3134,7 @@
       }
       return { tokens: body, numArgs: m.nargs, delimiters: delimiters || undefined };
     };
+    return m.nargs || m.delims ? Object.assign(draw, { texglassBody: m.body }) : draw;
   }
 
   // --- maths or text: hand-drawn letters, math-only commands, separators -----
@@ -3652,6 +3865,17 @@
     return null;
   }
 
+  /**
+   * How many {…} arguments some of DROP_ARGS take: a group after them is the text's own
+   * (\thispagestyle{plain}{\center …}). The others drop every group that follows.
+   */
+  const DROP_ARG_COUNT = {
+    pagestyle: 1, thispagestyle: 1, vspace: 1, hspace: 1, phantom: 1, hphantom: 1, vphantom: 1,
+    markright: 1, pagenumbering: 1, linespread: 1, newlength: 1, bibliographystyle: 1, typeout: 1,
+    hyphenation: 1,
+    setlength: 2, addtolength: 2, markboth: 2, settowidth: 2,
+  };
+
   /** Commands whose arguments are dropped entirely. */
   const DROP_ARGS = new Set([
     'usepackage', 'RequirePackage', 'setlength', 'addtolength', 'vspace', 'hspace', 'pagestyle',
@@ -3768,7 +3992,8 @@
     constructor(options, known) {
       this.options = options;
       this.known = known; // results of the first pass, or null during it
-      this.renderMathFn = known ? options.renderMath || defaultRenderMath : () => '';
+      this.noDraw = () => '';
+      this.renderMathFn = known ? options.renderMath || defaultRenderMath : this.noDraw;
       this.labels = Object.create(null);
       this.toc = [];
       this.cites = Object.create(null);
@@ -3994,12 +4219,66 @@
       this.mathImages = null;
       this.mathImageTex = tex;
       try {
-        return markNegations(this.renderMathBody(tex, display, missing));
+        const html = markNegations(this.renderMathBody(tex, display, missing));
+        if (this.registerTags && this.registerTags.length) this.resolveRegisterTags();
+        return html;
       } finally {
         this.mathRefMissing = outerMissing;
         this.mathImages = outerImages;
         this.mathImageTex = outerTex;
       }
+    }
+
+    /**
+     * What draws a formula. The first pass draws none, but a formula that touches one of
+     * the paper's count registers (\advance\EqNo by 1) is still run there, its drawing
+     * thrown away, so that headings, references and contents see the same numbers.
+     */
+    mathDraw(tex) {
+      if (this.renderMathFn !== this.noDraw) return this.renderMathFn;
+      // (\count255 before any \newcount too: $\global\count255=3$ \newcount\n\n=\count255)
+      const registers = this.registers && this.registers.size ? this.registerReach().test(tex) : /\\count(?![A-Za-z@])/.test(tex);
+      // (and one that empties a box saved in text, \box0, also through a macro)
+      const boxes = !registers && this.boxes && Object.values(this.boxes).some((b) => b != null) && this.registerReach().box.test(tex);
+      if (!registers && !boxes) return this.renderMathFn;
+      const draw = this.options.renderMath || defaultRenderMath;
+      return (t, d, m) => {
+        try { draw(t, d, m); } catch (e) { /* drawn (and its error shown) in the second pass */ }
+        return '';
+      };
+    }
+
+    /**
+     * A pattern for the registers, and the paper's macros that reach one (\def\bump{\global
+     * \advance\n by1}\def\alias{\bump}: $x\alias$ counts too). Worked out again when a
+     * register or any macro is added or redefined.
+     */
+    registerReach() {
+      const entries = Object.entries(this.macros);
+      // (the names themselves: one \let name can go and another come, same count)
+      const size = this.registers ? [...this.registers].join(' ') : '';
+      const seen = this.registerPattern && this.registerPattern.seen;
+      const same = seen && seen.registers === size && seen.macros.size === entries.length && entries.every(([n, m]) => seen.macros.get(n) === m);
+      if (!same) {
+        const pattern = (start) => {
+          const reach = new Set(start);
+          const word = /\\([A-Za-z@]+)/g;
+          for (let grew = true; grew; ) {
+            grew = false;
+            for (const [n, m] of entries) {
+              if (reach.has(n) || !m || typeof m.body !== 'string') continue;
+              for (const w of m.body.matchAll(word)) {
+                if (reach.has(w[1])) { reach.add(n); grew = true; break; }
+              }
+            }
+          }
+          const names = [...reach].map((n) => n.replace(/[@]/g, '\\$&'));
+          return new RegExp('\\\\(?:' + names.join('|') + ')(?![A-Za-z@])');
+        };
+        // .box: the same for \box, which empties a box (\def\take{\box0})
+        this.registerPattern = Object.assign(pattern(['count', ...(this.registers || [])]), { box: pattern(['box']), seen: { registers: size, macros: new Map(entries) } });
+      }
+      return this.registerPattern;
     }
 
     renderMathBody(tex, display, missing) {
@@ -4014,9 +4293,11 @@
       const refs = () => (missing ? Array.from(missing, (key) => `<span hidden data-math-ref-missing="${escapeHtml(key)}"></span>`).join('') : '');
       try {
         // the paper's own definitions (macros, paired delimiters, …) win over the probes
-        const macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
+        let macros = this.mathProbe ? Object.assign({}, this.mathProbe, this.katexMacros(tex)) : this.katexMacros(tex);
+        // (also when a macro of the paper's reads the box: \def\show{\copy0})
+        if (this.boxes && Object.values(this.boxes).some((b) => b != null)) macros = Object.assign({}, macros, this.textBoxes());
         leftTagsSeen = false;
-        let html = closeEmptyMathml(this.renderMathFn(tex, display, macros));
+        let html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
         if (leftTags || leftTagsSeen) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
         let out = this.trees && /color:#a5[0-9a-f]{4}/.test(html) ? this.putTrees(html) : html;
         if (this.mathImages && this.mathImages.size) out = this.putImages(out);
@@ -4105,9 +4386,366 @@
       return tex;
     }
 
+    // --- count and box registers: local and \global assignments, groups -----
+
+    /** Text with \the / \number of the paper's registers written as their values now. */
+    registerValues(tex, values, binds) {
+      // (the paper's macros in it read the same values: \tag{\the\n-\shown}); what they
+      // assign (\def\tagno{\global\advance\n by1 \the\n}) is done on copies, since the
+      // formula's own drawing does it
+      // (and formula macros built meanwhile would hold the copies: the cache is put back too)
+      // (definitions too: \tag{\let\saved\n\the\saved} names nothing in the document after it)
+      const saved = { counts: this.counts, boxes: this.boxes, frames: this.countFrames, global: this.countGlobalNext, katex: this._katexMacros, macros: this.macros, registers: this.registers, aliases: this.registerAliases, flags: this.flags };
+      this.counts = Object.assign({}, saved.counts, values || {});
+      // (a row's values hold every numbered register there was then: one that came later
+      // was still 0 at the row)
+      if (values) for (const k of Object.keys(this.counts)) if (/^\d+$/.test(k) && !(k in values)) this.counts[k] = 0;
+      if (saved.boxes) this.boxes = Object.assign({}, saved.boxes);
+      this.countFrames = [];
+      this.macros = Object.assign(Object.create(null), saved.macros);
+      if (saved.registers) this.registers = new Set(saved.registers);
+      if (saved.aliases) this.registerAliases = new Map(saved.aliases);
+      if (saved.flags) this.flags = new Map(saved.flags);
+      // (names that were another register where the tag was drawn: binds, see countMacros)
+      for (const [a, b] of Object.entries(binds || {})) {
+        (this.registers || (this.registers = new Set())).add(a);
+        (this.registerAliases || (this.registerAliases = new Map())).set(a, this.regName(b));
+      }
+      try {
+        // read left to right, as TeX does: \tag{\bump\the\n} reads \n after \bump
+        if (!/\\/.test(tex)) return tex.trim();
+        // formulas in it stay TeX (a reference draws them, as for \tag{2-$A$}); the text
+        // around them and they are read in turn, a formula's register reads given the
+        // values reached there and its assignments done on the copies and left out
+        // (the paper's macros that read a register are written out first: $\shown$)
+        const reach = this.registerReach();
+        // (one with arguments too, its arguments put in: $\shown{a}$ with \def\shown#1{#1_{\the\n}})
+        const expand = (t) => {
+          for (let k = 0; k < 8; k++) {
+            let next = '';
+            let last = 0;
+            const re = /\\([A-Za-z@]+)(?![A-Za-z@])|\\./g;
+            for (let x; (x = re.exec(t));) {
+              const n = x[1];
+              const mac = n && this.macros[n];
+              if (!mac || mac.delims || typeof mac.body !== 'string' || !reach.test(x[0]) || (this.registers && this.registers.has(n))) continue;
+              const args = [];
+              let j = re.lastIndex;
+              for (let a = 0; a < (mac.nargs || 0); a++) {
+                if (a === 0 && mac.def !== null && mac.def !== undefined) {
+                  const o = readOpt(t, j);
+                  args.push(o ? o.content : mac.def);
+                  if (o) j = o.end;
+                  continue;
+                }
+                const g = readArg(t, j);
+                args.push(g.content);
+                j = g.end;
+              }
+              next += t.slice(last, x.index) + putArgs(mac.body, args);
+              last = re.lastIndex = j;
+            }
+            next += t.slice(last);
+            if (next === t) break;
+            t = next;
+          }
+          return t;
+        };
+        const isReg = (n) => this.registers && this.registers.has(n);
+        const name = '\\\\([A-Za-z@]+)(?![A-Za-z@])';
+        // (a numbered register too: by\count254, by\the\count254)
+        const operand = `[-+\\s]*(?:\\d+|(?:\\\\(?:the|number)\\s*)?\\\\count\\s*\\d+|\\\\(?:the|number)\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\[A-Za-z@]+(?![A-Za-z@]))`;
+        // (a read first: \the\n is not an assignment to \the)
+        const step = new RegExp(`\\\\(?:the|number)\\s*${name}|(\\\\global\\s*)?(?:\\\\(?:advance|multiply|divide)\\s*${name}\\s*(?:by)?|${name}\\s*=?)(${operand})(\\s*\\\\relax(?![A-Za-z@]))?`, 'g');
+        // (a formula is a group, and so is each {…} in it: \tag{…$ {\n=7}\the\n$} reads 2)
+        const formula = (m) => {
+          const depth = this.openCountFrame();
+          try {
+            // (conditionals are decided as they are reached, so a skipped branch neither
+            // assigns nor reads: $\iffalse\n=7\fi\the\n$; \ifmmode is true here)
+            const src = expand(m);
+            // (\let in it names a register for the rest of the formula: $\let\saved\n\the\saved$,
+            // or stops a name being one: $\let\n\relax$), up to the end of its group
+            let local = new Map();
+            const scopes = [];
+            const regOf = (n) => (local.has(n) ? local.get(n) : isReg(n) ? n : null);
+            // (a conditional's test sees them too: $\let\saved\n\ifnum\saved>1 …$; the names
+            // are copies here, see above)
+            const withLocal = (fn) => {
+              const names = this.registers;
+              const aliases = this.registerAliases;
+              this.registers = new Set(names || []);
+              this.registerAliases = new Map(aliases || []);
+              for (const [a, b] of local) {
+                if (b) { this.registers.add(a); this.registerAliases.set(a, this.regName(b)); } else this.registers.delete(a);
+              }
+              try { return fn(); } finally { this.registers = names; this.registerAliases = aliases; }
+            };
+            const scan = new RegExp(`(?:\\\\global\\s*)?(?:\\\\(?:advance|multiply|divide)\\s*\\\\count\\s*\\d+\\s*(?:by)?|\\\\count\\s*\\d+\\s*=?)(?:${operand})(?:\\s*\\\\relax(?![A-Za-z@]))?|\\\\(?:the|number)\\s*\\\\count\\s*\\d+|\\\\(?:begin|end)group(?![A-Za-z@])|\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
+            let out = '';
+            let last = 0;
+            let open = 0;
+            const jump = (j) => { last = scan.lastIndex = j; };
+            for (let x; (x = scan.exec(src));) {
+              const [t, cond, read, global, op, reg] = x;
+              out += src.slice(last, x.index);
+              last = scan.lastIndex;
+              // (\the\count255 reads the numbered register; \begingroup … \endgroup is a group
+              // as {…} is)
+              // (and an assignment to one is done on the copies and left out:
+              // $\global\count255=8\relax\the\count255$)
+              // (\advance\count255 by2 and the like too)
+              const setting = /^(?:\\global\s*)?(?:\\(advance|multiply|divide)\s*)?\\count\s*(\d+)\s*(?:by|=)?/.exec(t);
+              if (setting) {
+                const v = this.countNumber(t, setting[0].length);
+                const was = (this.counts || {})[setting[2]] || 0;
+                const op = setting[1];
+                // (local to its group, as in the drawing: $ {\advance\count255 by2}\the\count255$)
+                if (v) { this.setRegister('c:' + setting[2], op === 'advance' ? was + v.value : op === 'multiply' ? was * v.value : op === 'divide' ? (v.value ? Math.trunc(was / v.value) : was) : v.value, /^\\global/.test(t)); continue; }
+              }
+              const numbered = /^\\(?:the|number)\s*\\count\s*(\d+)$/.exec(t);
+              if (numbered) { out += String((this.counts || {})[numbered[1]] || 0); continue; }
+              if (t === '\\begingroup') { this.openCountFrame(); scopes.push(local); local = new Map(local); out += t; continue; }
+              if (t === '\\endgroup') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); if (scopes.length) local = scopes.pop(); out += t; continue; }
+              if (/^\\let(?![A-Za-z@])/.test(t)) {
+                const [, a, b] = /^\\let\s*\\([A-Za-z@]+)\s*=?\s*\\([A-Za-z@]+)/.exec(t);
+                if (regOf(b) || regOf(a)) local.set(a, regOf(b));
+                else out += t;
+                continue;
+              }
+              if (cond !== undefined) {
+                if (cond === 'fi' && open) open--;
+                else if ((cond === 'else' || cond === 'or') && open) {
+                  open--;
+                  const s = skipConditional(src, last, false, this.isCond);
+                  jump(s ? s.end : src.length);
+                } else if (/^if/.test(cond) && this.isCond(cond)) {
+                  const j = cond === 'ifmmode' ? last : withLocal(() => this.conditional(cond, src, last));
+                  if (src.slice(j - 3, j) !== '\\fi') open++;
+                  jump(j);
+                } else out += t;
+                continue;
+              }
+              if (t === '{') { this.openCountFrame(); scopes.push(local); local = new Map(local); out += t; continue; }
+              if (t === '}') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); if (scopes.length) local = scopes.pop(); out += t; continue; }
+              if (t[0] === '\\' && (t[1] === '{' || t[1] === '}') && t.length === 2) { out += t; continue; }
+              if (read !== undefined) { out += regOf(read) ? String((this.counts || {})[this.regName(regOf(read))] || 0) : t; continue; }
+              // (a command that is no register is only itself: $\alpha\the\n$ still reads \n)
+              if (!regOf(op || reg)) {
+                if (reg !== undefined && op === undefined && !global) { out += '\\' + reg; jump(x.index + 1 + reg.length); continue; }
+                out += t;
+                continue;
+              }
+              // (an alias's assignment is its register's; a read in the operand likewise)
+              this.flow(t.replace(/\\([A-Za-z@]+)(?![A-Za-z@])/g, (w, n) => (local.has(n) && local.get(n) ? '\\' + local.get(n) : w)), true);
+            }
+            return out + src.slice(last);
+          } finally {
+            while (this.countFrames.length > depth) this.closeCountFrame();
+          }
+        };
+        let out = '';
+        let at = 0;
+        // ($…$, \(…\) and \ensuremath{…})
+        const maths = /\$[^$]*\$|\\\([\s\S]*?\\\)|\\ensuremath\s*(?=\{)/g;
+        const parts = [];
+        for (let m; (m = maths.exec(tex));) {
+          let end = m.index + m[0].length;
+          if (m[0][1] === 'e') end = readGroup(tex, end).end;
+          parts.push({ text: tex.slice(at, m.index) }, { math: tex.slice(m.index, end) });
+          at = maths.lastIndex = end;
+        }
+        parts.push({ text: tex.slice(at) });
+        // a text group around a formula ({\n=7 $\the\n$}\the\n) is one group: its braces,
+        // which open in one piece of text and close in another, are a register group here
+        const across = parts.map(() => new Set());
+        const stack = [];
+        parts.forEach((p, k) => {
+          for (let i = 0; p.text !== undefined && i < p.text.length; i++) {
+            const c = p.text[i];
+            if (c === '\\') i++;
+            else if (c === '{') stack.push([k, i]);
+            else if (c === '}' && stack.length) {
+              const [ok, oi] = stack.pop();
+              if (ok !== k) { across[ok].add(oi); across[k].add(i); }
+            }
+          }
+        });
+        let spanning = 0;
+        parts.forEach((p, k) => {
+          if (p.math !== undefined) { out += formula(p.math); return; }
+          let from = 0;
+          for (const i of [...across[k]].sort((a, b) => a - b)) {
+            out += stripTags(this.flow(p.text.slice(from, i), true));
+            if (p.text[i] === '{') { this.openCountFrame(); spanning++; } else if (spanning) { this.closeCountFrame(); spanning--; }
+            from = i + 1;
+          }
+          out += stripTags(this.flow(p.text.slice(from), true));
+        });
+        return out.trim();
+      } finally {
+        Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global, _katexMacros: saved.katex, macros: saved.macros, registers: saved.registers, registerAliases: saved.aliases, flags: saved.flags });
+      }
+    }
+
+    /** The numbers of equations tagged \tag{\the\EqNo}, once their formula is drawn. */
+    resolveRegisterTags() {
+      for (const r of this.registerTags.splice(0)) {
+        // the values where its row's tag was drawn (rows of one display are drawn together)
+        const seen = (this.tagValues && this.tagValues.get(r.mark)) || {};
+        if (this.tagValues) this.tagValues.delete(r.mark);
+        const num = this.registerValues(r.tex, seen.values, seen.binds);
+        for (const key of [...r.keys, ...r.pending]) {
+          const info = this.labels[key.trim()];
+          if (info && info.kind === 'equation' && !info.outer) Object.assign(info, { num, name: num });
+        }
+      }
+    }
+
+    /** A register's own name, for one \let gave another (\let\saved\n: n). */
+    regName(n) {
+      return (this.registerAliases && this.registerAliases.get(n)) || n;
+    }
+
+    /** Was the assignment being read prefixed with \global? (and forget it) */
+    takeGlobal() {
+      const g = !!this.countGlobalNext;
+      this.countGlobalNext = false;
+      return g;
+    }
+
+    /**
+     * A register's new value. Local: the group being read (countGroup) puts the old
+     * value back at its end. Global: kept through the end of every group.
+     */
+    setCount(n, v, global) {
+      n = this.regName(n);
+      this.setRegister('c:' + n, v, global);
+    }
+
+    setBox(n, content, global) {
+      this.setRegister('b:' + n, content, !!global);
+    }
+
+    /**
+     * Boxes saved in text, for \box and \copy in formulas (MATH_MACROS['\\setbox'] keeps
+     * the same shape): \box there empties the text box too. A formula gets the box as it
+     * was typeset when it was set (a marker swapped for its HTML, see boxMarker), so
+     * nothing in it is run again.
+     */
+    textBoxes() {
+      const out = {};
+      for (const [n, content] of Object.entries(this.boxes)) {
+        if (content == null) continue;
+        const renderer = this;
+        out['\\texglassBox@' + n] = {
+          tokens: [],
+          numArgs: 0,
+          get texglassBox() { return renderer.boxes[n] == null ? undefined : renderer.boxMarker(renderer.boxes[n].html); },
+          set texglassBox(v) { if (v === undefined) renderer.voidBox(n); },
+        };
+      }
+      return out;
+    }
+
+    /**
+     * \box N used: the register is void from here on, at the level it was set — as in
+     * TeX nothing is saved for the group being read, so its end does not bring the box back.
+     */
+    voidBox(n) {
+      if (this.boxes) this.boxes[n] = null;
+    }
+
+    setRegister(slot, v, global) {
+      const store = slot[0] === 'c' ? this.counts || (this.counts = {}) : this.boxes || (this.boxes = {});
+      const key = slot.slice(2);
+      const frames = this.countFrames || [];
+      const now = () => (Object.prototype.hasOwnProperty.call(store, key) ? store[key] : undefined);
+      if (global) {
+        // as TeX: a groups' saved value gives way to the global one, which stays at their
+        // end whatever happens to it later (\global\setbox0 … \box0 leaves it void)
+        for (const f of frames) if (f.has(slot)) f.set(slot, KEEP);
+      } else if (frames.length && (!frames[frames.length - 1].has(slot) || frames[frames.length - 1].get(slot) === KEEP)) {
+        // (a local one after it saves the global value again)
+        frames[frames.length - 1].set(slot, now());
+      }
+      if (v === undefined) delete store[key];
+      else store[key] = v;
+    }
+
+    /** Run fn as a TeX group: register assignments made in it that were not \global end with it. */
+    countGroup(fn) {
+      const depth = this.openCountFrame();
+      try {
+        return fn();
+      } finally {
+        // (a \begingroup left open inside ends here too)
+        while (this.countFrames.length > depth) this.closeCountFrame();
+      }
+    }
+
+    /** Start a group (semi: \begingroup, which only \endgroup ends); the depth before it. */
+    openCountFrame(semi) {
+      const frames = this.countFrames || (this.countFrames = []);
+      frames.push(Object.assign(new Map(), { semi: !!semi }));
+      return frames.length - 1;
+    }
+
+    closeCountFrame() {
+      for (const [slot, old] of this.countFrames.pop()) {
+        if (old === KEEP) continue;
+        const store = slot[0] === 'c' ? this.counts : this.boxes;
+        if (old === undefined) delete store[slot.slice(2)];
+        else store[slot.slice(2)] = old;
+      }
+    }
+
+    /**
+     * The number a count assignment reads at i (\EqNo=-3, \advance\EqNo by \SecNo):
+     * optional =, signs, then digits, one of the paper's registers or \count N, \the or
+     * \number of one, or \z@ … \m@ne.
+     * { value, end } or null.
+     */
+    countNumber(src, i) {
+      const head = /^\s*=?\s*((?:[+-]\s*)*)/.exec(src.slice(i));
+      const sign = (head[1].match(/-/g) || []).length % 2 ? -1 : 1;
+      const j = i + head[0].length;
+      const d = /^(\d+) ?/.exec(src.slice(j, j + 20));
+      if (d) return { value: sign * parseInt(d[1], 10), end: j + d[0].length };
+      const t = readToken(src, j);
+      if (t.tok === '\\the' || t.tok === '\\number') {
+        const v = this.countNumber(src, t.end);
+        return v && { value: sign * v.value, end: v.end };
+      }
+      const CONSTANTS = { '\\z@': 0, '\\@ne': 1, '\\tw@': 2, '\\thr@@': 3, '\\m@ne': -1 };
+      if (Object.prototype.hasOwnProperty.call(CONSTANTS, t.tok)) return { value: sign * CONSTANTS[t.tok], end: t.end + /^[ \t]*/.exec(src.slice(t.end, t.end + 40))[0].length };
+      if (t.tok === '\\count') {
+        const n = /^(\d+) ?/.exec(src.slice(t.end, t.end + 20));
+        if (n) return { value: sign * ((this.counts || {})[n[1]] || 0), end: t.end + n[0].length };
+      }
+      // (spaces after a control word are not text)
+      const past = (k) => k + /^[ \t]*/.exec(src.slice(k, k + 40))[0].length;
+      // a macro of the paper's that gives the number (\def\step{3}: \advance\n by\step)
+      const mac = /^\\[A-Za-z@]+$/.test(t.tok) && this.macros[t.tok.slice(1)];
+      if (mac && !mac.nargs && !mac.delims && typeof mac.body === 'string' && (this.countDepth || 0) < 8) {
+        this.countDepth = (this.countDepth || 0) + 1;
+        try {
+          const body = mac.body.trim();
+          const v = this.countNumber(body, 0);
+          if (v && body.slice(v.end).trim() === '') return { value: sign * v.value, end: past(t.end) };
+        } finally {
+          this.countDepth--;
+        }
+      }
+      if (this.registers && this.registers.has(t.tok.slice(1))) return { value: sign * (this.counts[this.regName(t.tok.slice(1))] || 0), end: past(t.end) };
+      return null;
+    }
+
+    // --- KaTeX macros for formulas: the paper's definitions, packages, probes -----
+
     katexMacros(tex) {
       if (!this._katexMacros) {
-        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {})));
+        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setRegister('c:' + n, v, true), (mark, values, binds) => (this.tagValues || (this.tagValues = new Map())).set(mark, { values, binds }), this.registerAliases));
         if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
@@ -4823,7 +5461,7 @@
             continue;
           case '{': {
             const g = readGroup(src, i);
-            add(this.flow(g.content, true));
+            add(this.countGroup(() => this.flow(g.content, true)));
             i = g.end;
             continue;
           }
@@ -4994,7 +5632,8 @@
           this.trackBase = saved.base + from;
           let parts;
           try {
-            this.flow(src.slice(from, e.contentEnd), false); // a group: what it sets ends with it
+            // a group: what it sets ends with it (count and box registers too, see countGroup)
+            this.countGroup(() => this.flow(src.slice(from, e.contentEnd), false));
             parts = this.blocks || [];
           } finally {
             this.trackDepth = saved.depth;
@@ -5004,7 +5643,7 @@
           }
           return res(parts.join('\n'), e.end, { block: true, parts });
         }
-        return this.environment(env, src, a.end, inline);
+        return this.countGroup(() => this.environment(env, src, a.end, inline));
       }
       if (name === 'end') return res('', readArg(src, i).end);
 
@@ -5034,7 +5673,7 @@
 
       if (name in SECTIONS) return this.section(name, src, i);
 
-      if (name.length === 1 && ACCENTS[name] !== undefined && /[cuvHrkdb]/.test(name)) {
+      if (name.length === 1 && ACCENTS[name] !== undefined && /[cuvHrkdb]/.test(name) && !(this.registers && this.registers.has(name))) {
         const a = readArg(src, i);
         const base = a.content === '\\i' ? 'ı' : a.content === '\\j' ? 'ȷ' : a.content;
         return res(escapeHtml((base + ACCENTS[name]).normalize('NFC')), a.end);
@@ -5045,12 +5684,16 @@
         const alias = mac && !mac.nargs && !mac.delims && /^\s*\\(label|ref|eqref|cref|Cref)\s*$/.exec(mac.body);
         if (alias && name !== alias[1]) return this.command(alias[1], src, i, inline);
       }
-      if (name in SYMBOLS) return res(SYMBOLS[name], i);
+      // (a register of the paper's own, \newcount\i, is not the symbol: see count registers)
+      if (name in SYMBOLS && !(this.registers && this.registers.has(name))) return res(SYMBOLS[name], i);
       if ((name === 'begingroup' || name === 'endgroup') && !this.macros[name]) {
         // \begingroup\renewcommand\thetheo{\Alph{theo}} … \endgroup: how counters look is set back
         // at the end of the group (\the… commands only; counter values are global in LaTeX)
         const stack = this.groupStack || (this.groupStack = []);
         const theMacros = () => Object.keys(this.macros).filter((k) => /^the[A-Za-z@]/.test(k));
+        // count and box registers: as in any group (see countGroup)
+        if (name === 'begingroup') this.openCountFrame(true);
+        else if (this.countFrames && this.countFrames.length && this.countFrames[this.countFrames.length - 1].semi) this.closeCountFrame();
         if (name === 'begingroup') stack.push(Object.fromEntries(theMacros().map((k) => [k, this.macros[k]])));
         else if (stack.length) {
           const saved = stack.pop();
@@ -5121,7 +5764,7 @@
         const a = readArg(src, i);
         // ulem without [normalem] underlines \emph instead of slanting it
         const [tag, cls] = name === 'emph' && this.ulemEmph ? ['u'] : TEXT_STYLES[name];
-        return res(`<${tag}${cls ? ` class="${cls}"` : ''}>${this.flow(a.content, true)}</${tag}>`, a.end);
+        return res(`<${tag}${cls ? ` class="${cls}"` : ''}>${this.countGroup(() => this.flow(a.content, true))}</${tag}>`, a.end);
       }
       if (name in DECLARATIONS) {
         const [tag, cls] = name === 'em' && this.ulemEmph ? ['u'] : DECLARATIONS[name];
@@ -5190,7 +5833,7 @@
           ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`
           : this.flow(email, true), a.end);
       }
-      if (DROP_ARGS.has(name)) return res('', dropArgs(src, i));
+      if (DROP_ARGS.has(name)) return res('', dropArgs(src, i, DROP_ARG_COUNT[name]));
 
       switch (name) {
         // diagrams.sty, unless the paper defines a command of that name itself
@@ -5651,6 +6294,10 @@
 
         case 'par':
           return res('', i, { parbreak: true });
+        // plain TeX's \par with a space and a good page break before what follows
+        case 'bigbreak': case 'medbreak': case 'smallbreak':
+          if (this.macros[name]) break;
+          return res('', i, { parbreak: true });
         case 'newline': case 'linebreak':
           return res('<br>', readOpt(src, i) ? readOpt(src, i).end : i);
         case 'today':
@@ -6006,6 +6653,23 @@
           if (!m) return res('', i);
           // \let\cmd\@undefined (or \undefined) forgets \cmd, as before redefining it
           const target = m[2].replace(/^\\/, '');
+          // \let\saved\n of a register: the same register under another name
+          const register = m[2][0] === '\\' && this.registers && this.registers.has(target) && !this.macros[target] ? this.regName(target) : null;
+          // a register's name (its own or a \let one) given another meaning stops being one;
+          // the register stays, under the other names it has (\let\saved\n \let\n\undefined)
+          if (this.registers && this.registers.has(m[1])) {
+            if (this.registerAliases) this.registerAliases.delete(m[1]);
+            this.registers.delete(m[1]);
+            this._katexMacros = null;
+          }
+          if (register) {
+            const own = register;
+            (this.registerAliases || (this.registerAliases = new Map())).set(m[1], own);
+            this.registers.add(m[1]);
+            delete this.macros[m[1]];
+            this._katexMacros = null;
+            return res('', i + m[0].length);
+          }
           if (/^\\(@undefined|undefined)$/.test(m[2])) delete this.macros[m[1]];
           // \let\ifdone\iftrue: a flag set by hand
           else if (/^if[A-Za-z@]+$/.test(m[1]) && (target === 'iftrue' || target === 'iffalse')) this.flags.set(m[1], target === 'iftrue');
@@ -6434,6 +7098,128 @@
 
       if (name.startsWith('the') && this.counters[name.slice(3)]) return res(escapeHtml(this.fmt(name.slice(3))), i);
 
+      // plain TeX count registers (\newcount\EqNo, \EqNo=0, \global\advance\EqNo by 1,
+      // \the\EqNo): kept in this.counts, which formulas share (see countMacros); TeX
+      // shows none of it but what \the and \number give. An assignment is local to its
+      // group ({…}, an environment, a formula) unless \global comes first (setCount).
+      if (name === 'newcount' && !this.macros.newcount) {
+        const t = readToken(src, i);
+        if (/^\\[A-Za-z@]+$/.test(t.tok)) {
+          const n = t.tok.slice(1);
+          (this.registers || (this.registers = new Set())).add(n);
+          // (what \let made of the name before is gone)
+          if (this.macros[n] && this.macros[n].let) delete this.macros[n];
+          this.counts = this.counts || {};
+          // a new register; if a \let name still holds the old one under this key, the new
+          // one gets a key of its own (\let\saved\n \let\n\relax \newcount\n)
+          if (this.registerAliases) this.registerAliases.delete(n);
+          if (this.registerAliases && [...this.registerAliases.values()].includes(n)) {
+            let k = 2;
+            while (Object.prototype.hasOwnProperty.call(this.counts, `${n}@${k}`)) k++;
+            this.registerAliases.set(n, `${n}@${k}`);
+            this.counts[`${n}@${k}`] = 0;
+          } else this.counts[n] = 0;
+          this._katexMacros = null;
+          return res('', t.end);
+        }
+      }
+      // \global before an assignment to a register (before anything else \global is
+      // left to what handled it until now)
+      // (and before \setbox: the box lasts past the group, see setBox)
+      if (name === 'global' && !this.macros.global && !this.macros.setbox && /^\s*\\setbox(?![A-Za-z@])/.test(src.slice(i, i + 40))) {
+        this.countGlobalNext = true;
+        return res('', i);
+      }
+      if (name === 'global' && !this.macros.global && this.registers) {
+        let t = readToken(src, i);
+        // a macro of the paper's that starts with the assignment (\def\bump{\advance\n by1}:
+        // \global\bump, or \def\bump#1{\advance\n by#1}: \global\bump{1}) is looked through,
+        // as TeX reads on to the assignment
+        for (let k = 0, mac; k < 8 && /^\\[A-Za-z@]+$/.test(t.tok) && (mac = this.macros[t.tok.slice(1)]) && typeof mac.body === 'string'; k++) {
+          const look = readToken(mac.body, skipInline(mac.body, 0));
+          const next = /^\\(?:advance|multiply|divide)$/.test(look.tok) ? readToken(mac.body, look.end).tok : '';
+          if (this.registers.has(look.tok.slice(1)) || this.registers.has(next.slice(1))) {
+            this.countGlobalNext = true;
+            return res('', i);
+          }
+          t = { tok: look.tok, end: t.end };
+        }
+        t = readToken(src, i);
+        const after = /^\\(?:advance|multiply|divide)$/.test(t.tok) ? readToken(src, t.end).tok : '';
+        if (this.registers.has(t.tok.slice(1)) || this.registers.has(after.slice(1))) {
+          this.countGlobalNext = true;
+          return res('', i);
+        }
+      }
+      if (this.registers) {
+        if (this.registers.has(name) && !this.macros[name]) {
+          const v = this.countNumber(src, i);
+          const global = this.takeGlobal();
+          if (!v) return res('', i);
+          this.setCount(name, v.value, global);
+          return res('', v.end);
+        }
+        if (/^(?:advance|multiply|divide)$/.test(name) && !this.macros[name]) {
+          const t = readToken(src, i);
+          const r = this.registers.has(t.tok.slice(1)) && this.regName(t.tok.slice(1));
+          if (r) {
+            const by = /^\s*by/i.exec(src.slice(t.end, t.end + 8));
+            const v = this.countNumber(src, by ? t.end + by[0].length : t.end);
+            const global = this.takeGlobal();
+            if (v) {
+              const was = this.counts[r] || 0;
+              // (r is the register's own key already: not looked up again, \let\n\m may have moved \n)
+              this.setRegister('c:' + r, name === 'advance' ? was + v.value : name === 'multiply' ? was * v.value : v.value ? Math.trunc(was / v.value) : was, global);
+              return res('', v.end);
+            }
+          }
+        }
+        if ((name === 'the' || name === 'number') && !this.macros[name]) {
+          const t = readToken(src, i);
+          if (this.registers.has(t.tok.slice(1))) return res(String(this.counts[this.regName(t.tok.slice(1))] || 0), t.end);
+          // (\the\count255 too: a numbered register)
+          if (t.tok === '\\count') {
+            const v = this.countNumber(src, i);
+            if (v) return res(String(v.value), v.end);
+          }
+        }
+      }
+      // --- more text commands not in the switch: \special, box registers ------
+
+      // \special{…}: for the DVI driver, nothing to show (but see specialPicture)
+      if (name === 'special' && !this.macros.special && src[skipInline(src, i)] === '{') {
+        const a = readArg(src, i);
+        const file = specialPicture(a.content);
+        return res(file ? this.flow(`\\includegraphics{${file}}`, true) : '', a.end);
+      }
+      // box registers in text: \setbox0=\hbox{…} shows nothing where it is set; \box0
+      // and \copy0 (\unhbox, \unhcopy) show what it holds (\box empties it). As in TeX
+      // the box is made where it is set, once, as a group of its own; reading it shows
+      // what was made then. Local to the group, like counts.
+      if (name === 'setbox' && !this.macros.setbox) {
+        const m = /^\s*(\d+|\\[A-Za-z@]+)\s*=?\s*\\(?:hbox|vbox|vtop)(?![A-Za-z@])(?:\s*(?:to|spread)[^{]*)?\s*(?=\{)/.exec(src.slice(i));
+        if (m) {
+          const g = readGroup(src, i + m[0].length);
+          const global = this.takeGlobal();
+          // (formulas get the same typeset box, see textBoxes)
+          this.setBox(m[1], { html: this.countGroup(() => this.flow(g.content, true)) }, global);
+          return res('', g.end);
+        }
+      }
+      if (/^(?:box|copy|unhbox|unhcopy|unvbox|unvcopy|usebox)$/.test(name) && !this.macros[name] && this.boxes) {
+        // (\usebox{\name} as \copy\name)
+        const m = name === 'usebox' ? /^\s*\{\s*(\d+|\\[A-Za-z@]+)\s*\}|^\s*(\d+|\\[A-Za-z@]+)/.exec(src.slice(i)) : /^\s*(\d+|\\[A-Za-z@]+)/.exec(src.slice(i));
+        if (m && m[1] === undefined) m[1] = m[2];
+        if (m && Object.prototype.hasOwnProperty.call(this.boxes, m[1])) {
+          const content = this.boxes[m[1]];
+          // \box leaves the register void (null), which shows nothing
+          if (/^(?:box|unhbox|unvbox)$/.test(name)) this.voidBox(m[1]);
+          // (the space after a number or a name ends it; after \usebox{…} it is the text's)
+          const end = /\}$/.test(m[0]) ? i + m[0].length : skipInline(src, i + m[0].length);
+          return res(content == null ? '' : content.html, end);
+        }
+      }
+
       // a thmtools restatable theorem shown again: \name numbers it anew, \name* repeats the
       // numbers of the last \name (or of the restatable environment), see restate
       if (this.restated && this.restated[name] && !this.macros[name]) {
@@ -6452,6 +7238,32 @@
           this.macros[name] = { ...this.macros[name], body: length[1].replace(/\s/g, '').replace(',', '.') + 'mu' };
           this._katexMacros = null;
           return res('', skipGlue(src, i));
+        }
+      }
+      // Scientific Word's pictures (tcilatex): \FRAME{ftbpFU}{w}{h}{depth}{\Qcb{caption}}
+      // {\Qlb{label}}{name}{\special{… filename 'fig.gif' …}} is a figure; tcilatex's own
+      // \FRAME builds it from boxes and driver specials, which draw nothing here
+      if (name === 'FRAME' && this.macros.FRAME && /\\(?:IFRAME|DFRAME|GRAPHIC|QCBOptA)(?![A-Za-z@])/.test(this.macros.FRAME.body)) {
+        const args = [];
+        let end = i;
+        for (let k = 0; k < 8 && src[skipInline(src, end)] === '{'; k++) {
+          const a = readArg(src, end);
+          args.push(a.content);
+          end = a.end;
+        }
+        if (args.length === 8) {
+          const unwrap = (text, cs) => {
+            const m = new RegExp(String.raw`^\s*\\${cs}\s*\{([\s\S]*)\}\s*$`).exec(text);
+            return (m ? m[1] : text).trim();
+          };
+          const file = specialPicture(args[7]) || args[6].trim();
+          const width = /^[\d.]+(?:in|cm|mm|pt)$/.test(args[1].trim()) ? `[width=${args[1].trim()}]` : '';
+          const picture = `\\includegraphics${width}{${file}}`;
+          const caption = unwrap(args[4], 'Qcb');
+          const label = unwrap(args[5], 'Qlb');
+          if (!/f/.test(args[0])) return res(this.flow(picture, true), end);
+          const body = `\\begin{figure}\\centering ${picture}${caption ? `\\caption{${caption}}` : ''}${label ? `\\label{${label}}` : ''}\\end{figure}`;
+          return res(this.flow(body, inline), end, { block: !inline });
         }
       }
       // User macros used in text.
@@ -6489,7 +7301,8 @@
         const k = w ? skipInline(src, w.end) : -1;
         if (w && src[k] === '{') {
           const g = readGroup(src, k);
-          return res(`<span class="parbox">${this.flow(g.content, true)}</span>`, g.end);
+          // (its text is a group: \n=7 in it is gone after it)
+          return res(`<span class="parbox">${this.countGroup(() => this.flow(g.content, true))}</span>`, g.end);
         }
       }
 
@@ -6584,7 +7397,7 @@
             const e = src.indexOf('\\endcsname', t.end);
             if (e < 0) return { tok: t.tok, mean: 'csname', end: t.end };
             const name = src.slice(t.end, e).trim();
-            return { tok: '\\' + name, mean: this.macros[name] ? this.meaning('\\' + name) : 'prim:relax', end: e + '\\endcsname'.length };
+            return { tok: '\\' + name, mean: this.macros[name] || (this.registers && this.registers.has(name)) ? this.meaning('\\' + name) : 'prim:relax', end: e + '\\endcsname'.length };
           };
           const a = csname(j);
           const b = csname(a.end);
@@ -6608,12 +7421,16 @@
         case 'ifcsname': {
           const e = src.indexOf('\\endcsname', j);
           if (e >= 0) {
-            value = !!this.macros[src.slice(j, e).trim()];
+            // (one of the paper's registers is defined too: \ifcsname n\endcsname)
+            const cs = src.slice(j, e).trim();
+            value = !!this.macros[cs] || !!(this.registers && this.registers.has(cs));
             j = e + '\\endcsname'.length;
           }
           break;
         }
         case 'ifnum': case 'ifodd': {
+          // (a number may be one of the paper's count registers: \ifnum\EqNo>2)
+          const readNumber = (s, k) => (this.registers && this.countNumber(s, k)) || readNumberText(s, k);
           const a = readNumber(src, j);
           if (!a) break;
           if (name === 'ifodd') { value = a.value % 2 !== 0; j = a.end; break; }
@@ -6626,7 +7443,7 @@
           break;
         }
         case 'ifcase': {
-          const a = readNumber(src, j);
+          const a = (this.registers && this.countNumber(src, j)) || readNumber(src, j);
           let n = a ? a.value : 0;
           j = a ? a.end : j;
           while (n-- > 0) {
@@ -6652,6 +7469,8 @@
         if (name === 'undefined' || name === '@undefined') return 'undefined';
         if (name === 'empty' || name === '@empty') return 'macro:0:';
         const m = this.macros[name];
+        // (a register under a \let name means the register itself: \ifx\saved\n)
+        if (!m && this.registers && this.registers.has(name)) return 'prim:' + this.regName(name);
         if (!m) return this.isCond(name) || name in SYMBOLS || NOOPS.has(name) || name in TEXT_STYLES || name in SECTIONS ? 'prim:' + name : 'undefined';
         // \let\a\b: \a means what \b means
         if (m.let) { tok = m.body; continue; }
@@ -6908,7 +7727,8 @@
       const saved = this.target;
       this.target = { num: this.fnLabel(k), kind: 'footnote', id: `fn-${k}`, name: '' };
       try {
-        this.footnotes[k - 1] = this.flow(text, true);
+        // (the note is a group: \n=7 in it is gone after it)
+        this.footnotes[k - 1] = this.countGroup(() => this.flow(text, true));
       } finally {
         this.target = saved;
       }
@@ -7078,7 +7898,7 @@
         const base = this.fmt(kind);
         const id = this.newId(kind);
         this.target = { num: base + letter, kind, id, name: '' };
-        return `<div class="caption subcaption" id="${id}"><span class="caption-head">(${letter})</span> ${this.flow(text, true)}</div>`;
+        return `<div class="caption subcaption" id="${id}"><span class="caption-head">(${letter})</span> ${this.countGroup(() => this.flow(text, true))}</div>`;
       }
       const reserved = this.floatState && this.floatState.reserved && !this.floatState.captioned;
       if (this.floatState) this.floatState.captioned = true;
@@ -7087,7 +7907,7 @@
       const id = this.newId(kind);
       const kindName = { table: 'Table', algorithm: 'Algorithm', listing: 'Listing' }[kind] || 'Figure';
       this.target = { num, kind, id, name: '' };
-      return `<div class="caption" id="${id}"><span class="caption-head">${kindName} ${escapeHtml(num)}.</span> ${this.flow(text, true)}</div>`;
+      return `<div class="caption" id="${id}"><span class="caption-head">${kindName} ${escapeHtml(num)}.</span> ${this.countGroup(() => this.flow(text, true))}</div>`;
     }
 
     // --- environments ------------------------------------------------------
@@ -7768,7 +8588,8 @@
           // an empty cell under a \multirow is part of it
           if (!text && down[at] > 0) return '';
           if (rows > 1) for (let c = at; c < at + span; c++) next[c] = rows - 1;
-          const html = mathCells && !/\\begin\s*\{minipage\}/.test(text) ? this.inlineMath(text) : this.flow(text, true);
+          // (each cell is a TeX group: \n=7 in one is gone in the next)
+          const html = this.countGroup(() => (mathCells && !/\\begin\s*\{minipage\}/.test(text) ? this.inlineMath(text) : this.flow(text, true)));
           const attrs = (span > 1 ? ` colspan="${span}"` : '') + (rows > 1 ? ` rowspan="${rows}"` : '');
           return `<td${attrs} style="text-align:${align}${rows > 1 ? ';vertical-align:middle' : ''}">${html}</td>`;
         });
@@ -8086,12 +8907,31 @@
       }
     }
 
+    /** A text box in a formula: a rule tinted as mathImage's, which putImages swaps for the box. */
+    boxMarker(html) {
+      const list = this.mathImages || (this.mathImages = new Map());
+      const color = this.markerColor(list);
+      const r = (x) => Math.round(x * 1000) / 1000;
+      // about the box's width, for how KaTeX spaces it; the HTML takes its own room
+      const text = stripTags(html.replace(/<math[\s\S]*?<\/math>/g, '')).replace(/\s+/g, ' ').trim();
+      const w = r(Math.max(0.5, text.length * 0.5));
+      list.set(color, { html, text, size: `border-right-width:${w}em;border-top-width:0.7em;`, cls: 'tg-math-box' });
+      // (KaTeX's hex colour without '#': a macro's result reads # as a parameter)
+      return `\\textcolor{${color.slice(1)}}{\\rule{${w}em}{0.7em}}`;
+    }
+
     /** Put the figures where mathImage left their rules in KaTeX's output. */
     putImages(html) {
-      return html.replace(/<span class="mord rule( mtight)?" style="color:(#[0-9a-f]{6});([^"]*)"><\/span>/g, (m, tight, color, style) => {
+      // (in scripts and fractions KaTeX adds mtight or sizing classes, kept on what is put in)
+      html = html.replace(/<span class="mord rule((?: [A-Za-z0-9-]+)*)" style="color:(#[0-9a-f]{6});([^"]*)"><\/span>/g, (m, classes, color, style) => {
         // only this formula's markers, by colour and size
         const img = this.mathImages.get(color);
-        return img && style.startsWith(img.size) ? `<span class="mord tg-math-figure${tight || ''}">${img.html}</span>` : m;
+        return img && style.startsWith(img.size) ? `<span class="mord ${img.cls || 'tg-math-figure'}${classes}">${img.html}</span>` : m;
+      });
+      // a text box's words in the MathML too, for screen readers and copying
+      return html.replace(/<mspace mathbackground="(#[0-9a-f]{6})"[^>]*>(?:<\/mspace>)?/g, (m, color) => {
+        const img = this.mathImages.get(color);
+        return img && img.text !== undefined ? `<mtext>${escapeHtml(img.text)}</mtext>` : m;
       });
     }
 
@@ -8533,7 +9373,20 @@
             [...num.matchAll(/\\the([A-Za-z@]+)|\{([A-Za-z@]+)\}/g)].every((x) => this.counters[x[1] || x[2]])) {
           num = stripTags(this.flow(num, true)).trim();
         }
+        // a register's value: \tag{\the\EqNo} is drawn by KaTeX after what the row does
+        // first (\global\advance\EqNo by1 … \tag{\the\EqNo}); references get the value
+        // it has once the formula is drawn (see resolveRegisterTags), not a later one
+        // (also through the paper's macros: \tag{\tagno} with \def\tagno{\the\n})
+        const registerTag = this.registers && this.registers.size && this.registerReach().test(num);
         tag = `\\tag${t[1]}{${num}}`;
+        if (registerTag) {
+          // \texglasstagmark notes the registers where KaTeX draws this row's tag
+          const mark = (this.tagMarks = (this.tagMarks || 0) + 1);
+          const tex = num;
+          tag = `\\texglasstagmark{${mark}}\\tag${t[1]}{\\texglasstaguse{${mark}}${num}}`;
+          num = this.registerValues(tex);
+          (this.registerTags || (this.registerTags = [])).push({ keys: labels.slice(), pending: this.pendingEqLabels ? this.pendingEqLabels.map((p) => p.key) : [], id, tex, mark });
+        }
       } else if (numbered) {
         this.step('equation');
         num = this.fmt('equation');
@@ -8893,6 +9746,8 @@
     // the first one that is not inside such a definition
     for (const m of src.matchAll(new RegExp(String.raw`\\${which}\s*\{document\}`, 'g'))) {
       const line = src.slice(src.lastIndexOf('\n', m.index) + 1, m.index);
+      // \string\begin{document} in a message (\typeout{… \string\begin{document}}) is text
+      if (/\\(?:string|noexpand)\s*$/.test(line)) continue;
       if (!/\\(?:(?:re)?newcommand|providecommand|[gex]?def)(?![A-Za-z@])/.test(line)) return { at: m.index, length: m[0].length };
     }
     const def = new RegExp(String.raw`\\(?:(?:re)?newcommand\*?\s*\{?\s*|def\s*)\\([A-Za-z]+)\s*\}?\s*\{\s*\\${which}\s*\{document\}\s*\}`).exec(src);
@@ -9025,11 +9880,19 @@
     return { tok: src.slice(i, j + 1), end: j + 1 };
   }
 
+  /** The picture a Scientific Word \special names (filename 'fig.gif'), or null. */
+  function specialPicture(text) {
+    if (!/language\s*"Scientific Word"/.test(text)) return null;
+    const m = /filename\s*'([^']+)'/.exec(text) || /filename\s*"([^"]+)"/.exec(text);
+    return m && /^[\w./-]+$/.test(m[1]) ? m[1] : null;
+  }
+
   /** A whole number written out, as in \ifnum 3>2 or \ifcase 1: { value, end }, or null. */
   function readNumber(src, i) {
     const m = /^\s*([+-]?\s*\d+)\s?/.exec(src.slice(i, i + 40));
     return m ? { value: parseInt(m[1].replace(/\s/g, ''), 10), end: i + m[0].length } : null;
   }
+  const readNumberText = readNumber;
 
   /**
    * From inside a conditional, skip to its \fi (or, with `stop`, to an \else or
@@ -9047,7 +9910,11 @@
       if (isCond(n)) depth++;
       else if (n === 'fi') {
         if (depth-- === 0) return { end: m.index + m[0].length, at: 'fi' };
-      } else if (stop && depth === 0 && (n === 'else' || n === 'or')) return { end: m.index + m[0].length, at: n };
+      } else if (stop && depth === 0 && (n === 'else' || n === 'or')) {
+        // the branch starts after the spaces that end the control word (\else Even)
+        const end = m.index + m[0].length;
+        return { end: end + /^[ \t]*/.exec(src.slice(end, end + 40))[0].length, at: n };
+      }
     }
     return null;
   }
@@ -9100,6 +9967,20 @@
       while (t.text === ' ') t = ctx.popToken();
     }
     if (t.text === '-' || t.text === '+') { s = t.text; t = katexPop(ctx); }
+    // one of the paper's count registers, or \the / \number of one (see countMacros)
+    const register = (tok) => {
+      const m = ctx.macros.get(tok.text);
+      return m && m.texglassCount === 'register' && m.texglassValue ? m.texglassValue(ctx) : null;
+    };
+    if (t.text === '\\the' || t.text === '\\number') {
+      const next = katexPop(ctx);
+      const v = register(next);
+      if (v !== null) return s === '-' ? -v : v;
+      ctx.pushToken(next);
+    } else {
+      const v = register(t);
+      if (v !== null) return s === '-' ? -v : v;
+    }
     while (/^\d$/.test(t.text)) { s += t.text; t = ctx.popToken(); }
     if (t.text !== ' ') ctx.pushToken(t);
     return /\d/.test(s) ? parseInt(s, 10) : null;
@@ -9181,14 +10062,15 @@
    * the internals may sit in a branch a conditional skips.
    */
   function lowLevelMacro(key, own) {
-    return (ctx) => {
+    // (texglassBody: what it says, for readers that look through it, see userMacro)
+    return Object.assign((ctx) => {
       const mine = ctx.macros.get(key);
       ctx.macros.set(key, undefined, true);
       if (ctx.isDefined(key)) return key;
       ctx.macros.set(key, mine, true);
       if (LOW_LEVEL_FALLBACK[key.slice(1)]) return LOW_LEVEL_FALLBACK[key.slice(1)];
       return typeof own === 'function' ? own(ctx) : own;
-    };
+    }, { texglassBody: typeof own === 'string' ? own : own && own.texglassBody });
   }
 
   function attachHead(head, content) {
@@ -9340,16 +10222,18 @@
     return i;
   }
 
-  function dropArgs(src, i) {
+  function dropArgs(src, i, count) {
     let j = readStar(src, i).end;
-    for (;;) {
+    for (let n = 0; count === undefined || n < count; ) {
       const k = skipInline(src, j);
       if (src[k] === '[') {
         const o = readOpt(src, k);
         if (!o) break;
         j = o.end;
-      } else if (src[k] === '{') j = readGroup(src, k).end;
-      else break;
+      } else if (src[k] === '{') {
+        j = readGroup(src, k).end;
+        n++;
+      } else break;
     }
     return j;
   }
@@ -9607,6 +10491,8 @@
         macros: second.macros, paired: second.paired, triple: second.triple, glossary: second.glossary, envs: second.envs,
         acronyms: second.acronyms, toggles: second.toggles, proofSty: second.proofSty,
         taylorDiagrams: second.taylorDiagrams, diagramArrows: second.diagramArrows,
+        // the paper's count registers (\newcount), their values at the end and \let names
+        registers: second.registers ? { names: [...second.registers], counts: Object.assign({}, second.counts), aliases: second.registerAliases ? [...second.registerAliases] : [] } : undefined,
       },
       warnings,
       unknownCommands: Array.from(new Set(first.warnings.filter((w) => /^Unknown command/.test(w)).map((w) => w.slice(16, -1)))),
@@ -9633,6 +10519,11 @@
       r.taylorDiagrams = defs.taylorDiagrams === true;
       r.proofSty = defs.proofSty === true;
       if (defs.diagramArrows) r.diagramArrows = Object.assign(Object.create(null), defs.diagramArrows);
+      if (defs.registers && Array.isArray(defs.registers.names)) {
+        r.registers = new Set(defs.registers.names);
+        r.counts = Object.assign({}, defs.registers.counts || {});
+        if (Array.isArray(defs.registers.aliases) && defs.registers.aliases.length) r.registerAliases = new Map(defs.registers.aliases);
+      }
     }
     return texs.map((t) => r.renderMath(String(t), !!options?.displayMode));
   }

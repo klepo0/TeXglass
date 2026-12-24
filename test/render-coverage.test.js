@@ -893,3 +893,518 @@ After.`;
   assert.doesNotMatch(plain, /<strong>/);
   assert.match(plain, /First\.[\s\S]*Second\.[\s\S]*After\./);
 });
+
+test('plain TeX count registers number results and equations, in text and formulas', () => {
+  const html = render(String.raw`\Sec
+\Prop Text one.
+$$a=b\eqlabel$$
+\Prop Text two.
+$$c=d\eqlabel$$
+\Sec\Prop Three, after \number\PropNo\ result in section \the\SecNo.`, String.raw`\newcount\SecNo \newcount\PropNo \newcount\EqNo
+\def\Sec{\global\advance\SecNo by 1\global\PropNo=0\global\EqNo=0}
+\def\Prop{\global\advance\PropNo by 1%
+\setbox0=\hbox{\the\SecNo.\the\PropNo}%
+\bigbreak\noindent{\bf Proposition \the\SecNo.\the\PropNo.} \ignorespaces}
+\def\eqlabel{\global\advance\EqNo by1 \eqno(\the\SecNo.\number\EqNo)}`);
+  clean(html);
+  const text = html.replace(/<annotation[\s\S]*?<\/annotation>/g, '').replace(/<span class="katex-html"[\s\S]*?(?=<\/span><\/span><\/div>|<\/span><\/span>\.)/g, '');
+  assert.match(html, /Proposition 1\.1\.<\/strong> Text one/);
+  assert.match(html, /Proposition 1\.2\.<\/strong> Text two/);
+  assert.match(html, /Proposition 2\.1\.<\/strong> Three, after 1 result in section 2\./);
+  // the assignments themselves show nothing ("by 1", "=0", the box's "1.1")
+  assert.doesNotMatch(text, /by ?1|=0|<span>1\.1<\/span>/);
+  // the formulas count with the text: (1.1), then (1.2)
+  const mathml = Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join(' ');
+  assert.match(mathml, /\(1\.1\)[\s\S]*\(1\.2\)/);
+  // \bigbreak starts a new paragraph
+  assert.match(render(String.raw`One.\bigbreak Two.\medbreak Three.`), /One\.<\/p>\s*<p>Two\.<\/p>\s*<p>Three\./);
+});
+
+test('\\global in formulas: dropped before an assignment, KaTeX\'s own before a definition', () => {
+  const html = render(String.raw`$\global\advance\n by 2 \the\n$ and $\global\def\q{Q}\q\global\let\r=\q\r\global\global\edef\s{\q}\s$.`, String.raw`\newcount\n`);
+  clean(html);
+  const mathml = Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1]);
+  assert.match(mathml[0], /<mn>2<\/mn>/);
+  assert.equal((mathml[1].match(/<mi>Q<\/mi>/g) || []).length, 3);
+  // \the of something that is no register stays an unknown command, drawn red
+  assert.match(render(String.raw`$\the\textwidth$`, String.raw`\newcount\n`), /color:#cc0000|math-error/);
+  // ... also a definition under a built name, as plain TeX labelling macros make them
+  const built = render(String.raw`$a=b\slabel{one}$ and $c\slabel{two}$`, String.raw`\newcount\eqnocounter
+\def\slabel#1{\global\advance\eqnocounter by1 \global\expandafter\edef\csname eqno#1\endcsname{(\number\eqnocounter)}(\number\eqnocounter)}`);
+  clean(built);
+  assert.match(built, /<mn>1<\/mn>[\s\S]*<mn>2<\/mn>/);
+  // \global before something else stays KaTeX's error: the formula is shown as written
+  // (KaTeX told to draw what it can, as in the viewer: the error still stops the formula)
+  const lenient = (body, pre = '') => TeXglass.render(`\\documentclass{article}\n${pre}\n\\begin{document}\n${body}\n\\end{document}`, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: false, strict: 'ignore' }),
+  }).html;
+  for (const f of [String.raw`$\global\advance\dimen0 by 2pt x$`, String.raw`$\global\foo x$`, String.raw`$\global\@endpetrue x$`]) {
+    assert.match(lenient(f, String.raw`\newcount\n`), /katex-error|math-error/, f);
+  }
+  assert.doesNotMatch(lenient(String.raw`$\global\advance\n by 1 x$`, String.raw`\newcount\n`), /katex-error|math-error|color:#cc0000/);
+  // \advance of a register the paper never made stays an error too
+  assert.match(render(String.raw`$\advance\dimen0 by 2pt x$`, String.raw`\newcount\n`), /color:#cc0000|math-error/);
+});
+
+test('count registers: operands through \\the, local and global assignments, boxes shown again', () => {
+  const pre = String.raw`\newcount\n \n=2`;
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  // a number read through \the, in a formula and in text
+  const expanded = render(String.raw`$$\global\advance\n by \the\n x=\the\n$$ After \the\n. \advance\n by \number\n\ Then \the\n.`, pre);
+  clean(expanded);
+  assert.equal(ml(expanded), 'x=4');
+  assert.match(expanded, /After 4\. *Then 8\./);
+  // an assignment is local to its group: braces, an environment, a formula
+  const local = render(String.raw`Before \the\n. {\n=9 Inside \the\n.} After \the\n.
+\begin{center}\n=5 In \the\n.\end{center} Out \the\n. $$\n=9 x=\the\n$$ Then \the\n.`, pre);
+  clean(local);
+  assert.match(local, /Before 2\. Inside 9\. After 2\./);
+  assert.match(local, /In 5\.[\s\S]*Out 2\./);
+  assert.equal(ml(local), 'x=9');
+  assert.match(local, /Then 2\./);
+  // ... unless \global: kept through the end of every group
+  const global = render(String.raw`{\global\n=5} G \the\n. {\n=7 {\global\advance\n by 1 in \the\n} out \the\n} end \the\n. $\global\n=6 x$ last \the\n.`, pre);
+  clean(global);
+  assert.match(global, /G 5\. in 8 out 8 end 8\./);
+  assert.match(global, /last 6\./);
+  // what cannot be read changes nothing
+  assert.match(render(String.raw`$\n=\relax x$ \the\n.`, pre), /color:#cc0000[\s\S]* 2\./);
+  // a box set in text is shown where \copy or \box reads it; \box empties it
+  const boxed = render(String.raw`\setbox0=\hbox{A boxed claim.}[\copy0][\box0][\box0]`);
+  assert.match(boxed, /\[A boxed claim\.\]\[A boxed claim\.\]\[\]/);
+  assert.match(render(String.raw`\setbox2=\hbox{outer}{\setbox2=\hbox{inner}}[\box2]`), /\[outer\]/);
+});
+
+test('count registers changed in a formula: headings, references and contents agree', () => {
+  // local to the formula, as in TeX: 0 everywhere
+  const local = render(String.raw`\tableofcontents $\advance\n by 1 x$ \section{Result \the\n}\label{r} See \nameref{r}.`, String.raw`\newcount\n`);
+  assert.doesNotMatch(local, /Result 1/);
+  assert.equal((local.match(/Result 0/g) || []).length, 3);
+  const html = render(String.raw`\tableofcontents $\global\advance\n by 1 x$ \section{Result \the\n}\label{r} See \nameref{r}.`, String.raw`\newcount\n`);
+  assert.doesNotMatch(html, /Result 0/);
+  assert.equal((html.match(/Result 1/g) || []).length, 3);
+});
+
+test('count registers: \begingroup, text styles and \edef keep TeX\'s timing; boxes are made where set', () => {
+  const pre = String.raw`\newcount\n \n=2`;
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  const groups = render(String.raw`\begingroup\n=9 In \the\n.\endgroup{} After \the\n. \textbf{\n=8 Bold \the\n.} Then \the\n. \begingroup\global\n=5\endgroup{} G \the\n.`, pre);
+  clean(groups);
+  assert.match(groups, /In 9\. *After 2\./);
+  assert.match(groups, /Bold 8\.<\/strong> Then 2\./);
+  assert.match(groups, /G 5\./);
+  // \edef keeps the assignment for where its macro is used
+  const edef = render(String.raw`$\edef\later{\n=7\relax}\the\n,\later\the\n$`, pre);
+  clean(edef);
+  assert.equal(ml(edef), '2,7');
+  // a box holds what it was made with: later changes do not reach it, and
+  // \global inside it is done once
+  const box = render(String.raw`\setbox0=\hbox{Claim \the\n.\global\advance\n by 1}\n=7 [\copy0][\box0] now \the\n.`, pre);
+  clean(box);
+  assert.match(box, /\[Claim 2\.\]\[Claim 2\.\] now 7\./);
+  const once = render(String.raw`\setbox0=\hbox{\global\advance\n by 1}\copy0\copy0\copy0 now \the\n.`, pre);
+  assert.match(once, /now 3\./);
+});
+
+test('usebox shows a saved box, thispagestyle takes one argument, string begin document is text', () => {
+  assert.match(render(String.raw`\setbox1=\hbox{Saved}\leavevmode\rlap{\usebox1}|\usebox{1}|`), /Saved\|Saved\|/);
+  assert.match(render(String.raw`\thispagestyle{plain}{\centering Kept} \vspace{1em}{Also}`), /Kept[\s\S]*Also/);
+  const html = require('../src/texglass.js').render(String.raw`\documentclass{article}
+\def\mytitle#1{\typeout{put \string\mytitle\space before \string\begin{document}}{\centering T: #1}}
+\begin{document}
+A \mytitle{Made Up} B
+\end{document}`, { renderMath: (t) => t }).html;
+  assert.match(html, /T: Made Up/);
+  clean(render(String.raw`$^{\text{\textregistered}\,\text{\texttrademark}}$`));
+});
+
+test('count registers: through macros in the first pass, \ifdefined, symbol names, \tag{\the\n}', () => {
+  const pre = String.raw`\newcount\n \n=2 \def\bump{\global\advance\n by1}\def\alias{\bump}`;
+  const html = render(String.raw`\tableofcontents $x\alias$ \section{Result \the\n}\label{r} \nameref{r}.`, pre);
+  assert.doesNotMatch(html, /Result 2/);
+  assert.equal((html.match(/Result 3/g) || []).length, 3);
+  assert.match(render(String.raw`\ifdefined\n\else\newcount\n\fi Value \the\n.`, String.raw`\newcount\n \n=3`), /Value 3\./);
+  const sym = render(String.raw`\i=2 Value \the\i. $\the\i$`, String.raw`\newcount\i`);
+  assert.match(sym, /<p>Value 2\./);
+  const tag = render(String.raw`\n=1 \begin{equation}x\tag{\the\n}\label{one}\end{equation} \n=2 See \eqref{one}.`, String.raw`\newcount\n`);
+  assert.match(tag, /See <a[^>]*>\(1\)<\/a>/);
+});
+
+test('count registers in \ifnum, \ifodd, \ifcase; \box in a group keeps the box empty', () => {
+  const pre = String.raw`\newcount\n \n=2`;
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  const text = render(String.raw`[\ifnum\n=2 Yes\else No\fi][\ifodd\n Odd\else Even\fi][\ifcase\n zero\or one\or two\fi][\ifnum\the\n>1 Big\fi]`, pre);
+  assert.match(text, /\[Yes\]\[Even\]\[two\]\[Big\]/);
+  const math = render(String.raw`$\ifnum\n=2 Y\else N\fi \ifodd\n O\else E\fi \ifcase\n a\or b\or c\fi$`, pre);
+  clean(math);
+  assert.equal(ml(math), 'YEc');
+  assert.match(render(String.raw`\setbox0=\hbox{Saved}[{\box0}][\copy0]`), /\[Saved\]\[\]/);
+  // a box set inside the group comes back to the outer one at its end
+  assert.match(render(String.raw`\setbox0=\hbox{Outer}{\setbox0=\hbox{Inner}\box0}[\copy0]`), /Inner\[Outer\]/);
+});
+
+test('Scientific Word pictures: \FRAME and \special name the picture; other specials show nothing', () => {
+  const pre = String.raw`\def\FRAME#1#2#3#4#5#6#7#8{\IFRAME{#2}{#3}{#4}{#7}{#8}{#5}}\def\IFRAME#1#2#3#4#5#6{\GRAPHIC{#5}{#4}{#1}{#2}{#3}}\def\Qcb#1{#1}\def\Qlb#1{#1}`;
+  const html = render(String.raw`See Figure \ref{F.a}.
+\FRAME{ftbpFU}{2in}{1in}{0pt}{\Qcb{A made-up picture.}}{\Qlb{F.a}}{pic.gif}{\special{language "Scientific Word";type "GRAPHIC";filename 'pic.gif';file-properties "XNPEU";}}
+A \special{ps: 1 0 0 setrgbcolor} B $x\special{ps: gsave}y$`, pre);
+  clean(html);
+  assert.match(html, /<figure[\s\S]*pic\.gif[\s\S]*A made-up picture\.[\s\S]*<\/figure>/);
+  assert.match(html, /See Figure <a[^>]*>1<\/a>/);
+  assert.doesNotMatch(html.replace(/<annotation[\s\S]*?<\/annotation>/g, '').replace(/data-tex="[^"]*"/g, ''), /setrgbcolor|gsave/);
+});
+
+test('count registers: a tag after the row\'s own step, and macros redefined later, agree in both passes', () => {
+  const tag = render(String.raw`\begin{equation}\global\advance\n by1 x\tag{\the\n}\label{r}\end{equation} \n=5 See \eqref{r}.`, String.raw`\newcount\n`);
+  assert.match(tag, /<mtext>\(1\)<\/mtext>|\(1\)/);
+  assert.match(tag, /See <a[^>]*>\(1\)<\/a>/);
+  const later = render(String.raw`\tableofcontents $x$ \def\bump{\global\advance\n by1} $\bump x$ \section{Result \the\n}\label{r} \nameref{r}.`, String.raw`\newcount\n \def\bump{x}`);
+  assert.doesNotMatch(later, /Result 0/);
+  assert.equal((later.match(/Result 1/g) || []).length, 3);
+});
+
+test('count registers: operands and steps through the paper macros; layout environments are groups', () => {
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  const ops = render(String.raw`\advance\n by\step Result \the\n. \n=\step A \the\n. $\advance\n by\step x=\the\n$`, String.raw`\newcount\n \n=2 \def\step{3}`);
+  clean(ops);
+  assert.match(ops, /Result 5\. A 3\./);
+  assert.equal(ml(ops), 'x=6');
+  const bump = render(String.raw`$\global\bump x$ After \the\n.`, String.raw`\newcount\n \n=2 \def\bump{\advance\n by1}`);
+  clean(bump);
+  assert.match(bump, /After 3\./);
+  const html = require('../src/texglass.js').render(String.raw`\documentclass{article}\newcount\n \n=2
+\begin{document}
+\begin{spacing}{1}\n=8 In \the\n.\end{spacing}
+Out \the\n.
+\end{document}`, { sourceMap: true, renderMath: (t) => t }).html;
+  assert.match(html, /In 8\.[\s\S]*Out 2\./);
+});
+
+test('count registers: each align row keeps its own tag value; \global\setbox lasts past its group', () => {
+  const html = render(String.raw`\begin{align}\global\advance\n by1 a\tag{\the\n}\label{a}\\ \global\advance\n by1 b\tag{\the\n}\label{b}\end{align} See \eqref{a} and \eqref{b}.`, String.raw`\newcount\n \n=2`);
+  clean(html);
+  assert.match(html, /See <a[^>]*>\(3\)<\/a> and <a[^>]*>\(4\)<\/a>/);
+  assert.match(render(String.raw`\setbox0=\hbox{Outer}{\global\setbox0=\hbox{Global}}[\copy0]`), /\[Global\]/);
+  assert.match(render(String.raw`\setbox0=\hbox{Outer}{\setbox0=\hbox{Local}}[\copy0]`), /\[Outer\]/);
+});
+
+test('count registers: \global before a macro holding the step, in text', () => {
+  const pre = String.raw`\newcount\n \n=2 \def\bump{\advance\n by1}\def\alias{\bump}`;
+  assert.match(render(String.raw`{\global\bump} After \the\n. {\global\alias} Then \the\n. {\bump} Still \the\n.`, pre), /After 3\. *Then 4\. *Still 4\./);
+});
+
+test('count registers: tags read through macros keep their row; text boxes in formulas', () => {
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  const rows = render(String.raw`\begin{align}\global\advance\n by1 a\tag{\the\n-\shown}\label{a}\\ \global\advance\n by1 b\tag{\the\n-\shown}\label{b}\end{align} See \eqref{a} and \eqref{b}.`, String.raw`\newcount\n \n=2 \def\shown{\the\n}`);
+  clean(rows);
+  assert.match(rows, /See <a[^>]*>\(3-3\)<\/a> and <a[^>]*>\(4-4\)<\/a>/);
+  const alias = render(String.raw`\n=1\begin{equation}x\tag{\tagno}\label{one}\end{equation}\n=2 See \eqref{one}.`, String.raw`\newcount\n\def\tagno{\the\n}`);
+  assert.match(alias, /See <a[^>]*>\(1\)<\/a>/);
+  const box = render(String.raw`\setbox0=\hbox{$x$} Text [\copy0]. Math $a+\copy0$. $b+\box0$ [\copy0]`);
+  clean(box);
+  assert.equal((box.match(/class="mord tg-math-box"/g) || []).length, 2);
+  assert.match(box, /\[\]$|\[\]<\/p>/);
+});
+
+test('count registers: a macro giving a signed number, in a formula', () => {
+  const html = render(String.raw`$\advance\n by\step x=\the\n$ $\n=\step y=\the\n$ $\n=-\step z=\the\n$`, String.raw`\newcount\n \n=2 \def\step{-3}`);
+  clean(html);
+  const ml = Array.from(html.matchAll(/<annotation[^>]*>([\s\S]*?)<\/annotation>/g), (m) => m[1]);
+  assert.equal(ml.length, 3);
+  assert.match(html, /x<\/mi><mo>=<\/mo><mo>−<\/mo><mn>1<\/mn>/);
+  assert.match(html, /y<\/mi><mo>=<\/mo><mo>−<\/mo><mn>3<\/mn>/);
+  assert.match(html, /z<\/mi><mo>=<\/mo><mn>3<\/mn>/);
+});
+
+test('count registers: a text box in a formula is the box as typeset, not run again', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+  const frozen = render(String.raw`\setbox0=\hbox{$\shown$}\n=8 Text [\copy0]. Math $a+\copy0$.`, String.raw`\newcount\n \n=2 \def\shown{\the\n}`);
+  clean(frozen);
+  assert.match(text(frozen), /Text \[2\]\. Math a\+2\./);
+  const once = render(String.raw`\setbox0=\hbox{$\global\advance\n by1 x=\the\n$}Math $\copy0$, then \the\n.`, String.raw`\newcount\n \n=2`);
+  assert.match(text(once), /x=3.*then 3\./);
+  const inner = render(String.raw`\setbox0=\hbox{\n=7 Value \the\n} Text [\copy0] Math $\copy0$`, String.raw`\newcount\n \n=2`);
+  assert.equal((text(inner).match(/Value 7/g) || []).length, 2);
+  const viaMacro = render(String.raw`\setbox0=\hbox{$x$}\def\show{\copy0} $a+\show$`);
+  assert.equal((viaMacro.match(/class="mord tg-math-box"/g) || []).length, 1);
+});
+
+test('count registers: tag macros that assign run once; \box in a formula empties the box in the first pass too', () => {
+  const tagged = render(String.raw`\begin{equation}x\tag{\tagno}\label{r}\end{equation} After \the\n. See \eqref{r}.`, String.raw`\newcount\n\def\tagno{\global\advance\n by1 \the\n}`);
+  clean(tagged);
+  assert.match(tagged, /After 1\. See <a[^>]*>\(1\)<\/a>/);
+  assert.match(tagged, /<mtext>\(1\)<\/mtext>|>\(<\/span><span class="mord">1<\/span>|\(1\)/);
+  const taken = render(String.raw`\setbox0=\hbox{Saved} $\box0$ \section{\copy0}\label{r} See \nameref{r}.`);
+  assert.doesNotMatch(taken.replace(/<math[\s\S]*?<\/math>/g, ''), /See[^.]*Saved/);
+});
+
+test('count registers: \let aliases, table cells as groups, text boxes in scripts', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const alias = render(String.raw`\n=2\let\saved\n Value \the\saved. \advance\saved by1 After \the\n. $\global\advance\saved by1 x=\the\saved$ Then \the\n.`, String.raw`\newcount\n`);
+  clean(alias);
+  assert.match(text(alias), /Value 2\. After 3\. x ?= ?4 Then 4\./);
+  const cells = render(String.raw`\n=2\begin{tabular}{cc}\n=7 Inside \the\n & Next \the\n\\ \global\n=5 A & B \the\n\end{tabular} After \the\n.`, String.raw`\newcount\n`);
+  assert.match(text(cells), /Inside 7 Next 2 .*B 5 .*After 5\./);
+  const scripts = render(String.raw`\setbox0=\hbox{$x$} $a_{\copy0}$ $a^{\copy0}$ $\frac{\copy0}{2}$`);
+  clean(scripts);
+  assert.doesNotMatch(scripts, /class="mord rule/);
+  assert.equal((scripts.match(/class="mord tg-math-box[^"]*"/g) || []).length, 3);
+  assert.doesNotMatch(scripts, /<mspace mathbackground/);
+  assert.equal((scripts.match(/<mtext>x<\/mtext>/g) || []).length, 3);
+});
+
+test('count registers: a tag that assigns and then reads gives its reference in order', () => {
+  const viaMacro = render(String.raw`\begin{equation}x\tag{\bump\the\n}\label{r}\end{equation} After \the\n. See \eqref{r}.`, String.raw`\newcount\n \n=2 \def\bump{\global\advance\n by1}`);
+  clean(viaMacro);
+  assert.match(viaMacro, /After 3\. See <a[^>]*>\(3\)<\/a>/);
+  const direct = render(String.raw`\begin{equation}x\tag{\global\advance\n by1\the\n}\label{r}\end{equation} After \the\n. See \eqref{r}.`, String.raw`\newcount\n \n=2`);
+  clean(direct);
+  assert.match(direct, /After 3\. See <a[^>]*>\(3\)<\/a>/);
+});
+
+test('count registers: alias meaning, undefining an alias, footnotes as groups', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const same = render(String.raw`\let\saved\n \ifx\saved\n Same\else Different\fi. \let\saved\undefined \ifdefined\saved Leaked\else Gone\fi. $\the\n$`, String.raw`\newcount\n \n=2`);
+  clean(same);
+  assert.match(text(same), /Same\. Gone\./);
+  const note = render(String.raw`\n=2\footnote{\n=7 Note \the\n.} After \the\n.\footnote{\global\n=5 G.} Then \the\n.`, String.raw`\newcount\n`);
+  assert.match(text(note), /After 2\. .*Then 5\./);
+  assert.match(note, /Note 7\./);
+});
+
+test('count registers: formulas after a tag with maths see the real registers; space after a braced usebox', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const later = render(String.raw`\begin{equation}x\tag{\the\n-$A$}\end{equation}\n=5 Text \the\n. Math $\the\n$.`, String.raw`\newcount\n\n=2`);
+  clean(later);
+  assert.match(text(later), /Text 5\. Math 5 \./);
+  const used = render(String.raw`\setbox\saved=\hbox{Saved}\usebox{\saved} after. \copy\saved\ next.`, String.raw`\newbox\saved`);
+  assert.match(text(used), /Saved after\. Saved next\./);
+});
+
+test('count registers: maths in a register tag kept for references; aliases in formula conditionals', () => {
+  const tagged = render(String.raw`\begin{equation}x\tag{\the\n-$A$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(tagged);
+  assert.match(tagged, /data-num="2-\$A\$">\(2-<span class="math math-inline" data-tex="A">/);
+  const same = render(String.raw`$\ifx\saved\n S\else D\fi$`, String.raw`\newcount\n\let\saved\n`);
+  clean(same);
+  assert.match(same, /<mi>S<\/mi>/);
+});
+
+test('count registers: snippets keep the registers; reachability follows register names', () => {
+  const doc = TeXglass.render(String.raw`\documentclass{article}\newcount\n\n=2\let\other\n\def\term{x_{\the\n}}\begin{document}$\term$\end{document}`, {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  });
+  const [snip] = TeXglass.renderSnippets(JSON.parse(JSON.stringify(doc.defs)), [String.raw`\term + \the\other`], {
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  });
+  assert.doesNotMatch(snip, /math-error/);
+  assert.match(snip, /<mn>2<\/mn>[\s\S]*<mo>\+<\/mo><mn>2<\/mn>/);
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const swap = render(String.raw`$x$ \let\saved\undefined \let\other\n $\global\other=3 x$ \section{Result \the\n}\label{r} See \nameref{r}.`, String.raw`\newcount\n\n=2\let\saved\n`);
+  assert.match(text(swap), /See Result 3/);
+});
+
+test('count registers: macro reads in tag maths frozen; a register name given another meaning', () => {
+  const tagged = render(String.raw`\begin{equation}x\tag{\the\n-$\shown$}\label{r}\end{equation}\n=5 See \eqref{r}.`, String.raw`\newcount\n\n=2\def\shown{\the\n}`);
+  clean(tagged);
+  assert.match(tagged, /data-num="2-\$2\$"/);
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const gone = render(String.raw`\let\saved\n\let\n\undefined\ifdefined\n Bad\else Good\fi. \advance\saved by1 Still \the\saved. $\the\saved$`, String.raw`\newcount\n\n=2`);
+  assert.match(text(gone), /Good\. Still 3\./);
+  assert.match(gone, /<mn>3<\/mn>/);
+});
+
+test('count registers: \ifcsname sees registers; a global box voided in its group stays void', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const guarded = render(String.raw`\n=3\ifcsname n\endcsname\else\newcount\n\fi Value \the\n.`, String.raw`\newcount\n`);
+  assert.match(text(guarded), /Value 3\./);
+  const box = render(String.raw`\setbox0=\hbox{Outer}{\setbox0=\hbox{Local}\global\setbox0=\hbox{Global}\box0}[\copy0] {\setbox0=\hbox{In}\box0}[\copy0]`);
+  assert.match(text(box), /Global\s*\[\s*\]\s*In\s*\[\s*\]/);
+  const kept = render(String.raw`\setbox1=\hbox{Outer}{\global\setbox1=\hbox{G}\setbox1=\hbox{L}}[\copy1] {\setbox2=\hbox{O2}}`);
+  assert.match(text(kept), /\[\s*G\s*\]/);
+  const counts = render(String.raw`\n=1{\n=2\global\n=5}\the\n {\global\n=6 \n=7}\the\n.`, String.raw`\newcount\n`);
+  assert.match(text(counts), /56\./);
+});
+
+test('count registers: a \let name keeps its register when the original name moves', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const moved = render(String.raw`\let\saved\n\let\n\m\advance\saved by1 Saved \the\saved. New \the\n. $\global\advance\saved by1 \global\advance\n by1$ \the\saved, \the\m.`, String.raw`\newcount\n\n=2\newcount\m\m=7`);
+  assert.match(text(moved), /Saved 3\. New 7\. 4, 8\./);
+  const renewed = render(String.raw`\let\saved\n\let\n\relax\newcount\n \n=9 \the\saved, \the\n.`, String.raw`\newcount\n\n=2`);
+  assert.match(text(renewed), /2, 9\./);
+});
+
+test('count registers: assignments in a register tag formula run once and are left out of its reference', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const tagged = render(String.raw`\begin{equation}x\tag{\the\n-$\global\advance\n by1\relax\the\n$}\label{c}\end{equation} After \the\n. \eqref{c} \eqref{c} Then \the\n.`, String.raw`\newcount\n\n=2`);
+  clean(tagged);
+  assert.match(tagged, /data-num="2-\$3\$"/);
+  assert.match(text(tagged), /After 3\..*Then 3\./);
+  const rows = render(String.raw`\begin{align}\global\advance\saved by1 a\tag{\the\saved}\label{a}\\ \global\advance\saved by1 b\tag{\the\saved}\label{b}\end{align} See \eqref{a} and \eqref{b}.`, String.raw`\newcount\n\n=2\let\saved\n\let\n\undefined`);
+  clean(rows);
+  assert.match(rows, /See <a[^>]*>\(3\)<\/a> and <a[^>]*>\(4\)<\/a>/);
+});
+
+test('count registers: \let inside a formula; parbox text is a group', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const local = render(String.raw`$\let\saved\n\advance\saved by1 x=\the\n, y=\the\saved$`, String.raw`\newcount\n\n=2`);
+  clean(local);
+  assert.match(local, /x<\/mi><mo>=<\/mo><mn>3<\/mn>.*y<\/mi><mo>=<\/mo><mn>3<\/mn>/);
+  const box = render(String.raw`\n=2\parbox{2cm}{\n=7 Box \the\n.} After \the\n.`, String.raw`\newcount\n`);
+  assert.match(text(box), /Box 7\. After 2\./);
+});
+
+test('count registers: groups inside a register tag formula', () => {
+  const a = render(String.raw`\begin{equation}a=1\tag{\the\n-$ {\advance\n by1\relax\the\n},\the\n$}\label{a}\end{equation} See \eqref{a}.`, String.raw`\newcount\n\n=2`);
+  clean(a);
+  assert.match(a, /data-num="2-\$ \{3\},2\$"/);
+  const b = render('\\begin{equation}x\\tag{\\the\\n-$' + String.raw`{\n=7}\the\n$}\label{r}\end{equation} See \eqref{r}. After \the\n.`, String.raw`\newcount\n\n=2`);
+  clean(b);
+  assert.match(b, /data-num="2-\$\{\}2\$"/);
+  const c = render(String.raw`\begin{equation}x\tag{$\global\advance\n by1 \the\n$-\the\n}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(c);
+  assert.match(c, /data-num="\$ ?3\$-3"/);
+});
+
+test('count registers: a row-local value in its tag; other inline maths in register tags', () => {
+  const local = render(String.raw`\begin{equation}\advance\n by1 x=\the\n\tag{\the\n}\label{r}\end{equation} See \eqref{r}. After \the\n.`, String.raw`\newcount\n\n=2`);
+  clean(local);
+  assert.match(local, /See <a[^>]*>\(3\)<\/a>\. After 2\./);
+  assert.match(local, /<mtext>\(3\)<\/mtext>|<mn>3<\/mn><mo stretchy="false">\)|\(<\/mtext><mn>3/);
+  for (const [math, stored] of [[String.raw`\(A\)`, String.raw`2-\(A\)`], [String.raw`\ensuremath{A}`, String.raw`2-\ensuremath{A}`]]) {
+    const html = render(String.raw`\begin{equation}x\tag{\the\n-` + math + String.raw`}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+    clean(html);
+    assert.ok(html.includes(`data-num="${stored.replace(/\\/g, '\\')}"`), stored);
+    assert.match(html, /See <a[^>]*>\(2-<span class="math/);
+  }
+});
+
+test('count registers: a nested \\ensuremath group in a register tag is kept whole', () => {
+  const html = render(String.raw`\begin{equation}x\tag{\the\n-\ensuremath{\frac{1}{\frac{2}{\frac{3}{\the\n}}}}}\label{a}\end{equation} See \eqref{a}.`, String.raw`\newcount\n\n=2`);
+  clean(html);
+  assert.ok(html.includes(String.raw`data-num="2-\ensuremath{\frac{1}{\frac{2}{\frac{3}{2}}}}"`), html.match(/data-num="[^"]*"/));
+  assert.match(html, /See <a[^>]*>\(2-<span class="math/);
+});
+
+test('count registers: register tags keep text groups around formulas and follow conditionals', () => {
+  const group = render(String.raw`\begin{equation}x\tag{{\n=7 $\the\n$}\the\n}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(group);
+  assert.ok(group.includes('data-num="$7$2"'), group.match(/data-num="[^"]*"/));
+  const cond = render(String.raw`\begin{equation}x\tag{\the\n-$\iffalse\relax\n=7\relax\fi\the\n$}\label{r}\end{equation} \n=5 See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(cond);
+  assert.ok(cond.includes('data-num="2-$2$"'), cond.match(/data-num="[^"]*"/));
+  const branch = render(String.raw`\begin{equation}x\tag{$\ifnum\n>1 \advance\n by3 \else \n=0 \fi\the\n$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(branch);
+  assert.match(branch, /data-num="\$\s*5\$"/);
+});
+
+test('count registers: \\let names a register for the rest of a tag formula', () => {
+  const html = render(String.raw`\begin{equation}x\tag{\the\n-$\let\saved\n\the\saved$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(html);
+  assert.ok(html.includes('data-num="2-$2$"'), html.match(/data-num="[^"]*"/));
+  const set = render(String.raw`\begin{equation}x\tag{$\let\saved\n\saved=4 \the\n$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(set);
+  assert.match(set, /data-num="\$\s*4\$"/);
+});
+
+test('count registers: macros with arguments: \\global before one, its reads frozen in a tag', () => {
+  const bump = render(String.raw`{\global\bump{1}} After \the\n.`, String.raw`\newcount\n\n=2\def\bump#1{\advance\n by#1}`);
+  clean(bump);
+  assert.match(bump, /After 3\./);
+  const shown = render(String.raw`\begin{equation}x\tag{\the\n-$\shown{a}$}\label{r}\end{equation}\n=5 See \eqref{r}.`, String.raw`\newcount\n\n=2\def\shown#1{#1_{\the\n}}`);
+  clean(shown);
+  assert.ok(shown.includes('data-num="2-$a_{2}$"'), shown.match(/data-num="[^"]*"/));
+});
+
+test('count registers: tag aliases end with their group; a tag defines nothing for the document', () => {
+  const P = String.raw`\newcount\n\n=2\newcount\m\m=7`;
+  for (const [math, stored] of [[String.raw`$ {\let\n\m\the\n},\the\n$`, '2-$ {7},2$'], [String.raw`$ {\let\n\m}\the\n$`, '2-$ {}2$']]) {
+    const html = render(String.raw`\begin{equation}x\tag{\the\n-` + math + String.raw`}\label{r}\end{equation} See \eqref{r}.`, P);
+    clean(html);
+    assert.ok(html.includes('data-num="' + stored + '"'), String(html.match(/data-num="[^"]*"/)));    // the reference reads as the drawn tag does
+    const text = html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, '');
+    const m = /x(\([^)]*\))See(\([^)]*\))/.exec(text);
+    assert.ok(m && m[1] === m[2], text);
+  }
+  const leak = render(String.raw`\begin{equation}x\tag{\the\n-\let\saved\n\the\saved}\end{equation}\ifdefined\saved Leaked\else Good\fi`, P);
+  clean(leak);
+  assert.match(leak, /Good/);
+  assert.doesNotMatch(leak, /Leaked/);
+});
+
+test('count registers: tag conditionals see formula aliases; \\global through a macro with arguments in maths; \\count255 before \\newcount', () => {
+  const cond = render(String.raw`\begin{equation}x\tag{\the\n-$\let\saved\n\ifnum\saved>1 A\else B\fi\the\n$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(cond);
+  assert.match(cond, /data-num="2-\$A\s*2\$"/);
+  const bump = render(String.raw`$\global\bump{1}$ After \the\n.`, String.raw`\newcount\n\n=2\def\bump#1{\advance\n by#1}`);
+  clean(bump);
+  assert.match(bump, /After 3\./);
+  const early = render(String.raw`$\global\count255=3$ \newcount\n\n=\count255 \section{Result \the\n}\label{r} See \nameref{r}.`);
+  clean(early);
+  assert.match(early, /See <a[^>]*>Result 3<\/a>/);
+});
+
+test('count registers: a read after another command in a tag formula; a row-local \\let before a tag', () => {
+  const P = String.raw`\newcount\n\n=2\newcount\m\m=7`;
+  const alpha = render(String.raw`\begin{equation}x\tag{\the\n-$\alpha\the\n$}\label{r}\end{equation}\n=5 See \eqref{r}.`, P);
+  clean(alpha);
+  assert.ok(alpha.includes(String.raw`data-num="2-$\alpha2$"`), String(alpha.match(/data-num="[^"]*"/)));
+  const row = render(String.raw`\begin{equation}\let\n\m x=\the\n\tag{\the\n}\label{r}\end{equation} See \eqref{r}. After \the\n.`, P);
+  clean(row);
+  assert.ok(row.includes('data-num="7"'), String(row.match(/data-num="[^"]*"/)));
+  assert.match(row, /See <a[^>]*>\(7\)<\/a>\. After 2\./);
+  assert.match(row.replace(/<annotation[\s\S]*?<\/annotation>/g, ''), /\(<\/span><span class="mord">7<\/span>|\(7\)/);
+});
+
+test('count registers: \\the\\count in a tag formula frozen; \\begingroup groups in a tag formula', () => {
+  const num = render(String.raw`$\global\count255=3$ \begin{equation}x\tag{\the\n-$\the\count255$}\label{r}\end{equation} $\global\count255=8$ See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(num);
+  assert.ok(num.includes('data-num="2-$3$"'), String(num.match(/data-num="[^"]*"/)));
+  const grp = render(String.raw`\begin{equation}x\tag{\the\n-$\begingroup{}\n=7\endgroup{}\the\n$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(grp);
+  assert.ok(grp.includes(String.raw`data-num="2-$\begingroup{}\endgroup{}2$"`), String(grp.match(/data-num="[^"]*"/)));
+});
+
+test('count registers: numbered registers kept per row and assigned on copies in register tags', () => {
+  const P = String.raw`\newcount\n\n=2`;
+  const rows = render(String.raw`\begin{align}\global\count255=3 x&=1\tag{\the\n-$\the\count255$}\label{a}\\ \global\count255=8 y&=2\tag{\the\n-$\the\count255$}\label{b}\end{align} \eqref{a} \eqref{b}`, P);
+  clean(rows);
+  assert.ok(rows.includes('data-num="2-$3$"') && rows.includes('data-num="2-$8$"'), String(rows.match(/data-num="[^"]*"/g)));
+  const set = render(String.raw`\begin{equation}x\tag{\the\n-$\global\count255=8\relax\the\count255$}\label{r}\end{equation} See \eqref{r}.`, P);
+  clean(set);
+  assert.ok(set.includes('data-num="2-$8$"'), String(set.match(/data-num="[^"]*"/)));
+  const text = render(String.raw`$\global\count255=8$ After \the\count255, \number\count255.`, P);
+  clean(text);
+  assert.match(text, /After 8, 8\./);
+});
+
+test('count registers: a numbered register still 0 at a row; arithmetic on one in a tag is not replayed', () => {
+  const P = String.raw`\newcount\n\n=2`;
+  const rows = render(String.raw`\begin{align}x&=1\tag{\the\n-$\the\count255$}\label{a}\\ \global\count255=8 y&=2\tag{\the\n-$\the\count255$}\label{b}\end{align} \eqref{a} \eqref{b}`, P);
+  clean(rows);
+  assert.ok(rows.includes('data-num="2-$0$"') && rows.includes('data-num="2-$8$"'), String(rows.match(/data-num="[^"]*"/g)));
+  const adv = render(String.raw`$\global\count255=3$ \begin{equation}x\tag{\the\n-$\global\advance\count255 by2\relax\the\count255$}\label{r}\end{equation} $\global\count255=8$ See \eqref{r}, \eqref{r}. After \the\count255.`, P);
+  clean(adv);
+  assert.ok(adv.includes('data-num="2-$5$"'), String(adv.match(/data-num="[^"]*"/)));
+  assert.match(adv, /After 8\./);
+});
+
+test('count registers: a numbered register as the operand in a register tag', () => {
+  for (const by of [String.raw`\count254`, String.raw`\the\count254`]) {
+    const html = render(String.raw`$\global\count255=6\global\count254=2$ \begin{equation}x\tag{\the\n-$\global\advance\count255 by` + by + String.raw`\relax\the\count255$}\label{r}\end{equation} $\global\count255=8$ See \eqref{r}, \eqref{r}. After \the\count255.`, String.raw`\newcount\n\n=2`);
+    clean(html);
+    assert.ok(html.includes('data-num="2-$8$"'), String(html.match(/data-num="[^"]*"/)));
+    assert.match(html, /See <a[^>]*>\(2-<span[\s\S]*?<\/a>, <a/);
+    assert.match(html, /After 8\./);
+  }
+});
+
+test('count registers: numbered register assignments are local to their group unless global', () => {
+  const P = String.raw`\newcount\n\n=2`;
+  for (const [pre, want] of [['', '6'], [String.raw`\global`, '8']]) {
+    const html = render(String.raw`$\global\count255=6$ \begin{equation}x\tag{\the\n-$ {` + pre + String.raw`\advance\count255 by2\relax}\the\count255$}\label{r}\end{equation} See \eqref{r}, \eqref{r}. After \the\count255.`, P);
+    clean(html);
+    const text = html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, '');
+    assert.ok(text.includes('x(2-' + want + ')See(2-' + want + '),(2-' + want + ').After' + want + '.'), text);
+  }
+});
