@@ -4393,6 +4393,9 @@
       // (definitions too: \tag{\let\saved\n\the\saved} names nothing in the document after it)
       const saved = { counts: this.counts, boxes: this.boxes, frames: this.countFrames, global: this.countGlobalNext, katex: this._katexMacros, macros: this.macros, registers: this.registers, aliases: this.registerAliases, flags: this.flags };
       this.counts = Object.assign({}, saved.counts, values || {});
+      // (a row's values hold every numbered register there was then: one that came later
+      // was still 0 at the row)
+      if (values) for (const k of Object.keys(this.counts)) if (/^\d+$/.test(k) && !(k in values)) this.counts[k] = 0;
       if (saved.boxes) this.boxes = Object.assign({}, saved.boxes);
       this.countFrames = [];
       this.macros = Object.assign(Object.create(null), saved.macros);
@@ -4473,7 +4476,7 @@
               }
               try { return fn(); } finally { this.registers = names; this.registerAliases = aliases; }
             };
-            const scan = new RegExp(`(?:\\\\global\\s*)?\\\\count\\s*\\d+\\s*=?(?:${operand})(?:\\s*\\\\relax(?![A-Za-z@]))?|\\\\(?:the|number)\\s*\\\\count\\s*\\d+|\\\\(?:begin|end)group(?![A-Za-z@])|\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
+            const scan = new RegExp(`(?:\\\\global\\s*)?(?:\\\\(?:advance|multiply|divide)\\s*\\\\count\\s*\\d+\\s*(?:by)?|\\\\count\\s*\\d+\\s*=?)(?:${operand})(?:\\s*\\\\relax(?![A-Za-z@]))?|\\\\(?:the|number)\\s*\\\\count\\s*\\d+|\\\\(?:begin|end)group(?![A-Za-z@])|\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
             let out = '';
             let last = 0;
             let open = 0;
@@ -4486,10 +4489,14 @@
               // as {…} is)
               // (and an assignment to one is done on the copies and left out:
               // $\global\count255=8\relax\the\count255$)
-              const setting = /^(?:\\global\s*)?\\count\s*(\d+)\s*=?/.exec(t);
+              // (\advance\count255 by2 and the like too)
+              const setting = /^(?:\\global\s*)?(?:\\(advance|multiply|divide)\s*)?\\count\s*(\d+)\s*(?:by|=)?/.exec(t);
               if (setting) {
                 const v = this.countNumber(t, setting[0].length);
-                if (v) { (this.counts || (this.counts = {}))[setting[1]] = v.value; continue; }
+                const c = this.counts || (this.counts = {});
+                const was = c[setting[2]] || 0;
+                const op = setting[1];
+                if (v) { c[setting[2]] = op === 'advance' ? was + v.value : op === 'multiply' ? was * v.value : op === 'divide' ? (v.value ? Math.trunc(was / v.value) : was) : v.value; continue; }
               }
               const numbered = /^\\(?:the|number)\s*\\count\s*(\d+)$/.exec(t);
               if (numbered) { out += String((this.counts || {})[numbered[1]] || 0); continue; }

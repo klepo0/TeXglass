@@ -1377,3 +1377,14 @@ test('count registers: numbered registers kept per row and assigned on copies in
   clean(text);
   assert.match(text, /After 8, 8\./);
 });
+
+test('count registers: a numbered register still 0 at a row; arithmetic on one in a tag is not replayed', () => {
+  const P = String.raw`\newcount\n\n=2`;
+  const rows = render(String.raw`\begin{align}x&=1\tag{\the\n-$\the\count255$}\label{a}\\ \global\count255=8 y&=2\tag{\the\n-$\the\count255$}\label{b}\end{align} \eqref{a} \eqref{b}`, P);
+  clean(rows);
+  assert.ok(rows.includes('data-num="2-$0$"') && rows.includes('data-num="2-$8$"'), String(rows.match(/data-num="[^"]*"/g)));
+  const adv = render(String.raw`$\global\count255=3$ \begin{equation}x\tag{\the\n-$\global\advance\count255 by2\relax\the\count255$}\label{r}\end{equation} $\global\count255=8$ See \eqref{r}, \eqref{r}. After \the\count255.`, P);
+  clean(adv);
+  assert.ok(adv.includes('data-num="2-$5$"'), String(adv.match(/data-num="[^"]*"/)));
+  assert.match(adv, /After 8\./);
+});
