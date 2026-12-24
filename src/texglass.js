@@ -1393,6 +1393,8 @@
       macros['\\texglasstagmark'] = (ctx) => {
         const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
         const values = Object.fromEntries([...own].map((n) => [canon(n), get(ctx, n)]));
+        // (numbered registers too, as they are there: \global\count255=3 … \tag{$\the\count255$})
+        for (const [k, v] of Object.entries(counts)) if (/^\d+$/.test(k)) values[k] = v;
         const binds = {};
         for (const n of own) {
           const r = regOf(ctx, '\\' + n);
@@ -4471,7 +4473,7 @@
               }
               try { return fn(); } finally { this.registers = names; this.registerAliases = aliases; }
             };
-            const scan = new RegExp(`\\\\(?:the|number)\\s*\\\\count\\s*\\d+|\\\\(?:begin|end)group(?![A-Za-z@])|\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
+            const scan = new RegExp(`(?:\\\\global\\s*)?\\\\count\\s*\\d+\\s*=?(?:${operand})(?:\\s*\\\\relax(?![A-Za-z@]))?|\\\\(?:the|number)\\s*\\\\count\\s*\\d+|\\\\(?:begin|end)group(?![A-Za-z@])|\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
             let out = '';
             let last = 0;
             let open = 0;
@@ -4482,6 +4484,13 @@
               last = scan.lastIndex;
               // (\the\count255 reads the numbered register; \begingroup … \endgroup is a group
               // as {…} is)
+              // (and an assignment to one is done on the copies and left out:
+              // $\global\count255=8\relax\the\count255$)
+              const setting = /^(?:\\global\s*)?\\count\s*(\d+)\s*=?/.exec(t);
+              if (setting) {
+                const v = this.countNumber(t, setting[0].length);
+                if (v) { (this.counts || (this.counts = {}))[setting[1]] = v.value; continue; }
+              }
               const numbered = /^\\(?:the|number)\s*\\count\s*(\d+)$/.exec(t);
               if (numbered) { out += String((this.counts || {})[numbered[1]] || 0); continue; }
               if (t === '\\begingroup') { this.openCountFrame(); scopes.push(local); local = new Map(local); out += t; continue; }
@@ -7156,6 +7165,11 @@
         if ((name === 'the' || name === 'number') && !this.macros[name]) {
           const t = readToken(src, i);
           if (this.registers.has(t.tok.slice(1))) return res(String(this.counts[this.regName(t.tok.slice(1))] || 0), t.end);
+          // (\the\count255 too: a numbered register)
+          if (t.tok === '\\count') {
+            const v = this.countNumber(src, i);
+            if (v) return res(String(v.value), v.end);
+          }
         }
       }
       // \special{…}: for the DVI driver, nothing to show (but see specialPicture)

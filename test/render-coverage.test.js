@@ -1364,3 +1364,16 @@ test('count registers: \\the\\count in a tag formula frozen; \\begingroup groups
   clean(grp);
   assert.ok(grp.includes(String.raw`data-num="2-$\begingroup{}\endgroup{}2$"`), String(grp.match(/data-num="[^"]*"/)));
 });
+
+test('count registers: numbered registers kept per row and assigned on copies in register tags', () => {
+  const P = String.raw`\newcount\n\n=2`;
+  const rows = render(String.raw`\begin{align}\global\count255=3 x&=1\tag{\the\n-$\the\count255$}\label{a}\\ \global\count255=8 y&=2\tag{\the\n-$\the\count255$}\label{b}\end{align} \eqref{a} \eqref{b}`, P);
+  clean(rows);
+  assert.ok(rows.includes('data-num="2-$3$"') && rows.includes('data-num="2-$8$"'), String(rows.match(/data-num="[^"]*"/g)));
+  const set = render(String.raw`\begin{equation}x\tag{\the\n-$\global\count255=8\relax\the\count255$}\label{r}\end{equation} See \eqref{r}.`, P);
+  clean(set);
+  assert.ok(set.includes('data-num="2-$8$"'), String(set.match(/data-num="[^"]*"/)));
+  const text = render(String.raw`$\global\count255=8$ After \the\count255, \number\count255.`, P);
+  clean(text);
+  assert.match(text, /After 8, 8\./);
+});
