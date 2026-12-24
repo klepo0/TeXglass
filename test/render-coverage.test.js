@@ -1128,3 +1128,12 @@ test('count registers: a text box in a formula is the box as typeset, not run ag
   const viaMacro = render(String.raw`\setbox0=\hbox{$x$}\def\show{\copy0} $a+\show$`);
   assert.equal((viaMacro.match(/class="mord tg-math-box"/g) || []).length, 1);
 });
+
+test('count registers: tag macros that assign run once; \box in a formula empties the box in the first pass too', () => {
+  const tagged = render(String.raw`\begin{equation}x\tag{\tagno}\label{r}\end{equation} After \the\n. See \eqref{r}.`, String.raw`\newcount\n\def\tagno{\global\advance\n by1 \the\n}`);
+  clean(tagged);
+  assert.match(tagged, /After 1\. See <a[^>]*>\(1\)<\/a>/);
+  assert.match(tagged, /<mtext>\(1\)<\/mtext>|>\(<\/span><span class="mord">1<\/span>|\(1\)/);
+  const taken = render(String.raw`\setbox0=\hbox{Saved} $\box0$ \section{\copy0}\label{r} See \nameref{r}.`);
+  assert.doesNotMatch(taken.replace(/<math[\s\S]*?<\/math>/g, ''), /See[^.]*Saved/);
+});

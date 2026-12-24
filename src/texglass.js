@@ -4190,8 +4190,11 @@
      * thrown away, so that headings, references and contents see the same numbers.
      */
     mathDraw(tex) {
-      if (this.renderMathFn !== this.noDraw || !this.registers || !this.registers.size) return this.renderMathFn;
-      if (!this.registerReach().test(tex)) return this.renderMathFn;
+      if (this.renderMathFn !== this.noDraw) return this.renderMathFn;
+      const registers = this.registers && this.registers.size && this.registerReach().test(tex);
+      // (and one that empties a box saved in text, \box0, also through a macro)
+      const boxes = !registers && this.boxes && Object.values(this.boxes).some((b) => b != null) && this.registerReach().box.test(tex);
+      if (!registers && !boxes) return this.renderMathFn;
       const draw = this.options.renderMath || defaultRenderMath;
       return (t, d, m) => {
         try { draw(t, d, m); } catch (e) { /* drawn (and its error shown) in the second pass */ }
@@ -4206,22 +4209,27 @@
      */
     registerReach() {
       const entries = Object.entries(this.macros);
+      const size = this.registers ? this.registers.size : 0;
       const seen = this.registerPattern && this.registerPattern.seen;
-      const same = seen && seen.registers === this.registers.size && seen.macros.size === entries.length && entries.every(([n, m]) => seen.macros.get(n) === m);
+      const same = seen && seen.registers === size && seen.macros.size === entries.length && entries.every(([n, m]) => seen.macros.get(n) === m);
       if (!same) {
-        const reach = new Set(['count', ...this.registers]);
-        const word = /\\([A-Za-z@]+)/g;
-        for (let grew = true; grew; ) {
-          grew = false;
-          for (const [n, m] of Object.entries(this.macros)) {
-            if (reach.has(n) || !m || typeof m.body !== 'string') continue;
-            for (const w of m.body.matchAll(word)) {
-              if (reach.has(w[1])) { reach.add(n); grew = true; break; }
+        const pattern = (start) => {
+          const reach = new Set(start);
+          const word = /\\([A-Za-z@]+)/g;
+          for (let grew = true; grew; ) {
+            grew = false;
+            for (const [n, m] of entries) {
+              if (reach.has(n) || !m || typeof m.body !== 'string') continue;
+              for (const w of m.body.matchAll(word)) {
+                if (reach.has(w[1])) { reach.add(n); grew = true; break; }
+              }
             }
           }
-        }
-        const names = [...reach].map((n) => n.replace(/[@]/g, '\\$&'));
-        this.registerPattern = Object.assign(new RegExp('\\\\(?:' + names.join('|') + ')(?![A-Za-z@])'), { seen: { registers: this.registers.size, macros: new Map(entries) } });
+          const names = [...reach].map((n) => n.replace(/[@]/g, '\\$&'));
+          return new RegExp('\\\\(?:' + names.join('|') + ')(?![A-Za-z@])');
+        };
+        // .box: the same for \box, which empties a box (\def\take{\box0})
+        this.registerPattern = Object.assign(pattern(['count', ...(this.registers || [])]), { box: pattern(['box']), seen: { registers: size, macros: new Map(entries) } });
       }
       return this.registerPattern;
     }
@@ -4335,15 +4343,19 @@
 
     /** Text with \the / \number of the paper's registers written as their values now. */
     registerValues(tex, values) {
-      // (the paper's macros in it read the same values: \tag{\the\n-\shown})
-      const saved = this.counts;
-      if (values) this.counts = Object.assign({}, saved, values);
+      // (the paper's macros in it read the same values: \tag{\the\n-\shown}); what they
+      // assign (\def\tagno{\global\advance\n by1 \the\n}) is done on copies, since the
+      // formula's own drawing does it
+      const saved = { counts: this.counts, boxes: this.boxes, frames: this.countFrames, global: this.countGlobalNext };
+      this.counts = Object.assign({}, saved.counts, values || {});
+      if (saved.boxes) this.boxes = Object.assign({}, saved.boxes);
+      this.countFrames = [];
       try {
         const counts = this.counts || {};
         const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String(counts[n] || 0) : m));
         return /\\/.test(v) ? stripTags(this.flow(v, true)).trim() : v.trim();
       } finally {
-        this.counts = saved;
+        Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global });
       }
     }
 
