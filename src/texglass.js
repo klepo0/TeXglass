@@ -1275,11 +1275,12 @@
       while (/^[0-9]$/.test(ctx.future().text)) n += ctx.popToken().text;
       return sign * (parseInt(n, 10) || 0);
     };
+    // (a numbered register is local to its group as a named one is: $ {\count255=2}$;
+    // `set` and `get` below, defined before any formula runs)
     macros['\\count'] = (ctx) => {
       const r = register(ctx);
       if (peekText(ctx) === '=') ctx.popToken();
-      counts[r] = number(ctx);
-      globalNext = false;
+      set(ctx, r, number(ctx));
       return '';
     };
     // The paper's registers in a formula: a formula is a TeX group, and so is every
@@ -1303,7 +1304,9 @@
       globalNext = true;
       return '';
     };
+    const numbered = new Set();
     const set = (ctx, n, v) => {
+      if (/^\d+$/.test(n)) numbered.add(n);
       if (globalNext) {
         globalNext = false;
         ctx.macros.set(slot(n), undefined, true);
@@ -1339,7 +1342,7 @@
         if (v === null) { ctx.pushToken(cs); return null; }
         return sign * v;
       }
-      if (t === '\\count') { ctx.popToken(); return sign * (counts[register(ctx)] || 0); }
+      if (t === '\\count') { ctx.popToken(); return sign * get(ctx, register(ctx)); }
       if (regOf(ctx, t)) { const r = regOf(ctx, t); ctx.popToken(); return sign * get(ctx, r); }
       if (Object.prototype.hasOwnProperty.call(CONSTANTS, t)) { ctx.popToken(); return sign * CONSTANTS[t]; }
       if (!/^\d$/.test(t)) return null;
@@ -1378,9 +1381,9 @@
           }
           const v = value(ctx);
           if (v === null) { globalNext = false; return unknown(op); }
-          const was = isCount ? counts[r] || 0 : get(ctx, r);
+          const was = get(ctx, r);
           const now = op === 'advance' ? was + v : op === 'multiply' ? was * v : v ? Math.trunc(was / v) : was;
-          if (isCount) { globalNext = false; counts[r] = now; } else set(ctx, r, now);
+          set(ctx, r, now);
           return '';
         }, { texglassCount: 'op' });
       }
@@ -1394,7 +1397,7 @@
         const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
         const values = Object.fromEntries([...own].map((n) => [canon(n), get(ctx, n)]));
         // (numbered registers too, as they are there: \global\count255=3 … \tag{$\the\count255$})
-        for (const [k, v] of Object.entries(counts)) if (/^\d+$/.test(k)) values[k] = v;
+        for (const k of new Set([...Object.keys(counts), ...numbered])) if (/^\d+$/.test(k)) values[k] = get(ctx, k);
         const binds = {};
         for (const n of own) {
           const r = regOf(ctx, '\\' + n);
@@ -1415,7 +1418,7 @@
         macros['\\' + cs] = (ctx) => {
           const t = peekText(ctx);
           if (regOf(ctx, t)) { const r = regOf(ctx, t); ctx.popToken(); return String(get(ctx, r)); }
-          if (t === '\\count') { ctx.popToken(); return String(counts[register(ctx)] || 0); }
+          if (t === '\\count') { ctx.popToken(); return String(get(ctx, register(ctx))); }
           if (cs === 'number' && /^[-+\d]$/.test(t)) return String(number(ctx));
           return unknown(cs);
         };
@@ -1429,10 +1432,11 @@
       if (!test) return body;
       const before = body.slice(0, test.index);
       const after = body.slice(test.index + test[0].length);
-      const value = (whole, reg) => (reg !== undefined ? counts[reg] || 0 : parseInt(whole, 10));
+      const value = (whole, reg) => (reg !== undefined ? get(ctx, reg) : parseInt(whole, 10));
       // \advance\count255 by1 changes the register and draws nothing
-      const step = (s) => s.replace(/(?:\\global\s*)?\\advance\s*\\count\s*(\d+)\s*(?:by)?\s*([+-]?\s*\d+)/g, (_, reg, by) => {
-        counts[reg] = (counts[reg] || 0) + parseInt(by.replace(/\s/g, ''), 10);
+      const step = (s) => s.replace(/(\\global\s*)?\\advance\s*\\count\s*(\d+)\s*(?:by)?\s*([+-]?\s*\d+)/g, (_, global, reg, by) => {
+        globalNext = !!global;
+        set(ctx, reg, get(ctx, reg) + parseInt(by.replace(/\s/g, ''), 10));
         return '';
       });
       let out = '';
@@ -4494,10 +4498,10 @@
               const setting = /^(?:\\global\s*)?(?:\\(advance|multiply|divide)\s*)?\\count\s*(\d+)\s*(?:by|=)?/.exec(t);
               if (setting) {
                 const v = this.countNumber(t, setting[0].length);
-                const c = this.counts || (this.counts = {});
-                const was = c[setting[2]] || 0;
+                const was = (this.counts || {})[setting[2]] || 0;
                 const op = setting[1];
-                if (v) { c[setting[2]] = op === 'advance' ? was + v.value : op === 'multiply' ? was * v.value : op === 'divide' ? (v.value ? Math.trunc(was / v.value) : was) : v.value; continue; }
+                // (local to its group, as in the drawing: $ {\advance\count255 by2}\the\count255$)
+                if (v) { this.setRegister('c:' + setting[2], op === 'advance' ? was + v.value : op === 'multiply' ? was * v.value : op === 'divide' ? (v.value ? Math.trunc(was / v.value) : was) : v.value, /^\\global/.test(t)); continue; }
               }
               const numbered = /^\\(?:the|number)\s*\\count\s*(\d+)$/.exec(t);
               if (numbered) { out += String((this.counts || {})[numbered[1]] || 0); continue; }

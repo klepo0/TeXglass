@@ -1398,3 +1398,13 @@ test('count registers: a numbered register as the operand in a register tag', ()
     assert.match(html, /After 8\./);
   }
 });
+
+test('count registers: numbered register assignments are local to their group unless global', () => {
+  const P = String.raw`\newcount\n\n=2`;
+  for (const [pre, want] of [['', '6'], [String.raw`\global`, '8']]) {
+    const html = render(String.raw`$\global\count255=6$ \begin{equation}x\tag{\the\n-$ {` + pre + String.raw`\advance\count255 by2\relax}\the\count255$}\label{r}\end{equation} See \eqref{r}, \eqref{r}. After \the\count255.`, P);
+    clean(html);
+    const text = html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, '');
+    assert.ok(text.includes('x(2-' + want + ')See(2-' + want + '),(2-' + want + ').After' + want + '.'), text);
+  }
+});
