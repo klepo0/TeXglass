@@ -4390,12 +4390,24 @@
         const operand = `[-+\\s]*(?:\\d+|\\\\(?:the|number)\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\[A-Za-z@]+(?![A-Za-z@]))`;
         // (a read first: \the\n is not an assignment to \the)
         const step = new RegExp(`\\\\(?:the|number)\\s*${name}|(\\\\global\\s*)?(?:\\\\(?:advance|multiply|divide)\\s*${name}\\s*(?:by)?|${name}\\s*=?)(${operand})(\\s*\\\\relax(?![A-Za-z@]))?`, 'g');
-        const formula = (m) => expand(m).replace(step, (x, read, global, op, reg) => {
-          if (read !== undefined) return isReg(read) ? String((this.counts || {})[this.regName(read)] || 0) : x;
-          if (!isReg(op || reg)) return x;
-          this.flow(x, true);
-          return '';
-        });
+        // (a formula is a group, and so is each {…} in it: \tag{…$ {\n=7}\the\n$} reads 2)
+        const formula = (m) => {
+          const depth = this.openCountFrame();
+          try {
+            const scan = new RegExp(`\\\\[{}]|[{}]|${step.source}`, 'g');
+            return expand(m).replace(scan, (x, read, global, op, reg) => {
+              if (x === '{') { this.openCountFrame(); return x; }
+              if (x === '}') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); return x; }
+              if (x[0] === '\\' && (x[1] === '{' || x[1] === '}') && x.length === 2) return x;
+              if (read !== undefined) return isReg(read) ? String((this.counts || {})[this.regName(read)] || 0) : x;
+              if (!isReg(op || reg)) return x;
+              this.flow(x, true);
+              return '';
+            });
+          } finally {
+            while (this.countFrames.length > depth) this.closeCountFrame();
+          }
+        };
         let out = '';
         let at = 0;
         for (const m of tex.matchAll(/\$[^$]*\$/g)) {

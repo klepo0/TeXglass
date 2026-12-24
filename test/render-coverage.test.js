@@ -1253,3 +1253,15 @@ test('count registers: \let inside a formula; parbox text is a group', () => {
   const box = render(String.raw`\n=2\parbox{2cm}{\n=7 Box \the\n.} After \the\n.`, String.raw`\newcount\n`);
   assert.match(text(box), /Box 7\. After 2\./);
 });
+
+test('count registers: groups inside a register tag formula', () => {
+  const a = render(String.raw`\begin{equation}a=1\tag{\the\n-$ {\advance\n by1\relax\the\n},\the\n$}\label{a}\end{equation} See \eqref{a}.`, String.raw`\newcount\n\n=2`);
+  clean(a);
+  assert.match(a, /data-num="2-\$ \{3\},2\$"/);
+  const b = render('\\begin{equation}x\\tag{\\the\\n-$' + String.raw`{\n=7}\the\n$}\label{r}\end{equation} See \eqref{r}. After \the\n.`, String.raw`\newcount\n\n=2`);
+  clean(b);
+  assert.match(b, /data-num="2-\$\{\}2\$"/);
+  const c = render(String.raw`\begin{equation}x\tag{$\global\advance\n by1 \the\n$-\the\n}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(c);
+  assert.match(c, /data-num="\$ ?3\$-3"/);
+});
