@@ -6563,8 +6563,13 @@
           return res('', t.end);
         }
       }
-      // \global before an assignment: these last for the whole paper anyway
-      if (name === 'global' && !this.macros.global) return res('', i);
+      // \global before an assignment to a register: these last for the whole paper anyway
+      // (before anything else \global is left to what handled it until now)
+      if (name === 'global' && !this.macros.global && this.registers) {
+        const t = readToken(src, i);
+        const after = /^\\(?:advance|multiply|divide)$/.test(t.tok) ? readToken(src, t.end).tok : '';
+        if (this.registers.has(t.tok.slice(1)) || this.registers.has(after.slice(1))) return res('', i);
+      }
       if (this.registers) {
         if (this.registers.has(name) && !this.macros[name]) {
           const v = this.countNumber(src, i);
@@ -6589,13 +6594,12 @@
           if (this.registers.has(t.tok.slice(1))) return res(String(this.counts[t.tok.slice(1)] || 0), t.end);
         }
       }
-      // \setbox0=\hbox{…} only fills a box: nothing shows where it is set, but what
-      // the box holds still runs (a counter stepped inside it)
+      // \setbox0=\hbox{…} only fills a box: nothing shows where it is set (what the box
+      // holds is not run: in a paper's macros it is mostly a measurement)
       if (name === 'setbox' && !this.macros.setbox) {
         const m = /^\s*(?:\d+|\\[A-Za-z@]+)\s*=?\s*\\(?:hbox|vbox|vtop)(?![A-Za-z@])(?:\s*(?:to|spread)[^{]*)?\s*(?=\{)/.exec(src.slice(i));
         if (m) {
           const g = readGroup(src, i + m[0].length);
-          this.flow(g.content, true);
           return res('', g.end);
         }
       }
