@@ -1255,7 +1255,8 @@
   // `names`) with \advance, \multiply, \divide, \the and \number, shared with the text.
   const countMacros = (counts, names = []) => {
     const macros = {};
-    const own = new Set(names);
+    // a package's internal registers (\eq@lines, with @) are left to KaTeX, as before
+    const own = new Set(names.filter((n) => !n.includes('@')));
     const register = (ctx) => {
       // \count255 (a register number) as its name
       let n = '';
@@ -2483,17 +2484,17 @@
   // left out; a family a paper set up with a font (\fam\msbfam) is that
   // font's alphabet, by the family's own macro, which is read next
   // \global before an assignment to one of the paper's own registers (\global\advance\EqNo
-  // by 1, \global\PropNo=0 in a numbering macro; also \count255 and \@ignoretrue) is left
+  // by 1, \global\PropNo=0 in a numbering macro; also \count255) is left
   // out, as these last for the whole paper here anyway. Before anything else it is KaTeX's
   // own \global, through its internal \\globallong, which reads what follows as \global
-  // does (expanding macros: \global\tag@false with \def\tag@false{\let…}).
+  // does (expanding macros: \global\tag@false with \def\tag@false{\let…}); so do a
+  // package's internal registers (see countMacros).
   MATH_MACROS['\\global'] = (ctx) => {
     ctx.consumeSpaces();
     const t = ctx.future();
     const mark = (cs) => ctx.macros.get(cs)?.texglassCount;
-    // a package's internal registers (\eq@lines) stay with KaTeX's \global, as before
-    const mine = (cs) => (mark(cs) === 'register' && !cs.includes('@')) || cs === '\\count';
-    let drop = mine(t.text) || t.text === '\\@ignoretrue' || t.text === '\\@ignorefalse';
+    const mine = (cs) => mark(cs) === 'register' || cs === '\\count';
+    let drop = mine(t.text);
     if (!drop && mark(t.text) === 'op') {
       const op = ctx.popToken();
       ctx.consumeSpaces();
@@ -2503,9 +2504,6 @@
     if (drop) return '';
     return { tokens: [new t.constructor('\\\\globallong', t.loc)], numArgs: 0 };
   };
-  // LaTeX's switch for ignoring the spaces after an environment: nothing to draw
-  MATH_MACROS['\\@ignoretrue'] = '';
-  MATH_MACROS['\\@ignorefalse'] = '';
   MATH_MACROS['\\fam'] = (ctx) => {
     // TeX's integer assignment: an optional =, signs, then the number
     const skip = (re) => {
