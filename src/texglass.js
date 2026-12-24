@@ -6805,7 +6805,19 @@
         return res('', i);
       }
       if (name === 'global' && !this.macros.global && this.registers) {
-        const t = readToken(src, i);
+        let t = readToken(src, i);
+        // a macro of the paper's that starts with the assignment (\def\bump{\advance\n by1}:
+        // \global\bump) is looked through, as TeX reads on to the assignment
+        for (let k = 0, mac; k < 8 && /^\\[A-Za-z@]+$/.test(t.tok) && (mac = this.macros[t.tok.slice(1)]) && !mac.nargs && !mac.delims && typeof mac.body === 'string'; k++) {
+          const look = readToken(mac.body, skipInline(mac.body, 0));
+          const next = /^\\(?:advance|multiply|divide)$/.test(look.tok) ? readToken(mac.body, look.end).tok : '';
+          if (this.registers.has(look.tok.slice(1)) || this.registers.has(next.slice(1))) {
+            this.countGlobalNext = true;
+            return res('', i);
+          }
+          t = { tok: look.tok, end: t.end };
+        }
+        t = readToken(src, i);
         const after = /^\\(?:advance|multiply|divide)$/.test(t.tok) ? readToken(src, t.end).tok : '';
         if (this.registers.has(t.tok.slice(1)) || this.registers.has(after.slice(1))) {
           this.countGlobalNext = true;

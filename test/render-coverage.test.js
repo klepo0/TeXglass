@@ -1087,3 +1087,8 @@ test('count registers: each align row keeps its own tag value; \global\setbox la
   assert.match(render(String.raw`\setbox0=\hbox{Outer}{\global\setbox0=\hbox{Global}}[\copy0]`), /\[Global\]/);
   assert.match(render(String.raw`\setbox0=\hbox{Outer}{\setbox0=\hbox{Local}}[\copy0]`), /\[Outer\]/);
 });
+
+test('count registers: \global before a macro holding the step, in text', () => {
+  const pre = String.raw`\newcount\n \n=2 \def\bump{\advance\n by1}\def\alias{\bump}`;
+  assert.match(render(String.raw`{\global\bump} After \the\n. {\global\alias} Then \the\n. {\bump} Still \the\n.`, pre), /After 3\. *Then 4\. *Still 4\./);
+});
