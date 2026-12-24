@@ -1251,9 +1251,11 @@
   // long: \count255=0 \loop \relbar \advance\count255 by1 \ifnum\count255<#1\repeat.
   // KaTeX has no registers or loops, so the loop is run here and its maths written out.
   // The registers belong to one document (one Renderer): countMacros(counts) gives
-  // \count and \loop working on `counts`.
-  const countMacros = (counts) => {
+  // \count and \loop working on `counts`, and the paper's own registers (\newcount\EqNo,
+  // `names`) with \advance, \multiply, \divide, \the and \number, shared with the text.
+  const countMacros = (counts, names = []) => {
     const macros = {};
+    const own = new Set(names);
     const register = (ctx) => {
       // \count255 (a register number) as its name
       let n = '';
@@ -1273,6 +1275,52 @@
       counts[r] = number(ctx);
       return '';
     };
+    // a register's value where a number is read: digits, \EqNo or \count255
+    const value = (ctx) => {
+      ctx.consumeSpaces();
+      if (ctx.future().text === '=') ctx.popToken();
+      let sign = 1;
+      while (/^[-+]$/.test(peekText(ctx))) if (ctx.popToken().text === '-') sign = -sign;
+      const t = peekText(ctx);
+      if (t === '\\count') { ctx.popToken(); return sign * (counts[register(ctx)] || 0); }
+      if (own.has(t.slice(1))) { ctx.popToken(); return sign * (counts[t.slice(1)] || 0); }
+      return sign * number(ctx);
+    };
+    // what TeX cannot do here stays as an unknown command, drawn red
+    const unknown = (name) => `\\textcolor{#cc0000}{\\text{\\textbackslash ${name}}}`;
+    if (own.size) {
+      for (const name of own) {
+        macros['\\' + name] = (ctx) => {
+          counts[name] = value(ctx);
+          return '';
+        };
+      }
+      for (const op of ['advance', 'multiply', 'divide']) {
+        macros['\\' + op] = (ctx) => {
+          const t = peekText(ctx);
+          const r = t === '\\count' ? (ctx.popToken(), register(ctx)) : own.has(t.slice(1)) ? ctx.popToken().text.slice(1) : null;
+          if (r === null) return unknown(op);
+          if (/^b$/i.test(peekText(ctx))) {
+            const b = ctx.popToken();
+            if (/^y$/i.test(ctx.future().text)) ctx.popToken();
+            else ctx.pushToken(b);
+          }
+          const v = value(ctx);
+          const was = counts[r] || 0;
+          counts[r] = op === 'advance' ? was + v : op === 'multiply' ? was * v : v ? Math.trunc(was / v) : was;
+          return '';
+        };
+      }
+      for (const cs of ['the', 'number']) {
+        macros['\\' + cs] = (ctx) => {
+          const t = peekText(ctx);
+          if (own.has(t.slice(1))) return String(counts[ctx.popToken().text.slice(1)] || 0);
+          if (t === '\\count') { ctx.popToken(); return String(counts[register(ctx)] || 0); }
+          if (cs === 'number' && /^[-+\d]$/.test(t)) return String(number(ctx));
+          return unknown(cs);
+        };
+      }
+    }
     macros['\\loop'] = (ctx) => {
       const toks = [];
       for (let t = ctx.popToken(); t.text !== '\\repeat' && t.text !== 'EOF'; t = ctx.popToken()) toks.push(t);
@@ -2434,6 +2482,25 @@
   // plain TeX's \fam: a family number (\fam0, \fam\z@, \fam\itfam) is
   // left out; a family a paper set up with a font (\fam\msbfam) is that
   // font's alphabet, by the family's own macro, which is read next
+  // \global before an assignment KaTeX does not make global itself (\global\advance\eqno
+  // by 1, \global\PropNo=0, \global\@ignoretrue in a paper's numbering macro): left out,
+  // as counters here already last for the whole paper; before a definition it is KaTeX's
+  // own global prefix (\def → \gdef, \let → KaTeX's internal global \let, …)
+  const GLOBAL_PREFIXED = {
+    '\\def': '\\gdef', '\\gdef': '\\gdef', '\\edef': '\\xdef', '\\xdef': '\\xdef',
+    '\\let': '\\\\globallet', '\\futurelet': '\\\\globalfuture', '\\long': '\\\\globallong',
+  };
+  MATH_MACROS['\\global'] = (ctx) => {
+    ctx.consumeSpaces();
+    const next = ctx.future().text;
+    if (next === '\\global') return '';
+    if (!Object.prototype.hasOwnProperty.call(GLOBAL_PREFIXED, next)) return '';
+    const t = ctx.popToken();
+    return { tokens: [new t.constructor(GLOBAL_PREFIXED[next], t.loc)], numArgs: 0 };
+  };
+  // LaTeX's switch for ignoring the spaces after an environment: nothing to draw
+  MATH_MACROS['\\@ignoretrue'] = '';
+  MATH_MACROS['\\@ignorefalse'] = '';
   MATH_MACROS['\\fam'] = (ctx) => {
     // TeX's integer assignment: an optional =, signs, then the number
     const skip = (re) => {
@@ -4105,9 +4172,29 @@
       return tex;
     }
 
+    /**
+     * The number a count assignment reads at i (\EqNo=-3, \advance\EqNo by \SecNo):
+     * optional =, signs, then digits, one of the paper's registers or \count N.
+     * { value, end } or null.
+     */
+    countNumber(src, i) {
+      const head = /^\s*=?\s*((?:[+-]\s*)*)/.exec(src.slice(i));
+      const sign = (head[1].match(/-/g) || []).length % 2 ? -1 : 1;
+      const j = i + head[0].length;
+      const d = /^(\d+) ?/.exec(src.slice(j, j + 20));
+      if (d) return { value: sign * parseInt(d[1], 10), end: j + d[0].length };
+      const t = readToken(src, j);
+      if (t.tok === '\\count') {
+        const n = /^(\d+) ?/.exec(src.slice(t.end, t.end + 20));
+        if (n) return { value: sign * ((this.counts || {})[n[1]] || 0), end: t.end + n[0].length };
+      }
+      if (this.registers && this.registers.has(t.tok.slice(1))) return { value: sign * (this.counts[t.tok.slice(1)] || 0), end: t.end };
+      return null;
+    }
+
     katexMacros(tex) {
       if (!this._katexMacros) {
-        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {})));
+        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : []));
         if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
@@ -5651,6 +5738,10 @@
 
         case 'par':
           return res('', i, { parbreak: true });
+        // plain TeX's \par with a space and a good page break before what follows
+        case 'bigbreak': case 'medbreak': case 'smallbreak':
+          if (this.macros[name]) break;
+          return res('', i, { parbreak: true });
         case 'newline': case 'linebreak':
           return res('<br>', readOpt(src, i) ? readOpt(src, i).end : i);
         case 'today':
@@ -6433,6 +6524,55 @@
       // --- not in the switch: counters, user macros, lengths, unknown commands 
 
       if (name.startsWith('the') && this.counters[name.slice(3)]) return res(escapeHtml(this.fmt(name.slice(3))), i);
+
+      // plain TeX count registers (\newcount\EqNo, \EqNo=0, \global\advance\EqNo by 1,
+      // \the\EqNo): kept in this.counts, which formulas share (see countMacros); TeX
+      // shows none of it but what \the and \number give
+      if (name === 'newcount' && !this.macros.newcount) {
+        const t = readToken(src, i);
+        if (/^\\[A-Za-z@]+$/.test(t.tok)) {
+          (this.registers || (this.registers = new Set())).add(t.tok.slice(1));
+          (this.counts || (this.counts = {}))[t.tok.slice(1)] = 0;
+          this._katexMacros = null;
+          return res('', t.end);
+        }
+      }
+      // \global before an assignment: these last for the whole paper anyway
+      if (name === 'global' && !this.macros.global) return res('', i);
+      if (this.registers) {
+        if (this.registers.has(name) && !this.macros[name]) {
+          const v = this.countNumber(src, i);
+          if (v) this.counts[name] = v.value;
+          return res('', v ? v.end : i);
+        }
+        if (/^(?:advance|multiply|divide)$/.test(name) && !this.macros[name]) {
+          const t = readToken(src, i);
+          const r = t.tok.slice(1);
+          if (this.registers.has(r)) {
+            const by = /^\s*by/i.exec(src.slice(t.end, t.end + 8));
+            const v = this.countNumber(src, by ? t.end + by[0].length : t.end);
+            if (v) {
+              const was = this.counts[r] || 0;
+              this.counts[r] = name === 'advance' ? was + v.value : name === 'multiply' ? was * v.value : v.value ? Math.trunc(was / v.value) : was;
+              return res('', v.end);
+            }
+          }
+        }
+        if ((name === 'the' || name === 'number') && !this.macros[name]) {
+          const t = readToken(src, i);
+          if (this.registers.has(t.tok.slice(1))) return res(String(this.counts[t.tok.slice(1)] || 0), t.end);
+        }
+      }
+      // \setbox0=\hbox{…} only fills a box: nothing shows where it is set, but what
+      // the box holds still runs (a counter stepped inside it)
+      if (name === 'setbox' && !this.macros.setbox) {
+        const m = /^\s*(?:\d+|\\[A-Za-z@]+)\s*=?\s*\\(?:hbox|vbox|vtop)(?![A-Za-z@])(?:\s*(?:to|spread)[^{]*)?\s*(?=\{)/.exec(src.slice(i));
+        if (m) {
+          const g = readGroup(src, i + m[0].length);
+          this.flow(g.content, true);
+          return res('', g.end);
+        }
+      }
 
       // a thmtools restatable theorem shown again: \name numbers it anew, \name* repeats the
       // numbers of the last \name (or of the restatable environment), see restate

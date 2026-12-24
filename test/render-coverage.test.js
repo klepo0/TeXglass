@@ -893,3 +893,41 @@ After.`;
   assert.doesNotMatch(plain, /<strong>/);
   assert.match(plain, /First\.[\s\S]*Second\.[\s\S]*After\./);
 });
+
+test('plain TeX count registers number results and equations, in text and formulas', () => {
+  const html = render(String.raw`\Sec
+\Prop Text one.
+$$a=b\eqlabel$$
+\Prop Text two.
+$$c=d\eqlabel$$
+\Sec\Prop Three, after \number\PropNo\ result in section \the\SecNo.`, String.raw`\newcount\SecNo \newcount\PropNo \newcount\EqNo
+\def\Sec{\global\advance\SecNo by 1\global\PropNo=0\global\EqNo=0}
+\def\Prop{\global\advance\PropNo by 1%
+\setbox0=\hbox{\the\SecNo.\the\PropNo}%
+\bigbreak\noindent{\bf Proposition \the\SecNo.\the\PropNo.} \ignorespaces}
+\def\eqlabel{\global\advance\EqNo by1 \eqno(\the\SecNo.\number\EqNo)}`);
+  clean(html);
+  const text = html.replace(/<annotation[\s\S]*?<\/annotation>/g, '').replace(/<span class="katex-html"[\s\S]*?(?=<\/span><\/span><\/div>|<\/span><\/span>\.)/g, '');
+  assert.match(html, /Proposition 1\.1\.<\/strong> Text one/);
+  assert.match(html, /Proposition 1\.2\.<\/strong> Text two/);
+  assert.match(html, /Proposition 2\.1\.<\/strong> Three, after 1 result in section 2\./);
+  // the assignments themselves show nothing ("by 1", "=0", the box's "1.1")
+  assert.doesNotMatch(text, /by ?1|=0|<span>1\.1<\/span>/);
+  // the formulas count with the text: (1.1), then (1.2)
+  const mathml = Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join(' ');
+  assert.match(mathml, /\(1\.1\)[\s\S]*\(1\.2\)/);
+  // \bigbreak starts a new paragraph
+  assert.match(render(String.raw`One.\bigbreak Two.\medbreak Three.`), /One\.<\/p>\s*<p>Two\.<\/p>\s*<p>Three\./);
+});
+
+test('\\global in formulas: dropped before an assignment, KaTeX\'s own before a definition', () => {
+  const html = render(String.raw`$\global\advance\n by 2 \the\n$ and $\global\def\q{Q}\q\global\let\r=\q\r\global\global\edef\s{\q}\s$.`, String.raw`\newcount\n`);
+  clean(html);
+  const mathml = Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1]);
+  assert.match(mathml[0], /<mn>2<\/mn>/);
+  assert.equal((mathml[1].match(/<mi>Q<\/mi>/g) || []).length, 3);
+  // \the of something that is no register stays an unknown command, drawn red
+  assert.match(render(String.raw`$\the\textwidth$`, String.raw`\newcount\n`), /color:#cc0000|math-error/);
+  // \advance of a register the paper never made stays an error too
+  assert.match(render(String.raw`$\advance\dimen0 by 2pt x$`, String.raw`\newcount\n`), /color:#cc0000|math-error/);
+});
