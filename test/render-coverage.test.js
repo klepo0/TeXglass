@@ -984,3 +984,24 @@ test('count registers changed in a formula: headings, references and contents ag
   assert.doesNotMatch(html, /Result 0/);
   assert.equal((html.match(/Result 1/g) || []).length, 3);
 });
+
+test('count registers: \begingroup, text styles and \edef keep TeX\'s timing; boxes are made where set', () => {
+  const pre = String.raw`\newcount\n \n=2`;
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  const groups = render(String.raw`\begingroup\n=9 In \the\n.\endgroup{} After \the\n. \textbf{\n=8 Bold \the\n.} Then \the\n. \begingroup\global\n=5\endgroup{} G \the\n.`, pre);
+  clean(groups);
+  assert.match(groups, /In 9\. *After 2\./);
+  assert.match(groups, /Bold 8\.<\/strong> Then 2\./);
+  assert.match(groups, /G 5\./);
+  // \edef keeps the assignment for where its macro is used
+  const edef = render(String.raw`$\edef\later{\n=7\relax}\the\n,\later\the\n$`, pre);
+  clean(edef);
+  assert.equal(ml(edef), '2,7');
+  // a box holds what it was made with: later changes do not reach it, and
+  // \global inside it is done once
+  const box = render(String.raw`\setbox0=\hbox{Claim \the\n.\global\advance\n by 1}\n=7 [\copy0][\box0] now \the\n.`, pre);
+  clean(box);
+  assert.match(box, /\[Claim 2\.\]\[Claim 2\.\] now 7\./);
+  const once = render(String.raw`\setbox0=\hbox{\global\advance\n by 1}\copy0\copy0\copy0 now \the\n.`, pre);
+  assert.match(once, /now 3\./);
+});

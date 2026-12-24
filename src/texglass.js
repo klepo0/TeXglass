@@ -1322,9 +1322,14 @@
     };
     // what TeX cannot do here stays as an unknown command, drawn red, and changes nothing
     const unknown = (name) => `\\textcolor{#cc0000}{\\text{\\textbackslash ${name}}}`;
+    // An assignment is done by a second macro the register's own one gives, marked
+    // unexpandable: an \edef then keeps \EqNo=7 (\advance …) in what it defines, to be
+    // done where that is used, as TeX does, instead of doing it while defining.
+    const later = (cs) => (ctx) => ({ tokens: [new (ctx.future().constructor)(cs)], numArgs: 0, unexpandable: true });
     if (own.size) {
       for (const name of own) {
-        macros['\\' + name] = Object.assign((ctx) => {
+        macros['\\' + name] = Object.assign(later('\\texglass set ' + name), { texglassCount: 'register' });
+        macros['\\texglass set ' + name] = Object.assign((ctx) => {
           const v = value(ctx);
           if (v === null) { globalNext = false; return unknown(name); }
           set(ctx, name, v);
@@ -1332,7 +1337,8 @@
         }, { texglassCount: 'register' });
       }
       for (const op of ['advance', 'multiply', 'divide']) {
-        macros['\\' + op] = Object.assign((ctx) => {
+        macros['\\' + op] = Object.assign(later('\\texglass ' + op), { texglassCount: 'op' });
+        macros['\\texglass ' + op] = Object.assign((ctx) => {
           const t = peekText(ctx);
           const isCount = t === '\\count';
           const r = isCount ? (ctx.popToken(), register(ctx)) : own.has(t.slice(1)) ? ctx.popToken().text.slice(1) : null;
@@ -2540,8 +2546,9 @@
       ctx.pushToken(op);
     }
     // the assignment that follows is told it is global
-    if (drop) return { tokens: [new t.constructor('\\texglass global', t.loc)], numArgs: 0 };
-    return { tokens: [new t.constructor('\\\\globallong', t.loc)], numArgs: 0 };
+    // (unexpandable: an \edef keeps \global in what it defines, as TeX does)
+    if (drop) return { tokens: [new t.constructor('\\texglass global', t.loc)], numArgs: 0, unexpandable: true };
+    return { tokens: [new t.constructor('\\\\globallong', t.loc)], numArgs: 0, unexpandable: true };
   };
   MATH_MACROS['\\fam'] = (ctx) => {
     // TeX's integer assignment: an optional =, signs, then the number
@@ -4270,15 +4277,27 @@
 
     /** Run fn as a TeX group: register assignments made in it that were not \global end with it. */
     countGroup(fn) {
-      (this.countFrames || (this.countFrames = [])).push(new Map());
+      const depth = this.openCountFrame();
       try {
         return fn();
       } finally {
-        for (const [slot, old] of this.countFrames.pop()) {
-          const store = slot[0] === 'c' ? this.counts : this.boxes;
-          if (old === undefined) delete store[slot.slice(2)];
-          else store[slot.slice(2)] = old;
-        }
+        // (a \begingroup left open inside ends here too)
+        while (this.countFrames.length > depth) this.closeCountFrame();
+      }
+    }
+
+    /** Start a group (semi: \begingroup, which only \endgroup ends); the depth before it. */
+    openCountFrame(semi) {
+      const frames = this.countFrames || (this.countFrames = []);
+      frames.push(Object.assign(new Map(), { semi: !!semi }));
+      return frames.length - 1;
+    }
+
+    closeCountFrame() {
+      for (const [slot, old] of this.countFrames.pop()) {
+        const store = slot[0] === 'c' ? this.counts : this.boxes;
+        if (old === undefined) delete store[slot.slice(2)];
+        else store[slot.slice(2)] = old;
       }
     }
 
@@ -5255,6 +5274,9 @@
         // at the end of the group (\the… commands only; counter values are global in LaTeX)
         const stack = this.groupStack || (this.groupStack = []);
         const theMacros = () => Object.keys(this.macros).filter((k) => /^the[A-Za-z@]/.test(k));
+        // count and box registers: as in any group (see countGroup)
+        if (name === 'begingroup') this.openCountFrame(true);
+        else if (this.countFrames && this.countFrames.length && this.countFrames[this.countFrames.length - 1].semi) this.closeCountFrame();
         if (name === 'begingroup') stack.push(Object.fromEntries(theMacros().map((k) => [k, this.macros[k]])));
         else if (stack.length) {
           const saved = stack.pop();
@@ -5325,7 +5347,7 @@
         const a = readArg(src, i);
         // ulem without [normalem] underlines \emph instead of slanting it
         const [tag, cls] = name === 'emph' && this.ulemEmph ? ['u'] : TEXT_STYLES[name];
-        return res(`<${tag}${cls ? ` class="${cls}"` : ''}>${this.flow(a.content, true)}</${tag}>`, a.end);
+        return res(`<${tag}${cls ? ` class="${cls}"` : ''}>${this.countGroup(() => this.flow(a.content, true))}</${tag}>`, a.end);
       }
       if (name in DECLARATIONS) {
         const [tag, cls] = name === 'em' && this.ulemEmph ? ['u'] : DECLARATIONS[name];
@@ -6693,13 +6715,14 @@
         }
       }
       // box registers in text: \setbox0=\hbox{…} shows nothing where it is set; \box0
-      // and \copy0 (\unhbox, \unhcopy) show what it holds (\box empties it). What a
-      // box holds is read only where it is shown. Local to the group, like counts.
+      // and \copy0 (\unhbox, \unhcopy) show what it holds (\box empties it). As in TeX
+      // the box is made where it is set, once, as a group of its own; reading it shows
+      // what was made then. Local to the group, like counts.
       if (name === 'setbox' && !this.macros.setbox) {
         const m = /^\s*(\d+|\\[A-Za-z@]+)\s*=?\s*\\(?:hbox|vbox|vtop)(?![A-Za-z@])(?:\s*(?:to|spread)[^{]*)?\s*(?=\{)/.exec(src.slice(i));
         if (m) {
           const g = readGroup(src, i + m[0].length);
-          this.setBox(m[1], g.content);
+          this.setBox(m[1], this.countGroup(() => this.flow(g.content, true)));
           return res('', g.end);
         }
       }
@@ -6709,7 +6732,7 @@
           const content = this.boxes[m[1]];
           // \box leaves the register void (null), which shows nothing
           if (/^(?:box|unhbox|unvbox)$/.test(name)) this.setBox(m[1], null);
-          return res(content == null ? '' : this.flow(content, true), skipInline(src, i + m[0].length));
+          return res(content == null ? '' : content, skipInline(src, i + m[0].length));
         }
       }
 
