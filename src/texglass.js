@@ -6418,7 +6418,12 @@
           if (!m) return res('', i);
           // \let\cmd\@undefined (or \undefined) forgets \cmd, as before redefining it
           const target = m[2].replace(/^\\/, '');
-          if (this.registerAliases) this.registerAliases.delete(m[1]);
+          // a \let name of a register given another meaning stops being one
+          if (this.registerAliases && this.registerAliases.has(m[1])) {
+            this.registerAliases.delete(m[1]);
+            this.registers.delete(m[1]);
+            this._katexMacros = null;
+          }
           // \let\saved\n of a register: the same register under another name
           if (m[2][0] === '\\' && this.registers && this.registers.has(target) && !this.macros[target]) {
             const own = this.regName(target);
@@ -7201,7 +7206,9 @@
         if (name === 'undefined' || name === '@undefined') return 'undefined';
         if (name === 'empty' || name === '@empty') return 'macro:0:';
         const m = this.macros[name];
-        if (!m) return this.isCond(name) || (this.registers && this.registers.has(name)) || name in SYMBOLS || NOOPS.has(name) || name in TEXT_STYLES || name in SECTIONS ? 'prim:' + name : 'undefined';
+        // (a register under a \let name means the register itself: \ifx\saved\n)
+        if (!m && this.registers && this.registers.has(name)) return 'prim:' + this.regName(name);
+        if (!m) return this.isCond(name) || name in SYMBOLS || NOOPS.has(name) || name in TEXT_STYLES || name in SECTIONS ? 'prim:' + name : 'undefined';
         // \let\a\b: \a means what \b means
         if (m.let) { tok = m.body; continue; }
         return `macro:${m.nargs}:${m.delims ? m.delims.join('#') : ''}:${m.body}`;
@@ -7457,7 +7464,8 @@
       const saved = this.target;
       this.target = { num: this.fnLabel(k), kind: 'footnote', id: `fn-${k}`, name: '' };
       try {
-        this.footnotes[k - 1] = this.flow(text, true);
+        // (the note is a group: \n=7 in it is gone after it)
+        this.footnotes[k - 1] = this.countGroup(() => this.flow(text, true));
       } finally {
         this.target = saved;
       }
@@ -7627,7 +7635,7 @@
         const base = this.fmt(kind);
         const id = this.newId(kind);
         this.target = { num: base + letter, kind, id, name: '' };
-        return `<div class="caption subcaption" id="${id}"><span class="caption-head">(${letter})</span> ${this.flow(text, true)}</div>`;
+        return `<div class="caption subcaption" id="${id}"><span class="caption-head">(${letter})</span> ${this.countGroup(() => this.flow(text, true))}</div>`;
       }
       const reserved = this.floatState && this.floatState.reserved && !this.floatState.captioned;
       if (this.floatState) this.floatState.captioned = true;
@@ -7636,7 +7644,7 @@
       const id = this.newId(kind);
       const kindName = { table: 'Table', algorithm: 'Algorithm', listing: 'Listing' }[kind] || 'Figure';
       this.target = { num, kind, id, name: '' };
-      return `<div class="caption" id="${id}"><span class="caption-head">${kindName} ${escapeHtml(num)}.</span> ${this.flow(text, true)}</div>`;
+      return `<div class="caption" id="${id}"><span class="caption-head">${kindName} ${escapeHtml(num)}.</span> ${this.countGroup(() => this.flow(text, true))}</div>`;
     }
 
     // --- environments ------------------------------------------------------

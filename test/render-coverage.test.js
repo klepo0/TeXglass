@@ -1161,3 +1161,13 @@ test('count registers: a tag that assigns and then reads gives its reference in 
   clean(direct);
   assert.match(direct, /After 3\. See <a[^>]*>\(3\)<\/a>/);
 });
+
+test('count registers: alias meaning, undefining an alias, footnotes as groups', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const same = render(String.raw`\let\saved\n \ifx\saved\n Same\else Different\fi. \let\saved\undefined \ifdefined\saved Leaked\else Gone\fi. $\the\n$`, String.raw`\newcount\n \n=2`);
+  clean(same);
+  assert.match(text(same), /Same\. Gone\./);
+  const note = render(String.raw`\n=2\footnote{\n=7 Note \the\n.} After \the\n.\footnote{\global\n=5 G.} Then \the\n.`, String.raw`\newcount\n`);
+  assert.match(text(note), /After 2\. .*Then 5\./);
+  assert.match(note, /Note 7\./);
+});
