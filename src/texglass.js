@@ -1253,7 +1253,7 @@
   // The registers belong to one document (one Renderer): countMacros(counts) gives
   // \count and \loop working on `counts`, and the paper's own registers (\newcount\EqNo,
   // `names`) with \advance, \multiply, \divide, \the and \number, shared with the text.
-  const countMacros = (counts, names = []) => {
+  const countMacros = (counts, names = [], onGlobal = null) => {
     const macros = {};
     // a package's internal registers (\eq@lines, with @) are left to KaTeX, as before
     const own = new Set(names.filter((n) => !n.includes('@')));
@@ -1274,48 +1274,86 @@
       const r = register(ctx);
       if (peekText(ctx) === '=') ctx.popToken();
       counts[r] = number(ctx);
+      globalNext = false;
       return '';
     };
-    // a register's value where a number is read: digits, \EqNo or \count255
+    // The paper's registers in a formula: a formula is a TeX group, and so is every
+    // {…} in it, so an assignment is kept in KaTeX's own (grouped) macro table and
+    // is gone at the end of its group; after \global (see MATH_MACROS['\\global'])
+    // it goes to `counts` through onGlobal, for the rest of the paper.
+    const slot = (n) => '\\texglass count ' + n;
+    const get = (ctx, n) => {
+      const v = ctx.macros.get(slot(n));
+      return v && v.texglassCount !== undefined ? v.texglassCount : counts[n] || 0;
+    };
+    let globalNext = false;
+    macros['\\texglass global'] = () => {
+      globalNext = true;
+      return '';
+    };
+    const set = (ctx, n, v) => {
+      if (globalNext) {
+        globalNext = false;
+        ctx.macros.set(slot(n), undefined, true);
+        if (onGlobal) onGlobal(n, v);
+        else counts[n] = v;
+      } else ctx.macros.set(slot(n), { tokens: [], numArgs: 0, texglassCount: v });
+    };
+    const CONSTANTS = { '\\z@': 0, '\\@ne': 1, '\\tw@': 2, '\\thr@@': 3, '\\m@ne': -1 };
+    // the number an assignment reads: digits, a register (\EqNo, \count255), \the or
+    // \number of one, or plain TeX's \z@ … \m@ne; null if it is none of these
     const value = (ctx) => {
       ctx.consumeSpaces();
       if (ctx.future().text === '=') ctx.popToken();
       let sign = 1;
       while (/^[-+]$/.test(peekText(ctx))) if (ctx.popToken().text === '-') sign = -sign;
       const t = peekText(ctx);
+      if (t === '\\the' || t === '\\number') {
+        const cs = ctx.popToken();
+        const v = value(ctx);
+        if (v === null) { ctx.pushToken(cs); return null; }
+        return sign * v;
+      }
       if (t === '\\count') { ctx.popToken(); return sign * (counts[register(ctx)] || 0); }
-      if (own.has(t.slice(1))) { ctx.popToken(); return sign * (counts[t.slice(1)] || 0); }
+      if (own.has(t.slice(1))) { ctx.popToken(); return sign * get(ctx, t.slice(1)); }
+      if (Object.prototype.hasOwnProperty.call(CONSTANTS, t)) { ctx.popToken(); return sign * CONSTANTS[t]; }
+      if (!/^\d$/.test(t)) return null;
       return sign * number(ctx);
     };
-    // what TeX cannot do here stays as an unknown command, drawn red
+    // what TeX cannot do here stays as an unknown command, drawn red, and changes nothing
     const unknown = (name) => `\\textcolor{#cc0000}{\\text{\\textbackslash ${name}}}`;
     if (own.size) {
       for (const name of own) {
         macros['\\' + name] = Object.assign((ctx) => {
-          counts[name] = value(ctx);
+          const v = value(ctx);
+          if (v === null) { globalNext = false; return unknown(name); }
+          set(ctx, name, v);
           return '';
         }, { texglassCount: 'register' });
       }
       for (const op of ['advance', 'multiply', 'divide']) {
         macros['\\' + op] = Object.assign((ctx) => {
           const t = peekText(ctx);
-          const r = t === '\\count' ? (ctx.popToken(), register(ctx)) : own.has(t.slice(1)) ? ctx.popToken().text.slice(1) : null;
-          if (r === null) return unknown(op);
+          const isCount = t === '\\count';
+          const r = isCount ? (ctx.popToken(), register(ctx)) : own.has(t.slice(1)) ? ctx.popToken().text.slice(1) : null;
+          if (r === null) { globalNext = false; return unknown(op); }
           if (/^b$/i.test(peekText(ctx))) {
             const b = ctx.popToken();
             if (/^y$/i.test(ctx.future().text)) ctx.popToken();
             else ctx.pushToken(b);
           }
           const v = value(ctx);
-          const was = counts[r] || 0;
-          counts[r] = op === 'advance' ? was + v : op === 'multiply' ? was * v : v ? Math.trunc(was / v) : was;
+          if (v === null) { globalNext = false; return unknown(op); }
+          const was = isCount ? counts[r] || 0 : get(ctx, r);
+          const now = op === 'advance' ? was + v : op === 'multiply' ? was * v : v ? Math.trunc(was / v) : was;
+          if (isCount) { globalNext = false; counts[r] = now; } else set(ctx, r, now);
           return '';
         }, { texglassCount: 'op' });
       }
       for (const cs of ['the', 'number']) {
         macros['\\' + cs] = (ctx) => {
           const t = peekText(ctx);
-          if (own.has(t.slice(1))) return String(counts[ctx.popToken().text.slice(1)] || 0);
+          if (own.has(t.slice(1))) return String(get(ctx, ctx.popToken().text.slice(1)));
           if (t === '\\count') { ctx.popToken(); return String(counts[register(ctx)] || 0); }
           if (cs === 'number' && /^[-+\d]$/.test(t)) return String(number(ctx));
           return unknown(cs);
@@ -2501,7 +2539,8 @@
       drop = mine(ctx.future().text);
       ctx.pushToken(op);
     }
-    if (drop) return '';
+    // the assignment that follows is told it is global
+    if (drop) return { tokens: [new t.constructor('\\texglass global', t.loc)], numArgs: 0 };
     return { tokens: [new t.constructor('\\\\globallong', t.loc)], numArgs: 0 };
   };
   MATH_MACROS['\\fam'] = (ctx) => {
@@ -4175,9 +4214,56 @@
       return tex;
     }
 
+    /** Was the assignment being read prefixed with \global? (and forget it) */
+    takeGlobal() {
+      const g = !!this.countGlobalNext;
+      this.countGlobalNext = false;
+      return g;
+    }
+
+    /**
+     * A register's new value. Local: the group being read (countGroup) puts the old
+     * value back at its end. Global: kept through the end of every group.
+     */
+    setCount(n, v, global) {
+      this.setRegister('c:' + n, v, global);
+    }
+
+    setBox(n, content) {
+      this.setRegister('b:' + n, content, false);
+    }
+
+    setRegister(slot, v, global) {
+      const store = slot[0] === 'c' ? this.counts || (this.counts = {}) : this.boxes || (this.boxes = {});
+      const key = slot.slice(2);
+      const frames = this.countFrames || [];
+      if (global) {
+        for (const f of frames) if (f.has(slot)) f.set(slot, v);
+      } else if (frames.length && !frames[frames.length - 1].has(slot)) {
+        frames[frames.length - 1].set(slot, Object.prototype.hasOwnProperty.call(store, key) ? store[key] : undefined);
+      }
+      if (v === undefined) delete store[key];
+      else store[key] = v;
+    }
+
+    /** Run fn as a TeX group: register assignments made in it that were not \global end with it. */
+    countGroup(fn) {
+      (this.countFrames || (this.countFrames = [])).push(new Map());
+      try {
+        return fn();
+      } finally {
+        for (const [slot, old] of this.countFrames.pop()) {
+          const store = slot[0] === 'c' ? this.counts : this.boxes;
+          if (old === undefined) delete store[slot.slice(2)];
+          else store[slot.slice(2)] = old;
+        }
+      }
+    }
+
     /**
      * The number a count assignment reads at i (\EqNo=-3, \advance\EqNo by \SecNo):
-     * optional =, signs, then digits, one of the paper's registers or \count N.
+     * optional =, signs, then digits, one of the paper's registers or \count N, \the or
+     * \number of one, or \z@ … \m@ne.
      * { value, end } or null.
      */
     countNumber(src, i) {
@@ -4187,6 +4273,12 @@
       const d = /^(\d+) ?/.exec(src.slice(j, j + 20));
       if (d) return { value: sign * parseInt(d[1], 10), end: j + d[0].length };
       const t = readToken(src, j);
+      if (t.tok === '\\the' || t.tok === '\\number') {
+        const v = this.countNumber(src, t.end);
+        return v && { value: sign * v.value, end: v.end };
+      }
+      const CONSTANTS = { '\\z@': 0, '\\@ne': 1, '\\tw@': 2, '\\thr@@': 3, '\\m@ne': -1 };
+      if (Object.prototype.hasOwnProperty.call(CONSTANTS, t.tok)) return { value: sign * CONSTANTS[t.tok], end: t.end };
       if (t.tok === '\\count') {
         const n = /^(\d+) ?/.exec(src.slice(t.end, t.end + 20));
         if (n) return { value: sign * ((this.counts || {})[n[1]] || 0), end: t.end + n[0].length };
@@ -4197,7 +4289,7 @@
 
     katexMacros(tex) {
       if (!this._katexMacros) {
-        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : []));
+        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setCount(n, v, true)));
         if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
@@ -4913,7 +5005,7 @@
             continue;
           case '{': {
             const g = readGroup(src, i);
-            add(this.flow(g.content, true));
+            add(this.countGroup(() => this.flow(g.content, true)));
             i = g.end;
             continue;
           }
@@ -5094,7 +5186,7 @@
           }
           return res(parts.join('\n'), e.end, { block: true, parts });
         }
-        return this.environment(env, src, a.end, inline);
+        return this.countGroup(() => this.environment(env, src, a.end, inline));
       }
       if (name === 'end') return res('', readArg(src, i).end);
 
@@ -6530,7 +6622,8 @@
 
       // plain TeX count registers (\newcount\EqNo, \EqNo=0, \global\advance\EqNo by 1,
       // \the\EqNo): kept in this.counts, which formulas share (see countMacros); TeX
-      // shows none of it but what \the and \number give
+      // shows none of it but what \the and \number give. An assignment is local to its
+      // group ({…}, an environment, a formula) unless \global comes first (setCount).
       if (name === 'newcount' && !this.macros.newcount) {
         const t = readToken(src, i);
         if (/^\\[A-Za-z@]+$/.test(t.tok)) {
@@ -6540,18 +6633,23 @@
           return res('', t.end);
         }
       }
-      // \global before an assignment to a register: these last for the whole paper anyway
-      // (before anything else \global is left to what handled it until now)
+      // \global before an assignment to a register (before anything else \global is
+      // left to what handled it until now)
       if (name === 'global' && !this.macros.global && this.registers) {
         const t = readToken(src, i);
         const after = /^\\(?:advance|multiply|divide)$/.test(t.tok) ? readToken(src, t.end).tok : '';
-        if (this.registers.has(t.tok.slice(1)) || this.registers.has(after.slice(1))) return res('', i);
+        if (this.registers.has(t.tok.slice(1)) || this.registers.has(after.slice(1))) {
+          this.countGlobalNext = true;
+          return res('', i);
+        }
       }
       if (this.registers) {
         if (this.registers.has(name) && !this.macros[name]) {
           const v = this.countNumber(src, i);
-          if (v) this.counts[name] = v.value;
-          return res('', v ? v.end : i);
+          const global = this.takeGlobal();
+          if (!v) return res('', i);
+          this.setCount(name, v.value, global);
+          return res('', v.end);
         }
         if (/^(?:advance|multiply|divide)$/.test(name) && !this.macros[name]) {
           const t = readToken(src, i);
@@ -6559,9 +6657,10 @@
           if (this.registers.has(r)) {
             const by = /^\s*by/i.exec(src.slice(t.end, t.end + 8));
             const v = this.countNumber(src, by ? t.end + by[0].length : t.end);
+            const global = this.takeGlobal();
             if (v) {
               const was = this.counts[r] || 0;
-              this.counts[r] = name === 'advance' ? was + v.value : name === 'multiply' ? was * v.value : v.value ? Math.trunc(was / v.value) : was;
+              this.setCount(r, name === 'advance' ? was + v.value : name === 'multiply' ? was * v.value : v.value ? Math.trunc(was / v.value) : was, global);
               return res('', v.end);
             }
           }
@@ -6571,13 +6670,24 @@
           if (this.registers.has(t.tok.slice(1))) return res(String(this.counts[t.tok.slice(1)] || 0), t.end);
         }
       }
-      // \setbox0=\hbox{…} only fills a box: nothing shows where it is set (what the box
-      // holds is not run: in a paper's macros it is mostly a measurement)
+      // box registers in text: \setbox0=\hbox{…} shows nothing where it is set; \box0
+      // and \copy0 (\unhbox, \unhcopy) show what it holds (\box empties it). What a
+      // box holds is read only where it is shown. Local to the group, like counts.
       if (name === 'setbox' && !this.macros.setbox) {
-        const m = /^\s*(?:\d+|\\[A-Za-z@]+)\s*=?\s*\\(?:hbox|vbox|vtop)(?![A-Za-z@])(?:\s*(?:to|spread)[^{]*)?\s*(?=\{)/.exec(src.slice(i));
+        const m = /^\s*(\d+|\\[A-Za-z@]+)\s*=?\s*\\(?:hbox|vbox|vtop)(?![A-Za-z@])(?:\s*(?:to|spread)[^{]*)?\s*(?=\{)/.exec(src.slice(i));
         if (m) {
           const g = readGroup(src, i + m[0].length);
+          this.setBox(m[1], g.content);
           return res('', g.end);
+        }
+      }
+      if (/^(?:box|copy|unhbox|unhcopy|unvbox|unvcopy)$/.test(name) && !this.macros[name] && this.boxes) {
+        const m = /^\s*(\d+|\\[A-Za-z@]+)/.exec(src.slice(i));
+        if (m && Object.prototype.hasOwnProperty.call(this.boxes, m[1])) {
+          const content = this.boxes[m[1]];
+          // \box leaves the register void (null), which shows nothing
+          if (/^(?:box|unhbox|unvbox)$/.test(name)) this.setBox(m[1], null);
+          return res(content == null ? '' : this.flow(content, true), skipInline(src, i + m[0].length));
         }
       }
 

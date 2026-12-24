@@ -945,3 +945,32 @@ test('\\global in formulas: dropped before an assignment, KaTeX\'s own before a 
   // \advance of a register the paper never made stays an error too
   assert.match(render(String.raw`$\advance\dimen0 by 2pt x$`, String.raw`\newcount\n`), /color:#cc0000|math-error/);
 });
+
+test('count registers: operands through \\the, local and global assignments, boxes shown again', () => {
+  const pre = String.raw`\newcount\n \n=2`;
+  const ml = (html) => Array.from(html.matchAll(/<semantics>([\s\S]*?)<annotation/g), (m) => m[1].replace(/<[^>]+>/g, '')).join('|');
+  // a number read through \the, in a formula and in text
+  const expanded = render(String.raw`$$\global\advance\n by \the\n x=\the\n$$ After \the\n. \advance\n by \number\n\ Then \the\n.`, pre);
+  clean(expanded);
+  assert.equal(ml(expanded), 'x=4');
+  assert.match(expanded, /After 4\. *Then 8\./);
+  // an assignment is local to its group: braces, an environment, a formula
+  const local = render(String.raw`Before \the\n. {\n=9 Inside \the\n.} After \the\n.
+\begin{center}\n=5 In \the\n.\end{center} Out \the\n. $$\n=9 x=\the\n$$ Then \the\n.`, pre);
+  clean(local);
+  assert.match(local, /Before 2\. Inside 9\. After 2\./);
+  assert.match(local, /In 5\.[\s\S]*Out 2\./);
+  assert.equal(ml(local), 'x=9');
+  assert.match(local, /Then 2\./);
+  // ... unless \global: kept through the end of every group
+  const global = render(String.raw`{\global\n=5} G \the\n. {\n=7 {\global\advance\n by 1 in \the\n} out \the\n} end \the\n. $\global\n=6 x$ last \the\n.`, pre);
+  clean(global);
+  assert.match(global, /G 5\. in 8 out 8 end 8\./);
+  assert.match(global, /last 6\./);
+  // what cannot be read changes nothing
+  assert.match(render(String.raw`$\n=\relax x$ \the\n.`, pre), /color:#cc0000[\s\S]* 2\./);
+  // a box set in text is shown where \copy or \box reads it; \box empties it
+  const boxed = render(String.raw`\setbox0=\hbox{A boxed claim.}[\copy0][\box0][\box0]`);
+  assert.match(boxed, /\[A boxed claim\.\]\[A boxed claim\.\]\[\]/);
+  assert.match(render(String.raw`\setbox2=\hbox{outer}{\setbox2=\hbox{inner}}[\box2]`), /\[outer\]/);
+});
