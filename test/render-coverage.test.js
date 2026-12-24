@@ -1285,3 +1285,15 @@ test('count registers: a nested \\ensuremath group in a register tag is kept who
   assert.ok(html.includes(String.raw`data-num="2-\ensuremath{\frac{1}{\frac{2}{\frac{3}{2}}}}"`), html.match(/data-num="[^"]*"/));
   assert.match(html, /See <a[^>]*>\(2-<span class="math/);
 });
+
+test('count registers: register tags keep text groups around formulas and follow conditionals', () => {
+  const group = render(String.raw`\begin{equation}x\tag{{\n=7 $\the\n$}\the\n}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(group);
+  assert.ok(group.includes('data-num="$7$2"'), group.match(/data-num="[^"]*"/));
+  const cond = render(String.raw`\begin{equation}x\tag{\the\n-$\iffalse\relax\n=7\relax\fi\the\n$}\label{r}\end{equation} \n=5 See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(cond);
+  assert.ok(cond.includes('data-num="2-$2$"'), cond.match(/data-num="[^"]*"/));
+  const branch = render(String.raw`\begin{equation}x\tag{$\ifnum\n>1 \advance\n by3 \else \n=0 \fi\the\n$}\label{r}\end{equation} See \eqref{r}.`, String.raw`\newcount\n\n=2`);
+  clean(branch);
+  assert.match(branch, /data-num="\$\s*5\$"/);
+});

@@ -4407,16 +4407,39 @@
         const formula = (m) => {
           const depth = this.openCountFrame();
           try {
-            const scan = new RegExp(`\\\\[{}]|[{}]|${step.source}`, 'g');
-            return expand(m).replace(scan, (x, read, global, op, reg) => {
-              if (x === '{') { this.openCountFrame(); return x; }
-              if (x === '}') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); return x; }
-              if (x[0] === '\\' && (x[1] === '{' || x[1] === '}') && x.length === 2) return x;
-              if (read !== undefined) return isReg(read) ? String((this.counts || {})[this.regName(read)] || 0) : x;
-              if (!isReg(op || reg)) return x;
-              this.flow(x, true);
-              return '';
-            });
+            // (conditionals are decided as they are reached, so a skipped branch neither
+            // assigns nor reads: $\iffalse\n=7\fi\the\n$; \ifmmode is true here)
+            const src = expand(m);
+            const scan = new RegExp(`\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
+            let out = '';
+            let last = 0;
+            let open = 0;
+            const jump = (j) => { last = scan.lastIndex = j; };
+            for (let x; (x = scan.exec(src));) {
+              const [t, cond, read, global, op, reg] = x;
+              out += src.slice(last, x.index);
+              last = scan.lastIndex;
+              if (cond !== undefined) {
+                if (cond === 'fi' && open) open--;
+                else if ((cond === 'else' || cond === 'or') && open) {
+                  open--;
+                  const s = skipConditional(src, last, false, this.isCond);
+                  jump(s ? s.end : src.length);
+                } else if (/^if/.test(cond) && this.isCond(cond)) {
+                  const j = cond === 'ifmmode' ? last : this.conditional(cond, src, last);
+                  if (src.slice(j - 3, j) !== '\\fi') open++;
+                  jump(j);
+                } else out += t;
+                continue;
+              }
+              if (t === '{') { this.openCountFrame(); out += t; continue; }
+              if (t === '}') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); out += t; continue; }
+              if (t[0] === '\\' && (t[1] === '{' || t[1] === '}') && t.length === 2) { out += t; continue; }
+              if (read !== undefined) { out += isReg(read) ? String((this.counts || {})[this.regName(read)] || 0) : t; continue; }
+              if (!isReg(op || reg)) { out += t; continue; }
+              this.flow(t, true);
+            }
+            return out + src.slice(last);
           } finally {
             while (this.countFrames.length > depth) this.closeCountFrame();
           }
@@ -4425,14 +4448,40 @@
         let at = 0;
         // ($…$, \(…\) and \ensuremath{…})
         const maths = /\$[^$]*\$|\\\([\s\S]*?\\\)|\\ensuremath\s*(?=\{)/g;
+        const parts = [];
         for (let m; (m = maths.exec(tex));) {
           let end = m.index + m[0].length;
           if (m[0][1] === 'e') end = readGroup(tex, end).end;
-          out += stripTags(this.flow(tex.slice(at, m.index), true));
-          out += formula(tex.slice(m.index, end));
+          parts.push({ text: tex.slice(at, m.index) }, { math: tex.slice(m.index, end) });
           at = maths.lastIndex = end;
         }
-        out += stripTags(this.flow(tex.slice(at), true));
+        parts.push({ text: tex.slice(at) });
+        // a text group around a formula ({\n=7 $\the\n$}\the\n) is one group: its braces,
+        // which open in one piece of text and close in another, are a register group here
+        const across = parts.map(() => new Set());
+        const stack = [];
+        parts.forEach((p, k) => {
+          for (let i = 0; p.text !== undefined && i < p.text.length; i++) {
+            const c = p.text[i];
+            if (c === '\\') i++;
+            else if (c === '{') stack.push([k, i]);
+            else if (c === '}' && stack.length) {
+              const [ok, oi] = stack.pop();
+              if (ok !== k) { across[ok].add(oi); across[k].add(i); }
+            }
+          }
+        });
+        let spanning = 0;
+        parts.forEach((p, k) => {
+          if (p.math !== undefined) { out += formula(p.math); return; }
+          let from = 0;
+          for (const i of [...across[k]].sort((a, b) => a - b)) {
+            out += stripTags(this.flow(p.text.slice(from, i), true));
+            if (p.text[i] === '{') { this.openCountFrame(); spanning++; } else if (spanning) { this.closeCountFrame(); spanning--; }
+            from = i + 1;
+          }
+          out += stripTags(this.flow(p.text.slice(from), true));
+        });
         return out.trim();
       } finally {
         Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global, _katexMacros: saved.katex });
