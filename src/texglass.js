@@ -2482,47 +2482,26 @@
   // plain TeX's \fam: a family number (\fam0, \fam\z@, \fam\itfam) is
   // left out; a family a paper set up with a font (\fam\msbfam) is that
   // font's alphabet, by the family's own macro, which is read next
-  // \global before an assignment KaTeX does not make global itself (\global\advance\eqno
-  // by 1, \global\PropNo=0, \global\@ignoretrue in a paper's numbering macro): left out,
-  // as counters here already last for the whole paper; before a definition it is KaTeX's
-  // own global prefix (\def → \gdef, \let → KaTeX's internal global \let, …)
-  const GLOBAL_PREFIXED = {
-    '\\def': '\\gdef', '\\gdef': '\\gdef', '\\edef': '\\xdef', '\\xdef': '\\xdef',
-    '\\let': '\\\\globallet', '\\futurelet': '\\\\globalfuture', '\\long': '\\\\globallong',
-  };
+  // \global before an assignment to one of the paper's own registers (\global\advance\EqNo
+  // by 1, \global\PropNo=0 in a numbering macro; also \count255 and \@ignoretrue) is left
+  // out, as these last for the whole paper here anyway. Before anything else it is KaTeX's
+  // own \global, through its internal \\globallong, which reads what follows as \global
+  // does (expanding macros: \global\tag@false with \def\tag@false{\let…}).
   MATH_MACROS['\\global'] = (ctx) => {
     ctx.consumeSpaces();
-    const next = ctx.future().text;
-    if (next === '\\global') return '';
-    if (Object.prototype.hasOwnProperty.call(GLOBAL_PREFIXED, next)) {
-      const t = ctx.popToken();
-      return { tokens: [new t.constructor(GLOBAL_PREFIXED[next], t.loc)], numArgs: 0 };
-    }
-    // \global\expandafter\edef\csname … (a definition under a built name): the global
-    // definition, after the name is built (KaTeX's tokens are listed last first)
-    if (next === '\\expandafter') {
-      const ex = ctx.popToken();
-      ctx.consumeSpaces();
-      const def = ctx.future().text;
-      if (Object.prototype.hasOwnProperty.call(GLOBAL_PREFIXED, def)) {
-        const t = ctx.popToken();
-        return { tokens: [new t.constructor(GLOBAL_PREFIXED[def], t.loc), ex], numArgs: 0 };
-      }
-      ctx.pushToken(ex);
-    }
-    // an assignment this file runs (a paper's register, \advance of one, a box); before
-    // anything else KaTeX's own error, as it gives it, so the formula is shown as written
+    const t = ctx.future();
     const mark = (cs) => ctx.macros.get(cs)?.texglassCount;
-    let ok = /^\\(?:setbox|count|@ignoretrue|@ignorefalse)$/.test(next) || mark(next) === 'register';
-    if (!ok && mark(next) === 'op') {
+    // a package's internal registers (\eq@lines) stay with KaTeX's \global, as before
+    const mine = (cs) => (mark(cs) === 'register' && !cs.includes('@')) || cs === '\\count';
+    let drop = mine(t.text) || t.text === '\\@ignoretrue' || t.text === '\\@ignorefalse';
+    if (!drop && mark(t.text) === 'op') {
       const op = ctx.popToken();
       ctx.consumeSpaces();
-      const r = ctx.future().text;
-      ok = r === '\\count' || mark(r) === 'register';
+      drop = mine(ctx.future().text);
       ctx.pushToken(op);
     }
-    if (!ok) throw new Error('Invalid token after macro prefix');
-    return '';
+    if (drop) return '';
+    return { tokens: [new t.constructor('\\\\globallong', t.loc)], numArgs: 0 };
   };
   // LaTeX's switch for ignoring the spaces after an environment: nothing to draw
   MATH_MACROS['\\@ignoretrue'] = '';
