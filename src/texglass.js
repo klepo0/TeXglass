@@ -1441,6 +1441,8 @@
   MATH_MACROS['\\resizebox'] = boxedMath(3);
   MATH_MACROS['\\scalebox'] = boxedMath(2);
 
+  // --- KaTeX macros: token helpers, physics package, TikZ in formulas -------
+
   // physics package: \abs, \norm, \qty, \dd, \dv, \pdv, \expval, … (a user's own
   // definition, e.g. with \DeclarePairedDelimiter, takes precedence over these).
   // Token helpers: KaTeX hands arguments over last-first.
