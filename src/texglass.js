@@ -2534,6 +2534,14 @@
   // own \global, through its internal \\globallong, which reads what follows as \global
   // does (expanding macros: \global\tag@false with \def\tag@false{\let…}); so do a
   // package's internal registers (see countMacros).
+  // \special{…} is for the DVI driver and shows nothing, except Scientific Word's
+  // graphics (tcilatex \FRAME, \GRAPHIC): \special{language "Scientific Word";…
+  // filename 'fig.gif';…} is that picture (see specialPicture)
+  MATH_MACROS['\\special'] = (ctx) => {
+    const text = ctx.consumeArg().tokens.map((t) => t.text).reverse().join('');
+    const file = specialPicture(text);
+    return file ? `\\includegraphics{${file}}` : '';
+  };
   MATH_MACROS['\\global'] = (ctx) => {
     ctx.consumeSpaces();
     const t = ctx.future();
@@ -6751,6 +6759,12 @@
           if (this.registers.has(t.tok.slice(1))) return res(String(this.counts[t.tok.slice(1)] || 0), t.end);
         }
       }
+      // \special{…}: for the DVI driver, nothing to show (but see specialPicture)
+      if (name === 'special' && !this.macros.special && src[skipInline(src, i)] === '{') {
+        const a = readArg(src, i);
+        const file = specialPicture(a.content);
+        return res(file ? this.flow(`\\includegraphics{${file}}`, true) : '', a.end);
+      }
       // box registers in text: \setbox0=\hbox{…} shows nothing where it is set; \box0
       // and \copy0 (\unhbox, \unhcopy) show what it holds (\box empties it). As in TeX
       // the box is made where it is set, once, as a group of its own; reading it shows
@@ -6793,6 +6807,32 @@
           this.macros[name] = { ...this.macros[name], body: length[1].replace(/\s/g, '').replace(',', '.') + 'mu' };
           this._katexMacros = null;
           return res('', skipGlue(src, i));
+        }
+      }
+      // Scientific Word's pictures (tcilatex): \FRAME{ftbpFU}{w}{h}{depth}{\Qcb{caption}}
+      // {\Qlb{label}}{name}{\special{… filename 'fig.gif' …}} is a figure; tcilatex's own
+      // \FRAME builds it from boxes and driver specials, which draw nothing here
+      if (name === 'FRAME' && this.macros.FRAME && /\\(?:IFRAME|DFRAME|GRAPHIC|QCBOptA)(?![A-Za-z@])/.test(this.macros.FRAME.body)) {
+        const args = [];
+        let end = i;
+        for (let k = 0; k < 8 && src[skipInline(src, end)] === '{'; k++) {
+          const a = readArg(src, end);
+          args.push(a.content);
+          end = a.end;
+        }
+        if (args.length === 8) {
+          const unwrap = (text, cs) => {
+            const m = new RegExp(String.raw`^\s*\\${cs}\s*\{([\s\S]*)\}\s*$`).exec(text);
+            return (m ? m[1] : text).trim();
+          };
+          const file = specialPicture(args[7]) || args[6].trim();
+          const width = /^[\d.]+(?:in|cm|mm|pt)$/.test(args[1].trim()) ? `[width=${args[1].trim()}]` : '';
+          const picture = `\\includegraphics${width}{${file}}`;
+          const caption = unwrap(args[4], 'Qcb');
+          const label = unwrap(args[5], 'Qlb');
+          if (!/f/.test(args[0])) return res(this.flow(picture, true), end);
+          const body = `\\begin{figure}\\centering ${picture}${caption ? `\\caption{${caption}}` : ''}${label ? `\\label{${label}}` : ''}\\end{figure}`;
+          return res(this.flow(body, inline), end, { block: !inline });
         }
       }
       // User macros used in text.
@@ -9372,6 +9412,13 @@
       return { tok: src.slice(i, j), end: skipInline(src, j) };
     }
     return { tok: src.slice(i, j + 1), end: j + 1 };
+  }
+
+  /** The picture a Scientific Word \special names (filename 'fig.gif'), or null. */
+  function specialPicture(text) {
+    if (!/language\s*"Scientific Word"/.test(text)) return null;
+    const m = /filename\s*'([^']+)'/.exec(text) || /filename\s*"([^"]+)"/.exec(text);
+    return m && /^[\w./-]+$/.test(m[1]) ? m[1] : null;
   }
 
   /** A whole number written out, as in \ifnum 3>2 or \ifcase 1: { value, end }, or null. */

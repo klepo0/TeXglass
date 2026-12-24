@@ -1042,3 +1042,14 @@ test('count registers in \ifnum, \ifodd, \ifcase; \box in a group keeps the box 
   // a box set inside the group comes back to the outer one at its end
   assert.match(render(String.raw`\setbox0=\hbox{Outer}{\setbox0=\hbox{Inner}\box0}[\copy0]`), /Inner\[Outer\]/);
 });
+
+test('Scientific Word pictures: \FRAME and \special name the picture; other specials show nothing', () => {
+  const pre = String.raw`\def\FRAME#1#2#3#4#5#6#7#8{\IFRAME{#2}{#3}{#4}{#7}{#8}{#5}}\def\IFRAME#1#2#3#4#5#6{\GRAPHIC{#5}{#4}{#1}{#2}{#3}}\def\Qcb#1{#1}\def\Qlb#1{#1}`;
+  const html = render(String.raw`See Figure \ref{F.a}.
+\FRAME{ftbpFU}{2in}{1in}{0pt}{\Qcb{A made-up picture.}}{\Qlb{F.a}}{pic.gif}{\special{language "Scientific Word";type "GRAPHIC";filename 'pic.gif';file-properties "XNPEU";}}
+A \special{ps: 1 0 0 setrgbcolor} B $x\special{ps: gsave}y$`, pre);
+  clean(html);
+  assert.match(html, /<figure[\s\S]*pic\.gif[\s\S]*A made-up picture\.[\s\S]*<\/figure>/);
+  assert.match(html, /See Figure <a[^>]*>1<\/a>/);
+  assert.doesNotMatch(html.replace(/<annotation[\s\S]*?<\/annotation>/g, '').replace(/data-tex="[^"]*"/g, ''), /setrgbcolor|gsave/);
+});
