@@ -1244,3 +1244,12 @@ test('count registers: assignments in a register tag formula run once and are le
   clean(rows);
   assert.match(rows, /See <a[^>]*>\(3\)<\/a> and <a[^>]*>\(4\)<\/a>/);
 });
+
+test('count registers: \let inside a formula; parbox text is a group', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const local = render(String.raw`$\let\saved\n\advance\saved by1 x=\the\n, y=\the\saved$`, String.raw`\newcount\n\n=2`);
+  clean(local);
+  assert.match(local, /x<\/mi><mo>=<\/mo><mn>3<\/mn>.*y<\/mi><mo>=<\/mo><mn>3<\/mn>/);
+  const box = render(String.raw`\n=2\parbox{2cm}{\n=7 Box \the\n.} After \the\n.`, String.raw`\newcount\n`);
+  assert.match(text(box), /Box 7\. After 2\./);
+});

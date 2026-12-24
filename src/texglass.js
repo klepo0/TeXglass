@@ -1286,6 +1286,13 @@
     // {…} in it, so an assignment is kept in KaTeX's own (grouped) macro table and
     // is gone at the end of its group; after \global (see MATH_MACROS['\\global'])
     // it goes to `counts` through onGlobal, for the rest of the paper.
+    // the register a control sequence is now, in the formula's own macro table (so a
+    // \let in the formula counts too: $\let\saved\n \advance\saved by1$); null if none
+    const regOf = (ctx, cs) => {
+      if (!/^\\[A-Za-z@]+$/.test(cs)) return null;
+      const m = ctx.macros.get(cs);
+      return m && m.texglassRegister && own.has(m.texglassRegister) ? m.texglassRegister : null;
+    };
     const slot = (n) => '\\texglass count ' + canon(n);
     const get = (ctx, n) => {
       const v = ctx.macros.get(slot(n));
@@ -1333,7 +1340,7 @@
         return sign * v;
       }
       if (t === '\\count') { ctx.popToken(); return sign * (counts[register(ctx)] || 0); }
-      if (own.has(t.slice(1))) { ctx.popToken(); return sign * get(ctx, t.slice(1)); }
+      if (regOf(ctx, t)) { const r = regOf(ctx, t); ctx.popToken(); return sign * get(ctx, r); }
       if (Object.prototype.hasOwnProperty.call(CONSTANTS, t)) { ctx.popToken(); return sign * CONSTANTS[t]; }
       if (!/^\d$/.test(t)) return null;
       return sign * number(ctx);
@@ -1346,7 +1353,7 @@
     const later = (cs) => (ctx) => ({ tokens: [new (ctx.future().constructor)(cs)], numArgs: 0, unexpandable: true });
     if (own.size) {
       for (const name of own) {
-        macros['\\' + name] = Object.assign(later('\\texglass set ' + name), { texglassCount: 'register', texglassValue: (ctx) => get(ctx, name) });
+        macros['\\' + name] = Object.assign(later('\\texglass set ' + name), { texglassCount: 'register', texglassRegister: name, texglassValue: (ctx) => get(ctx, name) });
         macros['\\texglass set ' + name] = Object.assign((ctx) => {
           const v = value(ctx);
           if (v === null) { globalNext = false; return unknown(name); }
@@ -1362,7 +1369,7 @@
         macros['\\texglass ' + op] = Object.assign((ctx) => {
           const t = peekText(ctx);
           const isCount = t === '\\count';
-          const r = isCount ? (ctx.popToken(), register(ctx)) : own.has(t.slice(1)) ? ctx.popToken().text.slice(1) : null;
+          const r = isCount ? (ctx.popToken(), register(ctx)) : regOf(ctx, t) ? (ctx.popToken(), regOf(ctx, t)) : null;
           if (r === null) { globalNext = false; return unknown(op); }
           if (/^b$/i.test(peekText(ctx))) {
             const b = ctx.popToken();
@@ -1386,7 +1393,7 @@
       for (const cs of ['the', 'number']) {
         macros['\\' + cs] = (ctx) => {
           const t = peekText(ctx);
-          if (own.has(t.slice(1))) return String(get(ctx, ctx.popToken().text.slice(1)));
+          if (regOf(ctx, t)) { const r = regOf(ctx, t); ctx.popToken(); return String(get(ctx, r)); }
           if (t === '\\count') { ctx.popToken(); return String(counts[register(ctx)] || 0); }
           if (cs === 'number' && /^[-+\d]$/.test(t)) return String(number(ctx));
           return unknown(cs);
@@ -7108,7 +7115,8 @@
         const k = w ? skipInline(src, w.end) : -1;
         if (w && src[k] === '{') {
           const g = readGroup(src, k);
-          return res(`<span class="parbox">${this.flow(g.content, true)}</span>`, g.end);
+          // (its text is a group: \n=7 in it is gone after it)
+          return res(`<span class="parbox">${this.countGroup(() => this.flow(g.content, true))}</span>`, g.end);
         }
       }
 
