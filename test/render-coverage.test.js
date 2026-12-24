@@ -1152,3 +1152,12 @@ test('count registers: \let aliases, table cells as groups, text boxes in script
   assert.doesNotMatch(scripts, /<mspace mathbackground/);
   assert.equal((scripts.match(/<mtext>x<\/mtext>/g) || []).length, 3);
 });
+
+test('count registers: a tag that assigns and then reads gives its reference in order', () => {
+  const viaMacro = render(String.raw`\begin{equation}x\tag{\bump\the\n}\label{r}\end{equation} After \the\n. See \eqref{r}.`, String.raw`\newcount\n \n=2 \def\bump{\global\advance\n by1}`);
+  clean(viaMacro);
+  assert.match(viaMacro, /After 3\. See <a[^>]*>\(3\)<\/a>/);
+  const direct = render(String.raw`\begin{equation}x\tag{\global\advance\n by1\the\n}\label{r}\end{equation} After \the\n. See \eqref{r}.`, String.raw`\newcount\n \n=2`);
+  clean(direct);
+  assert.match(direct, /After 3\. See <a[^>]*>\(3\)<\/a>/);
+});

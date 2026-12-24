@@ -4353,9 +4353,8 @@
       if (saved.boxes) this.boxes = Object.assign({}, saved.boxes);
       this.countFrames = [];
       try {
-        const counts = this.counts || {};
-        const v = tex.replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (m, n) => (this.registers && this.registers.has(n) ? String(counts[this.regName(n)] || 0) : m));
-        return /\\/.test(v) ? stripTags(this.flow(v, true)).trim() : v.trim();
+        // read left to right, as TeX does: \tag{\bump\the\n} reads \n after \bump
+        return /\\/.test(tex) ? stripTags(this.flow(tex, true)).trim() : tex.trim();
       } finally {
         Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global });
       }
