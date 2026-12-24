@@ -1307,12 +1307,19 @@
       ctx.consumeSpaces();
       if (ctx.future().text === '=') ctx.popToken();
       let sign = 1;
-      while (/^[-+]$/.test(peekText(ctx))) if (ctx.popToken().text === '-') sign = -sign;
+      const signs = () => {
+        for (;;) {
+          ctx.consumeSpaces();
+          if (!/^[-+]$/.test(peekText(ctx))) return;
+          if (ctx.popToken().text === '-') sign = -sign;
+        }
+      };
+      signs();
       let t = peekText(ctx);
-      // a macro of the paper's that gives the number (\def\step{3}): expanded first
+      // a macro of the paper's that gives the number (\def\step{3}, or {-3}): expanded first
       for (let k = 0; k < 8 && userMacro(ctx, t); k++) {
         ctx.expandOnce();
-        ctx.consumeSpaces();
+        signs();
         t = peekText(ctx);
       }
       if (t === '\\the' || t === '\\number') {

@@ -1105,3 +1105,13 @@ test('count registers: tags read through macros keep their row; text boxes in fo
   assert.equal(ml(box).replace(/\|/g, ' '), 'x a+x b+x');
   assert.match(box, /\[\]$|\[\]<\/p>/);
 });
+
+test('count registers: a macro giving a signed number, in a formula', () => {
+  const html = render(String.raw`$\advance\n by\step x=\the\n$ $\n=\step y=\the\n$ $\n=-\step z=\the\n$`, String.raw`\newcount\n \n=2 \def\step{-3}`);
+  clean(html);
+  const ml = Array.from(html.matchAll(/<annotation[^>]*>([\s\S]*?)<\/annotation>/g), (m) => m[1]);
+  assert.equal(ml.length, 3);
+  assert.match(html, /x<\/mi><mo>=<\/mo><mo>−<\/mo><mn>1<\/mn>/);
+  assert.match(html, /y<\/mi><mo>=<\/mo><mo>−<\/mo><mn>3<\/mn>/);
+  assert.match(html, /z<\/mi><mo>=<\/mo><mn>3<\/mn>/);
+});
