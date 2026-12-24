@@ -4375,10 +4375,15 @@
       // assign (\def\tagno{\global\advance\n by1 \the\n}) is done on copies, since the
       // formula's own drawing does it
       // (and formula macros built meanwhile would hold the copies: the cache is put back too)
-      const saved = { counts: this.counts, boxes: this.boxes, frames: this.countFrames, global: this.countGlobalNext, katex: this._katexMacros };
+      // (definitions too: \tag{\let\saved\n\the\saved} names nothing in the document after it)
+      const saved = { counts: this.counts, boxes: this.boxes, frames: this.countFrames, global: this.countGlobalNext, katex: this._katexMacros, macros: this.macros, registers: this.registers, aliases: this.registerAliases, flags: this.flags };
       this.counts = Object.assign({}, saved.counts, values || {});
       if (saved.boxes) this.boxes = Object.assign({}, saved.boxes);
       this.countFrames = [];
+      this.macros = Object.assign(Object.create(null), saved.macros);
+      if (saved.registers) this.registers = new Set(saved.registers);
+      if (saved.aliases) this.registerAliases = new Map(saved.aliases);
+      if (saved.flags) this.flags = new Map(saved.flags);
       try {
         // read left to right, as TeX does: \tag{\bump\the\n} reads \n after \bump
         if (!/\\/.test(tex)) return tex.trim();
@@ -4432,8 +4437,9 @@
             // assigns nor reads: $\iffalse\n=7\fi\the\n$; \ifmmode is true here)
             const src = expand(m);
             // (\let in it names a register for the rest of the formula: $\let\saved\n\the\saved$,
-            // or stops a name being one: $\let\n\relax$)
-            const local = new Map();
+            // or stops a name being one: $\let\n\relax$), up to the end of its group
+            let local = new Map();
+            const scopes = [];
             const regOf = (n) => (local.has(n) ? local.get(n) : isReg(n) ? n : null);
             const scan = new RegExp(`\\\\let\\s*\\\\[A-Za-z@]+\\s*=?\\s*\\\\[A-Za-z@]+(?![A-Za-z@])|\\\\(if[A-Za-z@]*|else|or|fi)(?![A-Za-z@])|\\\\[{}]|[{}]|${step.source}`, 'g');
             let out = '';
@@ -4463,8 +4469,8 @@
                 } else out += t;
                 continue;
               }
-              if (t === '{') { this.openCountFrame(); out += t; continue; }
-              if (t === '}') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); out += t; continue; }
+              if (t === '{') { this.openCountFrame(); scopes.push(local); local = new Map(local); out += t; continue; }
+              if (t === '}') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); if (scopes.length) local = scopes.pop(); out += t; continue; }
               if (t[0] === '\\' && (t[1] === '{' || t[1] === '}') && t.length === 2) { out += t; continue; }
               if (read !== undefined) { out += regOf(read) ? String((this.counts || {})[this.regName(regOf(read))] || 0) : t; continue; }
               if (!regOf(op || reg)) { out += t; continue; }
@@ -4516,7 +4522,7 @@
         });
         return out.trim();
       } finally {
-        Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global, _katexMacros: saved.katex });
+        Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global, _katexMacros: saved.katex, macros: saved.macros, registers: saved.registers, registerAliases: saved.aliases, flags: saved.flags });
       }
     }
 

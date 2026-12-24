@@ -1315,3 +1315,19 @@ test('count registers: macros with arguments: \\global before one, its reads fro
   clean(shown);
   assert.ok(shown.includes('data-num="2-$a_{2}$"'), shown.match(/data-num="[^"]*"/));
 });
+
+test('count registers: tag aliases end with their group; a tag defines nothing for the document', () => {
+  const P = String.raw`\newcount\n\n=2\newcount\m\m=7`;
+  for (const [math, stored] of [[String.raw`$ {\let\n\m\the\n},\the\n$`, '2-$ {7},2$'], [String.raw`$ {\let\n\m}\the\n$`, '2-$ {}2$']]) {
+    const html = render(String.raw`\begin{equation}x\tag{\the\n-` + math + String.raw`}\label{r}\end{equation} See \eqref{r}.`, P);
+    clean(html);
+    assert.ok(html.includes('data-num="' + stored + '"'), String(html.match(/data-num="[^"]*"/)));    // the reference reads as the drawn tag does
+    const text = html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, '');
+    const m = /x(\([^)]*\))See(\([^)]*\))/.exec(text);
+    assert.ok(m && m[1] === m[2], text);
+  }
+  const leak = render(String.raw`\begin{equation}x\tag{\the\n-\let\saved\n\the\saved}\end{equation}\ifdefined\saved Leaked\else Good\fi`, P);
+  clean(leak);
+  assert.match(leak, /Good/);
+  assert.doesNotMatch(leak, /Leaked/);
+});
