@@ -1343,3 +1343,15 @@ test('count registers: tag conditionals see formula aliases; \\global through a 
   clean(early);
   assert.match(early, /See <a[^>]*>Result 3<\/a>/);
 });
+
+test('count registers: a read after another command in a tag formula; a row-local \\let before a tag', () => {
+  const P = String.raw`\newcount\n\n=2\newcount\m\m=7`;
+  const alpha = render(String.raw`\begin{equation}x\tag{\the\n-$\alpha\the\n$}\label{r}\end{equation}\n=5 See \eqref{r}.`, P);
+  clean(alpha);
+  assert.ok(alpha.includes(String.raw`data-num="2-$\alpha2$"`), String(alpha.match(/data-num="[^"]*"/)));
+  const row = render(String.raw`\begin{equation}\let\n\m x=\the\n\tag{\the\n}\label{r}\end{equation} See \eqref{r}. After \the\n.`, P);
+  clean(row);
+  assert.ok(row.includes('data-num="7"'), String(row.match(/data-num="[^"]*"/)));
+  assert.match(row, /See <a[^>]*>\(7\)<\/a>\. After 2\./);
+  assert.match(row.replace(/<annotation[\s\S]*?<\/annotation>/g, ''), /\(<\/span><span class="mord">7<\/span>|\(7\)/);
+});

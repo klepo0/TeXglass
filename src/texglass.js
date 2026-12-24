@@ -1387,18 +1387,26 @@
       // a register-numbered \tag's mark (see numberRow): the values where it is drawn
       // (it stands at the end of the row, inside its group: \advance\n by1 … \tag{\the\n}
       // reads the row's own value, which \texglasstaguse puts back where KaTeX draws the
-      // tag, after the row's group has ended)
+      // tag, after the row's group has ended); so does what a name means there
+      // (\let\n\m x=\the\n\tag{\the\n}: binds, the names that are another register there)
       const snaps = new Map();
       macros['\\texglasstagmark'] = (ctx) => {
         const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
         const values = Object.fromEntries([...own].map((n) => [canon(n), get(ctx, n)]));
-        snaps.set(mark, values);
-        if (onTag) onTag(mark, values);
+        const binds = {};
+        for (const n of own) {
+          const r = regOf(ctx, '\\' + n);
+          if (r && r !== n) binds[n] = r;
+        }
+        snaps.set(mark, { values, binds });
+        if (onTag) onTag(mark, values, binds);
         return '';
       };
       macros['\\texglasstaguse'] = (ctx) => {
         const mark = Number(ctx.consumeArg().tokens.map((x) => x.text).reverse().join(''));
-        for (const [k, v] of Object.entries(snaps.get(mark) || {})) ctx.macros.set('\\texglass count ' + k, { tokens: [], numArgs: 0, texglassCount: v });
+        const snap = snaps.get(mark) || { values: {}, binds: {} };
+        for (const [k, v] of Object.entries(snap.values)) ctx.macros.set('\\texglass count ' + k, { tokens: [], numArgs: 0, texglassCount: v });
+        for (const [n, r] of Object.entries(snap.binds)) ctx.macros.set('\\' + n, ctx.macros.get('\\' + r));
         return '';
       };
       for (const cs of ['the', 'number']) {
@@ -4375,7 +4383,7 @@
     // --- count and box registers: local and \global assignments, groups -----
 
     /** Text with \the / \number of the paper's registers written as their values now. */
-    registerValues(tex, values) {
+    registerValues(tex, values, binds) {
       // (the paper's macros in it read the same values: \tag{\the\n-\shown}); what they
       // assign (\def\tagno{\global\advance\n by1 \the\n}) is done on copies, since the
       // formula's own drawing does it
@@ -4389,6 +4397,11 @@
       if (saved.registers) this.registers = new Set(saved.registers);
       if (saved.aliases) this.registerAliases = new Map(saved.aliases);
       if (saved.flags) this.flags = new Map(saved.flags);
+      // (names that were another register where the tag was drawn: binds, see countMacros)
+      for (const [a, b] of Object.entries(binds || {})) {
+        (this.registers || (this.registers = new Set())).add(a);
+        (this.registerAliases || (this.registerAliases = new Map())).set(a, this.regName(b));
+      }
       try {
         // read left to right, as TeX does: \tag{\bump\the\n} reads \n after \bump
         if (!/\\/.test(tex)) return tex.trim();
@@ -4490,7 +4503,12 @@
               if (t === '}') { if (this.countFrames.length > depth + 1) this.closeCountFrame(); if (scopes.length) local = scopes.pop(); out += t; continue; }
               if (t[0] === '\\' && (t[1] === '{' || t[1] === '}') && t.length === 2) { out += t; continue; }
               if (read !== undefined) { out += regOf(read) ? String((this.counts || {})[this.regName(regOf(read))] || 0) : t; continue; }
-              if (!regOf(op || reg)) { out += t; continue; }
+              // (a command that is no register is only itself: $\alpha\the\n$ still reads \n)
+              if (!regOf(op || reg)) {
+                if (reg !== undefined && op === undefined && !global) { out += '\\' + reg; jump(x.index + 1 + reg.length); continue; }
+                out += t;
+                continue;
+              }
               // (an alias's assignment is its register's; a read in the operand likewise)
               this.flow(t.replace(/\\([A-Za-z@]+)(?![A-Za-z@])/g, (w, n) => (local.has(n) && local.get(n) ? '\\' + local.get(n) : w)), true);
             }
@@ -4547,9 +4565,9 @@
     resolveRegisterTags() {
       for (const r of this.registerTags.splice(0)) {
         // the values where its row's tag was drawn (rows of one display are drawn together)
-        const seen = this.tagValues && this.tagValues.get(r.mark);
+        const seen = (this.tagValues && this.tagValues.get(r.mark)) || {};
         if (this.tagValues) this.tagValues.delete(r.mark);
-        const num = this.registerValues(r.tex, seen);
+        const num = this.registerValues(r.tex, seen.values, seen.binds);
         for (const key of [...r.keys, ...r.pending]) {
           const info = this.labels[key.trim()];
           if (info && info.kind === 'equation' && !info.outer) Object.assign(info, { num, name: num });
@@ -4700,7 +4718,7 @@
 
     katexMacros(tex) {
       if (!this._katexMacros) {
-        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setRegister('c:' + n, v, true), (mark, values) => (this.tagValues || (this.tagValues = new Map())).set(mark, values), this.registerAliases));
+        const m = Object.assign({}, MATH_MACROS, CONDITIONAL_MACROS, countMacros(this.counts || (this.counts = {}), this.registers ? [...this.registers] : [], (n, v) => this.setRegister('c:' + n, v, true), (mark, values, binds) => (this.tagValues || (this.tagValues = new Map())).set(mark, { values, binds }), this.registerAliases));
         if (this.amsmidx) m['\\index'] = amsmidxIndex;
         if (this.taylorDiagrams) {
           const arrows = tikz()?.taylorMathArrows?.(this.diagramArrows) || {
