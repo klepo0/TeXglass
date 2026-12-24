@@ -4365,7 +4365,20 @@
         const text = tex.replace(/\$[^$]*\$/g, (m) => `\uE000${maths.push(m) - 1}\uE001`);
         const out = stripTags(this.flow(text, true)).trim();
         const counts = this.counts || {};
-        return out.replace(/\uE000(\d+)\uE001/g, (m, k) => maths[k].replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (x, n) => (this.registers && this.registers.has(n) ? String(counts[this.regName(n)] || 0) : x)));
+        // (the paper's macros that read a register are written out first: $\shown$)
+        const reach = this.registerReach();
+        const expand = (t) => {
+          for (let k = 0; k < 8; k++) {
+            const next = t.replace(/\\([A-Za-z@]+)(?![A-Za-z@])/g, (x, n) => {
+              const mac = this.macros[n];
+              return mac && !mac.nargs && !mac.delims && typeof mac.body === 'string' && reach.test(x) && !(this.registers && this.registers.has(n)) ? mac.body : x;
+            });
+            if (next === t) break;
+            t = next;
+          }
+          return t;
+        };
+        return out.replace(/\uE000(\d+)\uE001/g, (m, k) => expand(maths[k]).replace(/\\(?:the|number)\s*\\([A-Za-z@]+)(?![A-Za-z@])/g, (x, n) => (this.registers && this.registers.has(n) ? String(counts[this.regName(n)] || 0) : x)));
       } finally {
         Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global, _katexMacros: saved.katex });
       }
@@ -6429,15 +6442,17 @@
           if (!m) return res('', i);
           // \let\cmd\@undefined (or \undefined) forgets \cmd, as before redefining it
           const target = m[2].replace(/^\\/, '');
-          // a \let name of a register given another meaning stops being one
-          if (this.registerAliases && this.registerAliases.has(m[1])) {
-            this.registerAliases.delete(m[1]);
+          // \let\saved\n of a register: the same register under another name
+          const register = m[2][0] === '\\' && this.registers && this.registers.has(target) && !this.macros[target] ? this.regName(target) : null;
+          // a register's name (its own or a \let one) given another meaning stops being one;
+          // the register stays, under the other names it has (\let\saved\n \let\n\undefined)
+          if (this.registers && this.registers.has(m[1])) {
+            if (this.registerAliases) this.registerAliases.delete(m[1]);
             this.registers.delete(m[1]);
             this._katexMacros = null;
           }
-          // \let\saved\n of a register: the same register under another name
-          if (m[2][0] === '\\' && this.registers && this.registers.has(target) && !this.macros[target]) {
-            const own = this.regName(target);
+          if (register) {
+            const own = register;
             (this.registerAliases || (this.registerAliases = new Map())).set(m[1], own);
             this.registers.add(m[1]);
             delete this.macros[m[1]];

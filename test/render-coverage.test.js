@@ -1203,3 +1203,13 @@ test('count registers: snippets keep the registers; reachability follows registe
   const swap = render(String.raw`$x$ \let\saved\undefined \let\other\n $\global\other=3 x$ \section{Result \the\n}\label{r} See \nameref{r}.`, String.raw`\newcount\n\n=2\let\saved\n`);
   assert.match(text(swap), /See Result 3/);
 });
+
+test('count registers: macro reads in tag maths frozen; a register name given another meaning', () => {
+  const tagged = render(String.raw`\begin{equation}x\tag{\the\n-$\shown$}\label{r}\end{equation}\n=5 See \eqref{r}.`, String.raw`\newcount\n\n=2\def\shown{\the\n}`);
+  clean(tagged);
+  assert.match(tagged, /data-num="2-\$2\$"/);
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const gone = render(String.raw`\let\saved\n\let\n\undefined\ifdefined\n Bad\else Good\fi. \advance\saved by1 Still \the\saved. $\the\saved$`, String.raw`\newcount\n\n=2`);
+  assert.match(text(gone), /Good\. Still 3\./);
+  assert.match(gone, /<mn>3<\/mn>/);
+});
