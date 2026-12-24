@@ -1171,3 +1171,12 @@ test('count registers: alias meaning, undefining an alias, footnotes as groups',
   assert.match(text(note), /After 2\. .*Then 5\./);
   assert.match(note, /Note 7\./);
 });
+
+test('count registers: formulas after a tag with maths see the real registers; space after a braced usebox', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const later = render(String.raw`\begin{equation}x\tag{\the\n-$A$}\end{equation}\n=5 Text \the\n. Math $\the\n$.`, String.raw`\newcount\n\n=2`);
+  clean(later);
+  assert.match(text(later), /Text 5\. Math 5 \./);
+  const used = render(String.raw`\setbox\saved=\hbox{Saved}\usebox{\saved} after. \copy\saved\ next.`, String.raw`\newbox\saved`);
+  assert.match(text(used), /Saved after\. Saved next\./);
+});

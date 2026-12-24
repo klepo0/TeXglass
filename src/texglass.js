@@ -4348,7 +4348,8 @@
       // (the paper's macros in it read the same values: \tag{\the\n-\shown}); what they
       // assign (\def\tagno{\global\advance\n by1 \the\n}) is done on copies, since the
       // formula's own drawing does it
-      const saved = { counts: this.counts, boxes: this.boxes, frames: this.countFrames, global: this.countGlobalNext };
+      // (and formula macros built meanwhile would hold the copies: the cache is put back too)
+      const saved = { counts: this.counts, boxes: this.boxes, frames: this.countFrames, global: this.countGlobalNext, katex: this._katexMacros };
       this.counts = Object.assign({}, saved.counts, values || {});
       if (saved.boxes) this.boxes = Object.assign({}, saved.boxes);
       this.countFrames = [];
@@ -4356,7 +4357,7 @@
         // read left to right, as TeX does: \tag{\bump\the\n} reads \n after \bump
         return /\\/.test(tex) ? stripTags(this.flow(tex, true)).trim() : tex.trim();
       } finally {
-        Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global });
+        Object.assign(this, { counts: saved.counts, boxes: saved.boxes, countFrames: saved.frames, countGlobalNext: saved.global, _katexMacros: saved.katex });
       }
     }
 
@@ -6956,7 +6957,9 @@
           const content = this.boxes[m[1]];
           // \box leaves the register void (null), which shows nothing
           if (/^(?:box|unhbox|unvbox)$/.test(name)) this.voidBox(m[1]);
-          return res(content == null ? '' : content.html, skipInline(src, i + m[0].length));
+          // (the space after a number or a name ends it; after \usebox{…} it is the text's)
+          const end = /\}$/.test(m[0]) ? i + m[0].length : skipInline(src, i + m[0].length);
+          return res(content == null ? '' : content.html, end);
         }
       }
 
