@@ -1254,6 +1254,8 @@
   // The registers belong to one document (one Renderer): countMacros(counts) gives
   // \count and \loop working on `counts`, and the paper's own registers (\newcount\EqNo,
   // `names`) with \advance, \multiply, \divide, \the and \number, shared with the text.
+  // a register group's mark for "keep the value it has at the end" (after \global)
+  const KEEP = Symbol('keep');
   const countMacros = (counts, names = [], onGlobal = null, onTag = null, aliases = null) => {
     const macros = {};
     // \let\saved\n: \saved is the register \n under another name
@@ -4456,10 +4458,14 @@
       const store = slot[0] === 'c' ? this.counts || (this.counts = {}) : this.boxes || (this.boxes = {});
       const key = slot.slice(2);
       const frames = this.countFrames || [];
+      const now = () => (Object.prototype.hasOwnProperty.call(store, key) ? store[key] : undefined);
       if (global) {
-        for (const f of frames) if (f.has(slot)) f.set(slot, v);
-      } else if (frames.length && !frames[frames.length - 1].has(slot)) {
-        frames[frames.length - 1].set(slot, Object.prototype.hasOwnProperty.call(store, key) ? store[key] : undefined);
+        // as TeX: a groups' saved value gives way to the global one, which stays at their
+        // end whatever happens to it later (\global\setbox0 … \box0 leaves it void)
+        for (const f of frames) if (f.has(slot)) f.set(slot, KEEP);
+      } else if (frames.length && (!frames[frames.length - 1].has(slot) || frames[frames.length - 1].get(slot) === KEEP)) {
+        // (a local one after it saves the global value again)
+        frames[frames.length - 1].set(slot, now());
       }
       if (v === undefined) delete store[key];
       else store[key] = v;
@@ -4485,6 +4491,7 @@
 
     closeCountFrame() {
       for (const [slot, old] of this.countFrames.pop()) {
+        if (old === KEEP) continue;
         const store = slot[0] === 'c' ? this.counts : this.boxes;
         if (old === undefined) delete store[slot.slice(2)];
         else store[slot.slice(2)] = old;
@@ -7164,7 +7171,7 @@
             const e = src.indexOf('\\endcsname', t.end);
             if (e < 0) return { tok: t.tok, mean: 'csname', end: t.end };
             const name = src.slice(t.end, e).trim();
-            return { tok: '\\' + name, mean: this.macros[name] ? this.meaning('\\' + name) : 'prim:relax', end: e + '\\endcsname'.length };
+            return { tok: '\\' + name, mean: this.macros[name] || (this.registers && this.registers.has(name)) ? this.meaning('\\' + name) : 'prim:relax', end: e + '\\endcsname'.length };
           };
           const a = csname(j);
           const b = csname(a.end);
@@ -7188,7 +7195,9 @@
         case 'ifcsname': {
           const e = src.indexOf('\\endcsname', j);
           if (e >= 0) {
-            value = !!this.macros[src.slice(j, e).trim()];
+            // (one of the paper's registers is defined too: \ifcsname n\endcsname)
+            const cs = src.slice(j, e).trim();
+            value = !!this.macros[cs] || !!(this.registers && this.registers.has(cs));
             j = e + '\\endcsname'.length;
           }
           break;

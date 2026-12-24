@@ -1213,3 +1213,15 @@ test('count registers: macro reads in tag maths frozen; a register name given an
   assert.match(text(gone), /Good\. Still 3\./);
   assert.match(gone, /<mn>3<\/mn>/);
 });
+
+test('count registers: \ifcsname sees registers; a global box voided in its group stays void', () => {
+  const text = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>|<math[\s\S]*?<\/math>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const guarded = render(String.raw`\n=3\ifcsname n\endcsname\else\newcount\n\fi Value \the\n.`, String.raw`\newcount\n`);
+  assert.match(text(guarded), /Value 3\./);
+  const box = render(String.raw`\setbox0=\hbox{Outer}{\setbox0=\hbox{Local}\global\setbox0=\hbox{Global}\box0}[\copy0] {\setbox0=\hbox{In}\box0}[\copy0]`);
+  assert.match(text(box), /Global\s*\[\s*\]\s*In\s*\[\s*\]/);
+  const kept = render(String.raw`\setbox1=\hbox{Outer}{\global\setbox1=\hbox{G}\setbox1=\hbox{L}}[\copy1] {\setbox2=\hbox{O2}}`);
+  assert.match(text(kept), /\[\s*G\s*\]/);
+  const counts = render(String.raw`\n=1{\n=2\global\n=5}\the\n {\global\n=6 \n=7}\the\n.`, String.raw`\newcount\n`);
+  assert.match(text(counts), /56\./);
+});
