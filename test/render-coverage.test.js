@@ -1423,4 +1423,10 @@ so $b \]`, String.raw`\[ is a maximal subgroup of $G$. The map \]`]) assert.matc
   // text arguments keep their own maths
   const own = render(String.raw`\[ a = b \quad \text{for $x > 0$} \]`);
   clean(own);
+  // the formula is drawn once: a \global assignment in it is made once, as with \text{}
+  const counted = render(String.raw`\newcount\n \n=0
+\begin{equation}\global\advance\n by1 x = b$ and $c = d\end{equation}
+After \the\n.`);
+  clean(counted);
+  assert.match(counted, /After 1\./);
 });

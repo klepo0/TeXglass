@@ -4299,6 +4299,9 @@
         leftTagsSeen = false;
         let html = null;
         let failed = null;
+        // registers, boxes and tag values as they are before the draw: a retry below
+        // starts from them, so the failed try's assignments are not made twice
+        const before = tex.includes('$') ? this.registerState() : null;
         try {
           html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
         } catch (e) {
@@ -4311,6 +4314,7 @@
           const words = wordsBetweenShifts(tex);
           if (words === tex && failed) throw failed;
           if (words !== tex) {
+            this.restoreRegisterState(before);
             tex = words;
             html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
           }
@@ -4688,6 +4692,40 @@
       }
       if (v === undefined) delete store[key];
       else store[key] = v;
+    }
+
+    /** The registers, boxes, open groups and tag values now, for restoreRegisterState. */
+    registerState() {
+      return {
+        counts: this.counts ? Object.assign({}, this.counts) : null,
+        boxes: this.boxes ? Object.assign({}, this.boxes) : null,
+        frames: this.countFrames ? this.countFrames.map((f) => Object.assign(new Map(f), { semi: f.semi })) : null,
+        tags: this.tagValues ? new Map(this.tagValues) : null,
+        leftTags: leftTagsSeen,
+      };
+    }
+
+    /**
+     * Put back a registerState, in place (countMacros and textBoxes hold on to the
+     * same objects): to draw a formula again as if its first try never ran.
+     */
+    restoreRegisterState(state) {
+      const put = (store, saved) => {
+        if (!store) return;
+        for (const name of Object.keys(store)) delete store[name];
+        if (saved) Object.assign(store, saved);
+      };
+      put(this.counts, state.counts);
+      put(this.boxes, state.boxes);
+      if (this.countFrames) {
+        this.countFrames.length = 0;
+        for (const f of state.frames || []) this.countFrames.push(Object.assign(new Map(f), { semi: f.semi }));
+      }
+      if (this.tagValues) {
+        this.tagValues.clear();
+        for (const [mark, v] of state.tags || []) this.tagValues.set(mark, v);
+      }
+      leftTagsSeen = state.leftTags;
     }
 
     /** Run fn as a TeX group: register assignments made in it that were not \global end with it. */
