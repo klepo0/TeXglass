@@ -4301,7 +4301,9 @@
         let failed = null;
         // registers, boxes and tag values as they are before the draw: a retry below
         // starts from them, so the failed try's assignments are not made twice
+        // (the macros too: a \gdef in the failed try is made again by the retry)
         const before = tex.includes('$') ? this.registerState() : null;
+        const macrosBefore = before ? Object.assign({}, macros) : null;
         try {
           html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
         } catch (e) {
@@ -4315,6 +4317,8 @@
           if (words === tex && failed) throw failed;
           if (words !== tex) {
             this.restoreRegisterState(before);
+            for (const name of Object.keys(macros)) delete macros[name];
+            Object.assign(macros, macrosBefore);
             tex = words;
             html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
           }

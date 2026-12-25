@@ -1429,4 +1429,10 @@ so $b \]`, String.raw`\[ is a maximal subgroup of $G$. The map \]`]) assert.matc
 After \the\n.`);
   clean(counted);
   assert.match(counted, /After 1\./);
+  // and its macros are the ones it began with: a \gdef after the first read changes nothing before it
+  const redefined = render(String.raw`\def\xx{A}
+\[ \xx = b \gdef\xx{B} $ and $ c = d \]`);
+  clean(redefined);
+  assert.match(redefined, /<mi>A<\/mi>/);
+  assert.doesNotMatch(redefined, /<mi>B<\/mi>/);
 });
