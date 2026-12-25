@@ -1408,3 +1408,19 @@ test('count registers: numbered register assignments are local to their group un
     assert.ok(text.includes('x(2-' + want + ')See(2-' + want + '),(2-' + want + ').After' + want + '.'), text);
   }
 });
+
+test('words between two $ inside a formula are text (array cells, displays)', () => {
+  const cell = render(String.raw`\[ e = \left\{ \begin{array}{ll} 0 & $if$ \; r < 1 \\ 1 & \mbox{otherwise} \end{array} \right. \]`);
+  clean(cell);
+  assert.match(cell, /<mtext>if<\/mtext>/);
+  const display = render(String.raw`\begin{equation} a = b$ and $c = d \end{equation}`);
+  clean(display);
+  assert.match(display, /<mtext>\s*and\s*<\/mtext>/);
+  // maths between them, or a paragraph break, is left as written (an error to fix by hand)
+  for (const body of [String.raw`\[ a$ \alpha $b \]`, String.raw`\[ a$ and
+
+so $b \]`, String.raw`\[ is a maximal subgroup of $G$. The map \]`]) assert.match(render(body), /math-error/);
+  // text arguments keep their own maths
+  const own = render(String.raw`\[ a = b \quad \text{for $x > 0$} \]`);
+  clean(own);
+});

@@ -4297,7 +4297,24 @@
         // (also when a macro of the paper's reads the box: \def\show{\copy0})
         if (this.boxes && Object.values(this.boxes).some((b) => b != null)) macros = Object.assign({}, macros, this.textBoxes());
         leftTagsSeen = false;
-        let html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
+        let html = null;
+        let failed = null;
+        try {
+          html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
+        } catch (e) {
+          if (!SHIFT_IN_MATH.test(e.message || '')) throw e;
+          failed = e;
+        }
+        // a formula KaTeX refuses for a $ in it: words between two of them are text, if
+        // that is what they are (see wordsBetweenShifts), else the error stands
+        if (tex.includes('$') && (html === null || SHIFT_IN_MATH.test(html))) {
+          const words = wordsBetweenShifts(tex);
+          if (words === tex && failed) throw failed;
+          if (words !== tex) {
+            tex = words;
+            html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
+          }
+        }
         if (leftTags || leftTagsSeen) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
         let out = this.trees && /color:#a5[0-9a-f]{4}/.test(html) ? this.putTrees(html) : html;
         if (this.mathImages && this.mathImages.size) out = this.putImages(out);
@@ -10077,6 +10094,52 @@
     // Put a run-in heading ("Theorem 1.2.") inside the first paragraph.
     if (content.startsWith('<p>')) return '<p>' + head + content.slice(3);
     return `<p class="thm-head-only">${head}</p>${content}`;
+  }
+
+  /**
+   * Words set between two $ inside a formula, as in an array cell `0 & $if$ r<1` (where
+   * TeX leaves maths for the cell's text) or a display `a=b$ and $c=d`: text there
+   * (\text{if}). Only when every such stretch is plain words, the formula holds no
+   * paragraph break and its own part reads as maths, not prose; otherwise (a formula that
+   * runs on into the paper's text, `is a subgroup of $G$. The map`, as after a macro that
+   * closes a display itself) it is left as written, and shown as an error.
+   * Arguments of text commands (\text{… $x$ …}, \mbox, \hbox) keep theirs.
+   */
+  // (KaTeX's message, also as it stands escaped in an error's title)
+  const SHIFT_IN_MATH = /Can(?:'|&#x27;|&#39;)t use function (?:'|&#x27;|&#39;)\$(?:'|&#x27;|&#39;) in math mode/;
+  function wordsBetweenShifts(tex) {
+    if (/\n[ \t]*\n|\\par(?![A-Za-z@])/.test(tex)) return tex;
+    // (only the formula's own: one in a group is an argument's, as in \node{$a$})
+    const shifts = [];
+    let depth = 0;
+    for (let i = 0; i < tex.length; i++) {
+      const c = tex[i];
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '\\') {
+        const w = /^\\([A-Za-z@]+)\s*/.exec(tex.slice(i, i + 40));
+        if (w && /^(?:text[a-z]*|mbox|hbox|fbox|makebox|framebox|intertext|shortintertext|tag)$/.test(w[1]) && tex[i + w[0].length] === '{') {
+          i = readGroup(tex, i + w[0].length).end - 1;
+          continue;
+        }
+        i += w ? w[0].length - 1 : 1;
+      } else if (c === '$' && depth === 0) shifts.push(i);
+    }
+    if (!shifts.length || shifts.length % 2) return tex;
+    let out = '';
+    let at = 0;
+    for (let k = 0; k < shifts.length; k += 2) {
+      const words = tex.slice(shifts[k] + 1, shifts[k + 1]);
+      if (!/^[\p{L}\p{N}\s.,;:!?'()\-]*$/u.test(words) || !/\p{L}/u.test(words)) return tex;
+      out += tex.slice(at, shifts[k]) + '\\text{' + words + '}';
+      at = shifts[k + 1] + 1;
+    }
+    // (three words in a row outside them: prose)
+    let own = tex.slice(0, shifts[0]);
+    for (let k = 1; k < shifts.length - 1; k += 2) own += ' ' + tex.slice(shifts[k] + 1, shifts[k + 1]);
+    own += ' ' + tex.slice(shifts[shifts.length - 1] + 1);
+    if (/(?:^|[^\p{L}])\p{L}{2,}\s+\p{L}{2,}\s+\p{L}{2,}(?![\p{L}])/u.test(own.replace(/\\[A-Za-z@]+/g, ' \\ '))) return tex;
+    return out + tex.slice(at);
   }
 
   function unwrapMathShift(src) {
