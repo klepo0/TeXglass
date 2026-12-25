@@ -1,0 +1,32 @@
+{
+  "name": "texglass",
+  "displayName": "TeXglass",
+  "version": "1.4.0",
+  "description": "Read, search and annotate the LaTeX paper open in the TeXglass reader: sections, theorems and proofs as TeX, notes, pins and slides, each approved by you in the reader.",
+  "author": {
+    "name": "Khoa Le",
+    "url": "https://github.com/klepo0"
+  },
+  "homepage": "https://klepo0.github.io/TeXglass/",
+  "repository": "https://github.com/klepo0/TeXglass",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "keywords": [
+    "latex",
+    "tex",
+    "math",
+    "arxiv",
+    "papers",
+    "reading",
+    "research"
+  ],
+  "icon": "./assets/icon.png",
+  "documentationUrl": "https://github.com/klepo0/TeXglass/blob/main/docs/GUIDE.md#ai-apps-on-this-computer-mcp",
+  "supportUrl": "https://github.com/klepo0/TeXglass/issues",
+  "privacyPolicyUrl": "https://github.com/klepo0/TeXglass/blob/main/plugins/texglass/README.md#what-it-runs-and-where-your-data-goes",
+  "network": {
+    "hosts": [
+      "registry.npmjs.org",
+      "127.0.0.1"
+    ]
+  }
+}
