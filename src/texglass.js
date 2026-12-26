@@ -655,9 +655,10 @@
         last = m.index + all.length;
         continue;
       }
-      // a vertical box goes inside the \raisebox's text
+      // a vertical box goes inside the \raisebox's text, in maths again (as \vcenter
+      // needs, and a \vbox of rows, drawn as an array)
       const body = readGroup(tex, m.index + all.length);
-      const inner = `{\\${box}{${body.content}}}`;
+      const inner = `{$\\${box}{${body.content}}$}`;
       out += tex.slice(last, m.index) + (size[0] === '\\' ? inner : `\\raisebox{${length}}${inner}`);
       last = re.lastIndex = body.end;
     }
@@ -2370,7 +2371,12 @@
     return '';
   };
   for (const n of ['ht', 'wd', 'dp']) MATH_MACROS['\\' + n] = assignment(true);
-  for (const n of ['baselineskip', 'lineskip', 'lineskiplimit', 'nulldelimiterspace']) MATH_MACROS['\\' + n] = assignment(false);
+  for (const n of ['baselineskip', 'lineskip', 'lineskiplimit']) MATH_MACROS['\\' + n] = assignment(false);
+  // (\nulldelimiterspace 0pt: the = may be left out)
+  MATH_MACROS['\\nulldelimiterspace'] = (ctx) => {
+    katexDimen(ctx);
+    return '';
+  };
   // \openup\jot (plain \eqalign's extra space between rows, in a paper's own copy of
   // it) and \n@space (no space beside a \right.): KaTeX spaces rows and delimiters itself
   MATH_MACROS['\\openup'] = (ctx) => {
