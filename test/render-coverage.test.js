@@ -1458,6 +1458,10 @@ test('plain TeX and LaTeX commands in formulas: \\root, \\nolinebreak, moved ver
   const rows = render(String.raw`\[\begin{gathered}a\\lower1 pt \vbox{\hbox{a}}\end{gathered}\]`);
   assert.doesNotMatch(rows, /raisebox/);
   assert.match(rows, /lower1 pt/);
+  // and a real \raise/\lower right after the row break is still a box move
+  const moved = render(String.raw`\[\begin{gathered}a\\\lower1pt\hbox{b}\\\raise1pt\hbox{c}\end{gathered}\]`);
+  clean(moved);
+  assert.match(moved, /\\raisebox\{-1pt\}\{b\}/);
   // a paper's own copy of plain TeX's \eqalign
   const eqalign = render(String.raw`$$\eqalign{a&=b\cr c&=d}$$`, String.raw`\makeatletter
 \def\eqalign#1{\null\,\vcenter{\openup\jot\m@th

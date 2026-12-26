@@ -642,7 +642,9 @@
    * is drawn at its baseline.
    */
   function movedBoxes(tex) {
-    const re = /(?<!\\)\\(raise|lower)(?![A-Za-z@])\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)|\\[A-Za-z@]+)\s*\\(hbox|vbox|vtop|vcenter)(?![A-Za-z@])\s*(?=\{)/g;
+    // (an even run of backslashes before it: \\\lower is a row break and \lower,
+    // \\lower a row break and the word)
+    const re = /(?<=(?:^|[^\\])(?:\\\\)*)\\(raise|lower)(?![A-Za-z@])\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)|\\[A-Za-z@]+)\s*\\(hbox|vbox|vtop|vcenter)(?![A-Za-z@])\s*(?=\{)/g;
     let out = '';
     let last = 0;
     for (let m; (m = re.exec(tex));) {
