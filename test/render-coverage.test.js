@@ -1454,6 +1454,8 @@ test('plain TeX and LaTeX commands in formulas: \\root, \\nolinebreak, moved ver
   assert.match(square, /\\raisebox\{-0\.9pt\}\{\$\\vbox\{/);
   // (its content in maths again: a \vcenter, a \vbox of rows)
   clean(render(String.raw`$a \raise1pt\vcenter{\hbox{$x$}} \raise1pt\vbox{\hbox{$x$}\hbox{$y$}} b$`));
+  // moved by a register (drawn where it is), and a moved box inside a moved box
+  clean(render(String.raw`$a \raise\jot\vbox{\hbox{b}} \raise\jot\vcenter{\hbox{$x$}} \raise1pt\vbox{\hbox{\raise2pt\hbox{c}}}$`));
   // a row break before a word that starts the same way is left alone
   const rows = render(String.raw`\[\begin{gathered}a\\lower1 pt \vbox{\hbox{a}}\end{gathered}\]`);
   assert.doesNotMatch(rows, /raisebox/);
@@ -1474,6 +1476,8 @@ test('plain TeX and LaTeX commands in formulas: \\root, \\nolinebreak, moved ver
   const delim = render(String.raw`$\nulldelimiterspace 0pt x \nulldelimiterspace=1pt y$`);
   clean(delim);
   assert.doesNotMatch(delim, /<mi>p<\/mi>/);
+  // and read as a size it is still its value
+  assert.match(render(String.raw`$\rule{\nulldelimiterspace}{1pt}$`), /border-right-width:0\.12em/);
   const ss = render(String.raw`$p(\ss^\prime)$`);
   clean(ss);
   assert.match(ss, /ß/);
