@@ -1436,3 +1436,49 @@ After \the\n.`);
   assert.match(redefined, /<mi>A<\/mi>/);
   assert.doesNotMatch(redefined, /<mi>B<\/mi>/);
 });
+
+test('plain TeX and LaTeX commands in formulas: \\root, \\nolinebreak, moved vertical boxes, \\openup, \\n@space, \\ss', () => {
+  const root = render(String.raw`$f(\root n+1 \of{y}) + \root 3\of x$`);
+  clean(root);
+  assert.equal((root.match(/<mroot>/g) || []).length, 2);
+  // the index as written: its text and sizes unchanged
+  const index = render(String.raw`$\root\text{abc}\of{x} + \root\kern1pt 3\of{y}$`);
+  clean(index);
+  assert.match(index, /<mtext>abc<\/mtext>/);
+  // a \root with no \of is left as an error
+  assert.match(render(String.raw`$\root 3 x$`), /math-error|katex-error/);
+  clean(render(String.raw`$a - \nolinebreak 5 + \nolinebreak[2] b$`));
+  // a hand-drawn square, lowered: the \vbox inside a \raisebox
+  const square = render(String.raw`$\left({\,\lower0.9pt\vbox{\hrule \hbox{\vrule height 0.2 cm \hskip 0.2 cm \vrule height 0.2 cm}\hrule}\,} + u\right)$`);
+  clean(square);
+  assert.match(square, /\\raisebox\{-0\.9pt\}\{\$\\vbox\{/);
+  // (its content in maths again: a \vcenter, a \vbox of rows)
+  clean(render(String.raw`$a \raise1pt\vcenter{\hbox{$x$}} \raise1pt\vbox{\hbox{$x$}\hbox{$y$}} b$`));
+  // moved by a register (drawn where it is), and a moved box inside a moved box
+  clean(render(String.raw`$a \raise\jot\vbox{\hbox{b}} \raise\jot\vcenter{\hbox{$x$}} \raise1pt\vbox{\hbox{\raise2pt\hbox{c}}}$`));
+  // a row break before a word that starts the same way is left alone
+  const rows = render(String.raw`\[\begin{gathered}a\\lower1 pt \vbox{\hbox{a}}\end{gathered}\]`);
+  assert.doesNotMatch(rows, /raisebox/);
+  assert.match(rows, /lower1 pt/);
+  // and a real \raise/\lower right after the row break is still a box move
+  const moved = render(String.raw`\[\begin{gathered}a\\\lower1pt\hbox{b}\\\raise1pt\hbox{c}\end{gathered}\]`);
+  clean(moved);
+  assert.match(moved, /\\raisebox\{-1pt\}\{b\}/);
+  // a paper's own copy of plain TeX's \eqalign
+  const eqalign = render(String.raw`$$\eqalign{a&=b\cr c&=d}$$`, String.raw`\makeatletter
+\def\eqalign#1{\null\,\vcenter{\openup\jot\m@th
+  \ialign{\strut\hfil$\displaystyle{##}$&$\displaystyle{{}##}$\hfil\crcr#1\crcr}}\,}
+\makeatother`);
+  clean(eqalign);
+  assert.match(eqalign, /<mtable/);
+  clean(render(String.raw`$\hbox{$\left\{\vcenter{}\right.\n@space$} x$`, String.raw`\makeatletter\makeatother`));
+  // a \nulldelimiterspace assignment, with or without =, shows nothing
+  const delim = render(String.raw`$\nulldelimiterspace 0pt x \nulldelimiterspace=1pt y$`);
+  clean(delim);
+  assert.doesNotMatch(delim, /<mi>p<\/mi>/);
+  // and read as a size it is still its value
+  assert.match(render(String.raw`$\rule{\nulldelimiterspace}{1pt}$`), /border-right-width:0\.12em/);
+  const ss = render(String.raw`$p(\ss^\prime)$`);
+  clean(ss);
+  assert.match(ss, /ß/);
+});
