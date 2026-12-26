@@ -642,7 +642,7 @@
    * is drawn at its baseline.
    */
   function movedBoxes(tex) {
-    const re = /\\(raise|lower)(?![A-Za-z@])\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)|\\[A-Za-z@]+)\s*\\(hbox|vbox|vtop|vcenter)(?![A-Za-z@])\s*(?=\{)/g;
+    const re = /(?<!\\)\\(raise|lower)(?![A-Za-z@])\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)|\\[A-Za-z@]+)\s*\\(hbox|vbox|vtop|vcenter)(?![A-Za-z@])\s*(?=\{)/g;
     let out = '';
     let last = 0;
     for (let m; (m = re.exec(tex));) {
@@ -1617,7 +1617,9 @@
   MATH_MACROS['\\linebreak'] = (ctx) => { optBracket(ctx); return ''; };
   MATH_MACROS['\\nolinebreak'] = MATH_MACROS['\\linebreak'];
   // plain TeX's \root 3\of{x}: \sqrt[3]{x} (a \root with no \of stays an error)
+  // (the index's own tokens, as written: its text and sizes stay as they are)
   MATH_MACROS['\\root'] = (ctx) => {
+    const Token = ctx.future().constructor;
     const index = [];
     for (let depth = 0; ;) {
       const t = ctx.popToken();
@@ -1625,9 +1627,10 @@
       if (depth === 0 && t.text === '\\of') break;
       if (t.text === '{') depth++;
       else if (t.text === '}') depth--;
-      index.push(t.text);
+      index.push(t);
     }
-    return '\\sqrt[{' + index.join(' ') + '}]';
+    const tokens = [new Token('\\sqrt'), new Token('['), new Token('{'), ...index, new Token('}'), new Token(']')];
+    return { tokens: tokens.reverse(), numArgs: 0 };
   };
   // \ss in a formula: LaTeX prints ß there (with a warning), as in text
   MATH_MACROS['\\texglassSs'] = () => ({ tokens: [{ text: '\\ss', noexpand: true }], numArgs: 0 });
