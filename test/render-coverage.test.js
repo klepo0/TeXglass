@@ -1436,3 +1436,27 @@ After \the\n.`);
   assert.match(redefined, /<mi>A<\/mi>/);
   assert.doesNotMatch(redefined, /<mi>B<\/mi>/);
 });
+
+test('plain TeX and LaTeX commands in formulas: \\root, \\nolinebreak, moved vertical boxes, \\openup, \\n@space, \\ss', () => {
+  const root = render(String.raw`$f(\root n+1 \of{y}) + \root 3\of x$`);
+  clean(root);
+  assert.equal((root.match(/<mroot>/g) || []).length, 2);
+  // a \root with no \of is left as an error
+  assert.match(render(String.raw`$\root 3 x$`), /math-error|katex-error/);
+  clean(render(String.raw`$a - \nolinebreak 5 + \nolinebreak[2] b$`));
+  // a hand-drawn square, lowered: the \vbox inside a \raisebox
+  const square = render(String.raw`$\left({\,\lower0.9pt\vbox{\hrule \hbox{\vrule height 0.2 cm \hskip 0.2 cm \vrule height 0.2 cm}\hrule}\,} + u\right)$`);
+  clean(square);
+  assert.match(square, /\\raisebox\{-0\.9pt\}\{\\vbox\{/);
+  // a paper's own copy of plain TeX's \eqalign
+  const eqalign = render(String.raw`$$\eqalign{a&=b\cr c&=d}$$`, String.raw`\makeatletter
+\def\eqalign#1{\null\,\vcenter{\openup\jot\m@th
+  \ialign{\strut\hfil$\displaystyle{##}$&$\displaystyle{{}##}$\hfil\crcr#1\crcr}}\,}
+\makeatother`);
+  clean(eqalign);
+  assert.match(eqalign, /<mtable/);
+  clean(render(String.raw`$\hbox{$\left\{\vcenter{}\right.\n@space$} x$`, String.raw`\makeatletter\makeatother`));
+  const ss = render(String.raw`$p(\ss^\prime)$`);
+  clean(ss);
+  assert.match(ss, /ß/);
+});

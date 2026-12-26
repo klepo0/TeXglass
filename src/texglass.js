@@ -636,6 +636,34 @@
     return stripCommentsMap(src).text;
   }
 
+  /**
+   * Plain TeX's \raise<size>\hbox{…} and \lower<size>\vbox{…} in a formula as
+   * \raisebox{±size}{…}. Moved by a register whose value is unavailable, the box
+   * is drawn at its baseline.
+   */
+  function movedBoxes(tex) {
+    const re = /\\(raise|lower)(?![A-Za-z@])\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)|\\[A-Za-z@]+)\s*\\(hbox|vbox|vtop|vcenter)(?![A-Za-z@])\s*(?=\{)/g;
+    let out = '';
+    let last = 0;
+    for (let m; (m = re.exec(tex));) {
+      const [all, direction, size, box] = m;
+      let length = size.replace(/\s/g, '');
+      if (direction === 'lower') length = length[0] === '-' ? length.slice(1) : '-' + length.replace(/^\+/, '');
+      if (box === 'hbox') {
+        // the \hbox's group is the \raisebox's text as it stands
+        out += tex.slice(last, m.index) + (size[0] === '\\' ? '\\hbox' : `\\raisebox{${length}}`);
+        last = m.index + all.length;
+        continue;
+      }
+      // a vertical box goes inside the \raisebox's text
+      const body = readGroup(tex, m.index + all.length);
+      const inner = `{\\${box}{${body.content}}}`;
+      out += tex.slice(last, m.index) + (size[0] === '\\' ? inner : `\\raisebox{${length}}${inner}`);
+      last = re.lastIndex = body.end;
+    }
+    return last ? out + tex.slice(last) : tex;
+  }
+
   /** Read a balanced {...} group starting at src[i] === '{'. */
   function readGroup(src, i) {
     let depth = 0;
@@ -1587,6 +1615,23 @@
     return '';
   };
   MATH_MACROS['\\linebreak'] = (ctx) => { optBracket(ctx); return ''; };
+  MATH_MACROS['\\nolinebreak'] = MATH_MACROS['\\linebreak'];
+  // plain TeX's \root 3\of{x}: \sqrt[3]{x} (a \root with no \of stays an error)
+  MATH_MACROS['\\root'] = (ctx) => {
+    const index = [];
+    for (let depth = 0; ;) {
+      const t = ctx.popToken();
+      if (t.text === 'EOF') throw new Error('\\root without \\of');
+      if (depth === 0 && t.text === '\\of') break;
+      if (t.text === '{') depth++;
+      else if (t.text === '}') depth--;
+      index.push(t.text);
+    }
+    return '\\sqrt[{' + index.join(' ') + '}]';
+  };
+  // \ss in a formula: LaTeX prints ß there (with a warning), as in text
+  MATH_MACROS['\\texglassSs'] = () => ({ tokens: [{ text: '\\ss', noexpand: true }], numArgs: 0 });
+  MATH_MACROS['\\ss'] = (ctx) => (ctx.mode === 'math' ? '\\text{\\texglassSs}' : '\\texglassSs');
   MATH_MACROS['\\index'] = (ctx) => {
     optBracket(ctx);
     group(ctx);
@@ -2322,7 +2367,14 @@
     return '';
   };
   for (const n of ['ht', 'wd', 'dp']) MATH_MACROS['\\' + n] = assignment(true);
-  for (const n of ['baselineskip', 'lineskip', 'lineskiplimit']) MATH_MACROS['\\' + n] = assignment(false);
+  for (const n of ['baselineskip', 'lineskip', 'lineskiplimit', 'nulldelimiterspace']) MATH_MACROS['\\' + n] = assignment(false);
+  // \openup\jot (plain \eqalign's extra space between rows, in a paper's own copy of
+  // it) and \n@space (no space beside a \right.): KaTeX spaces rows and delimiters itself
+  MATH_MACROS['\\openup'] = (ctx) => {
+    katexDimen(ctx);
+    return '';
+  };
+  MATH_MACROS['\\n@space'] = '';
   // Plain TeX's \halign{template\cr rows} and \ialign (\halign with no
   // \tabskip), as macros use them to stack symbols: the rows as an array, each
   // cell put into its column's template (# in it) as a box, so a cell's $…$ is
@@ -3749,15 +3801,9 @@
         return lap ? `\\hbox{\\${lap}{${body}}}` : all;
       });
     }
-    // Plain TeX moves an hbox by a size or a named length register. If the
-    // register's value is unavailable, keep drawing the box at its baseline.
-    tex = tex.replace(/\\(raise|lower)(?![A-Za-z@])\s*([+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)|\\[A-Za-z@]+)\s*\\hbox(?![A-Za-z@])\s*(?=\{)/g,
-      (_, direction, size) => {
-        if (size[0] === '\\') return '\\hbox';
-        const length = size.replace(/\s/g, '');
-        if (direction === 'raise') return `\\raisebox{${length}}`;
-        return `\\raisebox{${length[0] === '-' ? length.slice(1) : '-' + length.replace(/^\+/, '')}}`;
-      });
+    // Plain TeX moves a box (\hbox, or \vbox, \vtop, \vcenter: a hand-drawn square)
+    // by a size or a named length register (see movedBoxes)
+    tex = movedBoxes(tex);
     // \hbox to 0pt{…} and \hbox spread 1em{…}: KaTeX's boxes are as wide as what they hold
     tex = tex.replace(/(?<!\\)\\hbox(?![A-Za-z@])\s*(?:to|spread)\s*(?:[+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)|[+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)?\s*\\[A-Za-z@]+\s*\d*)\s*(?=\{)/g, '\\hbox');
     // space that fills the line (\hspace*{\fill} before an end-of-proof mark)
