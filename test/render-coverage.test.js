@@ -1542,6 +1542,9 @@ ${define}
   clean(after);
   assert.match(after, /<mi>l<\/mi><mo>\+<\/mo><mi>x<\/mi>/);
   assert.doesNotMatch(after, /<mi>l<\/mi><mi>y<\/mi>/);
+  const filll = render(String.raw`$\medmuskip=1mu plus 1filll minus 1mu x$`);
+  clean(filll);
+  assert.match(filll, /<semantics><mrow><mi>x<\/mi><\/mrow><annotation/);
   // a strut row of the paper's own (not taken back) stays a row
   const spacer = render(String.raw`$\vcenter{\halign{$#$\cr a\cr\mathstrut\cr b\cr}}$`);
   clean(spacer);
