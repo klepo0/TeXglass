@@ -1498,6 +1498,18 @@ b &= \topaligned u &= 3 \\ v &= 4 \endaligned \endalign$$
   assert.match(ams, /<munder/);
   assert.match(ams, /<mtext>def<\/mtext>/);
   assert.match(ams, /′|&#x2032;|\\prime/);
+  // (KaTeX's aligned takes no [t]: nothing of it shows)
+  assert.doesNotMatch(ams, /\[t\]|<mi>t<\/mi><mo stretchy="false">\]/);
+  // a paper's own \overset is left to it, and \( \) end a formula
+  const own = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+\define\overset#1#2{#2^{#1}}
+\document
+\(\overset{a}{b}\) and then \(x \to y\)
+\enddocument`);
+  clean(own);
+  assert.match(own, /<msup><mi>b<\/mi><mi>a<\/mi><\/msup>/);
+  assert.match(own, /<mo>→<\/mo>/);
   // a plain TeX \matrix the paper copies: && repeats its column, struts above and below go
   const plain = render(String.raw`$$\matrix{ a & 0 & b\cr 0 & a^{-1} & c\cr} \quad \thickmuskip=.5\thickmuskip x \mskip\thinmuskip y$$`, String.raw`\makeatletter
 \def\matrix#1{\null\,\vcenter{\normalbaselines

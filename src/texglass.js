@@ -9862,11 +9862,13 @@
       // AMS-TeX's delimited forms: \overset X\to Y, \underset X\to Y and \sideset X\and Y\to\sum
       // as amsmath's \overset{X}Y, \underset{X}Y, \sideset{X}{Y}\sum (X, Y within one
       // formula, with balanced braces)
-      const part = String.raw`((?:[^{}\\$]|\\(?!(?:to|and)(?![A-Za-z@]))[A-Za-z@]+|\\[^A-Za-z@]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?)`;
-      if (/\\(?:over|under)set(?![A-Za-z@])/.test(s.text)) {
+      // (\( \) \[ \] end a formula too; a paper that defines these commands itself keeps its own)
+      const part = String.raw`((?:[^{}\\$]|\\(?!(?:to|and)(?![A-Za-z@]))[A-Za-z@]+|\\[^A-Za-z@()[\]]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?)`;
+      const own = (name) => new RegExp(String.raw`\\(?:define|redefine|def|gdef|let)\s*\\${name}(?![A-Za-z@])`).test(s.text);
+      if (/\\(?:over|under)set(?![A-Za-z@])/.test(s.text) && !own('overset') && !own('underset')) {
         edit(new RegExp(String.raw`\\(overset|underset)(?![A-Za-z@])${part}\\to(?![A-Za-z@])`, 'g'), (m) => [`\\${m[1]}{`, trimmedSpan(m, 2), '}']);
       }
-      if (/\\sideset(?![A-Za-z@])/.test(s.text)) {
+      if (/\\sideset(?![A-Za-z@])/.test(s.text) && !own('sideset')) {
         edit(new RegExp(String.raw`\\sideset(?![A-Za-z@])${part}\\and(?![A-Za-z@])${part}\\to(?![A-Za-z@])`, 'g'), (m) => ['\\sideset{', trimmedSpan(m, 1), '}{', trimmedSpan(m, 2), '}']);
       }
     }
@@ -9878,10 +9880,10 @@
       edit(new RegExp(String.raw`\$\$\s*\\${w}(?![A-Za-z@])${count}((?:(?!\\${w}(?![A-Za-z@]))[\s\S])*?)\\end${w}(?![A-Za-z@])\s*\$\$`, 'g'),
         (m) => [`\\begin{${env}}${w === 'alignat' ? `{${m[1] ? m[1].replace(/[\s{}]/g, '') : '1'}}` : ''}`, m.indices[2], `\\end{${env}}`]);
     }
-    // \topaligned … \endtopaligned, \botaligned: aligned by its first or last row (a
-    // \topaligned closed by \endaligned too, as AMS-TeX allows: an aligned below)
-    pairs('topaligned', (m) => ['\\begin{aligned}[t]', m.indices[1], '\\end{aligned}']);
-    pairs('botaligned', (m) => ['\\begin{aligned}[b]', m.indices[1], '\\end{aligned}']);
+    // \topaligned … \endtopaligned, \botaligned: an aligned, centred on its line (KaTeX's
+    // aligned takes no [t] or [b]); a \topaligned closed by \endaligned too, as AMS-TeX allows
+    pairs('topaligned', (m) => ['\\begin{aligned}', m.indices[1], '\\end{aligned}']);
+    pairs('botaligned', (m) => ['\\begin{aligned}', m.indices[1], '\\end{aligned}']);
     if (has('aligned')) edit(/\\(top|bot)aligned(?![A-Za-z@])/g, () => '\\aligned');
     // the rest are inside a formula
     for (const [w, env] of Object.entries(AMSTEX_INNER)) {
