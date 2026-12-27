@@ -1482,3 +1482,32 @@ test('plain TeX and LaTeX commands in formulas: \\root, \\nolinebreak, moved ver
   clean(ss);
   assert.match(ss, /ß/);
 });
+
+test('AMS-TeX \\overset…\\to, \\sideset…\\and…\\to, \\topaligned; plain TeX \\matrix with &&, \\normalbaselines, \\thickmuskip', () => {
+  const ams = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+\define\eqdef{\;\overset\text{def}\to=\;}
+\define\sumprime{\sideset \and^{\prime} \to \sum}
+\document
+$$a \eqdef b + \underset{n}\to{\lim} c_n + \sumprime_{k} x_k$$
+$$\align a &= \sum_k \topaligned x &= 1 \\ y &= 2 \endtopaligned \\
+b &= \topaligned u &= 3 \\ v &= 4 \endaligned \endalign$$
+\enddocument`);
+  clean(ams);
+  assert.match(ams, /<mover/);
+  assert.match(ams, /<munder/);
+  assert.match(ams, /<mtext>def<\/mtext>/);
+  assert.match(ams, /′|&#x2032;|\\prime/);
+  // a plain TeX \matrix the paper copies: && repeats its column, struts above and below go
+  const plain = render(String.raw`$$\matrix{ a & 0 & b\cr 0 & a^{-1} & c\cr} \quad \thickmuskip=.5\thickmuskip x \mskip\thinmuskip y$$`, String.raw`\makeatletter
+\def\matrix#1{\null\,\vcenter{\normalbaselines
+    \ialign{\hfil$##$\hfil&&\quad\hfil$##$\hfil\crcr
+      \mathstrut\crcr\noalign{\kern-\baselineskip}
+      #1\crcr\mathstrut\crcr\noalign{\kern-\baselineskip}}}\,}
+\makeatother`);
+  clean(plain);
+  assert.equal((plain.match(/<mtr>/g) || []).length, 2);
+  assert.equal((plain.match(/<mtd/g) || []).length, 6);
+  assert.match(plain, /<msup><mi>a<\/mi>/);
+  assert.doesNotMatch(plain, /<mn>\.5<\/mn>|<mi>m<\/mi><mi>u<\/mi>/);
+});
