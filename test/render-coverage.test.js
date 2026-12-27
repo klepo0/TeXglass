@@ -1482,3 +1482,80 @@ test('plain TeX and LaTeX commands in formulas: \\root, \\nolinebreak, moved ver
   clean(ss);
   assert.match(ss, /ß/);
 });
+
+test('AMS-TeX \\overset…\\to, \\sideset…\\and…\\to, \\topaligned; plain TeX \\matrix with &&, \\normalbaselines, \\thickmuskip', () => {
+  const ams = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+\define\eqdef{\;\overset\text{def}\to=\;}
+\define\sumprime{\sideset \and^{\prime} \to \sum}
+\document
+$$a \eqdef b + \underset{n}\to{\lim} c_n + \sumprime_{k} x_k$$
+$$\align a &= \sum_k \topaligned x &= 1 \\ y &= 2 \endtopaligned \\
+b &= \topaligned u &= 3 \\ v &= 4 \endaligned \endalign$$
+\enddocument`);
+  clean(ams);
+  assert.match(ams, /<mover/);
+  assert.match(ams, /<munder/);
+  assert.match(ams, /<mtext>def<\/mtext>/);
+  assert.match(ams, /′|&#x2032;|\\prime/);
+  // (KaTeX's aligned takes no [t]: nothing of it shows)
+  assert.doesNotMatch(ams, /\[t\]|<mi>t<\/mi><mo stretchy="false">\]/);
+  // a paper's own \overset is left to it, and \( \) end a formula
+  const own = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+\define\overset#1#2{#2^{#1}}
+\document
+\(\overset{a}{b}\) and then \(x \to y\)
+\enddocument`);
+  clean(own);
+  assert.match(own, /<msup><mi>b<\/mi><mi>a<\/mi><\/msup>/);
+  assert.match(own, /<mo>→<\/mo>/);
+  // (whatever way the paper defines it)
+  for (const define of [String.raw`\edef\overset#1#2{#2^{#1}}`, String.raw`\newcommand{\overset}[2]{#2^{#1}}`]) {
+    const mine = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+${define}
+\document
+\(\overset{a}{b}+x\to y\)
+\enddocument`);
+    clean(mine);
+    assert.match(mine, /<msup><mi>b<\/mi><mi>a<\/mi><\/msup><mo>\+<\/mo><mi>x<\/mi><mo>→<\/mo>/);
+  }
+  // (a missing \to costs no time: each command name is read whole)
+  const started = Date.now();
+  const long = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+\document
+$\overset{a}{b} ${'\\alpha '.repeat(40)}$
+\enddocument`);
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.match(long, /<mi>α<\/mi>/);
+  // a plain TeX \matrix the paper copies: && repeats its column, struts above and below go
+  const plain = render(String.raw`$$\matrix{ a & 0 & b\cr 0 & a^{-1} & c\cr} \quad \thickmuskip=.5\thickmuskip x \mskip\thinmuskip y$$`, String.raw`\makeatletter
+\def\matrix#1{\null\,\vcenter{\normalbaselines
+    \ialign{\hfil$##$\hfil&&\quad\hfil$##$\hfil\crcr
+      \mathstrut\crcr\noalign{\kern-\baselineskip}
+      #1\crcr\mathstrut\crcr\noalign{\kern-\baselineskip}}}\,}
+\makeatother`);
+  clean(plain);
+  assert.equal((plain.match(/<mtr>/g) || []).length, 2);
+  assert.equal((plain.match(/<mtd/g) || []).length, 6);
+  assert.match(plain, /<msup><mi>a<\/mi>/);
+  assert.doesNotMatch(plain, /<mn>\.5<\/mn>|<mi>m<\/mi><mi>u<\/mi>/);
+  // a glue assignment with stretch and shrink shows nothing of itself
+  const glue = render(String.raw`$\thickmuskip=4mu plus 2mu minus 1mu x$`);
+  clean(glue);
+  assert.match(glue, /<mrow><mi>x<\/mi><\/mrow>|<semantics><mi>x<\/mi>/);
+  // (and a letter l after a finished width is the formula's own)
+  const after = render(String.raw`$\thickmuskip=4mu l+x \medmuskip=1mu plus 1fill y$`);
+  clean(after);
+  assert.match(after, /<mi>l<\/mi><mo>\+<\/mo><mi>x<\/mi>/);
+  assert.doesNotMatch(after, /<mi>l<\/mi><mi>y<\/mi>/);
+  const filll = render(String.raw`$\medmuskip=1mu plus 1filll minus 1mu x$`);
+  clean(filll);
+  assert.match(filll, /<semantics><mrow><mi>x<\/mi><\/mrow><annotation/);
+  // a strut row of the paper's own (not taken back) stays a row
+  const spacer = render(String.raw`$\vcenter{\halign{$#$\cr a\cr\mathstrut\cr b\cr}}$`);
+  clean(spacer);
+  assert.equal((spacer.match(/<mtr>/g) || []).length, 3);
+});

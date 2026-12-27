@@ -2383,6 +2383,28 @@
     return '';
   };
   MATH_MACROS['\\n@space'] = '';
+  // \normalbaselines (in a paper's own copy of plain TeX's \matrix or \cases): KaTeX's own rows
+  MATH_MACROS['\\normalbaselines'] = '';
+  // the math glue registers: set (\thickmuskip=.5\thickmuskip) dropped, as KaTeX
+  // spaces atoms itself; read (\mskip\thinmuskip), their usual widths
+  for (const [name, width] of Object.entries({ thinmuskip: 3, medmuskip: 4, thickmuskip: 5 })) {
+    MATH_MACROS['\\' + name] = (ctx) => {
+      const next = peekText(ctx);
+      if (next !== '=' && !/^[-+\d.]$/.test(next)) return width + 'mu';
+      if (next === '=') ctx.popToken();
+      // a factor or a width (.5\thickmuskip, 4mu), then its stretch and shrink (plus 2mu minus 1mu)
+      const glue = () => {
+        while (/^[-+\d.,]$/.test(peekText(ctx))) ctx.popToken();
+        const unit = peekText(ctx);
+        if (/^\\(?:thin|med|thick)muskip$/.test(unit)) ctx.popToken();
+        // (fil, fill, filll: up to two more l, and only after fil, as TeX reads them)
+        else if (katexKeyword(ctx, ['mu', 'fil']) === 'fil' && katexKeyword(ctx, ['l'])) katexKeyword(ctx, ['l']);
+      };
+      glue();
+      for (const word of ['plus', 'minus']) if (katexKeyword(ctx, [word])) glue();
+      return '';
+    };
+  }
   // Plain TeX's \halign{template\cr rows} and \ialign (\halign with no
   // \tabskip), as macros use them to stack symbols: the rows as an array, each
   // cell put into its column's template (# in it) as a box, so a cell's $…$ is
@@ -2393,16 +2415,28 @@
     const rows = splitTop(body, (s, i) => commandSep('crcr')(s, i) || commandSep('cr')(s, i));
     // a definition's ## may still be doubled here
     const template = splitTop((rows.shift() || '').replace(/##/g, '#'), cellSep);
+    // && in the template: the columns after it repeat for as many cells as a row has
+    // (plain TeX's \matrix: \hfil$#$\hfil&&\quad\hfil$#$\hfil); a template entry has a #,
+    // so an empty one is where the && was
+    const loop = template.findIndex((t, k) => k < template.length - 1 && !t.trim());
+    if (loop >= 0) template.splice(loop, 1);
+    const column = (k) => (loop < 0 || k < template.length ? Math.min(k, template.length - 1) : loop + ((k - loop) % (template.length - loop)));
+    // a row holding only a strut that the next row takes back (\mathstrut\cr\noalign{\kern-\baselineskip}:
+    // plain TeX's \matrix, above and below its rows) is left out; any other strut row stays
+    const strut = /^\s*\\(?:math)?strut\s*$/;
+    const takenBack = /^\s*\\noalign\s*\{\s*\\kern\s*-\s*\\baselineskip\s*\}/;
     const cells = rows
+      .filter((row, k) => !(strut.test(row) && takenBack.test(rows[k + 1] || '')))
       .map((row) => row.replace(/\\noalign\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, ''))
       .filter((row) => row.trim())
       .map((row) => splitTop(row, cellSep).map((cell, k) => {
-        const t = template[Math.min(k, template.length - 1)] || '#';
+        const t = template[column(k)] || '#';
         const filled = t.includes('#') ? t.replace('#', () => cell) : cell;
         return `\\hbox{${filled.replace(/\\(?:hfil{1,3}|hss|hidewidth)(?![A-Za-z@])/g, '')}}`;
       }).join('&'));
     if (!cells.length) return '';
-    const cols = template.map((t) => {
+    const width = Math.max(template.length, ...cells.map((row) => splitTop(row, cellSep).length));
+    const cols = Array.from({ length: loop < 0 ? template.length : width }, (_, k) => template[column(k)]).map((t) => {
       const at = t.indexOf('#');
       const before = /\\(?:hfil|hss|hidewidth)(?![A-Za-z@])/.test(t.slice(0, Math.max(at, 0)));
       const after = /\\(?:hfil|hss|hidewidth)(?![A-Za-z@])/.test(t.slice(at + 1));
@@ -9824,6 +9858,18 @@
       edit(/\\tag(?![A-Za-z@])[ \t]*(?![ \t{])((?:[^\\$&\n{}\u0000]|\\[A-Za-z@]+|\{[^{}]*\})+?)[ \t]*(?=\\\\|\\cr(?![A-Za-z@])|\\end|\$|\n|&)/g,
         (m) => ['\\tag{', trimmedSpan(m, 1), '}']);
       edit(/\\flushpar(?![A-Za-z@])/g, () => '\\noindent ');
+      // AMS-TeX's delimited forms: \overset X\to Y, \underset X\to Y and \sideset X\and Y\to\sum
+      // as amsmath's \overset{X}Y, \underset{X}Y, \sideset{X}{Y}\sum (X, Y within one
+      // formula, with balanced braces)
+      // (\( \) \[ \] end a formula too; a paper that defines these commands itself keeps its own)
+      const part = String.raw`((?:[^{}\\$]|\\(?!(?:to|and)(?![A-Za-z@]))[A-Za-z@]+(?![A-Za-z@])|\\[^A-Za-z@()[\]]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?)`;
+      const own = (name) => new RegExp(String.raw`\\(?:define|redefine|[egx]?def|let|(?:re)?newcommand\*?|providecommand\*?|DeclareRobustCommand\*?|(?:New|Renew|Provide|Declare)DocumentCommand)\s*\{?\s*\\${name}(?![A-Za-z@])`).test(s.text);
+      if (/\\(?:over|under)set(?![A-Za-z@])/.test(s.text) && !own('overset') && !own('underset')) {
+        edit(new RegExp(String.raw`\\(overset|underset)(?![A-Za-z@])${part}\\to(?![A-Za-z@])`, 'g'), (m) => [`\\${m[1]}{`, trimmedSpan(m, 2), '}']);
+      }
+      if (/\\sideset(?![A-Za-z@])/.test(s.text) && !own('sideset')) {
+        edit(new RegExp(String.raw`\\sideset(?![A-Za-z@])${part}\\and(?![A-Za-z@])${part}\\to(?![A-Za-z@])`, 'g'), (m) => ['\\sideset{', trimmedSpan(m, 1), '}{', trimmedSpan(m, 2), '}']);
+      }
     }
     // whole displays: $$\align … \endalign$$ as align* (numbered rows keep their \tag)
     for (const [w, env] of Object.entries(AMSTEX_DISPLAYS)) {
@@ -9833,6 +9879,11 @@
       edit(new RegExp(String.raw`\$\$\s*\\${w}(?![A-Za-z@])${count}((?:(?!\\${w}(?![A-Za-z@]))[\s\S])*?)\\end${w}(?![A-Za-z@])\s*\$\$`, 'g'),
         (m) => [`\\begin{${env}}${w === 'alignat' ? `{${m[1] ? m[1].replace(/[\s{}]/g, '') : '1'}}` : ''}`, m.indices[2], `\\end{${env}}`]);
     }
+    // \topaligned … \endtopaligned, \botaligned: an aligned, centred on its line (KaTeX's
+    // aligned takes no [t] or [b]); a \topaligned closed by \endaligned too, as AMS-TeX allows
+    pairs('topaligned', (m) => ['\\begin{aligned}', m.indices[1], '\\end{aligned}']);
+    pairs('botaligned', (m) => ['\\begin{aligned}', m.indices[1], '\\end{aligned}']);
+    if (has('aligned')) edit(/\\(top|bot)aligned(?![A-Za-z@])/g, () => '\\aligned');
     // the rest are inside a formula
     for (const [w, env] of Object.entries(AMSTEX_INNER)) {
       pairs(w, (m) => {
