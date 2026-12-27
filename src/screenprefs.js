@@ -34,6 +34,8 @@
   const KEYS = [
     // the last paper opened (reopened on the next visit)
     'texglass:last', 'texglass:last-name', 'texglass:last-arxiv', 'texglass:last-gh', 'texglass:last-saved',
+    // where each paper was left (app.js "where the reader left off")
+    'texglass:places',
     // layout
     'texglass:mode', 'texglass:zoom', 'texglass:text-width',
     'texglass:toc', 'texglass:toc-side', 'texglass:side-width', 'texglass:side-tab',

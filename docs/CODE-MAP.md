@@ -24,6 +24,7 @@ file](#finding-your-way-inside-a-file)).
 | Margin notes, highlights, the selection bar | `src/margin.js` |
 | Pins, pin sets, Read pinned items | `src/pins.js`, `src/pick.js`, pin sets in `src/insight.js` |
 | Notes sync, encryption, export/import | `src/notes-sync.js`; the dialog in `app.js` ("syncing notes") |
+| Where a paper reopens (the place it was left, per screen) | `app.js` ("where the reader left off"); `texglass:places` in `src/screenprefs.js` `KEYS` |
 | Settings switches (reading aids on or off) | `src/features.js`; the panel in `app.js` ("settings") |
 | Opening papers: arXiv, GitHub, local files, archives | `src/arxiv.js`, `src/github.js`, `src/local.js`; the Open dialog in `app.js` |
 | Find bar, Go to, search by use | `src/find.js`; search by use in `src/insight.js` |

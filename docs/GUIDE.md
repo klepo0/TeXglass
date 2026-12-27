@@ -1721,6 +1721,15 @@ time you open the viewer on a new kind of screen it starts from the settings
 you used last. Notes, your library and sign-ins are shared by every
 screen.
 
+**Back where you left off.** Every paper opens again where you stopped
+reading it, whether you closed the tab, opened another paper or reloaded the
+page. Each kind of screen keeps its own place, so the phone comes back to the
+page you read on the train and the laptop to the one you read at your desk.
+The place follows the text, not a pixel count, so a new zoom or text width
+still lands on the same paragraph. A link that names a result
+(`&goto=Theorem 4.1`) or a shared view opens there instead. The last 100
+papers are remembered.
+
 **Opening a document**
 
 - **Open** (the folder button, <kbd>Ctrl+K</kbd>) is one dialog for everything:
