@@ -1034,6 +1034,7 @@
   let placeAim = 0;
   let placePending = false; // a second aim at the place is due, unless something else scrolls first
   let hostSetTop = -1; // the scrollTop hostShow set last
+  let hostAim = 0; // hostShow's frames (declared here: load() runs before the host API section)
   let placeDirty = false; // the open paper moved since its place was last saved (not counting the restore)
   let placeOwnUntil = 0; // until then, scrolls to where the restore aimed are the restore's own
   let placeSkip = false; // the paper about to open goes where its link says (?arxiv=…&goto=…, &view=…)
@@ -1075,14 +1076,13 @@
       keys.sort((a, b) => (all[b].t || 0) - (all[a].t || 0));
       for (const k of keys.slice(PLACES_MAX)) delete all[k];
     }
-    if (Object.keys(all).length) store.set(PLACES_KEY, JSON.stringify(all));
-    else store.remove(PLACES_KEY);
+    // an empty map, never a missing key: a missing copy for this screen would read another screen's places
+    store.set(PLACES_KEY, JSON.stringify(all));
   }
 
   /** Once the paper just opened is shown, scroll it back to where it was left. */
   function reopenPlace(shown) {
-    clearTimeout(placeAim);
-    placePending = false;
+    forgetPlaceAim(); // also the last paper's aim still running: its offset means nothing here
     placeDirty = false;
     const key = placeKey();
     // a note draft left in this tab brings the reader back to it instead (load)
@@ -8139,7 +8139,6 @@
     return { at: Number(blocks[lo].dataset.s), f: y1 > y0 ? Math.max(0, Math.min(1, (paneTop - y0) / (y1 - y0))) : 0, top, rest, height };
   }
 
-  let hostAim = 0;
   /** Scroll the preview to a place given as hostPlace() gives it; toEnd (0…1) leans it towards the end. */
   function hostShow(at, f, toEnd) {
     cancelAnimationFrame(hostAim);
