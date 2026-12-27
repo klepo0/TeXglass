@@ -1042,14 +1042,16 @@
   /**
    * The key the open paper's place is kept under (null: none, e.g. the welcome page):
    * its notes key, and for a file known only by its name and no title (two projects'
-   * untitled main.tex) also a fingerprint of how the source begins, so unrelated files
-   * of the same name don't share a place. Edits further down keep the place.
+   * untitled main.tex, often from one template) also a hash of the whole source, so
+   * unrelated files of the same name don't share a place. Edits made here carry the
+   * place over to the new source (savePlace); a file changed elsewhere opens at the top.
    */
   function placeKey() {
     if (touring || !paper || fileName.textContent === 'welcome.tex') return null;
-    if (/^tex:[^#]*$/.test(paper.key)) return paper.key + '~' + NotesSync.hash(doc.slice(0, 4000));
+    if (/^tex:[^#]*$/.test(paper.key)) return paper.key + '~' + NotesSync.hash(doc);
     return paper.key;
   }
+  let placeKeyNow = null; // the key the open paper's place was read or saved under
 
   function readPlaces() {
     try {
@@ -1061,14 +1063,24 @@
   /** Remember where the open paper is scrolled to. */
   function savePlace() {
     clearTimeout(placeTimer);
-    // only a move made in this tab: a tab left untouched must not put back an older place
-    // over one another tab saved since
-    if (!placeDirty) return;
     const key = placeReady && placeKey();
     if (!key || renderedDoc !== doc) return;
-    placeDirty = false;
-    const p = hostPlace();
     const all = readPlaces();
+    const was = placeKeyNow;
+    placeKeyNow = key;
+    // Only a move made in this tab is written: a tab left untouched must not put back
+    // an older place over one another tab saved since. Edited here, an untitled file's
+    // key changes with its source: its place moves to the new key.
+    if (!placeDirty) {
+      if (!was || was === key || !all[was]) return;
+      all[key] = all[was];
+      delete all[was];
+      store.set(PLACES_KEY, JSON.stringify(all));
+      return;
+    }
+    placeDirty = false;
+    if (was && was !== key) delete all[was];
+    const p = hostPlace();
     if (p.top < 1) delete all[key]; // at the very top: as it would open anyway
     else all[key] = { at: p.at, f: Math.round(p.f * 1000) / 1000, t: Date.now() };
     const keys = Object.keys(all);
@@ -1085,6 +1097,7 @@
     forgetPlaceAim(); // also the last paper's aim still running: its offset means nothing here
     placeDirty = false;
     const key = placeKey();
+    placeKeyNow = key;
     // a note draft left in this tab brings the reader back to it instead (load)
     const place = key && !placeSkip && !noteDrafts.has(noteDraftKey()) && readPlaces()[key];
     placeSkip = false;

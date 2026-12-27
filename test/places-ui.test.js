@@ -111,12 +111,14 @@ test('a paper reopens where it was left, separately on a laptop and on a big mon
     await page.waitForTimeout(600);
     assert.equal(await page.evaluate(() => document.getElementById('preview-pane').scrollTop), 0);
 
-    // Two unrelated untitled main.tex files don't share a place.
-    await page.evaluate((src) => { localStorage.setItem('texglass:last', src); localStorage.setItem('texglass:last-name', 'main.tex'); }, PAPER);
+    // Two unrelated untitled main.tex files don't share a place, also when they begin
+    // with the same long template and differ only further down.
+    const TEMPLATE = PAPER.replace('\\begin{document}\n', '% ' + 'template line\n% '.repeat(400) + '\n\\begin{document}\n');
+    await page.evaluate((src) => { localStorage.setItem('texglass:last', src); localStorage.setItem('texglass:last-name', 'main.tex'); }, TEMPLATE);
     await page.reload();
     await ready();
     await scrollTo(30);
-    await page.evaluate((src) => { localStorage.setItem('texglass:last', src); }, PAPER.replace('\\begin{document}\n', '\\begin{document}\nAnother project.\n'));
+    await page.evaluate((src) => { localStorage.setItem('texglass:last', src); }, TEMPLATE.replace('Paragraph 40b.', 'Another project.'));
     await page.reload();
     await ready();
     await page.waitForTimeout(800);
