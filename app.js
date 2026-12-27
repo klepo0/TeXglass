@@ -939,6 +939,8 @@
     // Save a note still waiting for the pen's pause against the old paper,
     // before changing its key, privacy state, or rendered passages.
     margin?.finishHandwriting?.();
+    savePlace(); // where the reader was in the paper being closed
+    placeReady = false;
     const noteDraft = margin?.readNoteDraft?.();
     const leavingDraftKey = noteDraft ? noteDraftKey() : null;
     if (leavingDraftKey) noteDrafts.set(leavingDraftKey, { ...noteDraft, scrollTop: previewPane.scrollTop });
@@ -977,6 +979,7 @@
     const shown = render();
     previewPane.scrollTop = 0;
     if (viewHistory) viewHistory.clear(); // a new document: nowhere to go back to
+    reopenPlace(shown);
     if (!gh?.private) {
       store.set('texglass:last', doc);
       store.set('texglass:last-name', name || '');
@@ -1016,6 +1019,96 @@
     };
     step();
   }
+
+  // --- where the reader left off -----------------------------------------------
+  // Each paper reopens where the reader was when they left it: closed the tab,
+  // opened another paper or reloaded. Places are kept per paper (its notes key)
+  // and per kind of screen (texglass:places is in src/screenprefs.js KEYS), so a
+  // phone and a laptop each come back to their own spot. A place is a top-level
+  // block (where it starts in the source) and how far through it the top of the
+  // pane is (hostPlace), so it holds at any zoom, text width or window size.
+  const PLACES_KEY = 'texglass:places';
+  const PLACES_MAX = 100; // papers remembered; the ones read longest ago go first
+  let placeReady = false; // the open paper is shown and back at its place: scrolling now moves it
+  let placeTimer = 0;
+  let placeAim = 0;
+  let placePending = false; // a second aim at the place is due, unless something else scrolls first
+  let hostSetTop = -1; // the scrollTop hostShow set last
+  let placeSkip = false; // the paper about to open goes where its link says (?arxiv=…&goto=…, &view=…)
+
+  /** The key the open paper's place is kept under (null: none, e.g. the welcome page). */
+  function placeKey() {
+    if (touring || !paper || fileName.textContent === 'welcome.tex') return null;
+    return paper.key;
+  }
+
+  function readPlaces() {
+    try {
+      const all = JSON.parse(store.get(PLACES_KEY) || '{}');
+      return all && typeof all === 'object' && !Array.isArray(all) ? all : {};
+    } catch (e) { return {}; }
+  }
+
+  /** Remember where the open paper is scrolled to. */
+  function savePlace() {
+    clearTimeout(placeTimer);
+    const key = placeReady && placeKey();
+    if (!key || renderedDoc !== doc) return;
+    const p = hostPlace();
+    const all = readPlaces();
+    if (p.top < 1) delete all[key]; // at the very top: as it would open anyway
+    else all[key] = { at: p.at, f: Math.round(p.f * 1000) / 1000, t: Date.now() };
+    const keys = Object.keys(all);
+    if (keys.length > PLACES_MAX) {
+      keys.sort((a, b) => (all[b].t || 0) - (all[a].t || 0));
+      for (const k of keys.slice(PLACES_MAX)) delete all[k];
+    }
+    if (Object.keys(all).length) store.set(PLACES_KEY, JSON.stringify(all));
+    else store.remove(PLACES_KEY);
+  }
+
+  /** Once the paper just opened is shown, scroll it back to where it was left. */
+  function reopenPlace(shown) {
+    clearTimeout(placeAim);
+    placePending = false;
+    const key = placeKey();
+    // a note draft left in this tab brings the reader back to it instead (load)
+    const place = key && !placeSkip && !noteDrafts.has(noteDraftKey()) && readPlaces()[key];
+    placeSkip = false;
+    const view = opened;
+    Promise.resolve(shown).then(() => {
+      if (opened !== view) return;
+      if (place && Number.isFinite(place.at) && Number.isFinite(place.f) && previewPane.scrollTop < 1) {
+        const f = Math.max(0, Math.min(1, place.f));
+        hostShow(place.at, f);
+        // Formulas and figures drawn late (phones, diagrams) change heights: aim once
+        // more, unless the paper was scrolled meanwhile (the reader, a jump).
+        placePending = true;
+        placeAim = setTimeout(() => {
+          if (placePending && opened === view && !readerActive()) hostShow(place.at, f);
+          placePending = false;
+        }, 500);
+      }
+      placeReady = true;
+    }, () => { if (opened === view) placeReady = true; });
+  }
+
+  /** A jump elsewhere (a link's goto=, a shared view) wins over the place the paper was left at. */
+  function forgetPlaceAim() {
+    clearTimeout(placeAim);
+    placePending = false;
+    cancelAnimationFrame(hostAim);
+  }
+
+  previewPane.addEventListener('scroll', () => {
+    // scrolled by something other than the aim at the place (the reader, a jump): leave it there
+    if (placePending && Math.abs(previewPane.scrollTop - hostSetTop) > 1) forgetPlaceAim();
+    if (!placeReady) return;
+    clearTimeout(placeTimer);
+    placeTimer = setTimeout(savePlace, 500);
+  }, { passive: true });
+  window.addEventListener('pagehide', savePlace);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') savePlace(); });
 
   function setPdfLink(link, id) {
     const paper = id && window.TeXglassArxiv && TeXglassArxiv.parseId(id);
@@ -4515,6 +4608,7 @@
 
   /** Show the view a link carried, over the paper just opened; the reader's own pins stay as they are. */
   async function showSharedView(code) {
+    forgetPlaceAim();
     const v = Share && insight ? await Share.decodeView(code) : null;
     if (!v) { flashStatus('Could not read the view in this link; showing the whole paper'); return false; }
     let ok = false;
@@ -4927,6 +5021,7 @@
   });
   /** Go to a numbered thing by name ("Theorem 4.1", "Equation (3.2)"), as the Go to box would. */
   function goToNamed(name) {
+    forgetPlaceAim();
     if (!window.TeXglassFind) return;
     const exact = /^\\label\{([^}]+)\}$/.exec(name || '');
     const el = exact
@@ -7919,7 +8014,8 @@
       if (older && Diff) return compareArxiv(arxiv, older);
       // &view=…: the view the sharer had on screen (Read pinned items, What does this use?…)
       const view = params.get('view');
-      return importArxiv(arxiv).then((ok) => (ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok));
+      placeSkip = !!(goto || view); // the link's place, not where this paper was left
+      return importArxiv(arxiv).then((ok) => { placeSkip = false; return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; });
     }
     // A bare ?arxiv (the browser extension's toolbar button away from a paper)
     // opens the arXiv dialog over the last document.
@@ -7931,7 +8027,8 @@
     if (gh && window.TeXglassGitHub) {
       if (last) loadLast();
       const view = params.get('view');
-      return importGitHub(gh).then((ok) => (ok && view ? render().then(() => showSharedView(view)) : ok));
+      placeSkip = !!view;
+      return importGitHub(gh).then((ok) => { placeSkip = false; return ok && view ? render().then(() => showSharedView(view)) : ok; });
     }
     const preprint = params.get('preprint');
     if (preprint && window.TeXglassOpenAIMath) {
@@ -8050,12 +8147,13 @@
       return Math.max(0, Math.min(max(), y + (max() - y) * t));
     };
     previewPane.scrollTop = dest();
+    hostSetTop = previewPane.scrollTop;
     // A block brought on screen gets its real height: aim again for a few frames.
     let n = 0;
     const again = () => {
       if (readerActive()) return;
       const y = dest();
-      if (Math.abs(y - previewPane.scrollTop) >= 1) { readerQuiet(); previewPane.scrollTop = y; }
+      if (Math.abs(y - previewPane.scrollTop) >= 1) { readerQuiet(); previewPane.scrollTop = y; hostSetTop = previewPane.scrollTop; }
       if (++n < 4) hostAim = requestAnimationFrame(again);
     };
     hostAim = requestAnimationFrame(again);
