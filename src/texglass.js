@@ -2392,14 +2392,17 @@
       const next = peekText(ctx);
       if (next !== '=' && !/^[-+\d.]$/.test(next)) return width + 'mu';
       if (next === '=') ctx.popToken();
-      // a factor or a width: .5\thickmuskip, 4mu plus 2mu
-      while (/^[-+\d.,]$/.test(peekText(ctx))) ctx.popToken();
-      const unit = peekText(ctx);
-      if (/^\\(?:thin|med|thick)muskip$/.test(unit)) ctx.popToken();
-      else if (unit === 'm') {
-        ctx.popToken();
-        if (peekText(ctx) === 'u') ctx.popToken();
-      }
+      // a factor or a width (.5\thickmuskip, 4mu), then its stretch and shrink (plus 2mu minus 1mu)
+      const glue = () => {
+        while (/^[-+\d.,]$/.test(peekText(ctx))) ctx.popToken();
+        const unit = peekText(ctx);
+        if (/^\\(?:thin|med|thick)muskip$/.test(unit)) ctx.popToken();
+        else if (katexKeyword(ctx, ['mu', 'fil', 'fill', 'filll']) === null) return;
+        // (fil, fill, filll as one word)
+        katexKeyword(ctx, ['l', 'll']);
+      };
+      glue();
+      for (const word of ['plus', 'minus']) if (katexKeyword(ctx, [word])) glue();
       return '';
     };
   }
@@ -2419,10 +2422,14 @@
     const loop = template.findIndex((t, k) => k < template.length - 1 && !t.trim());
     if (loop >= 0) template.splice(loop, 1);
     const column = (k) => (loop < 0 || k < template.length ? Math.min(k, template.length - 1) : loop + ((k - loop) % (template.length - loop)));
+    // a row holding only a strut that the next row takes back (\mathstrut\cr\noalign{\kern-\baselineskip}:
+    // plain TeX's \matrix, above and below its rows) is left out; any other strut row stays
+    const strut = /^\s*\\(?:math)?strut\s*$/;
+    const takenBack = /^\s*\\noalign\s*\{\s*\\kern\s*-\s*\\baselineskip\s*\}/;
     const cells = rows
+      .filter((row, k) => !(strut.test(row) && takenBack.test(rows[k + 1] || '')))
       .map((row) => row.replace(/\\noalign\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, ''))
-      // (and a row holding only a strut, which plain TeX's \matrix adds above and below, then takes back)
-      .filter((row) => row.trim() && !/^\s*\\(?:math)?strut\s*$/.test(row))
+      .filter((row) => row.trim())
       .map((row) => splitTop(row, cellSep).map((cell, k) => {
         const t = template[column(k)] || '#';
         const filled = t.includes('#') ? t.replace('#', () => cell) : cell;

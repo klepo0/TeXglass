@@ -1510,4 +1510,12 @@ b &= \topaligned u &= 3 \\ v &= 4 \endaligned \endalign$$
   assert.equal((plain.match(/<mtd/g) || []).length, 6);
   assert.match(plain, /<msup><mi>a<\/mi>/);
   assert.doesNotMatch(plain, /<mn>\.5<\/mn>|<mi>m<\/mi><mi>u<\/mi>/);
+  // a glue assignment with stretch and shrink shows nothing of itself
+  const glue = render(String.raw`$\thickmuskip=4mu plus 2mu minus 1mu x$`);
+  clean(glue);
+  assert.match(glue, /<mrow><mi>x<\/mi><\/mrow>|<semantics><mi>x<\/mi>/);
+  // a strut row of the paper's own (not taken back) stays a row
+  const spacer = render(String.raw`$\vcenter{\halign{$#$\cr a\cr\mathstrut\cr b\cr}}$`);
+  clean(spacer);
+  assert.equal((spacer.match(/<mtr>/g) || []).length, 3);
 });
