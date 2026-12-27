@@ -2397,9 +2397,8 @@
         while (/^[-+\d.,]$/.test(peekText(ctx))) ctx.popToken();
         const unit = peekText(ctx);
         if (/^\\(?:thin|med|thick)muskip$/.test(unit)) ctx.popToken();
-        else if (katexKeyword(ctx, ['mu', 'fil', 'fill', 'filll']) === null) return;
-        // (fil, fill, filll as one word)
-        katexKeyword(ctx, ['l', 'll']);
+        // (fil, fill, filll: the longest, and only after fil)
+        else if (katexKeyword(ctx, ['mu', 'fil']) === 'fil') katexKeyword(ctx, ['l', 'll']);
       };
       glue();
       for (const word of ['plus', 'minus']) if (katexKeyword(ctx, [word])) glue();

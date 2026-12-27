@@ -1526,6 +1526,11 @@ b &= \topaligned u &= 3 \\ v &= 4 \endaligned \endalign$$
   const glue = render(String.raw`$\thickmuskip=4mu plus 2mu minus 1mu x$`);
   clean(glue);
   assert.match(glue, /<mrow><mi>x<\/mi><\/mrow>|<semantics><mi>x<\/mi>/);
+  // (and a letter l after a finished width is the formula's own)
+  const after = render(String.raw`$\thickmuskip=4mu l+x \medmuskip=1mu plus 1fill y$`);
+  clean(after);
+  assert.match(after, /<mi>l<\/mi><mo>\+<\/mo><mi>x<\/mi>/);
+  assert.doesNotMatch(after, /<mi>l<\/mi><mi>y<\/mi>/);
   // a strut row of the paper's own (not taken back) stays a row
   const spacer = render(String.raw`$\vcenter{\halign{$#$\cr a\cr\mathstrut\cr b\cr}}$`);
   clean(spacer);
