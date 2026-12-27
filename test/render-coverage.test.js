@@ -1521,6 +1521,15 @@ ${define}
     clean(mine);
     assert.match(mine, /<msup><mi>b<\/mi><mi>a<\/mi><\/msup><mo>\+<\/mo><mi>x<\/mi><mo>→<\/mo>/);
   }
+  // (a missing \to costs no time: each command name is read whole)
+  const started = Date.now();
+  const long = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+\document
+$\overset{a}{b} ${'\\alpha '.repeat(40)}$
+\enddocument`);
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.match(long, /<mi>α<\/mi>/);
   // a plain TeX \matrix the paper copies: && repeats its column, struts above and below go
   const plain = render(String.raw`$$\matrix{ a & 0 & b\cr 0 & a^{-1} & c\cr} \quad \thickmuskip=.5\thickmuskip x \mskip\thinmuskip y$$`, String.raw`\makeatletter
 \def\matrix#1{\null\,\vcenter{\normalbaselines
