@@ -9863,7 +9863,7 @@
       // formula, with balanced braces)
       // (\( \) \[ \] end a formula too; a paper that defines these commands itself keeps its own)
       const part = String.raw`((?:[^{}\\$]|\\(?!(?:to|and)(?![A-Za-z@]))[A-Za-z@]+|\\[^A-Za-z@()[\]]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?)`;
-      const own = (name) => new RegExp(String.raw`\\(?:define|redefine|def|gdef|let)\s*\\${name}(?![A-Za-z@])`).test(s.text);
+      const own = (name) => new RegExp(String.raw`\\(?:define|redefine|[egx]?def|let|(?:re)?newcommand\*?|providecommand\*?|DeclareRobustCommand\*?|(?:New|Renew|Provide|Declare)DocumentCommand)\s*\{?\s*\\${name}(?![A-Za-z@])`).test(s.text);
       if (/\\(?:over|under)set(?![A-Za-z@])/.test(s.text) && !own('overset') && !own('underset')) {
         edit(new RegExp(String.raw`\\(overset|underset)(?![A-Za-z@])${part}\\to(?![A-Za-z@])`, 'g'), (m) => [`\\${m[1]}{`, trimmedSpan(m, 2), '}']);
       }

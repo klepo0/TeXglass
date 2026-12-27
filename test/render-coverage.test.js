@@ -1510,6 +1510,17 @@ b &= \topaligned u &= 3 \\ v &= 4 \endaligned \endalign$$
   clean(own);
   assert.match(own, /<msup><mi>b<\/mi><mi>a<\/mi><\/msup>/);
   assert.match(own, /<mo>→<\/mo>/);
+  // (whatever way the paper defines it)
+  for (const define of [String.raw`\edef\overset#1#2{#2^{#1}}`, String.raw`\newcommand{\overset}[2]{#2^{#1}}`]) {
+    const mine = renderDoc(String.raw`\input amstex
+\documentstyle{amsppt}
+${define}
+\document
+\(\overset{a}{b}+x\to y\)
+\enddocument`);
+    clean(mine);
+    assert.match(mine, /<msup><mi>b<\/mi><mi>a<\/mi><\/msup><mo>\+<\/mo><mi>x<\/mi><mo>→<\/mo>/);
+  }
   // a plain TeX \matrix the paper copies: && repeats its column, struts above and below go
   const plain = render(String.raw`$$\matrix{ a & 0 & b\cr 0 & a^{-1} & c\cr} \quad \thickmuskip=.5\thickmuskip x \mskip\thinmuskip y$$`, String.raw`\makeatletter
 \def\matrix#1{\null\,\vcenter{\normalbaselines
