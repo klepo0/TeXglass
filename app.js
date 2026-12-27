@@ -935,11 +935,11 @@
     // the bundled tour, as loadTour opened it (not any file that happens to be named tour.tex)
     const tour = openingTour;
     openingTour = false;
+    savePlace(); // where the reader was in the paper being closed (before touring changes what counts)
     if (tour !== touring) setTouring(tour);
     // Save a note still waiting for the pen's pause against the old paper,
     // before changing its key, privacy state, or rendered passages.
     margin?.finishHandwriting?.();
-    savePlace(); // where the reader was in the paper being closed
     placeReady = false;
     const noteDraft = margin?.readNoteDraft?.();
     const leavingDraftKey = noteDraft ? noteDraftKey() : null;
