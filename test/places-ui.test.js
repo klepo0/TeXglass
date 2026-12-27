@@ -110,6 +110,66 @@ test('a paper reopens where it was left, separately on a laptop and on a big mon
     await ready();
     await page.waitForTimeout(600);
     assert.equal(await page.evaluate(() => document.getElementById('preview-pane').scrollTop), 0);
+
+    // Two unrelated untitled main.tex files don't share a place.
+    await page.evaluate((src) => { localStorage.setItem('texglass:last', src); localStorage.setItem('texglass:last-name', 'main.tex'); }, PAPER);
+    await page.reload();
+    await ready();
+    await scrollTo(30);
+    await page.evaluate((src) => { localStorage.setItem('texglass:last', src); }, PAPER.replace('\\begin{document}\n', '\\begin{document}\nAnother project.\n'));
+    await page.reload();
+    await ready();
+    await page.waitForTimeout(800);
+    assert.equal(await page.evaluate(() => document.getElementById('preview-pane').scrollTop), 0, 'another main.tex opens at the top');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a tab left alone does not put back its older place over one another tab saved', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });
+    await ctx.route('http://texglass.test/**', (route) => {
+      const p = new URL(route.request().url()).pathname.replace(/^\//, '') || 'index.html';
+      const file = path.join(ROOT, p);
+      if (p === 'sw.js' || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
+    });
+    await ctx.addInitScript((paper) => {
+      if (!localStorage.getItem('test:seeded')) {
+        localStorage.setItem('test:seeded', '1');
+        localStorage.setItem('texglass:last', paper);
+        localStorage.setItem('texglass:last-name', 'long.tex');
+      }
+    }, PAPER);
+    const open = async () => {
+      const page = await ctx.newPage();
+      await page.goto('http://texglass.test/index.html');
+      await page.waitForFunction(() => /Part 60/.test(document.getElementById('preview').textContent));
+      return page;
+    };
+    const scrollTo = (page, n) => page.evaluate((k) => {
+      const h = Array.from(document.querySelectorAll('#preview h2')).find((x) => (/Part (\d+)/.exec(x.textContent) || [])[1] === String(k));
+      const pane = document.getElementById('preview-pane');
+      for (let i = 0; i < 4; i++) pane.scrollTop += h.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    }, n);
+    const stored = () => a.evaluate(() => Object.values(JSON.parse(localStorage.getItem('texglass:places') || '{}'))[0]?.at);
+    const a = await open();
+    await scrollTo(a, 15);
+    await a.waitForTimeout(900);
+    const atA = await stored();
+    const b = await open();
+    await b.waitForTimeout(800);
+    await scrollTo(b, 38);
+    await b.waitForTimeout(900);
+    const atB = await stored();
+    assert.ok(atB > atA, 'B saved its place further on');
+    await a.goto('about:blank'); // A closes without having moved again
+    await b.waitForTimeout(200);
+    assert.equal(await b.evaluate(() => Object.values(JSON.parse(localStorage.getItem('texglass:places') || '{}'))[0]?.at), atB);
+    await ctx.close();
   } finally {
     await browser.close();
   }

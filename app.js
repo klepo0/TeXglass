@@ -1034,11 +1034,19 @@
   let placeAim = 0;
   let placePending = false; // a second aim at the place is due, unless something else scrolls first
   let hostSetTop = -1; // the scrollTop hostShow set last
+  let placeDirty = false; // the open paper moved since its place was last saved (not counting the restore)
+  let placeOwnUntil = 0; // until then, scrolls to where the restore aimed are the restore's own
   let placeSkip = false; // the paper about to open goes where its link says (?arxiv=…&goto=…, &view=…)
 
-  /** The key the open paper's place is kept under (null: none, e.g. the welcome page). */
+  /**
+   * The key the open paper's place is kept under (null: none, e.g. the welcome page):
+   * its notes key, and for a file known only by its name and no title (two projects'
+   * untitled main.tex) also a fingerprint of how the source begins, so unrelated files
+   * of the same name don't share a place. Edits further down keep the place.
+   */
   function placeKey() {
     if (touring || !paper || fileName.textContent === 'welcome.tex') return null;
+    if (/^tex:[^#]*$/.test(paper.key)) return paper.key + '~' + NotesSync.hash(doc.slice(0, 4000));
     return paper.key;
   }
 
@@ -1052,8 +1060,12 @@
   /** Remember where the open paper is scrolled to. */
   function savePlace() {
     clearTimeout(placeTimer);
+    // only a move made in this tab: a tab left untouched must not put back an older place
+    // over one another tab saved since
+    if (!placeDirty) return;
     const key = placeReady && placeKey();
     if (!key || renderedDoc !== doc) return;
+    placeDirty = false;
     const p = hostPlace();
     const all = readPlaces();
     if (p.top < 1) delete all[key]; // at the very top: as it would open anyway
@@ -1071,6 +1083,7 @@
   function reopenPlace(shown) {
     clearTimeout(placeAim);
     placePending = false;
+    placeDirty = false;
     const key = placeKey();
     // a note draft left in this tab brings the reader back to it instead (load)
     const place = key && !placeSkip && !noteDrafts.has(noteDraftKey()) && readPlaces()[key];
@@ -1080,12 +1093,13 @@
       if (opened !== view) return;
       if (place && Number.isFinite(place.at) && Number.isFinite(place.f) && previewPane.scrollTop < 1) {
         const f = Math.max(0, Math.min(1, place.f));
+        placeOwnUntil = Date.now() + 1200;
         hostShow(place.at, f);
         // Formulas and figures drawn late (phones, diagrams) change heights: aim once
         // more, unless the paper was scrolled meanwhile (the reader, a jump).
         placePending = true;
         placeAim = setTimeout(() => {
-          if (placePending && opened === view && !readerActive()) hostShow(place.at, f);
+          if (placePending && opened === view && !readerActive()) { placeOwnUntil = Date.now() + 700; hostShow(place.at, f); }
           placePending = false;
         }, 500);
       }
@@ -1102,8 +1116,10 @@
 
   previewPane.addEventListener('scroll', () => {
     // scrolled by something other than the aim at the place (the reader, a jump): leave it there
-    if (placePending && Math.abs(previewPane.scrollTop - hostSetTop) > 1) forgetPlaceAim();
-    if (!placeReady) return;
+    const own = Date.now() < placeOwnUntil && Math.abs(previewPane.scrollTop - hostSetTop) <= 1;
+    if (placePending && !own) forgetPlaceAim();
+    if (!placeReady || own) return;
+    placeDirty = true;
     clearTimeout(placeTimer);
     placeTimer = setTimeout(savePlace, 500);
   }, { passive: true });
