@@ -79,6 +79,17 @@ test('readAux puts an \\include\'d .aux where its \\@input stands', () => {
     fs.writeFileSync(path.join(dir, 'main.aux'), 'A\n\\@input{second.aux}\nC\n');
     fs.writeFileSync(path.join(dir, 'second.aux'), 'B\n');
     assert.equal(N.readAux(dir, 'main.aux').replace(/\n+/g, ' ').trim(), 'A B C');
+    // names from the .aux cannot reach outside the paper's folder, other kinds of file or links
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-aux-out-'));
+    fs.writeFileSync(path.join(outside, 'secret.aux'), 'SECRET\n');
+    fs.mkdirSync(path.join(dir, 'paper'));
+    fs.symlinkSync(path.join(outside, 'secret.aux'), path.join(dir, 'paper', 'link.aux'));
+    fs.writeFileSync(path.join(dir, 'paper', 'notes.txt'), 'TXT\n');
+    fs.writeFileSync(path.join(dir, 'paper', 'main.aux'), `A\n\\@input{../main.aux}\\@input{${path.join(outside, 'secret.aux')}}\\@input{link.aux}\\@input{notes.txt}\\@input{main.aux}\nZ\n`);
+    const text = N.readAux(path.join(dir, 'paper'), 'main.aux', path.join(dir, 'paper'));
+    assert.doesNotMatch(text, /SECRET|TXT|\bB\b|\bC\b/);
+    assert.match(text, /^A[\s\S]*Z/);
+    fs.rmSync(outside, { recursive: true, force: true });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

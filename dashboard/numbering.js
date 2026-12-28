@@ -246,18 +246,26 @@ async function build(dir, main, ms) {
     if (r.code !== 0 && !log.errors.length) log.errors.push(`pdflatex exited with ${r.code === null ? 'no status' : 'code ' + r.code}`);
     if (log.fatal || !fs.existsSync(path.join(where, stem + '.aux'))) return { built: false, missing: log.missing, errors: log.errors };
   }
-  return { built: true, aux: readAux(where, stem + '.aux'), missing: log.missing, errors: log.errors, code: lastCode };
+  return { built: true, aux: readAux(where, stem + '.aux', dir), missing: log.missing, errors: log.errors, code: lastCode };
 }
 
 /**
  * The text of an .aux file with the .aux files \include wrote put in where its
  * \@input{chapter.aux} lines stand, so headings and labels keep the document's order.
  */
-function readAux(dir, name, seen = new Set()) {
-  const p = path.join(dir, name);
-  if (seen.has(p) || !fs.existsSync(p)) return '';
+function readAux(dir, name, root = dir, seen = new Set(), depth = 0) {
+  // The names come from the paper's .aux: read only regular .aux files inside the
+  // paper's own folder (no links, no ../), at most 200 files and 8 levels deep.
+  if (depth > 8 || seen.size >= 200 || !/\.aux$/i.test(name)) return '';
+  const base = path.resolve(root);
+  const p = path.resolve(dir, name);
+  if (p !== base && !p.startsWith(base + path.sep)) return '';
+  if (seen.has(p)) return '';
+  let st;
+  try { st = fs.lstatSync(p); } catch (e) { return ''; }
+  if (!st.isFile()) return '';
   seen.add(p);
-  return fs.readFileSync(p, 'latin1').replace(/\\@input\{([^}]+)\}/g, (all, f) => readAux(dir, f, seen) + '\n');
+  return fs.readFileSync(p, 'latin1').replace(/\\@input\{([^}]+)\}/g, (all, f) => readAux(dir, f, root, seen, depth + 1) + '\n');
 }
 
 // --- one paper ---
