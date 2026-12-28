@@ -1584,6 +1584,16 @@ test('figures made with epsf, psfig and epsfig, in text and in formulas', () => 
   assert.equal((math.match(/tg-math-figure/g) || []).length, 3);
   assert.match(math, /<img class="graphic" src="files\/cup\.eps" alt="cup\.eps" style="width:5\.691em">/);
   assert.match(math, /src="files\/cross\.eps"/);
+  // a size set in a formula ends with its group and with the formula; a figure uses it up
+  // (the file and the width the paper asks for)
+  const sizes = (body) => Array.from(draw(body).matchAll(/<img[^>]*?src="files\/([^"]+)"[^>]*>/g),
+    (m) => `${m[1]} ${(/width:[\d.]+em/.exec(m[0]) || [''])[0]}`.trim());
+  assert.deepEqual(sizes(String.raw`$ {\epsfxsize=2cm x} + \epsfbox{f.eps}$`), ['f.eps']);
+  assert.deepEqual(sizes(String.raw`$\epsfxsize=3cm x$ \epsfbox{outside.eps}`), ['outside.eps']);
+  assert.deepEqual(sizes(String.raw`$\epsfxsize=2cm {\epsfbox{same.eps}} \epsfbox{after.eps}$ $\epsfbox{next.eps}$`),
+    ['same.eps width:5.691em', 'after.eps', 'next.eps']);
+  // (one set in the text before the formula is used there, and used up)
+  assert.deepEqual(sizes(String.raw`\epsfxsize=2cm $\epsfbox{m.eps}$ \epsfbox{t.eps}`), ['m.eps width:5.691em', 't.eps']);
   // a paper's own \epsfbox wins
   const own = draw(String.raw`\def\epsfbox#1{(figure #1)}\epsfbox{a.eps}`);
   assert.match(own, /\(figure a\.eps\)/);
