@@ -1659,6 +1659,14 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
 \D
 \end{verbatim}`);
   assert.equal((lit.match(/\\D/g) || []).length, 2);
+  // a display half copied with \let is not written out there; plain TeX's \int stays maths
+  const copied = render(String.raw`\def\D{$$}\let\saved\D Text $x$ and $y$.`);
+  clean(copied);
+  assert.match(copied, /data-tex="x"/);
+  assert.match(copied, /data-tex="y"/);
+  const prim = render(String.raw`\def\int{\intop\nolimits}\def\example{\int f(x) dx}Here \example.`);
+  clean(prim);
+  assert.match(prim, /∫/);
   assert.match(sum, /color:#cc0000;">\\mathchar&quot;1362</);
   // a length set from another (\jot) does not swallow the definition after it
   clean(render(String.raw`\newdimen\gap \gap\jot

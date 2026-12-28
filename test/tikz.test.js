@@ -822,4 +822,18 @@ test('tikzpicture: a paper\'s macros with delimited arguments, inside and outsid
   assert.match(more, /Delta/);
   const d = models(more, 'data-tikz')[0].nodes.find((x) => x.name === 'd');
   assert.deepEqual([d.at, d.shape], [[4, 2], 'circle']);
+  // a command is one token for a delimiter; a text macro starting with a number macro stays text
+  const tok = plain(String.raw`\def\foo{Alpha}\def\one{1}\newcommand{\labeltext}[1][World]{\one Hello #1}
+\begin{document}
+\begin{tikzpicture}
+  \def\putlabel#1o{\node at (0,0) {#1};}
+  \putlabel\foo o
+  \node at (0,1) {\labeltext};
+  \node at (0,2) {\labeltext[Earth]};
+\end{tikzpicture}
+\end{document}`).html;
+  assert.match(tok, /Alpha/);
+  assert.match(tok, /1Hello World/);
+  assert.match(tok, /1Hello Earth/);
+  assert.doesNotMatch(tok, /\[Earth\]/);
 });

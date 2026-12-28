@@ -3373,7 +3373,7 @@
         'tau', '[uU]psilon', 'v?[pP]hi', 'varphi', 'chi', '[pP]si', '[oO]mega', 'digamma',
         'frac', 'dfrac', 'tfrac', 'binom', 'sqrt', 'left', 'right', 'big[lr]?', 'Big[lr]?', 'bigg[lr]?', 'Bigg[lr]?',
         '[lr]vert', '[lr]Vert', '[lr]angle', 'langle', 'rangle', '[lr]floor', '[lr]ceil', 'mid', 'vert', 'Vert',
-        'infty', 'partial', 'nabla', 'sum', 'prod', 'coprod', 'int', 'iint', 'oint', 'bigcup', 'bigcap',
+        'infty', 'partial', 'nabla', 'sum', 'prod', 'coprod', 'int', 'intop', 'ointop', 'limits', 'nolimits', 'displaylimits', 'iint', 'oint', 'bigcup', 'bigcap',
         'bigoplus', 'bigotimes', 'cup', 'cap', 'oplus', 'otimes', 'circ', 'cdot', 'cdots', 'times', 'setminus',
         'le', 'leq', 'ge', 'geq', 'neq', 'ne', 'approx', 'sim', 'simeq', 'cong', 'equiv', 'subset', 'subseteq',
         'supset', 'supseteq', 'in', 'notin', 'ni', 'to', 'mapsto', 'rightarrow', 'leftarrow', 'Rightarrow',
@@ -10235,7 +10235,8 @@
         for (const x of list) if (x.from <= m.index) d = x;
         if (!d || d.body === null) continue;
         // the name in a later \renewcommand{\be}… stays as it is
-        if (/\\(?:(?:re)?newcommand|providecommand)\*?\s*\{?\s*$|\\(?:[gex]?def|let)\s*$/.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
+        // (nor the macro \let copies: \let\saved\D)
+        if (/\\(?:(?:re)?newcommand|providecommand)\*?\s*\{?\s*$|\\(?:[gex]?def|let)\s*$|\\let\s*\\[A-Za-z@]+\s*=?\s*$/.test(text.slice(Math.max(0, m.index - 64), m.index))) continue;
         out.push(text.slice(last, m.index), d.body);
         if (outMap) {
           for (let k = last; k < m.index; k++) outMap.push(map[k]);

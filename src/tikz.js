@@ -2132,7 +2132,9 @@
     const b = d.body.trim();
     // a body that starts with another such macro (\def\scene{\loc a (0,0) \loc b (1,0)}) draws too
     const first = /^\\([A-Za-z]+)/.exec(b);
+    // (one that draws: a number macro first, \def\lbl{\one Hello}, leaves it text)
     const drawsFirst = first && depth < 4 && first[1] !== name && !!this.docMacro(first[1], depth + 1);
+    if (depth > 0 && !drawsFirst && !/^(\(|\\(draw|fill|filldraw|path|node|coordinate|foreach|clip)\b|\\begin\s*\{(?:scope|pgfonlayer)\})/.test(b)) return undefined;
     // a delimited macro (\def\loc#1 (#2,#3){\node (#1) at (#2,#3) {};}) is TikZ only when its body draws
     if (d.delims) return drawsFirst || /^(\(|\\(draw|fill|filldraw|path|node|coordinate|foreach|clip)\b|\\begin\s*\{(?:scope|pgfonlayer)\})/.test(b) ? [name, d.body, d.nargs || 0, d.delims] : undefined;
     if (drawsFirst) return [name, d.body, d.nargs || 0];
@@ -2166,7 +2168,8 @@
    * A space in it matches any run of spaces and line breaks, as one space token does in TeX.
    */
   function findDelim(text, d, i) {
-    const re = new RegExp(d.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'y');
+    // (a delimiter ending in a command name matches that whole name: \foo, not \foobar)
+    const re = new RegExp(d.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+') + (/\\[A-Za-z]+$/.test(d) ? '(?![A-Za-z])' : ''), 'y');
     let depth = 0;
     for (let k = i; k < text.length; k++) {
       const c = text[k];
@@ -2175,7 +2178,8 @@
         const m = re.exec(text);
         if (m) return { at: k, len: m[0].length };
       }
-      if (c === '\\') { k++; continue; }
+      // a command is one token: a delimiter does not start inside its name
+      if (c === '\\') { k++; if (/[A-Za-z]/.test(text[k] || '')) while (/[A-Za-z]/.test(text[k + 1] || '')) k++; continue; }
       if (c === '{') depth++;
       else if (c === '}') { if (--depth < 0) return null; }
     }
