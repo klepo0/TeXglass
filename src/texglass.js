@@ -4110,9 +4110,13 @@
   const DROP_ARG_COUNT = {
     pagestyle: 1, thispagestyle: 1, vspace: 1, hspace: 1, phantom: 1, hphantom: 1, vphantom: 1,
     markright: 1, pagenumbering: 1, linespread: 1, newlength: 1, bibliographystyle: 1, typeout: 1,
-    hyphenation: 1,
+    hyphenation: 1, pushQED: 1, popQED: 0,
     setlength: 2, addtolength: 2, markboth: 2, settowidth: 2,
+    // titlesec / titletoc (\titleformat* takes two)
+    titleformat: 5, titlespacing: 4, titlelabel: 1, titleclass: 2, titlecontents: 5, dottedcontents: 4,
   };
+  /** Of those, the ones with a final [optional] argument after the last group (\titleformat…[after]). */
+  const DROP_TRAILING_OPT = new Set(['titleformat', 'titlespacing', 'titleclass', 'titlecontents']);
 
   /** Commands whose arguments are dropped entirely. */
   const DROP_ARGS = new Set([
@@ -4128,7 +4132,11 @@
     'DeclareFontEncoding', 'DeclareFontSubstitution', 'DeclareFontFamily',
     'DeclareFontShape', 'SetMathAlphabet',
     'setuptodonotes', 'presetkeys',
+    // titlesec / titletoc: how headings and contents lines look, not headings themselves
+    'titleformat', 'titlespacing', 'titlelabel', 'titleclass', 'titlecontents', 'dottedcontents',
     'ProvidesPackage', 'ProvidesClass', 'hyphenation', 'typeout',
+    // amsthm's end-of-environment mark set by hand (\pushQED{\qed} … \popQED)
+    'pushQED', 'popQED',
     // imsart / elsarticle front matter: running heads, e-mail labels, affiliations
     'runtitle', 'runauthor', 'affiliation', 'ead', 'printead', 'printaddresses', 'ead_',
   ]);
@@ -4319,11 +4327,10 @@
       reset(name);
     }
 
-    fmt(name) {
+    fmt(name, own = this.macros['the' + name]) {
       const c = this.counters[name];
       if (!c) return '';
       // \renewcommand{\thesection}{\Roman{section}} and the like.
-      const own = this.macros['the' + name];
       if (own && !own.nargs && (this.fmtDepth || 0) < 5) {
         this.fmtDepth = (this.fmtDepth || 0) + 1;
         try {
@@ -4347,7 +4354,7 @@
     refNum(name) {
       const c = this.counters[name];
       if (!c || !c.refParent || !this.counters[c.refParent]) return this.fmt(name);
-      return this.refNum(c.refParent) + '\u2009' + this.fmt(name);
+      return this.refNum(c.refParent) + (c.refSep ?? '\u2009') + this.fmt(name);
     }
 
     newId(prefix) {
@@ -5536,7 +5543,9 @@
       this.siunitxQty = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*siunitx\s*(?:,[^{}]*)?\}/.test(pre)
         && !/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*physics\s*(?:,[^{}]*)?\}/.test(pre);
       this.amsmidx = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*amsmidx\s*(?:,[^{}]*)?\}/.test(pre);
-      if (/\\chapter\b/.test(src)) {
+      // a \chapter anywhere (also in a macro of the preamble), but not in what a package does
+      // only when \chapter exists: \@ifundefined{chapter}{…}{…here…}
+      if (/\\chapter\b/.test(withoutChapterTests(src.replace(/(^|[^\\])%.*$/gm, '$1')))) {
         this.topLevel = 'chapter';
         this.counters.section.parent = 'chapter';
       }
@@ -6031,9 +6040,12 @@
         // count and box registers: as in any group (see countGroup)
         if (name === 'begingroup') this.openCountFrame(true);
         else if (this.countFrames && this.countFrames.length && this.countFrames[this.countFrames.length - 1].semi) this.closeCountFrame();
-        if (name === 'begingroup') stack.push(Object.fromEntries(theMacros().map((k) => [k, this.macros[k]])));
+        // (aliascnt looks frozen by \aliascntresetthe go back too, kept beside the macros)
+        if (name === 'begingroup') stack.push(Object.assign(Object.fromEntries(theMacros().map((k) => [k, this.macros[k]])), { '\0alias': this.aliasThe ? Object.assign(Object.create(null), this.aliasThe) : null }));
         else if (stack.length) {
           const saved = stack.pop();
+          this.aliasThe = saved['\0alias'];
+          delete saved['\0alias'];
           for (const k of theMacros()) if (!(k in saved)) delete this.macros[k];
           Object.assign(this.macros, saved);
           this._katexMacros = null;
@@ -6170,7 +6182,15 @@
           ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`
           : this.flow(email, true), a.end);
       }
-      if (DROP_ARGS.has(name)) return res('', dropArgs(src, i, DROP_ARG_COUNT[name]));
+      if (DROP_ARGS.has(name)) {
+        const count = name === 'titleformat' && src[i] === '*' ? 2 : DROP_ARG_COUNT[name];
+        let end = dropArgs(src, i, count);
+        if (DROP_TRAILING_OPT.has(name) && src[skipInline(src, end)] === '[') {
+          const o = readOpt(src, skipInline(src, end));
+          if (o) end = o.end;
+        }
+        return res('', end);
+      }
 
       // plain TeX's epsf (\epsfxsize=5cm \epsfbox{f.eps}) and psfig/epsfig (\psfig{figure=f.ps,width=5cm}):
       // the figure, as \includegraphics draws it (unless the paper defines these itself)
@@ -6717,6 +6737,9 @@
         }
         case 'tableofcontents':
           return res(this.tocHtml(), i, { block: true });
+        case 'appendices': // IEEEtran
+          if (this.macros[name]) break;
+        // falls through
         case 'appendix':
           this.appendix = true;
           this.counters[this.topLevel].value = 0;
@@ -6802,6 +6825,16 @@
               own('paragraph', 'alph', 'subsubsection');
             }
             this.counters.table.style = 'Roman';
+          }
+          if (/^(?:IEEEtran|ieeeaccess|IEEEconf)$/.test(this.documentClass) && !classOpts.includes('compsoc')) {
+            // IEEEtran: sections I, II; subsections A, B; subsubsections 1, 2; \ref{…} "II-A", "II-A1"
+            this.counters.secnumdepth.value = 4;
+            const own = (c, style, up, sep) => Object.assign(this.counters[c], { style, parent: null, resets: up ? [up] : [], refParent: up, refSep: sep });
+            own('section', 'Roman', null);
+            own('subsection', 'Alph', 'section', '-');
+            own('subsubsection', 'arabic', 'subsection', '');
+            own('paragraph', 'alph', 'subsubsection', '');
+            if (this.documentClass === 'IEEEtran') this.counters.table.style = 'Roman';
           }
           // amsart, amsproc and amsbook number parts 1, 2
           if (/^ams(?:art|proc|book)$/.test(this.documentClass)) this.counters.part.style = 'arabic';
@@ -7252,10 +7285,11 @@
           if (within) j = within.end;
           const key = env.content.trim();
           let counter = null;
+          let alias = null;
           if (!s.star) {
             if (shared) {
               let sh = shared.content.trim();
-              if (this.counterAlias && this.counterAlias[sh]) sh = this.counterAlias[sh];
+              if (this.counterAlias && this.counterAlias[sh]) { alias = sh; sh = this.counterAlias[sh]; }
               counter = this.theorems[sh] ? this.theorems[sh].counter : sh;
               this.newCounter(counter, null);
             } else {
@@ -7264,6 +7298,7 @@
             }
           }
           this.theorems[key] = { title: title.content, counter, style: this.thmStyle };
+          if (alias) this.theorems[key].alias = alias;
           return res('', j);
         }
         case 'declaretheorem': {
@@ -7369,8 +7404,13 @@
           return res('', b.end);
         }
         case 'aliascntresetthe': {
+          // \theLem becomes what \theThm is now; a later \renewcommand{\thethm} leaves it as it is
           if (this.macros[name]) break;
-          return res('', readArg(src, i).end);
+          const a = readArg(src, i);
+          const key = a.content.trim();
+          const to = this.counterAlias && this.counterAlias[key];
+          if (to) (this.aliasThe || (this.aliasThe = Object.create(null)))[key] = { own: this.macros['the' + to] || null };
+          return res('', a.end);
         }
         case 'setsecnumdepth': case 'maxsecnumdepth': {
           // memoir: \setsecnumdepth{subsection}
@@ -8260,7 +8300,10 @@
       // The contents entry is itself a link: links in the title (\eqref, \cite) become plain text,
       // since a link inside a link breaks the entry apart.
       const tocTitle = (o ? this.flow(o.content, true) : title).replace(/<a\b[^>]*>|<\/a>/g, '');
-      if (!s.star || level <= 2) this.toc.push({ level, num, title: tocTitle, id });
+      if (!s.star || level <= 2) {
+        // ref: the number \ref prints, when the class writes more there than in the heading (REVTeX, IEEEtran "II-A")
+        this.toc.push(refNum && refNum !== num ? { level, num, ref: refNum, title: tocTitle, id } : { level, num, title: tocTitle, id });
+      }
       const tag = 'h' + Math.min(6, Math.max(1, level));
       // "Appendix A", as the PDF heads book appendices and those of amsart, amsproc and REVTeX
       const word = this.appendix && name === this.topLevel &&
@@ -8376,7 +8419,20 @@
           j = a.end;
         }
         const sub = (s) => s.replace(/#(\d)/g, (_, d) => args[d - 1] || '');
-        return `<div class="env env-${escapeHtml(name)}">${this.flow(sub(e.begin) + '\n' + body.slice(j) + '\n' + e.end, false)}</div>`;
+        let begin = sub(e.begin);
+        let finish = e.end;
+        // \newenvironment{rem}{…\remx}{…\endremx}: another environment opened by its
+        // command form, written here as \begin{remx} … \end{remx} so it is numbered and closed
+        const inner = /\\([A-Za-z]+)(?![A-Za-z@])\s*$/.exec(begin.replace(/(\[[^\]]*\])\s*$/, ''));
+        if (inner && inner[1] !== name && new RegExp(`\\\\end${inner[1]}(?![A-Za-z@])`).test(finish) &&
+          // only environments the paper declared (or proof), and not when \X or \endX is the paper's own macro
+          !this.macros[inner[1]] && !this.macros['end' + inner[1]] &&
+          ((this.theorems && this.theorems[inner[1]]) || inner[1] === 'proof' || this.envs[inner[1]] || this.enumLists.has(inner[1]))) {
+          const at = inner.index; // the opening command itself, not a \X… inside its [note]
+          begin = `${begin.slice(0, at)}\\begin{${inner[1]}}${begin.slice(at + inner[1].length + 1)}`;
+          finish = finish.replace(new RegExp(`\\\\end${inner[1]}(?![A-Za-z@])`), `\\end{${inner[1]}}`);
+        }
+        return `<div class="env env-${escapeHtml(name)}">${this.flow(begin + '\n' + body.slice(j) + '\n' + finish, false)}</div>`;
       }
 
       if (this.layoutOnly(name)) {
@@ -8473,6 +8529,9 @@
           const head = cls ? `${cls[1]} subject classifications` : 'Keywords';
           return `<div class="keywords"><span class="keywords-head">${escapeHtml(head)}:</span> ${items.map((t) => this.flow(t, true)).join(', ')}</div>`;
         }
+        // \begin{appendix} … \end{appendix} (LaTeX runs \appendix), appendix package's appendices
+        case 'appendix': case 'appendices':
+          return this.flow(`\\appendix ${body}`, false);
         case 'abstract': {
           const html = `<div class="abstract"><div class="abstract-title">Abstract</div>${this.flow(body, false)}</div>`;
           if (this.holdAbstract && !this.titleShown) {
@@ -8627,7 +8686,9 @@
       if (given != null) num = given; // a restated theorem shows the number it had
       else if (def.counter) {
         this.step(def.counter);
-        num = this.fmt(def.counter);
+        // aliascnt: \aliascntresetthe{lem} froze how lem looks (\thethm as it was then)
+        const frozen = def.alias && this.aliasThe && this.aliasThe[def.alias];
+        num = frozen ? this.fmt(def.counter, frozen.own) : this.fmt(def.counter);
       }
       const id = this.newId('thm');
       const titleHtml = this.flow(def.title, true);
@@ -8706,7 +8767,10 @@
       }
       try {
         let lastNumbered = outsideTarget;
-        const items = splitTop(body, commandSep('item')).slice(1);
+        const parts = splitTop(body, commandSep('item'));
+        // \setcounter{enumi}{1} before the first \item: LaTeX counts on from there
+        if (isEnum && /\\(?:set|addto)counter\b/.test(parts[0])) this.flow(parts[0], true);
+        const items = parts.slice(1);
         const out = items.map((item) => {
           this.target = lastNumbered;
           const io = readOpt(item, 0);
@@ -10776,6 +10840,25 @@
   function skipInline(src, i) {
     while (src[i] === ' ' || src[i] === '\t') i++;
     return i;
+  }
+
+  /** src without the branch \@ifundefined{chapter}{…}{…} takes when chapters exist. */
+  function withoutChapterTests(src) {
+    const re = /\\@ifundefined\s*\{\s*chapter\s*\}/g;
+    let out = '';
+    let last = 0;
+    let m;
+    const skip = (i) => { while (/\s/.test(src[i] || '')) i++; return i; };
+    while ((m = re.exec(src))) {
+      const at = skip(m.index + m[0].length);
+      const yes = src[at] === '{' ? readGroup(src, at) : null;
+      const no = yes && src[skip(yes.end)] === '{' ? readGroup(src, skip(yes.end)) : null;
+      if (!no) continue;
+      out += src.slice(last, m.index);
+      last = no.end;
+      re.lastIndex = no.end;
+    }
+    return out + src.slice(last);
   }
 
   function dropArgs(src, i, count) {

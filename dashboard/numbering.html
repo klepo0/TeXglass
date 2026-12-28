@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeXglass numbering check</title>
+<meta name="description" content="Each week TeXglass builds fixed sets of arXiv papers with pdfLaTeX and checks that its section, theorem and equation numbers are the same.">
+<style>
+:root {
+  --bg: #fbfaf7; --paper: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --rule: #e4e1da;
+  --accent: #2f5fb3; --accent-soft: #e8eefa;
+  --ok: #2e7d4f; --ok-soft: #e6f2ea; --issues: #a85d00; --issues-soft: #fbf0df;
+  --broken: #c62828; --broken-soft: #fbe7e7; --none: #8a8a8f; --none-soft: #efefef;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17181b; --paper: #1e1f23; --ink: #e6e4df; --muted: #9a9aa2; --rule: #34353b;
+    --accent: #8fb2f0; --accent-soft: #23304a;
+    --ok: #6cc28f; --ok-soft: #1f3327; --issues: #e3a356; --issues-soft: #3a2c19;
+    --broken: #f07b7b; --broken-soft: #3d2222; --none: #8a8a92; --none-soft: #2a2b30;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #17181b; --paper: #1e1f23; --ink: #e6e4df; --muted: #9a9aa2; --rule: #34353b;
+  --accent: #8fb2f0; --accent-soft: #23304a;
+  --ok: #6cc28f; --ok-soft: #1f3327; --issues: #e3a356; --issues-soft: #3a2c19;
+  --broken: #f07b7b; --broken-soft: #3d2222; --none: #8a8a92; --none-soft: #2a2b30;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 1.6rem; margin: 0 0 4px; }
+h2 { font-size: 1.15rem; margin: 32px 0 10px; }
+a { color: var(--accent); }
+.muted { color: var(--muted); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 18px; }
+.tile { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; }
+.tile b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.tile span { color: var(--muted); font-size: 0.9rem; }
+.tile.ok b { color: var(--ok); } .tile.issues b { color: var(--issues); } .tile.broken b { color: var(--broken); }
+.trend { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+.trend svg { width: 100%; height: auto; display: block; overflow: visible; }
+.trend .axis { font-size: 11px; fill: var(--muted); }
+.trend .grid-line { stroke: var(--rule); stroke-width: 1; }
+.tile small { display: block; font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+.tile small.up { color: var(--ok); } .tile small.down { color: var(--broken); }
+.types .tile b { font-size: 1.3rem; }
+.panel h3 { font-size: 0.95rem; margin: 10px 0 6px; }
+.panel h3 .count { color: var(--muted); font-weight: 400; }
+.bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--none-soft); min-width: 80px; }
+.bar i { display: block; height: 100%; }
+.groups td { border-bottom: 1px dashed var(--rule); padding: 5px 6px; }
+.groups table { font-size: 0.9rem; }
+.slow-list { margin: 0 0 10px; padding: 0; list-style: none; }
+.slow-list li { display: flex; gap: 8px; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed var(--rule); }
+.slow-list li:last-child { border-bottom: 0; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.panel { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 4px 14px; }
+.changes li { padding: 6px 0; border-bottom: 1px solid var(--rule); list-style: none; }
+.changes li:last-child { border-bottom: 0; }
+.changes ul { margin: 0; padding: 0; }
+.badge { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.badge.ok { background: var(--ok-soft); color: var(--ok); }
+.badge.issues { background: var(--issues-soft); color: var(--issues); }
+.badge.broken { background: var(--broken-soft); color: var(--broken); }
+.badge.nosource { background: var(--none-soft); color: var(--none); }
+.badge.slow { background: var(--accent-soft); color: var(--accent); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.top h3 { font-size: 0.95rem; margin: 10px 0 2px; }
+.top p.hint { margin: 0 0 6px; color: var(--muted); font-size: 0.85rem; }
+.top ol { margin: 0 0 10px; padding: 0; list-style: none; }
+.top li { padding: 3px 0; border-bottom: 1px dashed var(--rule); }
+.top summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; list-style: none; }
+.top summary::-webkit-details-marker { display: none; }
+.top summary::before { content: '▸'; color: var(--muted); font-size: 0.8em; }
+.top details[open] summary::before { content: '▾'; }
+.top .ids { font-size: 0.85rem; padding: 4px 0 4px 16px; }
+.top li:last-child { border-bottom: 0; }
+.top .key { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.top .n { color: var(--muted); font-size: 0.85rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.controls button { font: inherit; font-size: 0.9rem; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+.controls button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.controls input { font: inherit; font-size: 0.9rem; flex: 1; min-width: 160px; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.table-wrap { overflow-x: auto; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-size: 0.8rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+th button { all: unset; cursor: pointer; }
+th button:focus-visible { outline: 2px solid var(--accent); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.paper { cursor: pointer; }
+tr.paper:hover { background: var(--accent-soft); }
+tr.detail td { background: var(--bg); }
+.title { color: var(--muted); font-size: 0.85rem; display: block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail ul { margin: 4px 0 8px 18px; padding: 0; }
+.detail h4 { margin: 6px 0 0; font-size: 0.85rem; }
+#error { color: var(--broken); }
+.sets { margin: 8px 0 4px; }
+.sets a { padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; text-decoration: none; font-size: 0.9rem; }
+.sets a[aria-current] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
+@media (max-width: 600px) { .hide-sm { display: none; } .title { max-width: 26ch; } }
+.diff td { border-bottom: 1px dashed var(--rule); padding: 3px 6px; }
+.badge.same { background: var(--ok-soft); color: var(--ok); }
+.badge.partial { background: var(--issues-soft); color: var(--issues); }
+.badge.differs { background: var(--broken-soft); color: var(--broken); }
+.badge.nolabels, .badge.nobuild, .badge.error { background: var(--none-soft); color: var(--none); }
+.badge.error { color: var(--broken); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Numbering check</h1>
+  <p class="muted">Are TeXglass's section, theorem, equation, figure and list numbers the ones in the PDF? <a href="./">Render dashboard</a></p>
+  <nav class="controls sets" id="sets" aria-label="Paper set">
+    <a href="./numbering.html" data-set="1">Set 1 · first in March</a>
+    <a href="./numbering.html?set=2" data-set="2">Set 2 · TikZ and macros</a>
+    <a href="./numbering.html?set=3" data-set="3">Set 3 · tables and algorithms</a>
+    <a href="./numbering.html?set=4" data-set="4">Set 4 · recent maths</a>
+    <a href="./numbering.html?set=5" data-set="5">Set 5 · 1995–2003</a>
+  </nav>
+  <p class="muted" id="when">Loading the last run…</p>
+  <p id="error" hidden></p>
+  <div class="tiles" id="tiles"></div>
+
+  <h2>Changed since the last run</h2>
+  <div class="panel changes" id="changes"><p class="muted">—</p></div>
+
+  <h2>Why pdfLaTeX could not build a paper</h2>
+  <div class="panel" id="nobuild"><p class="muted">—</p></div>
+
+  <h2>All papers</h2>
+  <div class="controls" id="filters" role="group" aria-label="Show"></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Paper</th><th>Status</th><th>What we found</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <footer>
+    Every week a GitHub Actions job builds each paper of the
+    <a href="./">render dashboard's</a> sets with pdfLaTeX (TeX Live, two passes) and reads the number every
+    <span class="mono">\label</span> got, and the numbers of the headings, from the <span class="mono">.aux</span> file.
+    It compares them with what TeXglass gives the same source. A paper pdfLaTeX could not build here (a package not in
+    TeX Live, a file the authors left out, a TeX error) says nothing about TeXglass and is counted apart. A number that is
+    still TeX after cleaning (a <span class="mono">\tag</span> written with maths, say) is listed as "not comparable",
+    not as a difference. Run it yourself with <span class="mono">node dashboard/numbering.js --set 4</span>.
+  </footer>
+</main>
+<script>
+(function () {
+  'use strict';
+  const params = new URLSearchParams(location.search);
+  const SET = /^[1-9]$/.test(params.get('set') || '') ? Number(params.get('set')) : 1;
+  const DATA = params.get('data') ||
+    `https://raw.githubusercontent.com/klepo0/TeXglass/render-dashboard/numbering${SET > 1 ? '-' + SET : ''}.json`;
+  for (const a of document.querySelectorAll('#sets a')) if (Number(a.dataset.set) === SET) a.setAttribute('aria-current', 'page');
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const LABEL = { same: 'Same', partial: 'Same where compared', differs: 'Differs', nolabels: 'No labels', nobuild: 'pdfLaTeX failed', nosource: 'No source', error: 'TeXglass error' };
+  const badge = (s) => `<span class="badge ${esc(s)}">${esc(LABEL[s] || s)}</span>`;
+  const paperLink = (id) => `<a class="mono" href="../?arxiv=${encodeURIComponent(id)}" title="Open in TeXglass">${esc(id)}</a>`;
+  let data = null;
+  let filter = 'differs';
+  const open = new Set();
+
+  function found(p) {
+    if (p.status === 'same') return `${p.same} labels, ${p.headingsSame} headings${p.texErrors ? ' · <span class="muted">built with TeX errors</span>' : ''}`;
+    if (p.status === 'partial') {
+      const parts = [p.labels ? `${p.same} of ${p.labels} labels compared, all the same` : 'no labels in the PDF'];
+      if (p.missing.length) parts.push(`${p.missing.length} not found by TeXglass`);
+      if (p.unsure.length) parts.push(`${p.unsure.length} not comparable`);
+      if (p.headingsUnchecked) parts.push(`${p.headingsUnchecked} TeXglass headings unchecked (none in the PDF's contents)`);
+      if (p.texErrors) parts.push('<span class="muted">built with TeX errors</span>');
+      return parts.join(' · ');
+    }
+    if (p.status === 'differs') {
+      const parts = [];
+      if (p.differ.length) parts.push(`<b>${p.differ.length}</b> of ${p.labels} labels differ`);
+      if (p.headingDiffer.length) parts.push(`headings differ from #${p.headingDiffer[0].index + 1}`);
+      if (p.texErrors) parts.push('<span class="muted">built with TeX errors</span>');
+      return parts.join(' · ');
+    }
+    return `<span class="muted">${esc(p.why || '')}</span>`;
+  }
+
+  function detail(p) {
+    const table = (title, list) => !list || !list.length ? '' : `<h4>${title}</h4><table class="diff"><tr><th>Label</th><th>PDF</th><th>TeXglass</th></tr>${
+      list.slice(0, 60).map((d) => `<tr><td class="mono">${esc(d.key)}</td><td class="mono">${esc(d.pdf)}</td><td class="mono">${esc(d.texglass)}</td></tr>`).join('')}</table>`;
+    let html = `<div class="muted"><a href="https://arxiv.org/abs/${esc(p.id)}">arXiv</a> · <a href="../?arxiv=${encodeURIComponent(p.id)}">open in TeXglass</a></div>`;
+    html += table('Numbers that differ', p.differ);
+    if (p.headingDiffer && p.headingDiffer.length) {
+      html += `<h4>Headings, in order</h4><table class="diff"><tr><th>#</th><th>PDF</th><th>TeXglass</th></tr>${
+        p.headingDiffer.map((d) => {
+          // older results have one level only
+          const side = (lv, num) => num == null ? '—' : `${esc(num)} <span class="muted">${esc(lv || d.level)}</span>`;
+          return `<tr><td>${d.index + 1}</td><td class="mono">${side(d.pdfLevel, d.pdf)}</td><td class="mono">${side(d.texglassLevel, d.texglass)}</td></tr>`;
+        }).join('')}</table>`;
+    }
+    html += table('Not comparable (still TeX)', p.unsure);
+    if (p.missing && p.missing.length) html += `<h4>Labels TeXglass did not find (${p.missing.length})</h4><p class="mono">${p.missing.slice(0, 40).map(esc).join(', ')}</p>`;
+    if (p.texErrors) html += `<h4>TeX errors</h4><ul>${p.texErrors.map((e) => `<li class="mono">${esc(e)}</li>`).join('')}</ul>`;
+    if (p.status === 'nobuild' && p.errors && p.errors.length) html += `<h4>pdfLaTeX said</h4><ul>${p.errors.map((e) => `<li class="mono">${esc(e)}</li>`).join('')}</ul>`;
+    return html;
+  }
+
+  function rows() {
+    const list = data.papers.filter((p) => filter === 'all' || p.status === filter);
+    $('rows').innerHTML = list.map((p) => `<tr class="paper" data-id="${esc(p.id)}"><td>${paperLink(p.id)}</td><td>${badge(p.status)}</td><td>${found(p)}</td></tr>${
+      open.has(p.id) ? `<tr class="detail"><td colspan="3">${detail(p)}</td></tr>` : ''}`).join('') ||
+      '<tr><td colspan="3" class="muted">None.</td></tr>';
+    $('filters').innerHTML = ['differs', 'partial', 'same', 'nobuild', 'nolabels', 'nosource', 'error', 'all'].map((f) => {
+      const n = f === 'all' ? data.papers.length : data.summary[f];
+      return `<button data-filter="${f}" aria-pressed="${filter === f}">${esc(f === 'all' ? 'All' : LABEL[f])} (${n})</button>`;
+    }).join('');
+  }
+
+  function show() {
+    const s = data.summary;
+    $('when').textContent = `Run of ${new Date(data.date).toLocaleString()}${data.commit ? ` on ${data.commit.slice(0, 7)}` : ''}, ${data.pdflatex || 'pdfLaTeX'}.`;
+    const built = s.same + (s.partial || 0) + s.differs + s.nolabels;
+    const tile = (cls, n, what, note) => `<div class="tile ${cls}"><b>${n}</b><span>${what}</span>${note ? `<small>${note}</small>` : ''}</div>`;
+    $('tiles').innerHTML = tile('ok', s.same, 'papers with every number the same', built ? `of ${built} pdfLaTeX built` : '')
+      + tile('issues', s.partial || 0, 'the same where compared', 'some labels not found, not comparable, or headings unchecked')
+      + tile('broken', s.differs, 'papers where a number differs')
+      + tile('', `${s.labelsSame}/${s.labels}`, 'labels with the same number', `${s.labelsDiffer} differ, ${s.labelsMissing} not found, ${s.labelsUnsure || 0} not comparable`)
+      + tile('', s.nobuild, 'pdfLaTeX could not build', 'not counted either way')
+      + tile('', s.nosource + s.nolabels, 'no source or no labels');
+    $('changes').innerHTML = data.changes && data.changes.length
+      ? `<ul>${data.changes.map((c) => `<li>${paperLink(c.id)} <b>${esc(c.change)}</b>: ${esc(c.from)} → ${esc(c.to)}</li>`).join('')}</ul>`
+      : '<p class="muted">Nothing changed, or this is the first run.</p>';
+    const reasons = {};
+    for (const p of data.papers) if (p.status === 'nobuild') {
+      const why = p.timedOut ? 'ran out of time' : p.missing && p.missing.length ? 'a file it needs is missing' : 'a TeX error stopped it';
+      reasons[why] = (reasons[why] || 0) + 1;
+    }
+    $('nobuild').innerHTML = Object.keys(reasons).length
+      ? `<p>${Object.entries(reasons).map(([k, n]) => `${n} ${esc(k)}`).join(' · ')}</p>${s.missingFiles.length ? `<p class="muted">Missing most often: ${s.missingFiles.map((m) => `<span class="mono">${esc(m.file)}</span> (${m.papers})`).join(', ')}</p>` : ''}`
+      : '<p class="muted">pdfLaTeX built every paper with a source.</p>';
+    rows();
+  }
+
+  document.addEventListener('click', (e) => {
+    const f = e.target.closest('[data-filter]');
+    if (f) { filter = f.dataset.filter; rows(); return; }
+    const tr = e.target.closest('tr.paper');
+    if (tr && !e.target.closest('a')) {
+      const id = tr.dataset.id;
+      if (open.has(id)) open.delete(id); else open.add(id);
+      rows();
+    }
+  });
+
+  fetch(DATA, { cache: 'no-cache' })
+    .then((r) => { if (!r.ok) throw new Error(`the results answered ${r.status}`); return r.json(); })
+    .then((d) => { data = d; show(); })
+    .catch((e) => {
+      $('when').textContent = '';
+      $('error').hidden = false;
+      $('error').textContent = `Could not load the results (${e.message}). The first weekly run may not have happened yet.`;
+    });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+# Numbering check: build each paper of the render dashboard's five sets with
+# pdfLaTeX (TeX Live from Ubuntu) and compare the number every \label gets, and
+# the numbers of the headings, with what TeXglass gives the same source
+# (dashboard/numbering.js). Weekly, on Saturdays, and when run by hand.
+# Results go to the render-dashboard branch as numbering.json and
+# numbering-<n>.json, which /dashboard/numbering.html on GitHub Pages reads.
+# Free: GitHub-hosted runner, GITHUB_TOKEN only, no secrets.
+#
+# Paper sources come from the same Actions cache as the render dashboard, so
+# a paper is downloaded from arXiv only once (politely, 3 s apart).
+name: Numbering check
+
+on:
+  schedule:
+    - cron: '41 8 * * 6' # 08:41 UTC on Saturdays, after the night's dashboard run
+  workflow_dispatch:
+    inputs:
+      sets:
+        description: 'Sets to check (space-separated)'
+        default: '1 2 3 4 5'
+
+permissions:
+  contents: write # push numbering*.json to the render-dashboard branch
+
+# Shares the dashboard's group: both push to render-dashboard, and both use the source cache.
+concurrency:
+  group: render-dashboard
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      DASHBOARD_CACHE: ${{ github.workspace }}/.dashboard-cache
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install KaTeX
+        run: npm ci
+
+      - name: Install TeX Live
+        # The parts arXiv papers load most; without them about half the papers
+        # stop at a missing package. No documentation, no fonts for XeTeX.
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-science \
+            texlive-publishers texlive-fonts-recommended texlive-fonts-extra texlive-plain-generic \
+            texlive-pstricks texlive-pictures texlive-humanities texlive-bibtex-extra lmodern \
+            texlive-lang-european texlive-lang-french texlive-lang-german texlive-lang-cyrillic texlive-lang-japanese
+          pdflatex --version | head -1
+
+      - name: Restore paper sources
+        uses: actions/cache/restore@v4
+        with:
+          path: .dashboard-cache
+          key: arxiv-src-${{ github.run_id }}
+          restore-keys: arxiv-src-
+
+      - name: Fetch the last run's results
+        run: |
+          if git fetch --depth=1 origin render-dashboard; then
+            for n in '' -2 -3 -4 -5; do git show "FETCH_HEAD:numbering$n.json" > "$RUNNER_TEMP/prev$n.json" 2>/dev/null || true; done
+          fi
+
+      - name: Check the sets
+        id: run
+        env:
+          SETS: ${{ github.event.inputs.sets || '1 2 3 4 5' }}
+        run: |
+          # A set whose check fails as a whole is noted and the job fails after the
+          # other sets are published (single papers that fail are results, not failures).
+          failed=''
+          for n in $SETS; do
+            case "$n" in [1-9]) ;; *) echo "Not a set: $n"; exit 1 ;; esac
+            suffix=$([ "$n" = 1 ] && echo '' || echo "-$n")
+            node dashboard/numbering.js --set "$n" --out "$RUNNER_TEMP/out$suffix" --prev "$RUNNER_TEMP/prev$suffix.json" --jobs 4 || failed="$failed $n"
+          done
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          # numbering.js adds downloaded=<n> per set; the cache is saved when any set downloaded
+          if grep -q '^downloaded=[1-9]' "$GITHUB_OUTPUT" 2>/dev/null; then echo "grew=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save paper sources
+        if: always() && steps.run.outputs.grew == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .dashboard-cache
+          key: arxiv-src-${{ github.run_id }}
+
+      - name: Publish results to the render-dashboard branch
+        if: ${{ !cancelled() }}
+        run: |
+          dir="$RUNNER_TEMP/site"
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git fetch --depth=1 origin render-dashboard; then
+            git worktree add "$dir" FETCH_HEAD
+            git -C "$dir" checkout -B render-dashboard
+          else
+            git worktree add --detach "$dir"
+            git -C "$dir" checkout --orphan render-dashboard
+            git -C "$dir" rm -rf --quiet .
+          fi
+          files=''
+          for n in '' -2 -3 -4 -5; do
+            if [ -f "$RUNNER_TEMP/out$n/numbering.json" ]; then
+              cp "$RUNNER_TEMP/out$n/numbering.json" "$dir/numbering$n.json"
+              files="$files numbering$n.json"
+            fi
+          done
+          [ -n "$files" ] || { echo '::error::No set produced results; nothing published'; exit 1; }
+          git -C "$dir" add $files
+          git -C "$dir" commit --quiet -m "Numbering check $(date -u +%Y-%m-%d)"
+          git -C "$dir" push origin render-dashboard
+
+      - name: Fail when a set could not be checked
+        if: ${{ !cancelled() && steps.run.outputs.failed != '' }}
+        run: |
+          echo "::error::The check failed for set(s):${{ steps.run.outputs.failed }}; their last results were left in place."
+          exit 1

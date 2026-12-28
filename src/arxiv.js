@@ -39,18 +39,29 @@
       const nul = raw.indexOf('\0');
       return nul >= 0 ? raw.slice(0, nul) : raw;
     };
+    // file names: UTF-8 (what tar writes today, \include{résultats}), else Latin-1
+    let utf8 = null;
+    try { utf8 = new TextDecoder('utf-8', { fatal: true }); } catch (e) { utf8 = null; }
+    const nameStr = (off, len) => {
+      let end = off;
+      const stop = Math.min(off + len, bytes.length); // a truncated record's size can be anything
+      while (end < stop && bytes[end] !== 0) end++;
+      const raw = bytes.subarray(off, end);
+      if (utf8) { try { return utf8.decode(raw); } catch (e) { /* not UTF-8 */ } }
+      return dec.decode(raw);
+    };
     let off = 0;
     let longName = null;
     while (off + 512 <= bytes.length) {
-      const name = str(off, 100);
+      const name = nameStr(off, 100);
       if (!name && bytes[off] === 0) break; // end-of-archive block
       const size = parseInt(str(off + 124, 12).trim() || '0', 8) || 0;
       const type = str(off + 156, 1);
-      const prefix = str(off + 257, 6).startsWith('ustar') ? str(off + 345, 155) : '';
+      const prefix = str(off + 257, 6).startsWith('ustar') ? nameStr(off + 345, 155) : '';
       const body = off + 512;
       const data = bytes.subarray(body, body + size);
       if (type === 'L') {
-        longName = str(body, size); // GNU long file name for the next entry
+        longName = nameStr(body, size); // GNU long file name for the next entry
       } else if (type === 'x' || type === 'g') {
         const m = /\d+ path=([^\n]*)\n/.exec(new TextDecoder().decode(data));
         if (m && type === 'x') longName = m[1];
@@ -97,6 +108,24 @@
     });
     scored.sort((a, b) => b.score - a.score || b.len - a.len);
     return scored.length ? scored[0].n : null;
+  }
+
+  /**
+   * The main file the authors named in arXiv's 00README.json ("usage": "toplevel"),
+   * if it is one of the candidates: the archive may also hold a class's sample
+   * files, which pickMain could prefer.
+   */
+  function readmeMain(raw, candidates) {
+    const key = Object.keys(raw).find((n) => /^00README\.json$/i.test(n));
+    if (!key) return null;
+    try {
+      const spec = JSON.parse(decodeText(raw[key]));
+      const tops = (spec.sources || []).filter((s) => s && s.usage === 'toplevel' && typeof s.filename === 'string');
+      const hit = tops.map((s) => s.filename.replace(/^\.\//, '')).find((f) => candidates[f] != null);
+      return hit || null;
+    } catch (e) {
+      return null;
+    }
   }
 
   function resolvePath(files, base, name, exts, keepParents) {
@@ -437,7 +466,7 @@
     }
     const candidates = {};
     for (const n of Object.keys(texFiles)) if (/\.(tex|ltx|latex)$/i.test(n) || !n.includes('.')) candidates[n] = texFiles[n];
-    const main = opts.main && texFiles[opts.main] != null ? opts.main : pickMain(candidates);
+    const main = opts.main && texFiles[opts.main] != null ? opts.main : readmeMain(raw, candidates) || pickMain(candidates);
     if (!main) throw new Error('No .tex file found.');
     const starts = {};
     // data files written into each file first, so starts[] describes the final source
@@ -763,5 +792,5 @@
     throw lastError || new Error('Search failed.');
   }
 
-  return { parseId, baseId, isPostScript, versionOf, versions, versionsFromDataCite, untar, pickMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, parseSearchShortcuts, abstractFromIndex, latin1 };
+  return { parseId, baseId, isPostScript, versionOf, versions, versionsFromDataCite, untar, pickMain, readmeMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, parseSearchShortcuts, abstractFromIndex, latin1 };
 });

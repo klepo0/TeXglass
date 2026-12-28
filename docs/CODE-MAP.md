@@ -15,7 +15,7 @@ file](#finding-your-way-inside-a-file)).
 | To change… | Look in |
 | --- | --- |
 | How a LaTeX command, environment or package renders | `src/texglass.js` (the `Renderer`: `command`, `environment`, `displayMath`) |
-| Section, theorem, equation, figure or footnote numbers (to match the PDF) | `src/texglass.js`: "counters" (`step`, `fmt`, `refNum`), class defaults in `documentclass`, `section`, `theorem`, `numberRow`; `test/numbering.test.js` |
+| Section, theorem, equation, figure or footnote numbers (to match the PDF) | `src/texglass.js`: "counters" (`step`, `fmt`, `refNum`), class defaults in `documentclass`, `section`, `theorem`, `numberRow`; `test/numbering.test.js`; check against pdfLaTeX with `dashboard/numbering.js` |
 | A maths macro KaTeX lacks (`\abs`, `\SI`, `\llbracket`…) | `src/texglass.js`, `MATH_MACROS` and the "KaTeX macros" sections |
 | tikzcd, xymatrix, diagrams.sty, TikZ, pgfplots, `picture` | `src/tikz.js` (parsing), `src/diagrams.js` (layout and drawing in the page) |
 | A toolbar button, dialog or menu of the web viewer | `index.html` (markup), `app.js` (behaviour), `styles.css` |
@@ -234,3 +234,4 @@ Described in [dashboard/README.md](../dashboard/README.md).
 - `dashboard/report.js` — turns what it saw into results.
 - `dashboard/sources.js` — arXiv sources kept on disk.
 - `dashboard/pick-corpus.js` — picks a set of papers once.
+- `dashboard/numbering.js` — the weekly numbering check: builds each paper with pdfLaTeX and compares the numbers in its `.aux` file with TeXglass's (`.github/workflows/numbering.yml`, page `dashboard/numbering.html`).

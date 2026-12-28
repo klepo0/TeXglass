@@ -53,6 +53,37 @@ test('a LaTeX 2.09 paper (\\documentstyle) is the main file over a standalone fi
   assert.match(html, /≲/);
 });
 
+test('the main file named in arXiv\'s 00README.json wins over a class\'s sample file', () => {
+  const enc = (t) => new TextEncoder().encode(t);
+  const raw = {
+    'sample.tex': enc('\\documentclass{book}\\begin{document}' + 'A long sample of the class. '.repeat(200) + '\\end{document}'),
+    'mine.tex': enc('\\documentclass{article}\\begin{document}Short\\end{document}'),
+    '00README.json': enc(JSON.stringify({ sources: [{ usage: 'toplevel', filename: 'mine.tex' }, { usage: 'ignore', filename: 'sample.tex' }] })),
+  };
+  assert.equal(A.fromFiles(raw).main, 'mine.tex');
+  // without it, or when it names no .tex in the archive, pickMain chooses
+  delete raw['00README.json'];
+  assert.equal(A.fromFiles(raw).main, 'sample.tex');
+  raw['00README.json'] = enc('{"sources":[{"usage":"toplevel","filename":"gone.tex"}]}');
+  assert.equal(A.fromFiles(raw).main, 'sample.tex');
+});
+
+test('untar reads UTF-8 file names, so \\include{résultats} finds its file', () => {
+  const files = A.untar(new Uint8Array(tar({ 'main.tex': '\\include{résultats}', 'résultats.tex': 'R' })));
+  assert.deepEqual(Object.keys(files).sort(), ['main.tex', 'résultats.tex']);
+});
+
+test('untar stops at the end of the bytes when a long-name record claims more than is there', () => {
+  const b = new Uint8Array(1024);
+  b.set(new TextEncoder().encode('././@LongLink'));
+  b.set(new TextEncoder().encode('77777777777'), 124); // ~8 GB declared
+  b[156] = 'L'.charCodeAt(0);
+  b.fill(65, 512); // no NUL in what is there
+  const t = Date.now();
+  assert.deepStrictEqual(Object.keys(A.untar(b)), []);
+  assert.ok(Date.now() - t < 1000);
+});
+
 test('untar, pickMain and flatten build one document', () => {
   const files = A.untar(new Uint8Array(tar({
     'macros.tex': '\\newcommand{\\R}{\\mathbb{R}}',

@@ -154,8 +154,14 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   settings: `secnumdepth`, `\numberwithin`, `\counterwithin`, `\@addtoreset`,
   `\newcounter[…]`, theorems sharing a counter, thmtools `\declaretheorem` and
   `restatable`, `subequations` (2a, 2b), `\tag`, subfigure panels (1a) and
-  caption's `figurewithin`. A `\label` after an unnumbered heading, in an
-  unnumbered display or on a `\nonumber` row gives the number LaTeX gives it.
+  caption's `figurewithin`, aliascnt, `\begin{appendix}`, theorems opened from
+  inside another environment (LyX's `\examplex` … `\endexamplex`) and
+  `\setcounter{enumi}` before a list's first item. titlesec's `\titleformat`
+  and `\titlespacing` change only how headings look. A `\label` after an
+  unnumbered heading, in an unnumbered display or on a `\nonumber` row gives the
+  number LaTeX gives it. A weekly check builds about 950 arXiv papers with
+  pdfLaTeX and compares their numbers ([numbering
+  check](https://klepo0.github.io/TeXglass/dashboard/numbering.html)).
 - **Render warnings** open a list of issues. Select one to jump to its equation,
   figure or reference. For arXiv papers, **Open original PDF** appears beside the
   warnings and in the Open dialog if an import fails. On a phone, use the **…**
@@ -1751,7 +1757,8 @@ papers are remembered.
     shows that one (and folds any other you opened); click the title to open
     the paper. The same goes for the AI preprint lists below;
   - paste an arXiv id or link to open the source, including the authors' own
-    `.sty` files, bibliography and figures (including `.eps` and `.pdf`);
+    `.sty` files, bibliography and figures (including `.eps` and `.pdf`). The
+    main file is the one the authors named for arXiv (`00README.json`), if any;
   - type `gh` (or `github`) and words to **search GitHub** for repositories
     with LaTeX, or paste a link to a public file, folder or repository;
     `gh owner/repo` or `gh:owner/repo` opens that repository directly. For a folder or repository TeXglass finds the
