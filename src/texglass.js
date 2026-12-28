@@ -10209,20 +10209,28 @@
     return text.length;
   }
 
-  /** The spans of \iffalse … \fi (nested \if… \fi counted) in a text, as [from, to]. */
-  function falseBranches(text, literal = []) {
-    const spans = [];
-    const re = /\\(iffalse|if[A-Za-z@]*|else|fi)(?![A-Za-z@])/g;
-    let from = -1;
-    let depth = 0;
+  /**
+   * The conditionals of a text: the branches TeX skips for sure (\iffalse's first, \iftrue's
+   * \else) as skipped, and every other conditional (\ifnum1=2, a \newif flag), which this pass
+   * does not decide, as uncertain: [from, to] spans each. Nested \if… \fi are counted.
+   */
+  function conditionals(text, literal = []) {
+    const skipped = [];
+    const uncertain = [];
+    const open = [];
+    const re = /\\(if[A-Za-z@]*|else|fi)(?![A-Za-z@])/g;
     for (const m of text.matchAll(re)) {
       if (literal.some(([a, b]) => m.index >= a && m.index < b)) continue; // \verb|\iffalse| is only shown
-      if (from === -1) { if (m[1] === 'iffalse') { from = m.index; depth = 1; } continue; }
-      // (up to its own \else, whose branch TeX does take)
-      if (m[1] === 'else') { if (depth === 1 && from >= 0) { spans.push([from, m.index]); from = -2; } continue; }
-      if (m[1] === 'fi') { if (--depth === 0) { if (from >= 0) spans.push([from, m.index + m[0].length]); from = -1; } } else depth++;
+      if (m[1] === 'else') { if (open.length && open[open.length - 1].elseAt < 0) open[open.length - 1].elseAt = m.index; continue; }
+      if (m[1] !== 'fi') { open.push({ kind: m[1], from: m.index, elseAt: -1 }); continue; }
+      const c = open.pop();
+      if (!c) continue;
+      const end = m.index + m[0].length;
+      if (c.kind === 'iffalse') skipped.push([c.from, c.elseAt < 0 ? end : c.elseAt]);
+      else if (c.kind === 'iftrue') { if (c.elseAt >= 0) skipped.push([c.elseAt, end]); }
+      else uncertain.push([c.from, end]);
     }
-    return spans;
+    return { skipped, uncertain };
   }
 
   function expandEnvShorthands(text, map) {
@@ -10265,7 +10273,7 @@
       const shown = literalSpans(text); // and those in literal code (\verb|\def\D{$}|) are only shown
       // (a conditional written in a macro's body runs only when the macro does: \def\hide{\iffalse})
       const deferred = [...text.matchAll(def)].map((m) => [m.index, readGroup(text, m.index + m[0].length).end]);
-      const skipped = falseBranches(text, shown.concat(deferred));
+      const { skipped, uncertain } = conditionals(text, shown.concat(deferred));
       const bodies = []; // where definitions' bodies stand
       for (const m of text.matchAll(def)) {
         if (skipped.some(([a, b]) => m.index >= a && m.index < b) || shown.some(([a, b]) => m.index >= a && m.index < b)) continue;
@@ -10286,7 +10294,8 @@
         // (a paper's own, not package internals such as \gdef\@@display{$$}, which \let copies,
         // or \def\endtabular{… $\egroup} closing a group the package opened)
         // (a definition inside another macro's body happens only when that macro runs)
-        const nested = bodies.some(([a, b]) => m.index > a && m.index < b);
+        // (and one under a test this pass cannot decide, \ifnum1=2 … \fi, is left to the renderer)
+        const nested = bodies.some(([a, b]) => m.index > a && m.index < b) || uncertain.some(([a, b]) => m.index > a && m.index < b);
         const halfMath = !nested && !/@/.test(name + g.content) && !/\\(?:[eb]group|begingroup|endgroup|[gex]?def|let|newcommand)(?![A-Za-z@])/.test(g.content) && (doubles % 2 === 1 || (dollars.replace(/\$\$/g, '').match(/\$/g) || []).length % 2 === 1);
         const unbalanced = first === 'end' || halfMath || Object.values(counts).some((c) => c !== 0);
         const list = defs[name] || (defs[name] = []);
