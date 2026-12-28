@@ -10265,7 +10265,9 @@
         const doubles = (dollars.match(/\$\$/g) || []).length;
         // (a paper's own, not package internals such as \gdef\@@display{$$}, which \let copies,
         // or \def\endtabular{… $\egroup} closing a group the package opened)
-        const halfMath = !/@/.test(name + g.content) && !/\\(?:[eb]group|begingroup|endgroup|[gex]?def|let|newcommand)(?![A-Za-z@])/.test(g.content) && (doubles % 2 === 1 || (dollars.replace(/\$\$/g, '').match(/\$/g) || []).length % 2 === 1);
+        // (a definition inside another macro's body happens only when that macro runs)
+        const nested = bodies.some(([a, b]) => m.index > a && m.index < b);
+        const halfMath = !nested && !/@/.test(name + g.content) && !/\\(?:[eb]group|begingroup|endgroup|[gex]?def|let|newcommand)(?![A-Za-z@])/.test(g.content) && (doubles % 2 === 1 || (dollars.replace(/\$\$/g, '').match(/\$/g) || []).length % 2 === 1);
         const unbalanced = first === 'end' || halfMath || Object.values(counts).some((c) => c !== 0);
         (defs[name] || (defs[name] = [])).push({ from: g.end, body: unbalanced ? g.content : null, half: halfMath && !(first === 'end' || Object.values(counts).some((c) => c !== 0)) });
         bodies.push([m.index, g.end]);

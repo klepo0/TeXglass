@@ -1681,6 +1681,7 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
   for (const src of [String.raw`\def\D{$}\iffalse\else\def\D{Done}\fi \D{} Text $x$ and $y$.`,
     String.raw`\def\D{Done}\providecommand{\D}{$}\D{} Text $x$ and $y$.`,
     String.raw`\def\D{$}\let\D\relax Done \D Text $x$ and $y$.`,
+    String.raw`\def\D{Done}\def\setup{\def\D{$}}\D{} Text $x$ and $y$.`,
     String.raw`\def\D{$}\def\D#1{Done #1}\D{} Text $x$ and $y$.`]) {
     const out = render(src);
     clean(out);
