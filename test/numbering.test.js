@@ -337,3 +337,10 @@ test('aliascnt: a look frozen inside \\begingroup … \\endgroup ends with the g
 \begin{document}\begingroup\renewcommand\thethm{\Alph{thm}}\aliascntresetthe{lem}\begin{lem}\label{a}x\end{lem}\endgroup
 \begin{lem}\label{b}y\end{lem}\end{document}`, { a: 'A', b: '2' });
 });
+
+test('\\@ifundefined{chapter} with its branches on separate lines', () => {
+  expect(String.raw`\documentclass{article}\makeatletter
+\@ifundefined{chapter}{\def\bibsec{\section*{References}}}
+{\def\bibsec{\chapter*{References}}}\makeatother
+\begin{document}\section{One}\label{s1}\end{document}`, { s1: '1' });
+});

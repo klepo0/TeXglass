@@ -10623,9 +10623,11 @@
     let out = '';
     let last = 0;
     let m;
+    const skip = (i) => { while (/\s/.test(src[i] || '')) i++; return i; };
     while ((m = re.exec(src))) {
-      const yes = src[skipInline(src, m.index + m[0].length)] === '{' ? readGroup(src, skipInline(src, m.index + m[0].length)) : null;
-      const no = yes && src[skipInline(src, yes.end)] === '{' ? readGroup(src, skipInline(src, yes.end)) : null;
+      const at = skip(m.index + m[0].length);
+      const yes = src[at] === '{' ? readGroup(src, at) : null;
+      const no = yes && src[skip(yes.end)] === '{' ? readGroup(src, skip(yes.end)) : null;
       if (!no) continue;
       out += src.slice(last, m.index);
       last = no.end;
