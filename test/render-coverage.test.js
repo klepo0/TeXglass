@@ -1677,6 +1677,15 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
   clean(slots);
   assert.match(slots, /Γ/);
   assert.match(slots, /∋/);
+  // a half named in another macro's body is looked up when that macro is used
+  const later = render(String.raw`\def\D{$}\def\saved{\D}\def\D{Done}\saved{} Text $x$ and $y$.`);
+  clean(later);
+  assert.match(later, /Done/);
+  assert.match(later, /data-tex="y"/);
+  // an alignment whose template adds maths of its own keeps it
+  const own = render(String.raw`\makeatletter\def\displ@y{}\def\F#1{\displ@y\halign{$f(##)$\crcr#1\crcr}}\makeatother
+$$\F{x\cr y\cr}$$`);
+  assert.equal((own.replace(/<annotation[^]*?<\/annotation>/g, '').replace(/<[^>]+>/g, '').match(/f\(/g) || []).length >= 2, true);
   // a length whose name starts with new is still a length
   const glue = render(String.raw`\def\newwidth{2pt}\vskip\newwidth Text.`);
   assert.doesNotMatch(glue, /2pt/);

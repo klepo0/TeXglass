@@ -779,6 +779,13 @@ test('tikzpicture: \\foreach inside a path is written out as the path operations
   assert.doesNotMatch(from, /tikz-note|tikz-fallback/);
   assert.deepEqual(models(from, 'data-tikz')[0].paths[0].segs.map((s) => s[1]), [[0, 0], [2, 5], [4, 6]]);
   assert.match(from, /count5/);
+  // a transformation inside a pass is that pass's: not read here, so the picture says so
+  const shifted = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+  \draw (0,0) \foreach \x in {1,2} {[xshift=1cm] -- (\x,0)} -- (3,0);
+\end{tikzpicture}
+\end{document}`).html;
+  assert.match(shifted, /tikz-note|tikz-fallback/);
   assert.match(from, /count6/);
 });
 

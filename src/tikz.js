@@ -1877,10 +1877,13 @@
       i += inKw[0].length;
       const le = matchGroup(stmt, i);
       const items = expandList(this.subst(stmt.slice(i + 1, le - 1)));
+      // (each pass of TikZ's loop is a group: a transformation in it, [xshift=1cm], ends with it,
+      // which copies written one after another would not show)
       i = skipWs(stmt, le);
       let body;
       let end;
       if (stmt[i] === '{') { end = matchGroup(stmt, i); body = stmt.slice(i + 1, end - 1); } else { body = stmt.slice(i); end = stmt.length; }
+      if (/\[[^\]]*\b(?:[xy]?shift|rotate|scale|[xy]scale|shift only|transform|cm|[xy]slant|turn)\b/.test(body.replace(/\bnode\s*\[[^\]]*\]|\bcoordinate\s*\[[^\]]*\]/g, ''))) return null;
       const copies = items.map((item, idx) => {
         const vals = splitTop(item, '/');
         const subs = names.map((n, k) => [n, (vals[k] !== undefined ? vals[k] : vals[vals.length - 1]).trim()]);

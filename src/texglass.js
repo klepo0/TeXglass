@@ -757,6 +757,10 @@
     const m = /^\s*(?:\\[A-Za-z@]+(?:true|false)\s*)*\\displ@y(?![A-Za-z@])[^{}]*?\\halign(?:\s*to\s*\\displaywidth)?\s*\{([^]*?)\\crcr\s*#1\s*\\crcr\s*\}\s*$/.exec(body);
     if (!m) return null;
     const cols = splitTop(m[1], (s, i) => (s[i] === '&' && s[i - 1] !== '\\' ? 1 : 0));
+    // only plain TeX's own scaffolding around each cell (\hfil$\@lign\displaystyle{##}$\tabskip…):
+    // a template that adds maths of its own ($f(##)$) is a different alignment
+    const scaffold = (c) => c.replace(TABSKIP, '').replace(/\\kern(?![A-Za-z@])\s*-?\s*(?:\\[A-Za-z@]+|[\d.]+\s*[a-z]{2})/g, '').replace(/\\hbox(?![A-Za-z@])\s*(?:to\s*(?:\\[A-Za-z@]+|[\d.]+\s*[a-z]{2}))?/g, '').replace(/\\(?:hfil+|hss|displaystyle|textstyle|@lign|strut|quad|qquad|relax|llap|rlap|hidewidth)(?![A-Za-z@])/g, '').replace(/[\s${}]/g, '');
+    if (cols.some((c) => !/^#{1,2}$/.test(scaffold(c)))) return null;
     const numbered = cols.length > 1 && /\\llap(?![A-Za-z@])/.test(cols[cols.length - 1]);
     const n = cols.length - (numbered ? 1 : 0);
     if (n === 1) return numbered ? '\\texglassLinesNo{#1}' : '\\displaylines{#1}';
@@ -10235,6 +10239,7 @@
       let found = false;
       // definitions TeX skips (\iffalse … \fi) define nothing
       const skipped = falseBranches(text);
+      const bodies = []; // where definitions' bodies stand
       for (const m of text.matchAll(def)) {
         if (skipped.some(([a, b]) => m.index >= a && m.index < b)) continue;
         const g = readGroup(text, m.index + m[0].length);
@@ -10253,7 +10258,8 @@
         // or \def\endtabular{… $\egroup} closing a group the package opened)
         const halfMath = !/@/.test(name + g.content) && !/\\(?:[eb]group|begingroup|endgroup|[gex]?def|let|newcommand)(?![A-Za-z@])/.test(g.content) && (doubles % 2 === 1 || (dollars.replace(/\$\$/g, '').match(/\$/g) || []).length % 2 === 1);
         const unbalanced = first === 'end' || halfMath || Object.values(counts).some((c) => c !== 0);
-        (defs[name] || (defs[name] = [])).push({ from: g.end, body: unbalanced ? g.content : null });
+        (defs[name] || (defs[name] = [])).push({ from: g.end, body: unbalanced ? g.content : null, half: halfMath && !(first === 'end' || Object.values(counts).some((c) => c !== 0)) });
+        bodies.push([m.index, g.end]);
         if (unbalanced) found = true;
       }
       if (!found) break;
@@ -10270,6 +10276,9 @@
         let d = null;
         for (const x of list) if (x.from <= m.index) d = x;
         if (!d || d.body === null) continue;
+        // a formula half named in another macro's body is that macro's when it is used
+        // (\def\saved{\D} keeps \D, which may be redefined before \saved is used)
+        if (d.half && bodies.some(([a, b]) => m.index > a && m.index < b)) continue;
         // the name in a later \renewcommand{\be}… stays as it is
         // (nor the macro \let copies: \let\saved\D)
         if (/\\(?:(?:re)?newcommand|providecommand)\*?\s*\{?\s*$|\\(?:[gex]?def|let)\s*$|\\let\s*\\[A-Za-z@]+\s*=?\s*$/.test(text.slice(Math.max(0, m.index - 64), m.index))) continue;
