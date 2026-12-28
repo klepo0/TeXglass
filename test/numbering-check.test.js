@@ -68,6 +68,20 @@ test('readLog tells missing files from other TeX errors', () => {
   const log = "! LaTeX Error: File `fancyfont.sty' not found.\nType X to quit\n! Emergency stop.\n";
   assert.deepEqual(N.readLog(log), { missing: ['fancyfont.sty'], errors: ["LaTeX Error: File `fancyfont.sty' not found.", 'Emergency stop.'], fatal: true });
   assert.equal(N.readLog('! Undefined control sequence.\n').fatal, false);
+  // -file-line-error style
+  assert.deepEqual(N.readLog('./main.tex:2: Undefined control sequence.\nl.2 \\nosuch\n').errors, ['Undefined control sequence.']);
+  assert.deepEqual(N.readLog("./main.tex:1: LaTeX Error: File `odd.sty' not found.\n").missing, ['odd.sty']);
+});
+
+test('readAux puts an \\include\'d .aux where its \\@input stands', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-aux-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'main.aux'), 'A\n\\@input{second.aux}\nC\n');
+    fs.writeFileSync(path.join(dir, 'second.aux'), 'B\n');
+    assert.equal(N.readAux(dir, 'main.aux').replace(/\n+/g, ' ').trim(), 'A B C');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('unpack drops archive paths that would leave the folder', () => {
@@ -85,6 +99,7 @@ test('summarise counts statuses and the files that stopped pdfLaTeX', () => {
     { id: 'a', status: 'same', labels: 3, same: 3, differ: [], missing: [] },
     { id: 'b', status: 'differs', labels: 2, same: 1, differ: [{ key: 'k', pdf: '1', texglass: '2' }], missing: ['m'], texErrors: ['x'] },
     { id: 'c', status: 'nobuild', missing: ['odd.sty'] },
+    { id: 'e', status: 'partial', labels: 2, same: 1, differ: [], unsure: [], missing: ['x'] },
     { id: 'd', status: 'nobuild', missing: ['odd.sty', 'fig.pdf'] },
   ];
   const prev = { papers: [{ id: 'a', status: 'differs', differ: [{}] }, { id: 'b', status: 'same' }] };
@@ -93,7 +108,8 @@ test('summarise counts statuses and the files that stopped pdfLaTeX', () => {
   assert.equal(summary.differs, 1);
   assert.equal(summary.nobuild, 2);
   assert.equal(summary.labelsDiffer, 1);
-  assert.equal(summary.labelsMissing, 1);
+  assert.equal(summary.partial, 1);
+  assert.equal(summary.labelsMissing, 2);
   assert.equal(summary.withTexErrors, 1);
   assert.deepEqual(summary.missingFiles[0], { file: 'odd.sty', papers: 2 });
   assert.deepEqual(changes.map((c) => [c.id, c.change]), [['a', 'better'], ['b', 'worse']]);
@@ -133,4 +149,57 @@ test('checkPaper reports a paper pdfLaTeX cannot build as nobuild, with the miss
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** checkPaper on a made-up source: { 'main.tex': text, … } (one file is gzipped as arXiv does; more are tarred). */
+async function checkFiles(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-numtest-'));
+  const file = path.join(dir, 'paper.src');
+  const names = Object.keys(files);
+  if (names.length === 1) fs.writeFileSync(file, zlib.gzipSync(Buffer.from(files[names[0]])));
+  else {
+    const blocks = [];
+    for (const [name, text] of Object.entries(files)) {
+      const data = Buffer.from(text);
+      const h = Buffer.alloc(512);
+      h.write(name, 0);
+      h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
+      h.write(data.length.toString(8).padStart(11, '0') + '\0', 124);
+      h.write('00000000000\0', 136); h.write('        ', 148); h.write('0', 156); h.write('ustar\0', 257); h.write('00', 263);
+      let sum = 0;
+      for (const b of h) sum += b;
+      h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+      blocks.push(h, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+    }
+    blocks.push(Buffer.alloc(1024));
+    fs.writeFileSync(file, zlib.gzipSync(Buffer.concat(blocks)));
+  }
+  try {
+    return await N.checkPaper('2101.00003', file, { timeout: 60 });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('checkPaper keeps headings of \\include\'d files in order', { skip: !haveTex && 'pdflatex is not installed' }, async () => {
+  const r = await checkFiles({
+    'main.tex': '\\documentclass{article}\\begin{document}\\section{First}\\label{a}\\include{second}\\section{Third}\\label{c}\\end{document}',
+    'second.tex': '\\section{Second}\\label{b}',
+  });
+  assert.equal(r.status, 'same', JSON.stringify(r));
+  assert.equal(r.headingsSame, 3);
+});
+
+test('checkPaper marks a paper built with a non-fatal TeX error', { skip: !haveTex && 'pdflatex is not installed' }, async () => {
+  const r = await checkFiles({ 'main.tex': '\\documentclass{article}\\begin{document}\n\\nosuchcommandxyz\\section{A}\\label{a}\\end{document}' });
+  assert.equal(r.status, 'same', JSON.stringify(r));
+  assert.ok(r.texErrors && r.texErrors.some((e) => /Undefined control sequence/.test(e)), JSON.stringify(r.texErrors));
+});
+
+test('checkPaper: a label TeXglass does not find makes the paper partial, not same', { skip: !haveTex && 'pdflatex is not installed' }, async () => {
+  // a \newlabel written straight to the .aux, which TeXglass has no way to see
+  const r = await checkFiles({ 'main.tex': '\\documentclass{article}\\begin{document}\\section{A}\\label{a}\\makeatletter\\immediate\\write\\@auxout{\\string\\newlabel{zz}{{9}{1}}}\\makeatother\\end{document}' });
+  assert.equal(r.status, 'partial', JSON.stringify(r));
+  assert.deepEqual(r.missing, ['zz']);
+  assert.equal(r.same, 1);
 });

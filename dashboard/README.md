@@ -64,7 +64,9 @@ them with `TeXglass.render()` of the same source. Results go to the
 [the numbering page](https://klepo0.github.io/TeXglass/dashboard/numbering.html)
 reads them (`?set=2` to `?set=5`, `?data=<url>` for another file).
 
-Each paper gets one status: **same** (every number agrees), **differs** (the
+Each paper gets one status: **same** (every number pdfLaTeX gave was compared
+and agrees), **partial** (every number compared agrees, but some labels TeXglass
+did not find, or some numbers could not be compared), **differs** (the
 numbers that differ are listed, label by label, and headings in order),
 **nolabels**, **nobuild** (pdfLaTeX could not build it here: a package not in
 TeX Live, a file the authors left out, a TeX error or 2 minutes per pass; the

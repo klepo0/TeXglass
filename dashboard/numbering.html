@@ -108,6 +108,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
 @media (max-width: 600px) { .hide-sm { display: none; } .title { max-width: 26ch; } }
 .diff td { border-bottom: 1px dashed var(--rule); padding: 3px 6px; }
 .badge.same { background: var(--ok-soft); color: var(--ok); }
+.badge.partial { background: var(--issues-soft); color: var(--issues); }
 .badge.differs { background: var(--broken-soft); color: var(--broken); }
 .badge.nolabels, .badge.nobuild, .badge.error { background: var(--none-soft); color: var(--none); }
 .badge.error { color: var(--broken); }
@@ -162,7 +163,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
   for (const a of document.querySelectorAll('#sets a')) if (Number(a.dataset.set) === SET) a.setAttribute('aria-current', 'page');
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const LABEL = { same: 'Same', differs: 'Differs', nolabels: 'No labels', nobuild: 'pdfLaTeX failed', nosource: 'No source', error: 'TeXglass error' };
+  const LABEL = { same: 'Same', partial: 'Same where compared', differs: 'Differs', nolabels: 'No labels', nobuild: 'pdfLaTeX failed', nosource: 'No source', error: 'TeXglass error' };
   const badge = (s) => `<span class="badge ${esc(s)}">${esc(LABEL[s] || s)}</span>`;
   const paperLink = (id) => `<a class="mono" href="../?arxiv=${encodeURIComponent(id)}" title="Open in TeXglass">${esc(id)}</a>`;
   let data = null;
@@ -171,6 +172,13 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
 
   function found(p) {
     if (p.status === 'same') return `${p.same} labels, ${p.headingsSame} headings${p.texErrors ? ' · <span class="muted">built with TeX errors</span>' : ''}`;
+    if (p.status === 'partial') {
+      const parts = [`${p.same} of ${p.labels} labels compared, all the same`];
+      if (p.missing.length) parts.push(`${p.missing.length} not found by TeXglass`);
+      if (p.unsure.length) parts.push(`${p.unsure.length} not comparable`);
+      if (p.texErrors) parts.push('<span class="muted">built with TeX errors</span>');
+      return parts.join(' · ');
+    }
     if (p.status === 'differs') {
       const parts = [];
       if (p.differ.length) parts.push(`<b>${p.differ.length}</b> of ${p.labels} labels differ`);
@@ -202,7 +210,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
     $('rows').innerHTML = list.map((p) => `<tr class="paper" data-id="${esc(p.id)}"><td>${paperLink(p.id)}</td><td>${badge(p.status)}</td><td>${found(p)}</td></tr>${
       open.has(p.id) ? `<tr class="detail"><td colspan="3">${detail(p)}</td></tr>` : ''}`).join('') ||
       '<tr><td colspan="3" class="muted">None.</td></tr>';
-    $('filters').innerHTML = ['differs', 'same', 'nobuild', 'nolabels', 'nosource', 'error', 'all'].map((f) => {
+    $('filters').innerHTML = ['differs', 'partial', 'same', 'nobuild', 'nolabels', 'nosource', 'error', 'all'].map((f) => {
       const n = f === 'all' ? data.papers.length : data.summary[f];
       return `<button data-filter="${f}" aria-pressed="${filter === f}">${esc(f === 'all' ? 'All' : LABEL[f])} (${n})</button>`;
     }).join('');
@@ -211,11 +219,12 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
   function show() {
     const s = data.summary;
     $('when').textContent = `Run of ${new Date(data.date).toLocaleString()}${data.commit ? ` on ${data.commit.slice(0, 7)}` : ''}, ${data.pdflatex || 'pdfLaTeX'}.`;
-    const built = s.same + s.differs + s.nolabels;
+    const built = s.same + (s.partial || 0) + s.differs + s.nolabels;
     const tile = (cls, n, what, note) => `<div class="tile ${cls}"><b>${n}</b><span>${what}</span>${note ? `<small>${note}</small>` : ''}</div>`;
     $('tiles').innerHTML = tile('ok', s.same, 'papers with every number the same', built ? `of ${built} pdfLaTeX built` : '')
+      + tile('issues', s.partial || 0, 'the same where compared', 'some labels not found or not comparable')
       + tile('broken', s.differs, 'papers where a number differs')
-      + tile('', `${s.labelsSame}/${s.labels}`, 'labels with the same number', s.labelsDiffer ? `${s.labelsDiffer} differ, ${s.labelsUnsure || 0} not comparable` : '')
+      + tile('', `${s.labelsSame}/${s.labels}`, 'labels with the same number', `${s.labelsDiffer} differ, ${s.labelsMissing} not found, ${s.labelsUnsure || 0} not comparable`)
       + tile('', s.nobuild, 'pdfLaTeX could not build', 'not counted either way')
       + tile('', s.nosource + s.nolabels, 'no source or no labels');
     $('changes').innerHTML = data.changes && data.changes.length

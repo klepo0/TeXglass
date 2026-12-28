@@ -11,7 +11,9 @@
  *   node dashboard/numbering.js [--set n] [--out dir] [--prev numbering.json] [--only id,id] [--limit n] [--timeout s] [--jobs n]
  *
  * Writes <out>/numbering.json. Each paper gets one status:
- *   same        every label and heading number agrees with pdfLaTeX
+ *   same        every label and heading number pdfLaTeX gave was compared and agrees
+ *   partial     every number compared agrees, but some labels TeXglass did not
+ *               find, or numbers still TeX after cleaning, could not be compared
  *   differs     at least one number differs (listed)
  *   nolabels    pdfLaTeX built it, but it has no labels or numbered headings
  *   nobuild     pdfLaTeX could not build it here: files it needs are missing
@@ -183,12 +185,13 @@ function compare(tg, pdf) {
 /** What stopped pdflatex, read from its log: { missing: [files], errors: [first lines of ! errors], fatal }. */
 function readLog(log) {
   const missing = new Set();
-  for (const m of log.matchAll(/! LaTeX Error: File `([^']+)' not found|! I can't find file `([^']+)'|Package \w+ Error: File [`']([^']+)' not found|LaTeX Warning: File `([^']+)' not found/g)) {
+  for (const m of log.matchAll(/LaTeX Error: File `([^']+)' not found|I can't find file `([^']+)'|Package \w+ Error: File [`']([^']+)' not found|LaTeX Warning: File `([^']+)' not found/g)) {
     const f = m[1] || m[2] || m[3] || m[4];
     if (f) missing.add(f.replace(/^\.\//, ''));
   }
   const errors = [];
-  for (const m of log.matchAll(/^! (.+)$/gm)) if (errors.length < 5 && !errors.includes(m[1])) errors.push(m[1].slice(0, 200));
+  // "! Undefined control sequence." or, with -file-line-error, "./main.tex:2: Undefined control sequence."
+  for (const m of log.matchAll(/^(?:! |[^\s:][^:\n]*:\d+: )(.+)$/gm)) if (errors.length < 5 && !errors.includes(m[1])) errors.push(m[1].slice(0, 200));
   const fatal = /Emergency stop|Fatal error occurred|job aborted|==> Fatal error/.test(log);
   return { missing: [...missing], errors, fatal };
 }
@@ -232,25 +235,29 @@ async function build(dir, main, ms) {
   const file = path.basename(main);
   const stem = file.replace(/\.[^.]+$/, '');
   let log = { missing: [], errors: [], fatal: false };
+  let lastCode = 0;
   for (let pass = 0; pass < 2; pass++) {
     const r = await pdflatex(where, file, ms);
     if (r.timedOut) return { built: false, timedOut: true, missing: [], errors: [] };
     const logFile = path.join(where, stem + '.log');
     log = readLog(fs.existsSync(logFile) ? fs.readFileSync(logFile, 'latin1') : '');
+    lastCode = r.code;
+    // pdflatex exits non-zero after any error; keep that even when the log says nothing we read
+    if (r.code !== 0 && !log.errors.length) log.errors.push(`pdflatex exited with ${r.code === null ? 'no status' : 'code ' + r.code}`);
     if (log.fatal || !fs.existsSync(path.join(where, stem + '.aux'))) return { built: false, missing: log.missing, errors: log.errors };
   }
-  // \include writes chapter.aux files, read through \@input in the main one
-  let aux = '';
-  const seen = new Set();
-  const read = (p) => {
-    if (seen.has(p) || !fs.existsSync(p)) return;
-    seen.add(p);
-    const t = fs.readFileSync(p, 'latin1');
-    aux += t + '\n';
-    for (const m of t.matchAll(/\\@input\{([^}]+)\}/g)) read(path.join(where, m[1]));
-  };
-  read(path.join(where, stem + '.aux'));
-  return { built: true, aux, missing: log.missing, errors: log.errors };
+  return { built: true, aux: readAux(where, stem + '.aux'), missing: log.missing, errors: log.errors, code: lastCode };
+}
+
+/**
+ * The text of an .aux file with the .aux files \include wrote put in where its
+ * \@input{chapter.aux} lines stand, so headings and labels keep the document's order.
+ */
+function readAux(dir, name, seen = new Set()) {
+  const p = path.join(dir, name);
+  if (seen.has(p) || !fs.existsSync(p)) return '';
+  seen.add(p);
+  return fs.readFileSync(p, 'latin1').replace(/\\@input\{([^}]+)\}/g, (all, f) => readAux(dir, f, seen) + '\n');
 }
 
 // --- one paper ---
@@ -298,10 +305,11 @@ async function checkPaper(id, srcFile, opts) {
     }
     const pdf = { labels: auxLabels(b.aux), headings: auxHeadings(b.aux) };
     const c = compare(tg, pdf);
-    const status = !c.labels && !c.headings ? 'nolabels' : c.differ.length || c.headingDiffer.length ? 'differs' : 'same';
+    // same only when every number pdfLaTeX gave was compared and agreed; labels TeXglass
+    // lacks or numbers still TeX make the comparison partial
+    const status = !c.labels && !c.headings ? 'nolabels' : c.differ.length || c.headingDiffer.length ? 'differs'
+      : c.missing.length || c.unsure.length ? 'partial' : 'same';
     const out = Object.assign({ id, status }, c);
-    // labels TeXglass lacks are worth showing but do not make a paper "differ":
-    // pdfLaTeX also keeps labels from packages TeXglass draws differently
     if (b.errors.length || b.missing.length) out.texErrors = b.errors.length ? b.errors : [`missing ${b.missing.slice(0, 5).join(', ')}`];
     return out;
   } finally {
@@ -326,13 +334,13 @@ function checkInChild(id, srcFile, opts) {
   });
 }
 
-const STATUSES = ['same', 'differs', 'nolabels', 'nobuild', 'nosource', 'error'];
+const STATUSES = ['same', 'partial', 'differs', 'nolabels', 'nobuild', 'nosource', 'error'];
 
 /** Totals and changes since the previous results. */
 function summarise(papers, prev) {
   const summary = { papers: papers.length };
   for (const s of STATUSES) summary[s] = papers.filter((p) => p.status === s).length;
-  const cmp = papers.filter((p) => p.status === 'same' || p.status === 'differs');
+  const cmp = papers.filter((p) => p.status === 'same' || p.status === 'partial' || p.status === 'differs');
   summary.labels = cmp.reduce((n, p) => n + p.labels, 0);
   summary.labelsSame = cmp.reduce((n, p) => n + p.same, 0);
   summary.labelsDiffer = cmp.reduce((n, p) => n + p.differ.length, 0);
@@ -349,8 +357,8 @@ function summarise(papers, prev) {
     for (const p of papers) {
       const q = before.get(p.id);
       if (!q) continue;
-      if (q.status === 'same' && p.status === 'differs') changes.push({ id: p.id, change: 'worse', from: q.status, to: p.status });
-      else if (q.status === 'differs' && p.status === 'same') changes.push({ id: p.id, change: 'better', from: q.status, to: p.status });
+      if (q.status !== 'differs' && q.status !== 'nobuild' && p.status === 'differs') changes.push({ id: p.id, change: 'worse', from: q.status, to: p.status });
+      else if (q.status === 'differs' && (p.status === 'same' || p.status === 'partial')) changes.push({ id: p.id, change: 'better', from: q.status, to: p.status });
       else if (q.status === 'differs' && p.status === 'differs' && p.differ.length !== q.differ.length) {
         changes.push({ id: p.id, change: p.differ.length > q.differ.length ? 'worse' : 'better', from: `${q.differ.length} differ`, to: `${p.differ.length} differ` });
       }
@@ -363,7 +371,7 @@ function summarise(papers, prev) {
 function stepSummary(r) {
   const s = r.summary;
   const lines = [`## Numbering vs pdfLaTeX, set ${r.set}`, '',
-    `${s.papers} papers: **${s.same} same**, **${s.differs} differ**, ${s.nolabels} without labels, ${s.nobuild} pdfLaTeX could not build, ${s.nosource} without source, ${s.error} TeXglass errors.`,
+    `${s.papers} papers: **${s.same} same**, ${s.partial} same where compared (some labels not found or not comparable), **${s.differs} differ**, ${s.nolabels} without labels, ${s.nobuild} pdfLaTeX could not build, ${s.nosource} without source, ${s.error} TeXglass errors.`,
     '', `Labels compared: ${s.labels}; same ${s.labelsSame}, differ ${s.labelsDiffer}, not found by TeXglass ${s.labelsMissing}.`, ''];
   const bad = r.papers.filter((p) => p.status === 'differs');
   if (bad.length) {
@@ -424,7 +432,7 @@ async function main() {
       papers[i] = r;
       running.delete(job);
       done++;
-      const extra = r.status === 'differs' ? `${r.differ.length} labels, ${r.headingDiffer.length} headings differ`
+      const extra = r.status === 'partial' ? `${r.same} labels same, ${r.missing.length} not found, ${r.unsure.length} not comparable` : r.status === 'differs' ? `${r.differ.length} labels, ${r.headingDiffer.length} headings differ`
         : r.status === 'same' ? `${r.same} labels, ${r.headingsSame} headings` : r.why || '';
       log(`${String(done).padStart(3)}/${corpus.length} ${entry.id.padEnd(18)} ${r.status.padEnd(8)} ${extra}`);
     });
@@ -439,9 +447,9 @@ async function main() {
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `downloaded=${downloaded}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, stepSummary(results));
   const s = results.summary;
-  log(`\n${s.papers} papers: ${s.same} same, ${s.differs} differ, ${s.nolabels} without labels, ${s.nobuild} pdfLaTeX could not build, ${s.nosource} without source, ${s.error} errors.`);
+  log(`\n${s.papers} papers: ${s.same} same, ${s.partial} partial, ${s.differs} differ, ${s.nolabels} without labels, ${s.nobuild} pdfLaTeX could not build, ${s.nosource} without source, ${s.error} errors.`);
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
 
-module.exports = { auxLabels, auxHeadings, clean, resolveRefs, compare, readLog, unpack, build, checkPaper, summarise, stepSummary, hasPdflatex };
+module.exports = { auxLabels, auxHeadings, clean, resolveRefs, compare, readLog, readAux, unpack, build, checkPaper, summarise, stepSummary, hasPdflatex };

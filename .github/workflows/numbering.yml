@@ -73,12 +73,15 @@ jobs:
         env:
           SETS: ${{ github.event.inputs.sets || '1 2 3 4 5' }}
         run: |
-          total=0
+          # A set whose check fails as a whole is noted and the job fails after the
+          # other sets are published (single papers that fail are results, not failures).
+          failed=''
           for n in $SETS; do
             case "$n" in [1-9]) ;; *) echo "Not a set: $n"; exit 1 ;; esac
             suffix=$([ "$n" = 1 ] && echo '' || echo "-$n")
-            node dashboard/numbering.js --set "$n" --out "$RUNNER_TEMP/out$suffix" --prev "$RUNNER_TEMP/prev$suffix.json" --jobs 4 || true
+            node dashboard/numbering.js --set "$n" --out "$RUNNER_TEMP/out$suffix" --prev "$RUNNER_TEMP/prev$suffix.json" --jobs 4 || failed="$failed $n"
           done
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
           # numbering.js adds downloaded=<n> per set; the cache is saved when any set downloaded
           if grep -q '^downloaded=[1-9]' "$GITHUB_OUTPUT" 2>/dev/null; then echo "grew=true" >> "$GITHUB_OUTPUT"; fi
 
@@ -110,7 +113,13 @@ jobs:
               files="$files numbering$n.json"
             fi
           done
-          [ -n "$files" ] || { echo 'No results to publish'; exit 0; }
+          [ -n "$files" ] || { echo '::error::No set produced results; nothing published'; exit 1; }
           git -C "$dir" add $files
           git -C "$dir" commit --quiet -m "Numbering check $(date -u +%Y-%m-%d)"
           git -C "$dir" push origin render-dashboard
+
+      - name: Fail when a set could not be checked
+        if: ${{ !cancelled() && steps.run.outputs.failed != '' }}
+        run: |
+          echo "::error::The check failed for set(s):${{ steps.run.outputs.failed }}; their last results were left in place."
+          exit 1
