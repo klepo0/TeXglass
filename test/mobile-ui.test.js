@@ -756,3 +756,48 @@ test('landscape phone: the bookmark card scrolls above a reduced visual viewport
     await browser.close();
   }
 });
+
+// Safari zooms into a text field under 16px when it gets focus (and stays
+// zoomed after), so on touch screens every field is at least 16px: the ones in
+// the page, ones in dialogs, and ones scripts make later.
+test('on a phone: no text field is small enough for Safari to zoom into it, and double taps do not zoom', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { page, errors } = await open(browser, playwright.devices['iPhone 13']);
+    const small = () => page.evaluate(() => {
+      const sel = 'input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset], [type=color], [type=file], [type=image], [type=hidden]), select, textarea, [contenteditable]:not([contenteditable=false])';
+      return [...document.querySelectorAll(sel)].filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16)
+        .map((e) => `${e.id || e.className || e.tagName} ${getComputedStyle(e).fontSize}`);
+    });
+    assert.deepEqual(await small(), []);
+    // My library's search (where this was first seen)
+    await page.tap('#more');
+    await page.tap('#library-open');
+    assert.equal(await page.locator('#library-dialog').isVisible(), true);
+    assert.ok(parseFloat(await page.locator('#library-search').evaluate((e) => getComputedStyle(e).fontSize)) >= 16);
+    // fields added later by scripts, styled small
+    await page.evaluate(() => {
+      const box = document.createElement('div');
+      box.style.fontSize = '11px';
+      box.innerHTML = '<input class="late-a" style="font-size:12px"><textarea class="late-b"></textarea><select class="late-c"><option>x</option></select><div class="late-d" contenteditable="true">x</div>';
+      document.body.append(box);
+    });
+    assert.deepEqual(await small(), []);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction), 'manipulation');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('with a mouse, text fields keep their own sizes', { skip: !playwright && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { page } = await open(browser, { viewport: { width: 1200, height: 800 } });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('library-search')).fontSize), '14px');
+  } finally {
+    await browser.close();
+  }
+});
