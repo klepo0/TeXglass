@@ -231,9 +231,19 @@ function unpack(bytes, Arxiv) {
  * Returns { built, aux (text of every .aux, \include'd ones too), missing, errors, timedOut }.
  */
 async function build(dir, main, ms) {
-  const where = path.join(dir, path.dirname(main));
-  const file = path.basename(main);
-  const stem = file.replace(/\.[^.]+$/, '');
+  const first = await buildIn(dir, path.join(dir, path.dirname(main)), path.basename(main), ms);
+  // A main file in a folder (src/main.tex) whose \input paths are written from the archive's
+  // root (sections/intro), as TeXglass reads them: build again from the root.
+  if (!first.built && path.dirname(main) !== '.' && first.missing.some((f) => [f, f + '.tex'].some((g) => fs.existsSync(path.join(dir, g))))) {
+    const again = await buildIn(dir, dir, main, ms);
+    if (again.built) return again;
+  }
+  return first;
+}
+
+/** Build file (relative to where) twice with pdflatex in the folder where; dir is the paper's root. */
+async function buildIn(dir, where, file, ms) {
+  const stem = path.basename(file).replace(/\.[^.]+$/, '');
   let log = { missing: [], errors: [], fatal: false };
   let lastCode = 0;
   for (let pass = 0; pass < 2; pass++) {
@@ -246,7 +256,7 @@ async function build(dir, main, ms) {
     if (r.code !== 0 && !log.errors.length) log.errors.push(`pdflatex exited with ${r.code === null ? 'no status' : 'code ' + r.code}`);
     if (log.fatal || !fs.existsSync(path.join(where, stem + '.aux'))) return { built: false, missing: log.missing, errors: log.errors };
   }
-  return { built: true, aux: readAux(where, stem + '.aux', dir), missing: log.missing, errors: log.errors, code: lastCode };
+  return { built: true, aux: readAux(where, path.basename(stem) + '.aux', dir), missing: log.missing, errors: log.errors, code: lastCode };
 }
 
 /**
@@ -265,7 +275,11 @@ function readAux(dir, name, root = dir, seen = new Set(), depth = 0) {
   try { st = fs.lstatSync(p); } catch (e) { return ''; }
   if (!st.isFile()) return '';
   seen.add(p);
-  return fs.readFileSync(p, 'latin1').replace(/\\@input\{([^}]+)\}/g, (all, f) => readAux(dir, f, root, seen, depth + 1) + '\n');
+  // the .aux is read as Latin-1 (any bytes survive); a name written in UTF-8 (\include{résultats}) is tried as such too
+  return fs.readFileSync(p, 'latin1').replace(/\\@input\{([^}]+)\}/g, (all, f) => {
+    const utf8 = Buffer.from(f, 'latin1').toString('utf8');
+    return (readAux(dir, f, root, seen, depth + 1) || (utf8 !== f && !utf8.includes('\ufffd') ? readAux(dir, utf8, root, seen, depth + 1) : '')) + '\n';
+  });
 }
 
 // --- one paper ---

@@ -68,6 +68,11 @@ test('the main file named in arXiv\'s 00README.json wins over a class\'s sample 
   assert.equal(A.fromFiles(raw).main, 'sample.tex');
 });
 
+test('untar reads UTF-8 file names, so \\include{résultats} finds its file', () => {
+  const files = A.untar(new Uint8Array(tar({ 'main.tex': '\\include{résultats}', 'résultats.tex': 'R' })));
+  assert.deepEqual(Object.keys(files).sort(), ['main.tex', 'résultats.tex']);
+});
+
 test('untar, pickMain and flatten build one document', () => {
   const files = A.untar(new Uint8Array(tar({
     'macros.tex': '\\newcommand{\\R}{\\mathbb{R}}',

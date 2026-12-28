@@ -39,18 +39,28 @@
       const nul = raw.indexOf('\0');
       return nul >= 0 ? raw.slice(0, nul) : raw;
     };
+    // file names: UTF-8 (what tar writes today, \include{résultats}), else Latin-1
+    let utf8 = null;
+    try { utf8 = new TextDecoder('utf-8', { fatal: true }); } catch (e) { utf8 = null; }
+    const nameStr = (off, len) => {
+      let end = off;
+      while (end < off + len && bytes[end] !== 0) end++;
+      const raw = bytes.subarray(off, end);
+      if (utf8) { try { return utf8.decode(raw); } catch (e) { /* not UTF-8 */ } }
+      return dec.decode(raw);
+    };
     let off = 0;
     let longName = null;
     while (off + 512 <= bytes.length) {
-      const name = str(off, 100);
+      const name = nameStr(off, 100);
       if (!name && bytes[off] === 0) break; // end-of-archive block
       const size = parseInt(str(off + 124, 12).trim() || '0', 8) || 0;
       const type = str(off + 156, 1);
-      const prefix = str(off + 257, 6).startsWith('ustar') ? str(off + 345, 155) : '';
+      const prefix = str(off + 257, 6).startsWith('ustar') ? nameStr(off + 345, 155) : '';
       const body = off + 512;
       const data = bytes.subarray(body, body + size);
       if (type === 'L') {
-        longName = str(body, size); // GNU long file name for the next entry
+        longName = nameStr(body, size); // GNU long file name for the next entry
       } else if (type === 'x' || type === 'g') {
         const m = /\d+ path=([^\n]*)\n/.exec(new TextDecoder().decode(data));
         if (m && type === 'x') longName = m[1];

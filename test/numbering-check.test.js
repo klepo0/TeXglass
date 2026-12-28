@@ -214,3 +214,22 @@ test('checkPaper: a label TeXglass does not find makes the paper partial, not sa
   assert.deepEqual(r.missing, ['zz']);
   assert.equal(r.same, 1);
 });
+
+test('checkPaper reads an \\include\'d file with a UTF-8 name', { skip: !haveTex && 'pdflatex is not installed' }, async () => {
+  const r = await checkFiles({
+    'main.tex': '\\documentclass{article}\\begin{document}\\section{A}\\label{a}\\include{résultats}\\end{document}',
+    'résultats.tex': '\\section{B}\\label{b}',
+  });
+  assert.equal(r.status, 'same', JSON.stringify(r));
+  assert.equal(r.labels, 2, JSON.stringify(r));
+  assert.equal(r.headingsSame, 2);
+});
+
+test('checkPaper builds a main file in a folder whose \\input paths start at the archive root', { skip: !haveTex && 'pdflatex is not installed' }, async () => {
+  const r = await checkFiles({
+    'src/main.tex': '\\documentclass{article}\\begin{document}\\section{A}\\label{a}\\input{sections/intro}\\end{document}',
+    'sections/intro.tex': '\\section{B}\\label{b}',
+  });
+  assert.equal(r.status, 'same', JSON.stringify(r));
+  assert.equal(r.labels, 2);
+});
