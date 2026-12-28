@@ -264,6 +264,18 @@ test('titlesec \\titleformat, \\titlespacing and \\titlecontents are not heading
   assert.strictEqual(r.labels.s1.num, '1');
 });
 
+test('titlesec commands in the body take only their own arguments: the text after them stays', () => {
+  const r = render(String.raw`\documentclass{article}\usepackage{titlesec}\begin{document}
+\titleformat*{\section}{\bfseries}{This text must remain.}
+\titleformat{\section}[hang]{\bfseries}{\thesection}{1em}{}[\hrule]{So must this.}
+\titlespacing*{\section}{0pt}{1ex}{1em}[2em]{And this.}\end{document}`);
+  const text = r.html.replace(/<[^>]*>/g, '');
+  assert.match(text, /This text must remain\./);
+  assert.match(text, /So must this\./);
+  assert.match(text, /And this\./);
+  assert.doesNotMatch(text, /hang|2em/);
+});
+
 test('\\begin{appendix} starts the appendix as \\appendix does', () => {
   expect(String.raw`\documentclass{article}\usepackage{amsmath}\numberwithin{equation}{section}\begin{document}
 \section{One}\begin{equation}x\label{e0}\end{equation}
@@ -282,6 +294,14 @@ test('an environment that opens a theorem by its command form (LyX: {\\pushQED{\
 \begin{assumption}{B}\label{asB}w\end{assumption}\end{document}`;
   expect(src, { t1: '1.1', x1: '1.2', t2: '1.3', e1: '1.1', r1: '1.2', e2: '1.3', asB: 'B' });
   assert.doesNotMatch(render(src).html.replace(/<[^>]*>/g, ''), /pushQED|popQED|examplex/);
+});
+
+test('a wrapper whose theorem note holds a macro starting with the theorem name opens the theorem itself', () => {
+  const src = String.raw`\documentclass{article}\newtheorem{thm}{Theorem}\newcommand{\thmname}{Special}
+\newenvironment{special}{\thm[\thmname]}{\endthm}
+\begin{document}\begin{special}\label{s}Hi\end{special}\end{document}`;
+  expect(src, { s: '1' });
+  assert.match(render(src).html, /Special/);
 });
 
 test('aliascnt: \\aliascntresetthe keeps the look the counter had then', () => {

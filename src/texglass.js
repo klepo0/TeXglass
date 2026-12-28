@@ -4003,7 +4003,11 @@
     markright: 1, pagenumbering: 1, linespread: 1, newlength: 1, bibliographystyle: 1, typeout: 1,
     hyphenation: 1, pushQED: 1, popQED: 0,
     setlength: 2, addtolength: 2, markboth: 2, settowidth: 2,
+    // titlesec / titletoc (\titleformat* takes two)
+    titleformat: 5, titlespacing: 4, titlelabel: 1, titleclass: 2, titlecontents: 5, dottedcontents: 4,
   };
+  /** Of those, the ones with a final [optional] argument after the last group (\titleformat…[after]). */
+  const DROP_TRAILING_OPT = new Set(['titleformat', 'titlespacing', 'titleclass', 'titlecontents']);
 
   /** Commands whose arguments are dropped entirely. */
   const DROP_ARGS = new Set([
@@ -6069,7 +6073,15 @@
           ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`
           : this.flow(email, true), a.end);
       }
-      if (DROP_ARGS.has(name)) return res('', dropArgs(src, i, DROP_ARG_COUNT[name]));
+      if (DROP_ARGS.has(name)) {
+        const count = name === 'titleformat' && src[i] === '*' ? 2 : DROP_ARG_COUNT[name];
+        let end = dropArgs(src, i, count);
+        if (DROP_TRAILING_OPT.has(name) && src[skipInline(src, end)] === '[') {
+          const o = readOpt(src, skipInline(src, end));
+          if (o) end = o.end;
+        }
+        return res('', end);
+      }
 
       // plain TeX's epsf (\epsfxsize=5cm \epsfbox{f.eps}) and psfig/epsfig (\psfig{figure=f.ps,width=5cm}):
       // the figure, as \includegraphics draws it (unless the paper defines these itself)
@@ -8287,7 +8299,7 @@
           // only environments the paper declared (or proof), and not when \X or \endX is the paper's own macro
           !this.macros[inner[1]] && !this.macros['end' + inner[1]] &&
           ((this.theorems && this.theorems[inner[1]]) || inner[1] === 'proof' || this.envs[inner[1]] || this.enumLists.has(inner[1]))) {
-          const at = begin.lastIndexOf(`\\${inner[1]}`);
+          const at = inner.index; // the opening command itself, not a \X… inside its [note]
           begin = `${begin.slice(0, at)}\\begin{${inner[1]}}${begin.slice(at + inner[1].length + 1)}`;
           finish = finish.replace(new RegExp(`\\\\end${inner[1]}(?![A-Za-z@])`), `\\end{${inner[1]}}`);
         }

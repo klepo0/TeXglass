@@ -44,7 +44,8 @@
     try { utf8 = new TextDecoder('utf-8', { fatal: true }); } catch (e) { utf8 = null; }
     const nameStr = (off, len) => {
       let end = off;
-      while (end < off + len && bytes[end] !== 0) end++;
+      const stop = Math.min(off + len, bytes.length); // a truncated record's size can be anything
+      while (end < stop && bytes[end] !== 0) end++;
       const raw = bytes.subarray(off, end);
       if (utf8) { try { return utf8.decode(raw); } catch (e) { /* not UTF-8 */ } }
       return dec.decode(raw);
