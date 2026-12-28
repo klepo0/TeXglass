@@ -10272,6 +10272,14 @@
         if (unbalanced) found = true;
       }
       if (!found) break;
+      // a name given another meaning later (\let\D\relax, \def\D#1{…} with parameters) is no
+      // longer the shorthand from there on
+      for (const m of text.matchAll(/\\(?:let\s*\\([A-Za-z@]+)(?![A-Za-z@])|[gex]?def\s*\\([A-Za-z@]+)(?![A-Za-z@])\s*(?=[^\s{]))/g)) {
+        const name = m[1] || m[2];
+        if (!defs[name] || skipped.some(([a, b]) => m.index >= a && m.index < b) || shown.some(([a, b]) => m.index >= a && m.index < b)) continue;
+        defs[name].push({ from: m.index + m[0].length, body: null });
+        defs[name].sort((a, b) => a.from - b.from);
+      }
       const out = [];
       const outMap = map ? [] : null;
       let last = 0;
