@@ -2741,6 +2741,8 @@
       ctx.consumeSpaces();
     }
     const t = ctx.future();
+    // \global\epsfxsize=…: for the rest of the formula and after it (see the epsf macros)
+    if (ctx.macros.get(t.text)?.texglassEpsf) return { tokens: [new t.constructor('\\texglass@epsfglobal', t.loc)], numArgs: 0, unexpandable: true };
     const mark = (cs) => ctx.macros.get(cs)?.texglassCount;
     const mine = (cs) => mark(cs) === 'register' || cs === '\\count';
     let drop = mine(t.text);
@@ -5026,12 +5028,21 @@
             return this.mathImage(fig.opts, fig.file);
           };
         }
+        // (\global\epsfxsize: in the whole formula, and in the text after it)
+        m['\\texglass@epsfglobal'] = () => {
+          this.epsfGlobalNext = true;
+          return '';
+        };
         for (const cmd of ['epsfxsize', 'epsfysize']) {
-          m['\\' + cmd] = (ctx) => {
+          m['\\' + cmd] = Object.assign((ctx) => {
+            const global = !!this.epsfGlobalNext;
+            this.epsfGlobalNext = false;
             const size = katexLengthText(ctx);
-            if (size !== null) ctx.macros.set(EPSF_MATH + cmd, epsfSize(size) || 'none');
+            if (size === null) return '';
+            ctx.macros.set(EPSF_MATH + cmd, epsfSize(size) || 'none', global);
+            if (global) this.setEpsfSize(cmd, size, true);
             return '';
-          };
+          }, { texglassEpsf: true });
         }
         // \eqref and \ref that reach KaTeX through a macro (\def\eq#1{\eqref{#1}}): the number as text
         for (const cmd of ['ref', 'eqref']) {

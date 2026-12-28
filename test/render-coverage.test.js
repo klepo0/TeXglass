@@ -1592,6 +1592,9 @@ test('figures made with epsf, psfig and epsfig, in text and in formulas', () => 
   assert.deepEqual(sizes(String.raw`$\epsfxsize=3cm x$ \epsfbox{outside.eps}`), ['outside.eps']);
   assert.deepEqual(sizes(String.raw`$\epsfxsize=2cm {\epsfbox{same.eps}} \epsfbox{after.eps}$ $\epsfbox{next.eps}$`),
     ['same.eps width:5.691em', 'after.eps', 'next.eps']);
+  // \global in a formula: through its groups and into the text after it
+  assert.deepEqual(sizes(String.raw`$\global\epsfxsize=2cm\epsfbox{a.eps}$ $ {\global\epsfxsize=2cm} \epsfbox{b.eps}$ $ {\global\epsfxsize=3cm x}$ \epsfbox{c.eps} \epsfbox{d.eps}`),
+    ['a.eps width:5.691em', 'b.eps width:5.691em', 'c.eps width:8.536em', 'd.eps']);
   // (one set in the text before the formula is used there, and used up)
   assert.deepEqual(sizes(String.raw`\epsfxsize=2cm $\epsfbox{m.eps}$ \epsfbox{t.eps}`), ['m.eps width:5.691em', 't.eps']);
   // a paper's own \epsfbox wins
