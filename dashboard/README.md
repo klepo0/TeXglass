@@ -52,6 +52,41 @@ and `--shots <dir>` for a screenshot of each paper. Sources are cached in
 `.dashboard-cache/` (or `$DASHBOARD_CACHE`). To view local results, serve the repository
 (`npm start`) and open `/dashboard/index.html?data=out/results.json`.
 
+## Numbering check
+
+`.github/workflows/numbering.yml` runs [numbering.js](numbering.js) every
+Saturday (and by hand: Actions → Numbering check → Run workflow, with the sets
+to check). It builds each paper of the same five sets with pdfLaTeX (Ubuntu's
+TeX Live, two passes, no PDF written, no shell escape), reads the number every
+`\label` got and the numbers of the headings from the `.aux` file, and compares
+them with `TeXglass.render()` of the same source. Results go to the
+`render-dashboard` branch as `numbering.json` and `numbering-<n>.json`;
+[the numbering page](https://klepo0.github.io/TeXglass/dashboard/numbering.html)
+reads them (`?set=2` to `?set=5`, `?data=<url>` for another file).
+
+Each paper gets one status: **same** (every number agrees), **differs** (the
+numbers that differ are listed, label by label, and headings in order),
+**nolabels**, **nobuild** (pdfLaTeX could not build it here: a package not in
+TeX Live, a file the authors left out, a TeX error or 2 minutes per pass; the
+missing files are listed and counted, and these papers say nothing about
+TeXglass), **nosource** and **error** (TeXglass failed). A paper pdfLaTeX built
+with non-fatal errors is still compared and marked, since its PDF numbers may
+be off too. Numbers are compared after dropping font commands, braces and
+spacing (`\,`, `~`, thin spaces); a `\ref` inside a number is replaced by that
+label's number; a number that is still TeX after that (a `\tag` written with
+maths) is listed as not comparable, not as a difference. Labels pdfLaTeX's
+packages make for themselves (`sub@…`, `…@cref`, `thmt@…`, `LastPage`) are
+left out.
+
+```sh
+sudo apt-get install texlive-latex-extra texlive-science texlive-publishers texlive-fonts-extra texlive-plain-generic lmodern
+node dashboard/numbering.js --set 4 --only 2501.00716 --out /tmp/num
+```
+
+Options as for `run.js` (`--set`, `--out`, `--prev`, `--only`, `--limit`,
+`--timeout` per pdflatex pass), and `--jobs <n>` papers at once (default: up
+to 4). Each paper runs in its own process, so one that hangs costs only itself.
+
 ## The papers
 
 Set 1, `papers.json`, holds the papers that rendered badly when someone opened them,

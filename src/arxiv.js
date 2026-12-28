@@ -99,6 +99,24 @@
     return scored.length ? scored[0].n : null;
   }
 
+  /**
+   * The main file the authors named in arXiv's 00README.json ("usage": "toplevel"),
+   * if it is one of the candidates: the archive may also hold a class's sample
+   * files, which pickMain could prefer.
+   */
+  function readmeMain(raw, candidates) {
+    const key = Object.keys(raw).find((n) => /^00README\.json$/i.test(n));
+    if (!key) return null;
+    try {
+      const spec = JSON.parse(decodeText(raw[key]));
+      const tops = (spec.sources || []).filter((s) => s && s.usage === 'toplevel' && typeof s.filename === 'string');
+      const hit = tops.map((s) => s.filename.replace(/^\.\//, '')).find((f) => candidates[f] != null);
+      return hit || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function resolvePath(files, base, name, exts, keepParents) {
     const clean = name.trim().replace(/^\.\//, '');
     const dirs = [base, ''];
@@ -437,7 +455,7 @@
     }
     const candidates = {};
     for (const n of Object.keys(texFiles)) if (/\.(tex|ltx|latex)$/i.test(n) || !n.includes('.')) candidates[n] = texFiles[n];
-    const main = opts.main && texFiles[opts.main] != null ? opts.main : pickMain(candidates);
+    const main = opts.main && texFiles[opts.main] != null ? opts.main : readmeMain(raw, candidates) || pickMain(candidates);
     if (!main) throw new Error('No .tex file found.');
     const starts = {};
     // data files written into each file first, so starts[] describes the final source
@@ -763,5 +781,5 @@
     throw lastError || new Error('Search failed.');
   }
 
-  return { parseId, baseId, isPostScript, versionOf, versions, versionsFromDataCite, untar, pickMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, parseSearchShortcuts, abstractFromIndex, latin1 };
+  return { parseId, baseId, isPostScript, versionOf, versions, versionsFromDataCite, untar, pickMain, readmeMain, flatten, fromFiles, normalize, bibliographyFor, includeOnly, includeName, importPaper, imageResolver, search, searchUrls, parseSearchShortcuts, abstractFromIndex, latin1 };
 });

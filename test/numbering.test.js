@@ -253,3 +253,68 @@ test('shared counter in \\name, aliascnt counter commands, \\footnote[n] look, m
   expect(String.raw`\documentclass{memoir}\maxsecnumdepth{subsection}\begin{document}\setsecnumdepth{none}\mainmatter
 \chapter{One}\label{c}\section{First}\label{s}\subsection{Detail}\label{ss}\end{document}`, { c: '1', s: '1.1', ss: '1.1.1' });
 });
+
+test('titlesec \\titleformat, \\titlespacing and \\titlecontents are not headings', () => {
+  const r = render(String.raw`\documentclass{article}\usepackage{titlesec,titletoc}
+\titleformat{\subsection}[runin]{\normalfont\scshape}{\thesection.\thesubsection}{1em}{}
+\titlespacing*{\subsection}{0pt}{1ex}{1em}\titleformat*{\section}{\large}
+\titlecontents{section}[0pt]{}{\thecontentslabel. }{}{\contentspage}
+\begin{document}\section{One}\label{s1}\subsection{A}\label{ss}\end{document}`);
+  assert.deepStrictEqual(r.toc.map((h) => h.num), ['1', '1.1']);
+  assert.strictEqual(r.labels.s1.num, '1');
+});
+
+test('\\begin{appendix} starts the appendix as \\appendix does', () => {
+  expect(String.raw`\documentclass{article}\usepackage{amsmath}\numberwithin{equation}{section}\begin{document}
+\section{One}\begin{equation}x\label{e0}\end{equation}
+\begin{appendix}\section{Extra}\label{sA}\begin{equation}x\label{eA}\end{equation}\end{appendix}\end{document}`,
+  { e0: '1.1', sA: 'A', eA: 'A.1' });
+});
+
+test('an environment that opens a theorem by its command form (LyX: {\\pushQED{\\qed}\\examplex}{\\popQED\\endexamplex}) is numbered', () => {
+  const src = String.raw`\documentclass{article}\usepackage{amsmath,amsthm}\numberwithin{equation}{section}
+\newtheorem{thm}{Theorem}[section]\newtheorem{examplex}[thm]{Example}
+\newenvironment{example}{\pushQED{\qed}\renewcommand{\qedsymbol}{$\blacksquare$}\examplex}{\popQED\endexamplex}
+\newtheorem{remx}[equation]{Remark}\newenvironment{rem}{\remx}{\endremx}
+\newtheorem{tagged}{Assumption}\newenvironment{assumption}[1]{\renewcommand\thetagged{#1}\tagged}{\endtagged}
+\begin{document}\section{A}\begin{thm}\label{t1}x\end{thm}\begin{example}\label{x1}y\end{example}\begin{thm}\label{t2}x\end{thm}
+\begin{equation}a\label{e1}\end{equation}\begin{rem}\label{r1}z\end{rem}\begin{equation}a\label{e2}\end{equation}
+\begin{assumption}{B}\label{asB}w\end{assumption}\end{document}`;
+  expect(src, { t1: '1.1', x1: '1.2', t2: '1.3', e1: '1.1', r1: '1.2', e2: '1.3', asB: 'B' });
+  assert.doesNotMatch(render(src).html.replace(/<[^>]*>/g, ''), /pushQED|popQED|examplex/);
+});
+
+test('aliascnt: \\aliascntresetthe keeps the look the counter had then', () => {
+  expect(String.raw`\documentclass{amsart}\usepackage{amsthm,aliascnt}
+\newcommand{\maketheorem}[3]{\newaliascnt{#1}{#3}\newtheorem{#1}[#1]{#2}\aliascntresetthe{#1}}
+\newtheorem{theorem}{Theorem}[subsection]\maketheorem{example}{Example}{theorem}
+\renewcommand\thetheorem{\Alph{theorem}}\maketheorem{thml}{Theorem}{theorem}
+\begin{document}\section{A}\subsection{B}\begin{theorem}\label{t}x\end{theorem}\begin{example}\label{e}y\end{example}
+\begin{thml}\label{l}z\end{thml}\end{document}`,
+  { t: 'A', e: '1.1.2', l: 'C' });
+});
+
+test('\\setcounter{enumi} before the first \\item', () => {
+  expect(String.raw`\documentclass{article}\usepackage{enumitem}\begin{document}
+\begin{enumerate}[label=H\arabic{enumi},ref=H\arabic{enumi}]\setcounter{enumi}{1}\item\label{a}x\item\label{b}y\end{enumerate}
+\begin{enumerate}\setcounter{enumi}{3}\item\label{c}x\end{enumerate}\end{document}`,
+  { a: 'H2', b: 'H3', c: '4' });
+});
+
+test('IEEEtran: sections I, II; \\ref to a subsection "II-A", to a subsubsection "II-A1"; tables I, II', () => {
+  const src = String.raw`\documentclass[conference]{IEEEtran}\usepackage{amsmath}\begin{document}
+\section{One}\label{s1}\subsection{Sub}\label{ss}\subsubsection{SSS}\label{sss}
+\begin{equation}x\label{e}\end{equation}\begin{table}\caption{T}\label{t}\end{table}\section{Two}\subsection{B}\label{s2b}\end{document}`;
+  expect(src, { s1: 'I', ss: 'I-A', sss: 'I-A1', e: '1', t: 'I', s2b: 'II-A' });
+  assert.deepStrictEqual(render(src).toc.map((h) => [h.num, h.ref]), [['I', undefined], ['A', 'I-A'], ['1', 'I-A1'], ['II', undefined], ['A', 'II-A']]);
+  expect(String.raw`\documentclass[conference]{IEEEtran}\begin{document}
+\section{One}\subsection{S}\subsubsection{T}\paragraph{P}\label{pp}\appendices\section{X}\label{ax}\section{Y}\label{ay}\end{document}`,
+  { pp: 'I-A1a', ax: 'A', ay: 'B' });
+});
+
+test('a package that only tests for \\chapter does not make an article number by chapter', () => {
+  expect(String.raw`\documentclass{article}\makeatletter
+\@ifundefined{chapter}{\def\bibsec{\section*{References}}}{\def\bibsec{\chapter*{References}}}\makeatother
+\begin{document}\section{One}\label{s1}\subsection{A}\label{ss}\end{document}`,
+  { s1: '1', ss: '1.1' });
+});
