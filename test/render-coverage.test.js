@@ -1667,6 +1667,19 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
   const prim = render(String.raw`\def\int{\intop\nolimits}\def\example{\int f(x) dx}Here \example.`);
   clean(prim);
   assert.match(prim, /∫/);
+  // a definition in \iffalse … \fi defines nothing
+  const off = render(String.raw`\def\D{Done}\iffalse\def\D{$}\fi \D{} Text $x$ and $y$.`);
+  clean(off);
+  assert.match(off, /Done/);
+  assert.match(off, /data-tex="y"/);
+  // a font slot keeps its glyph when the paper redefined the command's name
+  const slots = render(String.raw`\def\Gamma{G}\def\ni{\noindent}$\mathchar"7000$ and $a\mathchar"3233 b$`);
+  clean(slots);
+  assert.match(slots, /Γ/);
+  assert.match(slots, /∋/);
+  // a length whose name starts with new is still a length
+  const glue = render(String.raw`\def\newwidth{2pt}\vskip\newwidth Text.`);
+  assert.doesNotMatch(glue, /2pt/);
   assert.match(sum, /color:#cc0000;">\\mathchar&quot;1362</);
   // a length set from another (\jot) does not swallow the definition after it
   clean(render(String.raw`\newdimen\gap \gap\jot

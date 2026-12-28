@@ -1183,6 +1183,23 @@
   'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), '\\flat \\natural \\sharp \\smile \\frown \\ell'.split(' '), 'abcdefghijklmnopqrstuvwxyz'.split(''), '\\imath \\jmath \\wp'.split(' '));
   // cmex10: the big operators plain TeX's \sum, \prod, \int … are (\mathchar"1350 is \sum)
   const CMEX = { 0x46: '\\bigsqcup', 0x47: '\\bigsqcup', 0x48: '\\oint', 0x49: '\\oint', 0x4a: '\\bigodot', 0x4b: '\\bigodot', 0x4c: '\\bigoplus', 0x4d: '\\bigoplus', 0x4e: '\\bigotimes', 0x4f: '\\bigotimes', 0x50: '\\sum', 0x51: '\\prod', 0x52: '\\int', 0x53: '\\bigcup', 0x54: '\\bigcap', 0x55: '\\biguplus', 0x56: '\\bigwedge', 0x57: '\\bigvee', 0x58: '\\sum', 0x59: '\\prod', 0x5a: '\\int', 0x5b: '\\bigcup', 0x5c: '\\bigcap', 0x5d: '\\biguplus', 0x5e: '\\bigwedge', 0x5f: '\\bigvee', 0x60: '\\coprod', 0x61: '\\coprod' };
+  // the character each symbol command of these tables draws (\ni → ∋), used where the paper
+  // redefined that name: the slot is still the glyph
+  const MATHCHAR_GLYPHS = new Map(('cdot⋅ times× ast∗ div÷ diamond⋄ pm± mp∓ oplus⊕ ominus⊖ otimes⊗ oslash⊘ odot⊙ bigcirc◯ circ∘ bullet∙' +
+    ' ' + 'asymp≍ equiv≡ subseteq⊆ supseteq⊇ leq≤ geq≥ preceq⪯ succeq⪰ sim∼ approx≈ subset⊂ supset⊃ ll≪ gg≫' +
+    ' ' + 'prec≺ succ≻ leftarrow← rightarrow→ uparrow↑ downarrow↓ leftrightarrow↔ nearrow↗ searrow↘ simeq≃' +
+    ' ' + 'Leftarrow⇐ Rightarrow⇒ Uparrow⇑ Downarrow⇓ Leftrightarrow⇔ nwarrow↖ swarrow↙ propto∝ prime′ infty∞' +
+    ' ' + 'in∈ ni∋ bigtriangleup△ bigtriangledown▽ forall∀ exists∃ neg¬ emptyset∅ Reℜ Imℑ top⊤ bot⊥ alephℵ cup∪' +
+    ' ' + 'cap∩ uplus⊎ wedge∧ vee∨ vdash⊢ dashv⊣ lfloor⌊ rfloor⌋ lceil⌈ rceil⌉ langle⟨ rangle⟩ updownarrow↕' +
+    ' ' + 'Updownarrow⇕ wr≀ surd√ amalg⨿ nabla∇ smallint∫ sqcup⊔ sqcap⊓ sqsubseteq⊑ sqsupseteq⊒ S§ dagger†' +
+    ' ' + 'ddagger‡ P¶ clubsuit♣ diamondsuit♢ heartsuit♡ spadesuit♠ GammaΓ DeltaΔ ThetaΘ LambdaΛ XiΞ PiΠ SigmaΣ' +
+    ' ' + 'UpsilonΥ PhiΦ PsiΨ OmegaΩ alphaα betaβ gammaγ deltaδ epsilonϵ zetaζ etaη thetaθ iotaι kappaκ lambdaλ' +
+    ' ' + 'muμ nuν xiξ piπ rhoρ sigmaσ tauτ upsilonυ phiϕ chiχ psiψ omegaω varepsilonε varthetaϑ varpiϖ varrhoϱ' +
+    ' ' + 'varsigmaς varphiφ leftharpoonup↼ leftharpoondown↽ rightharpoonup⇀ rightharpoondown⇁ triangleright▹' +
+    ' ' + 'triangleleft◃ star⋆ partial∂ flat♭ natural♮ sharp♯ smile⌣ frown⌢ ellℓ imathı jmathȷ wp℘ bigsqcup⨆' +
+    ' ' + 'oint∮ bigodot⨀ bigoplus⨁ bigotimes⨂ sum∑ prod∏ int∫ bigcup⋃ bigcap⋂ biguplus⨄ bigwedge⋀ bigvee⋁' +
+    ' ' + 'coprod∐').split(' ').map((w) => { const c = Array.from(w); return ['\\' + c.slice(0, -1).join(''), c[c.length - 1]]; }));
+  const mathcharGlyph = (name) => MATHCHAR_GLYPHS.get(name) || name;
   const MATHCHAR_CLASS = ['', '\\mathop', '\\mathbin', '\\mathrel', '\\mathopen', '\\mathclose', '\\mathpunct', ''];
   MATH_MACROS['\\mathchar'] = (ctx) => {
     ctx.consumeSpaces();
@@ -1201,6 +1218,8 @@
     if (!sym && fam === 0 && slot >= 32 && slot < 127 && !/[#$%&_{}^~\\]/.test(String.fromCharCode(slot))) sym = String.fromCharCode(slot);
     // a slot not read here is shown, as KaTeX shows a command it does not know
     if (!sym) return `\\textcolor{#cc0000}{\\text{\\textbackslash mathchar"${code.toString(16).toUpperCase()}}}`;
+    // a font slot is that glyph, whatever the paper made of the command's name (\def\ni{\noindent})
+    sym = sym.replace(/\\[A-Za-z]+/g, (name) => (ctx.macros.has(name) ? mathcharGlyph(name) : name));
     if (fam === 3) return sym; // already an operator, with its limits
     return MATHCHAR_CLASS[cls] ? `${MATHCHAR_CLASS[cls]}{${sym}}` : `{${sym}}`;
   };
@@ -4045,7 +4064,8 @@
     const unit = '(?:true\\s*)?(?:pt|cm|mm|in|em|ex|bp|pc|sp|dd|cc|mu|fil+)\\b';
     // a size given by another register (\parskip\baselineskip); never a definition or a
     // conditional that only follows it (\jot \newif\ifold), which TeX would not take as one
-    const register = '\\\\(?!(?:new|renew|provide|if|catcode|makeat)|(?:[gex]?def|let|else|fi|or|begin|end|par|global|long)(?![A-Za-z@]))[A-Za-z@]+';
+    // (a definer or test is not a value: \newif, \newcommand, \ifold; \newwidth, a paper's length, is)
+    const register = '\\\\(?!(?:(?:re)?new(?:command|environment|theorem|length|counter|if|count|dimen|skip|muskip|toks|box|read|write|font|line|page|savebox|columntype|tcolorbox|tcblisting|acronym)|provide(?:command|environment)|catcode|makeatletter|makeatother|[gex]?def|let|else|fi|or|begin|end|par|global|long)(?![A-Za-z@])|if)[A-Za-z@]+';
     const size = `(?:${num}\\s*(?:${unit}|${register})|[-+]?\\s*${register})`;
     const re = new RegExp(`^\\s*=?\\s*${size}(?:\\s*plus\\s*${size})?(?:\\s*minus\\s*${size})?`);
     const m = re.exec(src.slice(i, i + 200));
@@ -10164,6 +10184,19 @@
    * \newcommand{\newcom}{\newcommand}. `map` (source offsets, as from
    * stripCommentsMap) is kept in step: written-out text maps to the macro it came from.
    */
+  /** The spans of \iffalse … \fi (nested \if… \fi counted) in a text, as [from, to]. */
+  function falseBranches(text) {
+    const spans = [];
+    const re = /\\(iffalse|if[A-Za-z@]*|fi)(?![A-Za-z@])/g;
+    let from = -1;
+    let depth = 0;
+    for (const m of text.matchAll(re)) {
+      if (from < 0) { if (m[1] === 'iffalse') { from = m.index; depth = 1; } continue; }
+      if (m[1] === 'fi') { if (--depth === 0) { spans.push([from, m.index + m[0].length]); from = -1; } } else depth++;
+    }
+    return spans;
+  }
+
   function expandEnvShorthands(text, map) {
     const DEFINERS = ['newcommand', 'renewcommand', 'providecommand', 'def', 'gdef', 'edef', 'xdef'];
     // a paper's own name for \begin or \end (\def\bg{\begin}, then \def\be{\bg{equation}}):
@@ -10200,7 +10233,10 @@
       const def = new RegExp(String.raw`\\(?:${definers.join('|')})\*?(?![A-Za-z@])\s*(?:\{\s*\\([A-Za-z@]+)\s*\}|\\([A-Za-z@]+))\s*(?=\{)`, 'g');
       const defs = Object.create(null); // name -> [{ from, body }] in source order
       let found = false;
+      // definitions TeX skips (\iffalse … \fi) define nothing
+      const skipped = falseBranches(text);
       for (const m of text.matchAll(def)) {
+        if (skipped.some(([a, b]) => m.index >= a && m.index < b)) continue;
         const g = readGroup(text, m.index + m[0].length);
         const name = m[1] || m[2];
         const counts = Object.create(null);
