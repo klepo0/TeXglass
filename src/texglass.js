@@ -10195,12 +10195,14 @@
   /** The spans of \iffalse … \fi (nested \if… \fi counted) in a text, as [from, to]. */
   function falseBranches(text) {
     const spans = [];
-    const re = /\\(iffalse|if[A-Za-z@]*|fi)(?![A-Za-z@])/g;
+    const re = /\\(iffalse|if[A-Za-z@]*|else|fi)(?![A-Za-z@])/g;
     let from = -1;
     let depth = 0;
     for (const m of text.matchAll(re)) {
-      if (from < 0) { if (m[1] === 'iffalse') { from = m.index; depth = 1; } continue; }
-      if (m[1] === 'fi') { if (--depth === 0) { spans.push([from, m.index + m[0].length]); from = -1; } } else depth++;
+      if (from === -1) { if (m[1] === 'iffalse') { from = m.index; depth = 1; } continue; }
+      // (up to its own \else, whose branch TeX does take)
+      if (m[1] === 'else') { if (depth === 1 && from >= 0) { spans.push([from, m.index]); from = -2; } continue; }
+      if (m[1] === 'fi') { if (--depth === 0) { if (from >= 0) spans.push([from, m.index + m[0].length]); from = -1; } } else depth++;
     }
     return spans;
   }
@@ -10249,6 +10251,8 @@
         if (skipped.some(([a, b]) => m.index >= a && m.index < b) || shown.some(([a, b]) => m.index >= a && m.index < b)) continue;
         const g = readGroup(text, m.index + m[0].length);
         const name = m[1] || m[2];
+        // \providecommand of a name already defined does nothing
+        if (/^\\providecommand/.test(m[0]) && defs[name]) continue;
         const counts = Object.create(null);
         let first = null;
         for (const e of g.content.matchAll(/\\(begin|end)\s*\{([^}]*)\}/g)) {

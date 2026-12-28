@@ -1677,6 +1677,14 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
   clean(slots);
   assert.match(slots, /Γ/);
   assert.match(slots, /∋/);
+  // an \iffalse's \else branch counts; \providecommand of a defined name does nothing
+  for (const src of [String.raw`\def\D{$}\iffalse\else\def\D{Done}\fi \D{} Text $x$ and $y$.`,
+    String.raw`\def\D{Done}\providecommand{\D}{$}\D{} Text $x$ and $y$.`]) {
+    const out = render(src);
+    clean(out);
+    assert.match(out, /Done/);
+    assert.match(out, /data-tex="y"/);
+  }
   // a definition shown in \verb defines nothing; a \let copy of \sum stays maths
   const sample = render(String.raw`\def\D{Done}\verb|\def\D{$}| \D{} Text $x$ and $y$.`);
   clean(sample);
