@@ -272,6 +272,19 @@ test('flatten leaves out an author\'s own copy of a standard package', () => {
   assert.match(out, /\\usepackage\{footmisc,enumitem,diagrams\}/);
 });
 
+test('flatten leaves out an author\'s copy of epsf, psfig and epsfig', () => {
+  for (const loader of [String.raw`\input epsf`, String.raw`\input{epsf.tex}`, String.raw`\input psfig.sty`, String.raw`\usepackage{epsfig}`]) {
+    const out = A.flatten('p.tex', {
+      'p.tex': `\\documentclass{article}\n${loader}\n\\begin{document}\\epsfbox{f.eps}\\end{document}`,
+      'epsf.tex': '\\def\\epsfbox#1{low-level}',
+      'psfig.sty': '\\def\\psfig#1{low-level}',
+      'epsfig.sty': '\\def\\epsfig#1{low-level}',
+    });
+    assert.doesNotMatch(out, /low-level/, loader);
+    assert.ok(out.includes(loader), loader);
+  }
+});
+
 test('flatten preserves diagrams.tex package loaders in the preamble', () => {
   const TeXglass = require('../src/texglass.js');
   const katex = require('katex');

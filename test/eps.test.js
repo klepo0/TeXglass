@@ -373,3 +373,48 @@ end
   assert.deepEqual([...raw.subarray(1, 13)], [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
   assert.match(r.svg, /width="3" height="2"/);
 });
+
+test('XV\'s run-length coded colour-mapped EPS is decoded without running its per-byte procedure', () => {
+  // the shape of XV's output: a colour map, then rlecmapimage over runs (count < 128: one
+  // index repeated count+1 times) and literal blocks (count >= 128: count-127 indices)
+  const xv = (data) => `%!PS-Adobe-2.0 EPSF-2.0
+%%Creator: XV Version 3.10a  Rev: 12/29/94  -  by John Bradley
+%%BoundingBox: 0 0 40 20
+%%EndComments
+/origstate save def
+20 dict begin
+0 0 translate
+40 20 scale
+/cmap 9 string def
+currentfile cmap readhexstring
+000000 ffffff ff0000
+pop pop
+/rlecmapimage {
+  /buffer 1 string def
+  { currentfile buffer readhexstring pop pop } false 3 colorimage
+} bind def
+4 2 8\t\t\t% dimensions of data
+[4 0 0 -2 0 2]\t\t% mapping matrix
+rlecmapimage
+
+${data}
+
+showpage
+end
+origstate restore
+0 0 moveto 1 1 lineto stroke
+%%Trailer
+`;
+  // row 1: a run of 3 white, then black; row 2: the literal red, white, black, red
+  const r = Eps.toSvg(xv('0201 0000\n83 02010002'));
+  assert.ok(r && !r.partial, 'drawn in full');
+  const png = Buffer.from(/href="data:image\/png;base64,([^"]+)"/.exec(r.svg)[1], 'base64');
+  const raw = zlib.inflateSync(png.subarray(png.indexOf('IDAT') + 4));
+  const px = (x, y) => [...raw.subarray(y * 17 + 1 + x * 4, y * 17 + 4 + x * 4)];
+  assert.deepEqual([px(0, 0), px(2, 0), px(3, 0)], [[255, 255, 255], [255, 255, 255], [0, 0, 0]]);
+  assert.deepEqual([px(0, 1), px(1, 1), px(2, 1), px(3, 1)], [[255, 0, 0], [255, 255, 255], [0, 0, 0], [255, 0, 0]]);
+  assert.match(r.svg, /<path/, 'the program goes on after the data');
+  // a colour index the map doesn't have: not decoded here (the program runs as written)
+  const bad = Eps.toSvg(xv('0207 0000\n83 02010002'));
+  assert.ok(!bad || !bad.svg.includes(/href="([^"]+)"/.exec(r.svg)[1]));
+});

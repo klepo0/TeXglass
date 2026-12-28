@@ -214,6 +214,8 @@
     'hyperref', 'url', 'geometry', 'fullpage', 'natbib', 'cite', 'enumitem', 'enumerate', 'footmisc',
     'caption', 'caption3', 'subcaption', 'subfig', 'subfigure', 'float', 'booktabs', 'multirow',
     'setspace', 'fancyhdr', 'titlesec', 'cleveref', 'xspace', 'bm', 'mathrsfs', 'dsfont', 'bbm',
+    // figures with epsf, psfig and epsfig: read as \includegraphics
+    'epsf', 'epsfig', 'psfig',
   ]);
 
   /**
@@ -256,6 +258,9 @@
           if (!found || found === path) return m;
           // The plain-TeX form of the diagrams package also has a native renderer.
           // An author's own diagrams.tex (macros, say) is still inlined.
+          // epsf.tex and psfig.tex: their figures are read as \includegraphics, their
+          // plain TeX internals would only get in the way
+          if ((cmd === 'input' || bare !== undefined) && /^(?:\.\/)*(?:epsf|psfig|epsfig)(?:\.(?:tex|sty))?$/i.test(name.trim())) return m;
           if (inPreamble && (cmd === 'input' || bare !== undefined) && /^(?:\.\/)*diagrams(?:\.tex)?$/.test(name.trim())
             && isTaylorDiagrams(texFiles[found])) return m;
           let body = expand(found, depth + 1, inPreamble);

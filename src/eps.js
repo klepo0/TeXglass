@@ -1143,6 +1143,50 @@
       `currentfile /ASCIIHexDecode filter false 3 colorimage\n${hex}>\ngrestore\n`;
   }
 
+  /**
+   * XV's colour-mapped EPS: its rlecmapimage procedure reads the run-length coded
+   * pixels a byte at a time, too slow to run. The runs are decoded here and the
+   * picture handed to colorimage directly, in the same place of the program.
+   */
+  function xvRle(text) {
+    if (!/^%%Creator: XV\b/m.test(text) || !/\/rlecmapimage\s*\{/.test(text)) return text;
+    const map = /currentfile\s+cmap\s+readhexstring\s+([\da-fA-F\s]+?)\s*pop\s+pop/.exec(text);
+    const call = /^\s*(\d+)\s+(\d+)\s+8\s+(?:%[^\n]*)?\r?\n\s*(\[[-\d.\s]+\])\s+(?:%[^\n]*)?\r?\n\s*rlecmapimage[ \t]*\r?\n/m.exec(text);
+    if (!map || !call || call.index < map.index) return text;
+    const cmap = map[1].replace(/\s+/g, '');
+    const cols = Number(call[1]);
+    const rows = Number(call[2]);
+    const pixels = cols * rows;
+    if (!(pixels > 0) || pixels > 4e6 || cmap.length % 6) return text;
+    const rest = text.slice(call.index + call[0].length);
+    const data = /^[\da-fA-F\s]*/.exec(rest)[0];
+    const hex = data.replace(/\s+/g, '');
+    const out = [];
+    let k = 0;
+    const byte = () => (k + 2 <= hex.length ? parseInt(hex.substr((k += 2) - 2, 2), 16) : -1);
+    const color = (c) => (c * 6 + 6 <= cmap.length ? cmap.substr(c * 6, 6) : null);
+    while (out.length < pixels) {
+      const count = byte();
+      if (count < 0) return text;
+      if (count >= 128) {
+        for (let n = 0; n <= count - 128; n++) {
+          const c = color(byte());
+          if (!c) return text;
+          out.push(c);
+        }
+      } else {
+        const c = color(byte());
+        if (!c) return text;
+        for (let n = 0; n <= count; n++) out.push(c);
+      }
+    }
+    // (a run may go past the last row, as XV writes whole blocks: what is left over is not drawn)
+    out.length = pixels;
+    return text.slice(0, call.index) +
+      `\n${cols} ${rows} 8 ${call[3]} currentfile /ASCIIHexDecode filter false 3 colorimage\n${out.join('')}>\n` +
+      rest.slice(data.length);
+  }
+
   /** The figure as an SVG document, from the PostScript source of an EPS file. */
   function toSvg(text) {
     text = String(text);
@@ -1152,7 +1196,7 @@
       text = text.substr(at(4), at(8));
     }
     const bbM = /%%(?:HiRes)?BoundingBox:\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/.exec(text);
-    text = imageMagick(text);
+    text = xvRle(imageMagick(text));
     let r;
     try { r = run(text); } catch (e) { return null; }
     if (!r.out.length) return null;
