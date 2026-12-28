@@ -217,6 +217,19 @@
   ]);
 
   /**
+   * Whether a file is the epsf, psfig or epsfig package itself, whose figures
+   * TeXglass reads as \includegraphics: outside comments, epsf defines \epsfbox
+   * and \epsffile, psfig \psfig and \psfigurepath, epsfig \epsfig on top of psfig
+   * or graphicx. An author's file that happens to have one of those names is not.
+   */
+  const isEpsfPackage = (text) => {
+    const code = String(text || '').replace(/(^|[^\\])%.*$/gm, '$1');
+    const defines = (name) => new RegExp(String.raw`\\(?:(?:long|outer|global|protected)\s*\\)*(?:[egx]?def|let)\s*\\${name}(?![A-Za-z@])`).test(code);
+    return (defines('epsfbox') && defines('epsffile')) || (defines('psfig') && defines('psfigurepath'))
+      || (defines('epsfig') && /\\psfig(?![A-Za-z@])|\{graphicx\}/.test(code));
+  };
+
+  /**
    * Whether a diagrams.tex is Paul Taylor's package itself: outside comments,
    * it defines both of its commands \newarrow and \diagramstyle. An author's
    * file that defines one arrow, or wraps tikzcd as \diagram … \enddiagram,
@@ -254,6 +267,10 @@
           // keepParents: files outside the folder (\input{../common}) are given as ../common.tex, not matched to common.tex
           const found = resolvePath(texFiles, mainDir, name, ['', '.tex', '.ltx'], !!(opts && opts.keepParents));
           if (!found || found === path) return m;
+          // epsf.tex, psfig.tex: their figures are read as \includegraphics, and their
+          // plain TeX internals would only get in the way (a file of the paper's own of that
+          // name is still put in)
+          if ((cmd === 'input' || bare !== undefined) && isEpsfPackage(texFiles[found])) return m;
           // The plain-TeX form of the diagrams package also has a native renderer.
           // An author's own diagrams.tex (macros, say) is still inlined.
           if (inPreamble && (cmd === 'input' || bare !== undefined) && /^(?:\.\/)*diagrams(?:\.tex)?$/.test(name.trim())
@@ -275,6 +292,8 @@
       let inlined = '';
       for (const name of pkgs.split(',').map((n) => n.trim()).filter(Boolean)) {
         const found = !NATIVE_PACKAGES.has(name) && resolvePath(texFiles, mainDir, name, ['.sty'], !!(opts && opts.keepParents));
+        // (a copy of epsf, psfig or epsfig: TeXglass reads their figures itself)
+        if (found && isEpsfPackage(texFiles[found])) { kept.push(name); continue; }
         if (found && !seen.has(found)) inlined += `\n\\makeatletter\n${load(found)}\n\\makeatother\n`;
         else if (!found) kept.push(name);
       }

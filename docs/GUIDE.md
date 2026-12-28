@@ -188,8 +188,12 @@ Rebind any of them in **Keyboard Shortcuts** (Ctrl+K Ctrl+S) by searching for
   whose sizes TeXglass can't read says so under it and in the render
   warnings, instead of being drawn squashed. Pictures wider than
   the column shrink to fit. Tables span `\multirow` cells down their rows. `.eps` figures are drawn too, also ones with
-  compressed (including LZW), masked or indexed-colour images; when an `.eps`
+  compressed (including LZW, and XV's run-length coding), masked or
+  indexed-colour images; when an `.eps`
   can't be drawn, the author's `-eps-converted-to.pdf` copy is shown instead.
+  Older papers' figures made with `epsf` (`\epsfxsize=8cm \epsfbox{fig.eps}`),
+  `psfig` or `epsfig` (`\psfig{figure=fig.ps,width=8cm}`) are drawn the same
+  way, at the size the paper asks for, also inside formulas.
   Young diagrams from `youngtab` (`\yng(3,2,1)`) and `ytableau`
   (`\ydiagram`, `\ytableaushort` and the `ytableau` environment, with their
   entries), Young tableaux from `tabmac` (`\tableau{~,1,2|3,4}`) and small inline `\tikz` drawings inside formulas (also with

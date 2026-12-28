@@ -2295,6 +2295,23 @@
     return null;
   }
   /**
+   * The size of an assignment in a formula (\epsfxsize=3cm, \epsfxsize 0.5\hsize), as
+   * written: the tokens are read. Null when no size follows.
+   */
+  function katexLengthText(ctx) {
+    ctx.consumeSpaces();
+    if (ctx.future().text === '=') { ctx.popToken(); ctx.consumeSpaces(); }
+    let s = '';
+    for (let t = ctx.future(); /^[-+0-9.,]$/.test(t.text); t = ctx.future()) { s += t.text === ',' ? '.' : t.text; ctx.popToken(); }
+    ctx.consumeSpaces();
+    const t = ctx.future();
+    if (/^\\[A-Za-z@]+$/.test(t.text)) return s + ctx.popToken().text;
+    if (!s) return null;
+    katexKeyword(ctx, ['true']);
+    const unit = katexKeyword(ctx, ['pt', 'pc', 'in', 'bp', 'cm', 'mm', 'dd', 'cc', 'sp', 'em', 'ex']);
+    return unit ? s + unit : null;
+  }
+  /**
    * A TeX size after a keyword (height 1.6ex, width.4pt, depth -0.5em), in em.
    * A size made from a box or register (0.9\ht0) is read and gives null.
    */
@@ -2724,6 +2741,8 @@
       ctx.consumeSpaces();
     }
     const t = ctx.future();
+    // \global\epsfxsize=…: for the rest of the formula and after it (see the epsf macros)
+    if (ctx.macros.get(t.text)?.texglassEpsf) return { tokens: [new t.constructor('\\texglass@epsfglobal', t.loc)], numArgs: 0, unexpandable: true };
     const mark = (cs) => ctx.macros.get(cs)?.texglassCount;
     const mine = (cs) => mark(cs) === 'register' || cs === '\\count';
     let drop = mine(t.text);
@@ -3916,6 +3935,28 @@
   /** Plain TeX spacing commands that take a size without braces. */
   const TEX_SKIPS = new Set(['vskip', 'hskip', 'kern', 'mkern', 'vglue', 'hglue', 'moveleft', 'moveright']);
 
+  /** Where a formula keeps the epsf sizes it sets (as KaTeX macros, scoped by its groups). */
+  const EPSF_MATH = '\\texglass@';
+  /** An epsf size as written (=5cm, 2truein, .5\hsize), tidied; '' for none (0pt). */
+  function epsfSize(size) {
+    const value = String(size).replace(/^\s*=?\s*/, '').replace(/true\s*(?=[a-z])/, '').replace(/\s+/g, ' ').trim();
+    return !value || /^[-+]?(?:0*\.?0*)\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)?$/.test(value) ? '' : value;
+  }
+
+  /**
+   * psfig's and epsfig's keys (figure=f.ps,width=3cm,angle=-90): the file, and the
+   * \includegraphics options that carry over (width, height, angle).
+   */
+  function psfigKeys(text) {
+    const keys = {};
+    for (const part of String(text).split(',')) {
+      const m = /^\s*([A-Za-z]+)\s*(?:=\s*([\s\S]*?))?\s*$/.exec(part);
+      if (m) keys[m[1].toLowerCase()] = (m[2] || '').replace(/^\{([\s\S]*)\}$/, '$1').trim();
+    }
+    const opts = ['width', 'height', 'angle'].filter((k) => keys[k]).map((k) => `${k}=${keys[k].replace(/true\s*(?=[a-z])/, '')}`);
+    return { file: keys.figure || keys.file || '', opts: opts.join(',') };
+  }
+
   /** The end of a TeX size after src[i], as in "=-1in", " 2pt plus 1pt minus 1fil" or " 0.5\textwidth". */
   function skipGlue(src, i) {
     const num = '[-+]?\\s*(?:\\d+(?:[.,]\\d*)?|[.,]\\d+)';
@@ -4392,11 +4433,15 @@
         // (the macros too: a \gdef in the failed try is made again by the retry)
         const before = tex.includes('$') ? this.registerState() : null;
         const macrosBefore = before ? Object.assign({}, macros) : null;
+        // (epsf sizes a figure in the formula used up: the formula's only, see epsfOptions)
+        const dropEpsf = () => { delete macros[EPSF_MATH + 'epsfxsize']; delete macros[EPSF_MATH + 'epsfysize']; };
         try {
           html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
         } catch (e) {
           if (!SHIFT_IN_MATH.test(e.message || '')) throw e;
           failed = e;
+        } finally {
+          dropEpsf();
         }
         // a formula KaTeX refuses for a $ in it: words between two of them are text, if
         // that is what they are (see wordsBetweenShifts), else the error stands
@@ -4408,7 +4453,11 @@
             for (const name of Object.keys(macros)) delete macros[name];
             Object.assign(macros, macrosBefore);
             tex = words;
-            html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
+            try {
+              html = closeEmptyMathml(this.mathDraw(tex)(tex, display, macros));
+            } finally {
+              dropEpsf();
+            }
           }
         }
         if (leftTags || leftTagsSeen) html = html.replace(/class="katex-display"/, 'class="katex-display leqno"');
@@ -4963,6 +5012,38 @@
           const opts = optBracket(ctx);
           return this.mathImage(opts, group(ctx).trim());
         };
+        // plain TeX's epsf (\epsfxsize=3cm \epsfbox{f.eps}) and psfig/epsfig (\psfig{figure=f.ps,width=3cm})
+        // (a size set in the formula is KaTeX's, ending with its group and with the formula;
+        // a figure there uses it up, for the rest of the formula and after it, as epsf does)
+        for (const cmd of ['epsfbox', 'epsffile']) {
+          m['\\' + cmd] = (ctx) => {
+            optBracket(ctx);
+            const file = group(ctx).trim();
+            return this.mathImage(this.epsfOptions(ctx), file);
+          };
+        }
+        for (const cmd of ['psfig', 'epsfig']) {
+          m['\\' + cmd] = (ctx) => {
+            const fig = psfigKeys(group(ctx));
+            return this.mathImage(fig.opts, fig.file);
+          };
+        }
+        // (\global\epsfxsize: in the whole formula, and in the text after it)
+        m['\\texglass@epsfglobal'] = () => {
+          this.epsfGlobalNext = true;
+          return '';
+        };
+        for (const cmd of ['epsfxsize', 'epsfysize']) {
+          m['\\' + cmd] = Object.assign((ctx) => {
+            const global = !!this.epsfGlobalNext;
+            this.epsfGlobalNext = false;
+            const size = katexLengthText(ctx);
+            if (size === null) return '';
+            ctx.macros.set(EPSF_MATH + cmd, epsfSize(size) || 'none', global);
+            if (global) this.setEpsfSize(cmd, size, true);
+            return '';
+          }, { texglassEpsf: true });
+        }
         // \eqref and \ref that reach KaTeX through a macro (\def\eq#1{\eqref{#1}}): the number as text
         for (const cmd of ['ref', 'eqref']) {
           m['\\' + cmd] = (ctx) => {
@@ -5981,6 +6062,27 @@
           : this.flow(email, true), a.end);
       }
       if (DROP_ARGS.has(name)) return res('', dropArgs(src, i, DROP_ARG_COUNT[name]));
+
+      // plain TeX's epsf (\epsfxsize=5cm \epsfbox{f.eps}) and psfig/epsfig (\psfig{figure=f.ps,width=5cm}):
+      // the figure, as \includegraphics draws it (unless the paper defines these itself)
+      if ((name === 'epsfxsize' || name === 'epsfysize') && !this.macros[name]) {
+        const end = skipGlue(src, i);
+        const global = this.takeGlobal();
+        if (end > i) this.setEpsfSize(name, src.slice(i, end), global);
+        return res('', end);
+      }
+      if ((name === 'epsfbox' || name === 'epsffile') && !this.macros[name]) {
+        const o = readOpt(src, i);
+        const a = readArg(src, o ? o.end : i);
+        return res(this.flow(`\\includegraphics[${this.epsfOptions()}]{${a.content.trim()}}`, true), a.end);
+      }
+      if ((name === 'psfig' || name === 'epsfig') && !this.macros[name]) {
+        const a = readArg(src, i);
+        const fig = psfigKeys(a.content);
+        // (no figure= or file=: what was written, rather than a guess)
+        if (!fig.file) return res(`<span class="graphic-placeholder">[image: ${escapeHtml(`\\${name}{${a.content}}`)}]</span>`, a.end);
+        return res(this.flow(`\\includegraphics[${fig.opts}]{${fig.file}}`, true), a.end);
+      }
 
       switch (name) {
         // diagrams.sty, unless the paper defines a command of that name itself
@@ -7274,6 +7376,10 @@
       // left to what handled it until now)
       // (and before \setbox: the box lasts past the group, see setBox)
       if (name === 'global' && !this.macros.global && !this.macros.setbox && /^\s*\\setbox(?![A-Za-z@])/.test(src.slice(i, i + 40))) {
+        this.countGlobalNext = true;
+        return res('', i);
+      }
+      if (name === 'global' && !this.macros.global && /^\s*\\epsf[xy]size(?![A-Za-z@])/.test(src.slice(i, i + 40))) {
         this.countGlobalNext = true;
         return res('', i);
       }
@@ -9029,6 +9135,33 @@
       const color = this.markerColor(list);
       list.set(color, { html, size: `border-right-width:${r(w)}em;border-top-width:${r(h)}em;` });
       return `\\textcolor{${color}}{\\rule{${r(w)}em}{${r(h)}em}}`;
+    }
+
+    /**
+     * epsf's sizes for the next figure (\epsfxsize=5cm, \epsfysize=.3\hsize), as
+     * \includegraphics options; epsf sets them back to zero once a figure has used them.
+     * They are kept as registers, so a group ends what it sets, as in TeX.
+     */
+    epsfOptions(ctx) {
+      const counts = this.counts || {};
+      const size = (name) => {
+        // in a formula, a size the formula set comes first ('none' when it set it to zero)
+        const own = ctx && ctx.macros.get(EPSF_MATH + name);
+        if (typeof own === 'string') return own === 'none' ? '' : own;
+        return counts['texglass ' + name];
+      };
+      const width = size('epsfxsize');
+      const height = size('epsfysize');
+      this.setEpsfSize('epsfxsize', '', true);
+      this.setEpsfSize('epsfysize', '', true);
+      // (and in the formula, through its groups; taken out when the formula ends, see renderMath)
+      if (ctx) for (const name of ['epsfxsize', 'epsfysize']) ctx.macros.set(EPSF_MATH + name, 'none', true);
+      return [width && `width=${width}`, height && `height=${height}`].filter(Boolean).join(',');
+    }
+
+    /** \epsfxsize or \epsfysize set to a size as written (0pt, or '', for none). */
+    setEpsfSize(name, size, global) {
+      this.setRegister('c:texglass ' + name, epsfSize(size) || undefined, global);
     }
 
     /**

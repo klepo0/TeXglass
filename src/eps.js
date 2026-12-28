@@ -917,7 +917,10 @@
     }
     function paintImage(o) {
       const { w, h, bits } = o;
-      if (!(w > 0 && h > 0) || w * h > MAX_PIXELS) { partial = true; return; }
+      // a picture up to four times the limit (a scan at 300 dpi) is drawn at a coarser grid,
+      // each cell the average of the pixels in it; a bigger one is left out
+      const step = w * h > MAX_PIXELS ? Math.ceil(Math.sqrt(w * h / MAX_PIXELS)) : 1;
+      if (!(w > 0 && h > 0) || w * h > 4 * MAX_PIXELS || (step > 1 && (o.mask || o.alpha || o.files[0].dct))) { partial = true; return; }
       // Some EPS writers paint many colour masks from the same LZW stream.
       // We only support ordinary LZW rasters, rather than displaying the
       // first mask and silently discarding the rest of the picture.
@@ -958,6 +961,16 @@
       };
       const color = o.mask ? gs.color.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)) : null;
       const px = [];
+      const cw = Math.ceil(w / step);
+      const ch = Math.ceil(h / step);
+      const sums = step > 1 ? new Float64Array(cw * ch * 4) : null;
+      const counts = step > 1 ? new Uint32Array(cw * ch) : null;
+      const put = (y, x, r, g, b, a) => {
+        if (!sums) { px.push(String.fromCharCode(r, g, b, a)); return; }
+        const k = Math.floor(y / step) * cw + Math.floor(x / step);
+        sums[4 * k] += r; sums[4 * k + 1] += g; sums[4 * k + 2] += b; sums[4 * k + 3] += a;
+        counts[k]++;
+      };
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const c = [];
@@ -968,7 +981,7 @@
           if (o.mask) {
             // imagemask: paint where the sample is 1 (or 0 with the decode inverted)
             const on = (c[0] === 1) !== !!o.invert;
-            px.push(String.fromCharCode(color[0], color[1], color[2], on ? 255 : 0));
+            put(y, x, color[0], color[1], color[2], on ? 255 : 0);
             continue;
           }
           let v = c.map((s1, q) => { const d0 = dec ? dec[2 * q] : 0; const d1 = dec ? dec[2 * q + 1] : 1; return d0 + (s1 / max) * (d1 - d0); });
@@ -983,10 +996,18 @@
           if (cs.n === 3) rgb = v;
           else if (cs.n === 4) rgb = [(1 - v[0]) * (1 - v[3]), (1 - v[1]) * (1 - v[3]), (1 - v[2]) * (1 - v[3])];
           else rgb = [v[0], v[0], v[0]];
-          px.push(String.fromCharCode(...rgb.map((t) => Math.round(Math.max(0, Math.min(1, t)) * 255)), shown(y, x) ? 255 : 0));
+          const [r, g, b] = rgb.map((t) => Math.round(Math.max(0, Math.min(1, t)) * 255));
+          put(y, x, r, g, b, shown(y, x) ? 255 : 0);
         }
       }
-      placeImage(w, h, o.matrix, 'data:image/png;base64,' + base64(png(w, h, px.join(''))));
+      if (sums) {
+        for (let k = 0; k < cw * ch; k++) {
+          const n = counts[k] || 1;
+          px.push(String.fromCharCode(...[0, 1, 2, 3].map((q) => Math.round(sums[4 * k + q] / n))));
+        }
+      }
+      // (a coarser picture still fills the same place: the image is stretched to w × h)
+      placeImage(w, h, o.matrix, 'data:image/png;base64,' + base64(png(cw, ch, px.join(''))));
     }
     const imageDict = (d, mask) => {
       const g = (k) => d.m.get('/' + k);
@@ -1143,6 +1164,50 @@
       `currentfile /ASCIIHexDecode filter false 3 colorimage\n${hex}>\ngrestore\n`;
   }
 
+  /**
+   * XV's colour-mapped EPS: its rlecmapimage procedure reads the run-length coded
+   * pixels a byte at a time, too slow to run. The runs are decoded here and the
+   * picture handed to colorimage directly, in the same place of the program.
+   */
+  function xvRle(text) {
+    if (!/^%%Creator: XV\b/m.test(text) || !/\/rlecmapimage\s*\{/.test(text)) return text;
+    const map = /currentfile\s+cmap\s+readhexstring\s+([\da-fA-F\s]+?)\s*pop\s+pop/.exec(text);
+    const call = /^\s*(\d+)\s+(\d+)\s+8\s+(?:%[^\n]*)?\r?\n\s*(\[[-\d.\s]+\])\s+(?:%[^\n]*)?\r?\n\s*rlecmapimage[ \t]*\r?\n/m.exec(text);
+    if (!map || !call || call.index < map.index) return text;
+    const cmap = map[1].replace(/\s+/g, '');
+    const cols = Number(call[1]);
+    const rows = Number(call[2]);
+    const pixels = cols * rows;
+    if (!(pixels > 0) || pixels > 4e6 || cmap.length % 6) return text;
+    const rest = text.slice(call.index + call[0].length);
+    const data = /^[\da-fA-F\s]*/.exec(rest)[0];
+    const hex = data.replace(/\s+/g, '');
+    const out = [];
+    let k = 0;
+    const byte = () => (k + 2 <= hex.length ? parseInt(hex.substr((k += 2) - 2, 2), 16) : -1);
+    const color = (c) => (c * 6 + 6 <= cmap.length ? cmap.substr(c * 6, 6) : null);
+    while (out.length < pixels) {
+      const count = byte();
+      if (count < 0) return text;
+      if (count >= 128) {
+        for (let n = 0; n <= count - 128; n++) {
+          const c = color(byte());
+          if (!c) return text;
+          out.push(c);
+        }
+      } else {
+        const c = color(byte());
+        if (!c) return text;
+        for (let n = 0; n <= count; n++) out.push(c);
+      }
+    }
+    // (a run may go past the last row, as XV writes whole blocks: what is left over is not drawn)
+    out.length = pixels;
+    return text.slice(0, call.index) +
+      `\n${cols} ${rows} 8 ${call[3]} currentfile /ASCIIHexDecode filter false 3 colorimage\n${out.join('')}>\n` +
+      rest.slice(data.length);
+  }
+
   /** The figure as an SVG document, from the PostScript source of an EPS file. */
   function toSvg(text) {
     text = String(text);
@@ -1152,7 +1217,7 @@
       text = text.substr(at(4), at(8));
     }
     const bbM = /%%(?:HiRes)?BoundingBox:\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/.exec(text);
-    text = imageMagick(text);
+    text = xvRle(imageMagick(text));
     let r;
     try { r = run(text); } catch (e) { return null; }
     if (!r.out.length) return null;

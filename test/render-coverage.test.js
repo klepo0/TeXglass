@@ -1559,3 +1559,46 @@ $\overset{a}{b} ${'\\alpha '.repeat(40)}$
   clean(spacer);
   assert.equal((spacer.match(/<mtr>/g) || []).length, 3);
 });
+
+test('figures made with epsf, psfig and epsfig, in text and in formulas', () => {
+  const draw = (body) => TeXglass.render(`\\documentclass{article}\n\\begin{document}\n${body}\n\\end{document}`, {
+    resolveImage: (file) => `files/${file}`,
+    renderMath: (tex, displayMode, macros) => katex.renderToString(tex, { displayMode, macros, throwOnError: true, strict: 'ignore' }),
+  }).html;
+  const imgs = (html) => Array.from(html.matchAll(/<img class="graphic" src="files\/([^"]+)"[^>]*?(?: style="([^"]*)")?>/g), (m) => [m[1], m[2] || '']);
+  // \epsfxsize is for the next figure only; a group ends it, \global outlasts it
+  const text = draw(String.raw`\begin{figure}\epsfxsize=5cm \epsfbox{wave.eps}\caption{A wave}\end{figure}
+\epsfbox[0 0 72 72]{dot.eps} {\epsfysize=1truein} \epsffile{ring.eps}
+{\global\epsfxsize=.5\hsize} \epsffile{half.eps}
+\psfig{figure=knot.ps,width=3cm,angle=-90} \epsfig{file=braid.eps,height=2cm} \psfig{silent=}`);
+  assert.deepEqual(imgs(text), [
+    ['wave.eps', 'width:14.226em'], ['dot.eps', ''], ['ring.eps', ''], ['half.eps', 'width:50%'],
+    ['knot.ps', 'width:8.536em'], ['braid.eps', 'height:5.691em'],
+  ]);
+  // nothing of the sizes or keys shows as text; a psfig with no file says what it was
+  assert.doesNotMatch(text.replace(/<[^>]*>/g, ''), /5cm|truein|hsize|figure=|72 72/);
+  assert.match(text, /\[image: \\psfig\{silent=\}\]/);
+  // in a formula: the figure where the formula has it, at \epsfxsize
+  const math = draw(String.raw`$\Psi=\epsfbox{cross.eps}$ and $\epsfxsize=2cm \epsffile{cup.eps}$ and $\cdot=\psfig{figure=dot.ps}$`);
+  clean(math);
+  assert.equal((math.match(/tg-math-figure/g) || []).length, 3);
+  assert.match(math, /<img class="graphic" src="files\/cup\.eps" alt="cup\.eps" style="width:5\.691em">/);
+  assert.match(math, /src="files\/cross\.eps"/);
+  // a size set in a formula ends with its group and with the formula; a figure uses it up
+  // (the file and the width the paper asks for)
+  const sizes = (body) => Array.from(draw(body).matchAll(/<img[^>]*?src="files\/([^"]+)"[^>]*>/g),
+    (m) => `${m[1]} ${(/width:[\d.]+em/.exec(m[0]) || [''])[0]}`.trim());
+  assert.deepEqual(sizes(String.raw`$ {\epsfxsize=2cm x} + \epsfbox{f.eps}$`), ['f.eps']);
+  assert.deepEqual(sizes(String.raw`$\epsfxsize=3cm x$ \epsfbox{outside.eps}`), ['outside.eps']);
+  assert.deepEqual(sizes(String.raw`$\epsfxsize=2cm {\epsfbox{same.eps}} \epsfbox{after.eps}$ $\epsfbox{next.eps}$`),
+    ['same.eps width:5.691em', 'after.eps', 'next.eps']);
+  // \global in a formula: through its groups and into the text after it
+  assert.deepEqual(sizes(String.raw`$\global\epsfxsize=2cm\epsfbox{a.eps}$ $ {\global\epsfxsize=2cm} \epsfbox{b.eps}$ $ {\global\epsfxsize=3cm x}$ \epsfbox{c.eps} \epsfbox{d.eps}`),
+    ['a.eps width:5.691em', 'b.eps width:5.691em', 'c.eps width:8.536em', 'd.eps']);
+  // (one set in the text before the formula is used there, and used up)
+  assert.deepEqual(sizes(String.raw`\epsfxsize=2cm $\epsfbox{m.eps}$ \epsfbox{t.eps}`), ['m.eps width:5.691em', 't.eps']);
+  // a paper's own \epsfbox wins
+  const own = draw(String.raw`\def\epsfbox#1{(figure #1)}\epsfbox{a.eps}`);
+  assert.match(own, /\(figure a\.eps\)/);
+  assert.doesNotMatch(own, /<img/);
+});
