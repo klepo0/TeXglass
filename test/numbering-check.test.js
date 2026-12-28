@@ -60,6 +60,9 @@ test('compare lists labels and headings whose numbers differ', () => {
   assert.deepEqual(c.missing, []);
   assert.equal(c.headingsSame, 2);
   assert.deepEqual(c.headingDiffer, [{ index: 2, level: 'section', pdf: 'A', texglass: 'B' }]);
+  // \ref inside a number, on both sides
+  assert.deepEqual(N.compare({ labels: { e1: { num: '1' }, e2: { num: "\\ref{e1}'" } }, toc: [] },
+    { labels: { e1: '1', e2: "\\ref {e1}'" }, headings: [] }).differ, []);
   delete tg.labels['fig:a'];
   assert.deepEqual(N.compare(tg, pdf).missing, ['fig:a']);
 });
@@ -232,4 +235,10 @@ test('checkPaper builds a main file in a folder whose \\input paths start at the
   });
   assert.equal(r.status, 'same', JSON.stringify(r));
   assert.equal(r.labels, 2);
+});
+
+test('checkPaper reads UTF-8 label keys from the .aux', { skip: !haveTex && 'pdflatex is not installed' }, async () => {
+  const r = await checkFiles({ 'main.tex': '\\documentclass{article}\\usepackage[utf8]{inputenc}\\begin{document}\\section{A}\\label{sec:résultats}\\end{document}' });
+  assert.equal(r.status, 'same', JSON.stringify(r));
+  assert.equal(r.labels, 1);
 });

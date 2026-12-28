@@ -148,11 +148,14 @@ function compare(tg, pdf) {
   const missing = [];
   let same = 0;
   const keys = Object.keys(pdf.labels);
+  const tgNums = Object.create(null);
+  for (const [k, v] of Object.entries(tg.labels || {})) tgNums[k] = v && v.num != null ? String(v.num) : '';
   for (const key of keys) {
     const info = tg.labels && Object.prototype.hasOwnProperty.call(tg.labels, key) ? tg.labels[key] : null;
     if (!info) { missing.push(key); continue; }
     const a = clean(resolveRefs(pdf.labels[key], pdf.labels));
-    const b = clean(info.num);
+    // a \tag{\ref{e1}'} keeps its TeX in TeXglass's number too: resolved against TeXglass's own labels
+    const b = clean(resolveRefs(info.num, tgNums));
     if (a === b) same++;
     // a number that is still TeX (a \tag with maths, \setbox from an accent) cannot be
     // compared as text: listed apart, not counted as a difference
@@ -259,6 +262,11 @@ async function buildIn(dir, where, file, ms) {
   return { built: true, aux: readAux(where, path.basename(stem) + '.aux', dir), missing: log.missing, errors: log.errors, code: lastCode };
 }
 
+/** An .aux file's text: UTF-8 if it is valid UTF-8, else Latin-1. */
+function decodeAux(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { return buf.toString('latin1'); }
+}
+
 /**
  * The text of an .aux file with the .aux files \include wrote put in where its
  * \@input{chapter.aux} lines stand, so headings and labels keep the document's order.
@@ -275,8 +283,9 @@ function readAux(dir, name, root = dir, seen = new Set(), depth = 0) {
   try { st = fs.lstatSync(p); } catch (e) { return ''; }
   if (!st.isFile()) return '';
   seen.add(p);
-  // the .aux is read as Latin-1 (any bytes survive); a name written in UTF-8 (\include{résultats}) is tried as such too
-  return fs.readFileSync(p, 'latin1').replace(/\\@input\{([^}]+)\}/g, (all, f) => {
+  // UTF-8 when the bytes are (labels like sec:résultats), else Latin-1 (any bytes survive);
+  // an \include'd name is also tried as UTF-8 bytes read as Latin-1
+  return decodeAux(fs.readFileSync(p)).replace(/\\@input\{([^}]+)\}/g, (all, f) => {
     const utf8 = Buffer.from(f, 'latin1').toString('utf8');
     return (readAux(dir, f, root, seen, depth + 1) || (utf8 !== f && !utf8.includes('\ufffd') ? readAux(dir, utf8, root, seen, depth + 1) : '')) + '\n';
   });

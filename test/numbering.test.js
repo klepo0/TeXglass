@@ -326,3 +326,14 @@ test('an environment whose opening and closing commands are the paper\'s own mac
   assert.match(html, /End of note\./);
   assert.doesNotMatch(html, /Note 1/);
 });
+
+test('chapters reached through a preamble macro still number sections within chapters', () => {
+  expect(String.raw`\documentclass{extbook}\newcommand{\chap}[1]{\chapter{#1}}\begin{document}
+\chap{One}\label{c}\section{First}\label{s}\chap{Two}\label{c2}\end{document}`, { c: '1', s: '1.1', c2: '2' });
+});
+
+test('aliascnt: a look frozen inside \\begingroup … \\endgroup ends with the group', () => {
+  expect(String.raw`\documentclass{amsart}\usepackage{amsthm,aliascnt}\newtheorem{thm}{Theorem}\newaliascnt{lem}{thm}\newtheorem{lem}[lem]{Lemma}
+\begin{document}\begingroup\renewcommand\thethm{\Alph{thm}}\aliascntresetthe{lem}\begin{lem}\label{a}x\end{lem}\endgroup
+\begin{lem}\label{b}y\end{lem}\end{document}`, { a: 'A', b: '2' });
+});

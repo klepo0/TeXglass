@@ -5430,8 +5430,9 @@
       this.siunitxQty = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*siunitx\s*(?:,[^{}]*)?\}/.test(pre)
         && !/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*physics\s*(?:,[^{}]*)?\}/.test(pre);
       this.amsmidx = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*amsmidx\s*(?:,[^{}]*)?\}/.test(pre);
-      // chapters in the document itself; a package defining or testing \chapter (\@ifundefined{chapter}) does not count
-      if (/\\chapter\b/.test(body.replace(/(^|[^\\])%.*$/gm, '$1'))) {
+      // a \chapter anywhere (also in a macro of the preamble), but not in what a package does
+      // only when \chapter exists: \@ifundefined{chapter}{…}{…here…}
+      if (/\\chapter\b/.test(withoutChapterTests(src.replace(/(^|[^\\])%.*$/gm, '$1')))) {
         this.topLevel = 'chapter';
         this.counters.section.parent = 'chapter';
       }
@@ -5926,9 +5927,12 @@
         // count and box registers: as in any group (see countGroup)
         if (name === 'begingroup') this.openCountFrame(true);
         else if (this.countFrames && this.countFrames.length && this.countFrames[this.countFrames.length - 1].semi) this.closeCountFrame();
-        if (name === 'begingroup') stack.push(Object.fromEntries(theMacros().map((k) => [k, this.macros[k]])));
+        // (aliascnt looks frozen by \aliascntresetthe go back too, kept beside the macros)
+        if (name === 'begingroup') stack.push(Object.assign(Object.fromEntries(theMacros().map((k) => [k, this.macros[k]])), { '\0alias': this.aliasThe ? Object.assign(Object.create(null), this.aliasThe) : null }));
         else if (stack.length) {
           const saved = stack.pop();
+          this.aliasThe = saved['\0alias'];
+          delete saved['\0alias'];
           for (const k of theMacros()) if (!(k in saved)) delete this.macros[k];
           Object.assign(this.macros, saved);
           this._katexMacros = null;
@@ -10611,6 +10615,23 @@
   function skipInline(src, i) {
     while (src[i] === ' ' || src[i] === '\t') i++;
     return i;
+  }
+
+  /** src without the branch \@ifundefined{chapter}{…}{…} takes when chapters exist. */
+  function withoutChapterTests(src) {
+    const re = /\\@ifundefined\s*\{\s*chapter\s*\}/g;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = re.exec(src))) {
+      const yes = src[skipInline(src, m.index + m[0].length)] === '{' ? readGroup(src, skipInline(src, m.index + m[0].length)) : null;
+      const no = yes && src[skipInline(src, yes.end)] === '{' ? readGroup(src, skipInline(src, yes.end)) : null;
+      if (!no) continue;
+      out += src.slice(last, m.index);
+      last = no.end;
+      re.lastIndex = no.end;
+    }
+    return out + src.slice(last);
   }
 
   function dropArgs(src, i, count) {
