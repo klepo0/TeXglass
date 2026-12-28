@@ -758,3 +758,89 @@ test('pgfplots: qualified stacked-bar keys fall back to source', () => {
     assert.doesNotMatch(html, /data-tikz=/, key);
   }
 });
+
+test('tikzpicture: \\foreach inside a path is written out as the path operations it stands for', () => {
+  const { html } = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+  \draw (0,0) \foreach \x in {1,2,3} { -- (\x,\x) };
+  \draw (0,1) node {} \foreach \a/\b [count=\n] in {1/2,3/4} { -- (\a,\b) node {\n} };
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const [m] = models(html, 'data-tikz');
+  assert.deepEqual(m.paths[0].segs, [['M', [0, 0]], ['L', [1, 1]], ['L', [2, 2]], ['L', [3, 3]]]);
+  assert.deepEqual(m.paths[1].segs.map((s) => s[1]), [[0, 1], [1, 2], [3, 4]]);
+  // count=\i from 5 numbers the copies from 5
+  const from = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+  \draw (0,0) \foreach \x [count=\i from 5] in {2,4} { -- (\x,\i) node {count\i} };
+\end{tikzpicture}
+\end{document}`).html;
+  assert.doesNotMatch(from, /tikz-note|tikz-fallback/);
+  assert.deepEqual(models(from, 'data-tikz')[0].paths[0].segs.map((s) => s[1]), [[0, 0], [2, 5], [4, 6]]);
+  assert.match(from, /count5/);
+  // a transformation inside a pass is that pass's: not read here, so the picture says so
+  const shifted = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+  \draw (0,0) \foreach \x in {1,2} {[xshift=1cm] -- (\x,0)} -- (3,0);
+\end{tikzpicture}
+\end{document}`).html;
+  assert.match(shifted, /tikz-note|tikz-fallback/);
+  assert.match(from, /count6/);
+});
+
+test('tikzpicture: a paper\'s macros with delimited arguments, inside and outside the picture, draw', () => {
+  const { html } = plain(String.raw`\def \spot #1 (#2,#3){
+  \node[draw] (#1) at (#2, #3) {#1};
+}
+\def \link(#1,#2){ (#1) edge (#2) }
+\def\frame (#1) (#2){\draw (#1) rectangle (#2);}
+\def\scene{\spot a (0,0)
+  \spot b (2,1)}
+\begin{document}
+\begin{tikzpicture}
+  \def\boxed[#1,#2]{\node at (#1,#2) {box};}
+  \def\big{\node[circle]}
+  \scene
+  \path \link(a,b);
+  \frame
+     (a.south west)
+     (b.north east)
+  \boxed[1,3]
+  \big (c) at (4,0) {c};
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const [m] = models(html, 'data-tikz');
+  assert.deepEqual(['a', 'b', 'c'].map((n) => m.nodes.find((x) => x.name === n).at), [[0, 0], [2, 1], [4, 0]]);
+  assert.ok(m.nodes.some((x) => !x.name && x.at && x.at[0] === 1 && x.at[1] === 3), 'the node of \\boxed[1,3]');
+  assert.equal(m.nodes.find((x) => x.name === 'c').shape, 'circle');
+  // a space in the parameter text ends an argument; a macro that only names such a start is followed
+  const more = plain(String.raw`\def\base{\node[circle]}\def\alias{\base}
+\begin{document}
+\begin{tikzpicture}
+  \def\putlabel[#1 #2]{\node at (0,0) {#1/#2};}
+  \putlabel[Alpha Beta]
+  \alias (d) at (4,2) {Delta};
+\end{tikzpicture}
+\end{document}`).html;
+  assert.doesNotMatch(more, /tikz-note|tikz-fallback/);
+  assert.match(more, /Alpha\/Beta/);
+  assert.match(more, /Delta/);
+  const d = models(more, 'data-tikz')[0].nodes.find((x) => x.name === 'd');
+  assert.deepEqual([d.at, d.shape], [[4, 2], 'circle']);
+  // a command is one token for a delimiter; a text macro starting with a number macro stays text
+  const tok = plain(String.raw`\def\foo{Alpha}\def\one{1}\newcommand{\labeltext}[1][World]{\one Hello #1}
+\begin{document}
+\begin{tikzpicture}
+  \def\putlabel#1o{\node at (0,0) {#1};}
+  \putlabel\foo o
+  \node at (0,1) {\labeltext};
+  \node at (0,2) {\labeltext[Earth]};
+\end{tikzpicture}
+\end{document}`).html;
+  assert.match(tok, /Alpha/);
+  assert.match(tok, /1Hello World/);
+  assert.match(tok, /1Hello Earth/);
+  assert.doesNotMatch(tok, /\[Earth\]/);
+});

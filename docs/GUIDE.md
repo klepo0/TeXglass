@@ -2553,7 +2553,10 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\ifthenelse{\equal{…}{…}}`) show only the branch TeX would
   take. A paper's own environments (`\newenvironment`) work inside formulas
   too. A paper that redefines a standard symbol with low-level TeX keeps the
-  usual symbol. Plain TeX fonts made with `\font` work: Computer Modern
+  usual symbol, and one that makes a maths command text (`\def\ni{\noindent}`)
+  keeps its other macros that use it in the text. A macro that opens or ends a
+  display (`\def\qed{\eqno\square $$}`) ends it where it is used, as in TeX.
+  Plain TeX fonts made with `\font` (or LaTeX 2.09's `\newfont`) work: Computer Modern
   roman, bold, italic, sans serif and typewriter (`\font\bigbf=cmbx10 at 12pt`),
   the AMS blackboard, Fraktur and Euler script fonts (`\font\germ=eufm10`
   then `\germ g`), and the Washington Cyrillic fonts (`wncyr`, as in
@@ -2593,7 +2596,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `$…$` (`0 & if $x<0$\cr`), and `\mathaccent"705E` gives its accent
   Displays written with `$$\eqalignno{a &= b & (1)\cr …}$$` (and
   `\leqalignno`, numbers on the left, as with a single `\leqno`) line up
-  at `&` with the third column as the equation's number; count registers (`\newcount\EqNo`, `\global\advance\EqNo by 1`,
+  at `&` with the third column as the equation's number, and so do a paper's
+  own copies of `\eqalignno` and `\displaylines` with numbers (macros built
+  from `\displ@y` and `\halign`); ruled `\halign` tables in a display keep
+  their `\omit` cells, `\mathchar"13C`-style symbols and plain TeX's fonts by
+  size (`\sevenrm`, `\eightpoint`) work in formulas; count registers (`\newcount\EqNo`, `\global\advance\EqNo by 1`,
   `\the\EqNo`, also inside formulas) number results and equations as
   TeX does (a change lasts to the end of its group unless `\global`), boxes
   saved with `\setbox0=\hbox{…}` show where `\box0`, `\copy0` or `\usebox`
@@ -2667,6 +2674,11 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `edge from parent` labels), 3D coordinates `(x,y,z)`, colours defined
   inside a picture, `rand`, and macros that hold arithmetic
   (`\newcommand{\shift}{2*\gap}`) in coordinates are drawn too.
+  A `\foreach` inside a path (`\draw (0,0) \foreach \x in {1,2,3} { -- (\x,1) };`)
+  draws the path it stands for, and a paper's own macros used in a picture
+  draw too: with delimited arguments (`\def\spot#1 (#2,#3){\node (#1) at (#2,#3) {#1};}`,
+  `\def\scene[#1]{…}`), or holding the start of a statement that the text
+  after them finishes (`\def\big{\node[circle]}` then `\big (a) {A};`).
   `\ifnum … \else … \fi` tests inside a picture (in a `\foreach` body, say)
   draw the branch TeX would, and a one-statement picture in a formula
   without braces (`\tikz\draw (0,0) circle (1pt);`, also from a macro) is

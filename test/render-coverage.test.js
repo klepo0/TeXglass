@@ -1602,3 +1602,126 @@ test('figures made with epsf, psfig and epsfig, in text and in formulas', () => 
   assert.match(own, /\(figure a\.eps\)/);
   assert.doesNotMatch(own, /<img/);
 });
+
+test('plain TeX papers of the 1990s: redefined maths commands, display halves, copied alignments, sized fonts', () => {
+  // a maths command the paper made text (\ni as \noindent) leaves its other macros in the text
+  const ni = render(String.raw`\def\ni{\noindent}\def\Def{\bigbreak\ni{\bf Definition. }}\def\pr{\ni{\it Proof. }}
+\Def A set $X$ is good. \pr Clear.`);
+  clean(ni);
+  assert.match(ni, /<strong>Definition\. <\/strong>A set/);
+  assert.match(ni, /<em class="it">Proof\. <\/em>Clear/);
+  // a macro that ends the display it is used in (\eqno… $$), and the $…$ after it still pair up
+  const half = render(String.raw`\def\qeddis{\eqno(5) $$}
+$$ a = b. \qeddis
+Then $y$ and $z$ hold.`);
+  clean(half);
+  assert.equal((half.match(/math-display/g) || []).length, 1);
+  assert.match(half, /<\/div>\s*<p>Then /);
+  // (a box with a formula of its own, $\;$, is no half)
+  assert.match(render(String.raw`\def\blob{\mbox{$\;\;$\vrule height 1ex}}Text $a \blob$ and $b$.`), /data-tex="a \\blob"[^]*data-tex="b"/);
+  // (a $ inside \csname…\endcsname is a name, not maths)
+  assert.match(render(String.raw`\newcommand{\reset}{\csname $addtoreset\endcsname}\reset Text $x$ and $y$.`), /data-tex="x"[^]*data-tex="y"/);
+  // papers' own copies of plain TeX's \eqalignno and \displaylines with numbers
+  const aligned = render(String.raw`\makeatletter
+\def\Eqalign#1{\displ@y \tabskip=\centering
+\halign to \displaywidth{\hfil$\@lign\displaystyle{##}$\tabskip=0pt
+&$\@lign\displaystyle{{}##}$\hfil\tabskip=\centering
+&\llap{$\@lign##$}\tabskip=0pt\crcr#1\crcr}}
+\def\linesno #1{\displ@y\halign{
+\hbox to\displaywidth{$\@lign\hfil\displaystyle##\hfil$}&\llap{$##$}\crcr#1\crcr}}
+\makeatother
+$$\Eqalign{a &= b & (1)\cr c &= d & (2)\cr}$$
+$$\linesno{x = y & (3)\cr z = w \cr}$$`);
+  clean(aligned);
+  for (const n of ['(1)', '(2)', '(3)']) assert.ok(aligned.includes(n), n);
+  // plain TeX's fonts by size and the paper's size switches, in formulas
+  clean(render(String.raw`$A_{\hbox{\sixrm R}} + {\eightpoint x} + \leavevmode y$`));
+  // a ruled \halign table in a display: \tabskip glue and \omit cells
+  const table = render(String.raw`$$\vbox{\tabskip=0pt\offinterlineskip
+\halign{\strut#&\vrule#\tabskip=1em plus2em&\hfil#\hfil&\vrule#\tabskip=0pt\cr
+&&\omit\hidewidth $g$\hidewidth&\cr && a &\cr}}$$`);
+  clean(table);
+  assert.doesNotMatch(table.replace(/data-tex="[^"]*"/g, '').replace(/<annotation[^]*?<\/annotation>/g, ''), /tabskip|omit/);
+  // \mathchar"XYZZ (AAS-style \lesssim) and LaTeX 2.09's \newfont
+  const chars = render(String.raw`\def\spose#1{\hbox to 0pt{#1\hss}}
+\def\lta{\mathrel{\spose{\lower 3pt\hbox{$\mathchar"218$}}\raise 2.0pt\hbox{$\mathchar"13C$}}}
+\newfont{\Bbbb}{msbm7 scaled 1200}
+$a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
+  clean(chars);
+  assert.match(chars, /∼/);
+  assert.match(chars, /&lt;/);
+  // plain TeX's own \sum is \mathchar"1350 (cmex10), and a slot not read here stays visible
+  const sum = render(String.raw`$\mathchar"1350_{i=1}^n x_i$ and $\mathchar"1362$`);
+  assert.match(sum, /∑/);
+  // literal code shows a dollar macro by its name
+  const lit = render(String.raw`\def\D{$}\verb|\D| and
+\begin{verbatim}
+\D
+\end{verbatim}`);
+  assert.equal((lit.match(/\\D/g) || []).length, 2);
+  // a display half copied with \let is not written out there; plain TeX's \int stays maths
+  const copied = render(String.raw`\def\D{$$}\let\saved\D Text $x$ and $y$.`);
+  clean(copied);
+  assert.match(copied, /data-tex="x"/);
+  assert.match(copied, /data-tex="y"/);
+  const prim = render(String.raw`\def\int{\intop\nolimits}\def\example{\int f(x) dx}Here \example.`);
+  clean(prim);
+  assert.match(prim, /∫/);
+  // a definition in \iffalse … \fi defines nothing
+  const off = render(String.raw`\def\D{Done}\iffalse\def\D{$}\fi \D{} Text $x$ and $y$.`);
+  clean(off);
+  assert.match(off, /Done/);
+  assert.match(off, /data-tex="y"/);
+  // a font slot keeps its glyph when the paper redefined the command's name
+  const slots = render(String.raw`\def\Gamma{G}\def\ni{\noindent}$\mathchar"7000$ and $a\mathchar"3233 b$`);
+  clean(slots);
+  assert.match(slots, /Γ/);
+  assert.match(slots, /∋/);
+  // an \iffalse's \else branch counts; \providecommand of a defined name does nothing
+  for (const src of [String.raw`\def\D{$}\iffalse\else\def\D{Done}\fi \D{} Text $x$ and $y$.`,
+    String.raw`\def\D{Done}\providecommand{\D}{$}\D{} Text $x$ and $y$.`,
+    String.raw`\def\D{$}\let\D\relax Done \D Text $x$ and $y$.`,
+    String.raw`\def\D{Done}\def\setup{\def\D{$}}\D{} Text $x$ and $y$.`,
+    String.raw`\def\D{Done}\iftrue\else\def\D{$}\fi\D{} Text $x$ and $y$.`,
+    String.raw`\def\D{Done}\ifnum1=2 \def\D{$}\fi\D{} Text $x$ and $y$.`,
+    String.raw`\def\D{$}\def\hide{\iffalse}\def\D{Done}\def\endhide{\fi}\D{} Text $x$ and $y$.`,
+    String.raw`\def\D{$}\verb|\iffalse|\def\D{Done}\verb|\fi| \D{} Text $x$ and $y$.`,
+    String.raw`\def\D{$}\def\D#1{Done #1}\D{} Text $x$ and $y$.`]) {
+    const out = render(src);
+    clean(out);
+    assert.match(out, /Done/);
+    assert.match(out, /data-tex="y"/);
+  }
+  // a half defined in a group ends with it
+  for (const src of [String.raw`\def\D{Done}{\def\D{$}}\D{} Text $x$ and $y$.`,
+    String.raw`\def\D{Done}\begingroup\def\D{$}\endgroup\D{} Text $x$ and $y$.`]) {
+    const out = render(src);
+    clean(out);
+    assert.match(out, /data-tex="x"[^]*data-tex="y"/);
+  }
+  // a definition shown in \verb defines nothing; a \let copy of \sum stays maths
+  const sample = render(String.raw`\def\D{Done}\verb|\def\D{$}| \D{} Text $x$ and $y$.`);
+  clean(sample);
+  assert.match(sample, /Done/);
+  assert.match(sample, /data-tex="y"/);
+  const saved = render(String.raw`\let\oldsum\sum\def\sum{\oldsum}\def\expr{\sum a}Here \expr.`);
+  clean(saved);
+  assert.match(saved, /∑/);
+  // a half named in another macro's body is looked up when that macro is used
+  const later = render(String.raw`\def\D{$}\def\saved{\D}\def\D{Done}\saved{} Text $x$ and $y$.`);
+  clean(later);
+  assert.match(later, /Done/);
+  assert.match(later, /data-tex="y"/);
+  // an alignment whose template adds maths of its own keeps it
+  const own = render(String.raw`\makeatletter\def\displ@y{}\def\F#1{\displ@y\halign{$f(##)$\crcr#1\crcr}}\makeatother
+$$\F{x\cr y\cr}$$`);
+  assert.equal((own.replace(/<annotation[^]*?<\/annotation>/g, '').replace(/<[^>]+>/g, '').match(/f\(/g) || []).length >= 2, true);
+  // a length whose name starts with new is still a length
+  const glue = render(String.raw`\def\newwidth{2pt}\vskip\newwidth Text.`);
+  assert.doesNotMatch(glue, /2pt/);
+  assert.match(sum, /color:#cc0000;">\\mathchar&quot;1362</);
+  // a length set from another (\jot) does not swallow the definition after it
+  clean(render(String.raw`\newdimen\gap \gap\jot
+\newif\ifold \oldtrue \def\new{\oldfalse}
+$$\new a = b$$`));
+});

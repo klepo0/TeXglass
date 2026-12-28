@@ -746,6 +746,28 @@
    * Split `src` at top level (outside braces and nested environments).
    * `sep(src, i)` returns the length of a separator at i, or 0.
    */
+  /**
+   * Papers of the 1990s copied plain TeX's display alignments into macros of
+   * their own (\def\Eqalign#1{\displ@y\tabskip=\centering\halign to\displaywidth{…##…&…\crcr#1\crcr}}).
+   * TeX's alignment internals mean nothing to KaTeX, so such a body becomes the
+   * plain TeX display it copies, told by its template: one or two columns, and
+   * a last column set with \llap for the equation numbers. Null for other bodies.
+   */
+  function plainAlignment(body) {
+    const m = /^\s*(?:\\[A-Za-z@]+(?:true|false)\s*)*\\displ@y(?![A-Za-z@])[^{}]*?\\halign(?:\s*to\s*\\displaywidth)?\s*\{([^]*?)\\crcr\s*#1\s*\\crcr\s*\}\s*$/.exec(body);
+    if (!m) return null;
+    const cols = splitTop(m[1], (s, i) => (s[i] === '&' && s[i - 1] !== '\\' ? 1 : 0));
+    // only plain TeX's own scaffolding around each cell (\hfil$\@lign\displaystyle{##}$\tabskip…):
+    // a template that adds maths of its own ($f(##)$) is a different alignment
+    const scaffold = (c) => c.replace(TABSKIP, '').replace(/\\kern(?![A-Za-z@])\s*-?\s*(?:\\[A-Za-z@]+|[\d.]+\s*[a-z]{2})/g, '').replace(/\\hbox(?![A-Za-z@])\s*(?:to\s*(?:\\[A-Za-z@]+|[\d.]+\s*[a-z]{2}))?/g, '').replace(/\\(?:hfil+|hss|displaystyle|textstyle|@lign|strut|quad|qquad|relax|llap|rlap|hidewidth)(?![A-Za-z@])/g, '').replace(/[\s${}]/g, '');
+    if (cols.some((c) => !/^#{1,2}$/.test(scaffold(c)))) return null;
+    const numbered = cols.length > 1 && /\\llap(?![A-Za-z@])/.test(cols[cols.length - 1]);
+    const n = cols.length - (numbered ? 1 : 0);
+    if (n === 1) return numbered ? '\\texglassLinesNo{#1}' : '\\displaylines{#1}';
+    if (n === 2) return numbered ? '\\eqalignno{#1}' : '\\eqalign{#1}';
+    return null;
+  }
+
   function splitTop(src, sep) {
     const parts = [];
     let depth = 0;
@@ -1148,6 +1170,74 @@
     },
   };
   MATH_MACROS['\\mathbbmss'] = MATH_MACROS['\\mathbbm'];
+  // plain TeX's \mathchar"XYZZ (class X, family Y, slot ZZ), as old macros use it
+  // (\mathchar"13C for <, \mathchar"218 for ∼ in AAS's \lesssim): the symbol of
+  // Computer Modern's maths fonts at that slot, in its class
+  const CMSY = ('- \\cdot \\times \\ast \\div \\diamond \\pm \\mp \\oplus \\ominus \\otimes \\oslash \\odot \\bigcirc \\circ \\bullet ' +
+    '\\asymp \\equiv \\subseteq \\supseteq \\leq \\geq \\preceq \\succeq \\sim \\approx \\subset \\supset \\ll \\gg \\prec \\succ ' +
+    '\\leftarrow \\rightarrow \\uparrow \\downarrow \\leftrightarrow \\nearrow \\searrow \\simeq \\Leftarrow \\Rightarrow \\Uparrow \\Downarrow \\Leftrightarrow \\nwarrow \\swarrow \\propto ' +
+    '\\prime \\infty \\in \\ni \\bigtriangleup \\bigtriangledown / | \\forall \\exists \\neg \\emptyset \\Re \\Im \\top \\bot ' +
+    '\\aleph ' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((c) => `\\mathcal{${c}}`).join(' ') + ' \\cup \\cap \\uplus \\wedge \\vee ' +
+    '\\vdash \\dashv \\lfloor \\rfloor \\lceil \\rceil \\lbrace \\rbrace \\langle \\rangle | \\| \\updownarrow \\Updownarrow \\backslash \\wr ' +
+    '\\surd \\amalg \\nabla \\smallint \\sqcup \\sqcap \\sqsubseteq \\sqsupseteq \\S \\dagger \\ddagger \\P \\clubsuit \\diamondsuit \\heartsuit \\spadesuit').split(' ');
+  const GREEK_CAPS = '\\Gamma \\Delta \\Theta \\Lambda \\Xi \\Pi \\Sigma \\Upsilon \\Phi \\Psi \\Omega'.split(' ');
+  const CMMI = GREEK_CAPS.map((g) => `\\mathit{${g}}`).concat(('\\alpha \\beta \\gamma \\delta \\epsilon \\zeta \\eta \\theta \\iota \\kappa \\lambda \\mu \\nu \\xi \\pi \\rho \\sigma \\tau \\upsilon \\phi \\chi \\psi \\omega ' +
+    '\\varepsilon \\vartheta \\varpi \\varrho \\varsigma \\varphi \\leftharpoonup \\leftharpoondown \\rightharpoonup \\rightharpoondown ` \' \\triangleright \\triangleleft ' +
+    '0 1 2 3 4 5 6 7 8 9 . , < / > \\star \\partial').split(' '),
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), '\\flat \\natural \\sharp \\smile \\frown \\ell'.split(' '), 'abcdefghijklmnopqrstuvwxyz'.split(''), '\\imath \\jmath \\wp'.split(' '));
+  // cmex10: the big operators plain TeX's \sum, \prod, \int … are (\mathchar"1350 is \sum)
+  const CMEX = { 0x46: '\\bigsqcup', 0x47: '\\bigsqcup', 0x48: '\\oint', 0x49: '\\oint', 0x4a: '\\bigodot', 0x4b: '\\bigodot', 0x4c: '\\bigoplus', 0x4d: '\\bigoplus', 0x4e: '\\bigotimes', 0x4f: '\\bigotimes', 0x50: '\\sum', 0x51: '\\prod', 0x52: '\\int', 0x53: '\\bigcup', 0x54: '\\bigcap', 0x55: '\\biguplus', 0x56: '\\bigwedge', 0x57: '\\bigvee', 0x58: '\\sum', 0x59: '\\prod', 0x5a: '\\int', 0x5b: '\\bigcup', 0x5c: '\\bigcap', 0x5d: '\\biguplus', 0x5e: '\\bigwedge', 0x5f: '\\bigvee', 0x60: '\\coprod', 0x61: '\\coprod' };
+  // the character each symbol command of these tables draws (\ni → ∋), used where the paper
+  // redefined that name: the slot is still the glyph
+  const MATHCHAR_GLYPHS = new Map(('cdot⋅ times× ast∗ div÷ diamond⋄ pm± mp∓ oplus⊕ ominus⊖ otimes⊗ oslash⊘ odot⊙ bigcirc◯ circ∘ bullet∙' +
+    ' ' + 'asymp≍ equiv≡ subseteq⊆ supseteq⊇ leq≤ geq≥ preceq⪯ succeq⪰ sim∼ approx≈ subset⊂ supset⊃ ll≪ gg≫' +
+    ' ' + 'prec≺ succ≻ leftarrow← rightarrow→ uparrow↑ downarrow↓ leftrightarrow↔ nearrow↗ searrow↘ simeq≃' +
+    ' ' + 'Leftarrow⇐ Rightarrow⇒ Uparrow⇑ Downarrow⇓ Leftrightarrow⇔ nwarrow↖ swarrow↙ propto∝ prime′ infty∞' +
+    ' ' + 'in∈ ni∋ bigtriangleup△ bigtriangledown▽ forall∀ exists∃ neg¬ emptyset∅ Reℜ Imℑ top⊤ bot⊥ alephℵ cup∪' +
+    ' ' + 'cap∩ uplus⊎ wedge∧ vee∨ vdash⊢ dashv⊣ lfloor⌊ rfloor⌋ lceil⌈ rceil⌉ langle⟨ rangle⟩ updownarrow↕' +
+    ' ' + 'Updownarrow⇕ wr≀ surd√ amalg⨿ nabla∇ smallint∫ sqcup⊔ sqcap⊓ sqsubseteq⊑ sqsupseteq⊒ S§ dagger†' +
+    ' ' + 'ddagger‡ P¶ clubsuit♣ diamondsuit♢ heartsuit♡ spadesuit♠ GammaΓ DeltaΔ ThetaΘ LambdaΛ XiΞ PiΠ SigmaΣ' +
+    ' ' + 'UpsilonΥ PhiΦ PsiΨ OmegaΩ alphaα betaβ gammaγ deltaδ epsilonϵ zetaζ etaη thetaθ iotaι kappaκ lambdaλ' +
+    ' ' + 'muμ nuν xiξ piπ rhoρ sigmaσ tauτ upsilonυ phiϕ chiχ psiψ omegaω varepsilonε varthetaϑ varpiϖ varrhoϱ' +
+    ' ' + 'varsigmaς varphiφ leftharpoonup↼ leftharpoondown↽ rightharpoonup⇀ rightharpoondown⇁ triangleright▹' +
+    ' ' + 'triangleleft◃ star⋆ partial∂ flat♭ natural♮ sharp♯ smile⌣ frown⌢ ellℓ imathı jmathȷ wp℘ bigsqcup⨆' +
+    ' ' + 'oint∮ bigodot⨀ bigoplus⨁ bigotimes⨂ sum∑ prod∏ int∫ bigcup⋃ bigcap⋂ biguplus⨄ bigwedge⋀ bigvee⋁' +
+    ' ' + 'coprod∐').split(' ').map((w) => { const c = Array.from(w); return ['\\' + c.slice(0, -1).join(''), c[c.length - 1]]; }));
+  const mathcharGlyph = (name) => MATHCHAR_GLYPHS.get(name) || name;
+  const MATHCHAR_CLASS = ['', '\\mathop', '\\mathbin', '\\mathrel', '\\mathopen', '\\mathclose', '\\mathpunct', ''];
+  MATH_MACROS['\\mathchar'] = (ctx) => {
+    ctx.consumeSpaces();
+    let digits = '';
+    let base = 10;
+    const t = ctx.future().text;
+    if (t === '"') { ctx.popToken(); base = 16; } else if (t === "'") { ctx.popToken(); base = 8; }
+    const ok = base === 16 ? /^[0-9A-F]$/ : base === 8 ? /^[0-7]$/ : /^[0-9]$/;
+    while (digits.length < 6 && ok.test(ctx.future().text)) digits += ctx.popToken().text;
+    const code = parseInt(digits, base);
+    if (!isFinite(code)) return '\\textcolor{#cc0000}{\\text{\\textbackslash mathchar}}';
+    const cls = (code >> 12) & 7;
+    const fam = (code >> 8) & 15;
+    const slot = code & 255;
+    let sym = fam === 3 ? CMEX[slot] : fam === 2 ? CMSY[slot] : fam === 1 ? CMMI[slot] : fam === 0 && slot < 11 ? GREEK_CAPS[slot] : null;
+    if (!sym && fam === 0 && slot >= 32 && slot < 127 && !/[#$%&_{}^~\\]/.test(String.fromCharCode(slot))) sym = String.fromCharCode(slot);
+    // a slot not read here is shown, as KaTeX shows a command it does not know
+    if (!sym) return `\\textcolor{#cc0000}{\\text{\\textbackslash mathchar"${code.toString(16).toUpperCase()}}}`;
+    // a font slot is that glyph, whatever the paper made of the command's name (\def\ni{\noindent})
+    sym = sym.replace(/\\[A-Za-z]+/g, (name) => (ctx.macros.has(name) ? mathcharGlyph(name) : name));
+    if (fam === 3) return sym; // already an operator, with its limits
+    return MATHCHAR_CLASS[cls] ? `${MATHCHAR_CLASS[cls]}{${sym}}` : `{${sym}}`;
+  };
+  // plain TeX's own macros that papers copied into theirs (\eqalign's \displ@y, \halign's \crcr)
+  MATH_MACROS['\\leavevmode'] = '';
+  MATH_MACROS['\\crcr'] = '\\cr';
+  MATH_MACROS['\\displ@y'] = '';
+  // Plain TeX's fonts by size (\sevenrm, \eightbf, \seveni) and the size switches papers of
+  // that time define (\eightpoint): the style is kept, the size left to the formula
+  for (const size of ['five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']) {
+    for (const [style, sw] of [['rm', '\\rm'], ['bf', '\\bf'], ['it', '\\it'], ['sl', '\\it'], ['tt', '\\tt'], ['sf', '\\sf'], ['i', '\\it'], ['sy', ''], ['ex', ''], ['point', ''], ['pt', '']]) {
+      if (!(`\\${size}${style}` in MATH_MACROS)) MATH_MACROS[`\\${size}${style}`] = sw;
+    }
+  }
   // nicefrac / xfrac: a slanted fraction ¹⁄₂, with nicefrac's optional font argument ignored.
   const niceFrac = (ctx) => {
     ctx.consumeSpaces();
@@ -2427,8 +2517,10 @@
   // cell put into its column's template (# in it) as a box, so a cell's $…$ is
   // maths again; \hfil on one side of # aligns the column. \noalign rows only
   // add space.
+  // \tabskip=1em plus2em (glue between an alignment's columns), which the array's own spacing stands for
+  const TABSKIP = /\\tabskip(?![A-Za-z@])\s*=?\s*(?:[-+]?\s*(?:\d+\.?\d*|\.\d+)?\s*(?:true\s*)?(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex|mu|fil+)\b|[-+]?\s*(?:\d+\.?\d*|\.\d+)?\s*\\[A-Za-z@]+)(?:\s*plus\s*[-+]?\s*(?:\d+\.?\d*|\.\d+)?\s*(?:pt|em|ex|cm|mm|in|fil+\b|\\[A-Za-z@]+))?(?:\s*minus\s*[-+]?\s*(?:\d+\.?\d*|\.\d+)?\s*(?:pt|em|ex|cm|mm|in|fil+\b|\\[A-Za-z@]+))?/g;
   const halign = (ctx) => {
-    const body = group(ctx);
+    const body = group(ctx).replace(TABSKIP, '');
     const rows = splitTop(body, (s, i) => commandSep('crcr')(s, i) || commandSep('cr')(s, i));
     // a definition's ## may still be doubled here
     const template = splitTop((rows.shift() || '').replace(/##/g, '#'), cellSep);
@@ -2447,7 +2539,10 @@
       .map((row) => row.replace(/\\noalign\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, ''))
       .filter((row) => row.trim())
       .map((row) => splitTop(row, cellSep).map((cell, k) => {
-        const t = template[column(k)] || '#';
+        // \omit: this cell without its column's template
+        const omit = /^\s*\\omit(?![A-Za-z@])/.exec(cell);
+        const t = omit ? '#' : template[column(k)] || '#';
+        if (omit) cell = cell.slice(omit[0].length);
         const filled = t.includes('#') ? t.replace('#', () => cell) : cell;
         return `\\hbox{${filled.replace(/\\(?:hfil{1,3}|hss|hidewidth)(?![A-Za-z@])/g, '')}}`;
       }).join('&'));
@@ -2506,7 +2601,7 @@
   MATH_MACROS['\\ialign'] = halign;
   // \vtop{\box1\box2} and \vbox{\hbox{…}\hbox{…}}: the boxes stacked, one per row
   const vbox = (ctx) => {
-    const body = group(ctx);
+    const body = group(ctx).replace(TABSKIP, '');
     // a box around an alignment: the alignment itself (an array, see halign)
     if (/\\[hi]align(?![A-Za-z@])/.test(body) && !/\\hbox(?![A-Za-z@])/.test(body.split(/\\[hi]align(?![A-Za-z@])/)[0])) return `{${body}}`;
     const rows = [];
@@ -2692,6 +2787,16 @@
     return `\\begin{align*}${out.join('\\\\')}\\end{align*}`;
   };
   MATH_MACROS['\\eqalignno'] = eqalignno;
+  // a paper's own copy of plain TeX's centred lines with numbers at the right (see plainAlignment)
+  MATH_MACROS['\\texglassLinesNo'] = (ctx) => {
+    const rows = splitTop(group(ctx), (t, k) => commandSep('crcr')(t, k) || commandSep('cr')(t, k)).filter((r) => r.trim());
+    const out = rows.map((r) => {
+      const [a = '', ...tag] = splitTop(r, cellSep);
+      const t = tag.join('&').trim();
+      return `${a}${t ? ` \\tag*{$${t}$}` : ''}`;
+    });
+    return `\\begin{gather*}${out.join('\\\\')}\\end{gather*}`;
+  };
   MATH_MACROS['\\leqalignno'] = (ctx) => {
     leftTagsSeen = true;
     return eqalignno(ctx);
@@ -3291,7 +3396,7 @@
         'tau', '[uU]psilon', 'v?[pP]hi', 'varphi', 'chi', '[pP]si', '[oO]mega', 'digamma',
         'frac', 'dfrac', 'tfrac', 'binom', 'sqrt', 'left', 'right', 'big[lr]?', 'Big[lr]?', 'bigg[lr]?', 'Bigg[lr]?',
         '[lr]vert', '[lr]Vert', '[lr]angle', 'langle', 'rangle', '[lr]floor', '[lr]ceil', 'mid', 'vert', 'Vert',
-        'infty', 'partial', 'nabla', 'sum', 'prod', 'coprod', 'int', 'iint', 'oint', 'bigcup', 'bigcap',
+        'infty', 'partial', 'nabla', 'sum', 'prod', 'coprod', 'int', 'intop', 'ointop', 'limits', 'nolimits', 'displaylimits', 'iint', 'oint', 'bigcup', 'bigcap',
         'bigoplus', 'bigotimes', 'cup', 'cap', 'oplus', 'otimes', 'circ', 'cdot', 'cdots', 'times', 'setminus',
         'le', 'leq', 'ge', 'geq', 'neq', 'ne', 'approx', 'sim', 'simeq', 'cong', 'equiv', 'subset', 'subseteq',
         'supset', 'supseteq', 'in', 'notin', 'ni', 'to', 'mapsto', 'rightarrow', 'leftarrow', 'Rightarrow',
@@ -3961,7 +4066,11 @@
   function skipGlue(src, i) {
     const num = '[-+]?\\s*(?:\\d+(?:[.,]\\d*)?|[.,]\\d+)';
     const unit = '(?:true\\s*)?(?:pt|cm|mm|in|em|ex|bp|pc|sp|dd|cc|mu|fil+)\\b';
-    const size = `(?:${num}\\s*(?:${unit}|\\\\[A-Za-z@]+)|[-+]?\\s*\\\\[A-Za-z@]+)`;
+    // a size given by another register (\parskip\baselineskip); never a definition or a
+    // conditional that only follows it (\jot \newif\ifold), which TeX would not take as one
+    // (a definer or test is not a value: \newif, \newcommand, \ifold; \newwidth, a paper's length, is)
+    const register = '\\\\(?!(?:(?:re)?new(?:command|environment|theorem|length|counter|if|count|dimen|skip|muskip|toks|box|read|write|font|line|page|savebox|columntype|tcolorbox|tcblisting|acronym)|provide(?:command|environment)|catcode|makeatletter|makeatother|[gex]?def|let|else|fi|or|begin|end|par|global|long)(?![A-Za-z@])|if)[A-Za-z@]+';
+    const size = `(?:${num}\\s*(?:${unit}|${register})|[-+]?\\s*${register})`;
     const re = new RegExp(`^\\s*=?\\s*${size}(?:\\s*plus\\s*${size})?(?:\\s*minus\\s*${size})?`);
     const m = re.exec(src.slice(i, i + 200));
     return m ? i + m[0].length : i;
@@ -6867,6 +6976,8 @@
           // KaTeX has no \csname, so \<b0> goes through \texglassTree, which
           // draws the symbol (see treeMarker).
           if (nm.content === '\\<' && /\\csname/.test(mac.body)) mac.body = '\\texglassTree{#1}';
+          const plain = !mac.delims && mac.nargs === 1 && plainAlignment(mac.body);
+          if (plain) mac.body = plain;
           if (TG_COMMANDS.has(nm.content.replace(/^\\/, '')) || KERNEL_COMMANDS.has(nm.content.replace(/^\\/, '')) || this.lockedDef(nm.content.replace(/^\\/, ''))) return res('', body.end);
           this.macros[nm.content.replace(/^\\/, '')] = mac;
           if (nm.content === '\\arraystretch' && (name === 'gdef' || name === 'xdef')) this.arrayStretchGlobal = mac;
@@ -7071,6 +7182,18 @@
           this.macros[font[1]] = { nargs: 0, def: null, body, plainFont: true };
           this._katexMacros = null;
           return res('', i + font[0].length);
+        }
+        case 'newfont': {
+          // LaTeX's \newfont{\cs}{msbm7 scaled 1200}: as \font\cs=msbm7
+          const cs = readArg(src, i);
+          const spec = cs && readArg(src, cs.end);
+          const name = cs && /^\s*\\([A-Za-z@]+)\s*$/.exec(cs.content);
+          const font = spec && /^\s*([a-z]+?)(\d+)(?![A-Za-z0-9])/.exec(spec.content);
+          const body = name && font && (/^wncy[rbi]$/.test(font[1]) ? '\\texglassCyr' : font[1] === 'msam' ? '\\texglassMsam' : PLAIN_FONTS[font[1]]);
+          if (body == null || this.macros[name[1]] && !this.macros[name[1]].plainFont) break;
+          this.macros[name[1]] = { nargs: 0, def: null, body, plainFont: true };
+          this._katexMacros = null;
+          return res('', spec.end);
         }
         case 'textfont': case 'scriptfont': case 'scriptscriptfont': {
           // plain TeX's maths family set up with a font (\newfam\msbfam
@@ -7933,7 +8056,13 @@
       body = body.replace(/\{[A-Za-z]{2,}:[A-Za-z0-9_:.\-]*\}/g, '{}');
       // expl3 names (\peek_meaning:NTF) are code, not subscripts
       body = body.replace(/\\[A-Za-z@]+(?:_[A-Za-z@]+)+:[A-Za-z]*/g, '');
-      if (MATH_ONLY.test(body)) return true;
+      // a maths command the paper redefined counts for what its new body is (\def\ni{\noindent}),
+      // which the walk below looks into
+      // (a \let copy keeps the meaning it was given: \let\oldsum\sum is \sum even after \def\sum{\oldsum})
+      if (MATH_ONLY.test(body.replace(/\\([A-Za-z@]+)/g, (t, name) => {
+        const mac = this.macros[name];
+        return !mac ? t : mac.let && typeof mac.body === 'string' ? mac.body : '';
+      }))) return true;
       if (depth > 8) return false;
       // Each macro is looked into once: package code (an author's own copy of
       // a .sty) has macros that use many others, and walking every path
@@ -10063,6 +10192,47 @@
    * \newcommand{\newcom}{\newcommand}. `map` (source offsets, as from
    * stripCommentsMap) is kept in step: written-out text maps to the macro it came from.
    */
+  /** Where the group around text[i] closes (its } or \endgroup), or text.length at the top level. */
+  function groupClose(text, i) {
+    let depth = 0;
+    for (let k = i; k < text.length; k++) {
+      const c = text[k];
+      if (c === '\\') {
+        if (depth === 0 && text.startsWith('\\endgroup', k) && !/[A-Za-z@]/.test(text[k + 9] || '')) return k;
+        if (text.startsWith('\\begingroup', k) && !/[A-Za-z@]/.test(text[k + 11] || '')) depth++;
+        else if (text.startsWith('\\endgroup', k) && !/[A-Za-z@]/.test(text[k + 9] || '')) depth--;
+        k++;
+      } else if (c === '%') { while (k < text.length && text[k] !== '\n') k++; }
+      else if (c === '{') depth++;
+      else if (c === '}') { if (depth === 0) return k; depth--; }
+    }
+    return text.length;
+  }
+
+  /**
+   * The conditionals of a text: the branches TeX skips for sure (\iffalse's first, \iftrue's
+   * \else) as skipped, and every other conditional (\ifnum1=2, a \newif flag), which this pass
+   * does not decide, as uncertain: [from, to] spans each. Nested \if… \fi are counted.
+   */
+  function conditionals(text, literal = []) {
+    const skipped = [];
+    const uncertain = [];
+    const open = [];
+    const re = /\\(if[A-Za-z@]*|else|fi)(?![A-Za-z@])/g;
+    for (const m of text.matchAll(re)) {
+      if (literal.some(([a, b]) => m.index >= a && m.index < b)) continue; // \verb|\iffalse| is only shown
+      if (m[1] === 'else') { if (open.length && open[open.length - 1].elseAt < 0) open[open.length - 1].elseAt = m.index; continue; }
+      if (m[1] !== 'fi') { open.push({ kind: m[1], from: m.index, elseAt: -1 }); continue; }
+      const c = open.pop();
+      if (!c) continue;
+      const end = m.index + m[0].length;
+      if (c.kind === 'iffalse') skipped.push([c.from, c.elseAt < 0 ? end : c.elseAt]);
+      else if (c.kind === 'iftrue') { if (c.elseAt >= 0) skipped.push([c.elseAt, end]); }
+      else uncertain.push([c.from, end]);
+    }
+    return { skipped, uncertain };
+  }
+
   function expandEnvShorthands(text, map) {
     const DEFINERS = ['newcommand', 'renewcommand', 'providecommand', 'def', 'gdef', 'edef', 'xdef'];
     // a paper's own name for \begin or \end (\def\bg{\begin}, then \def\be{\bg{equation}}):
@@ -10099,32 +10269,75 @@
       const def = new RegExp(String.raw`\\(?:${definers.join('|')})\*?(?![A-Za-z@])\s*(?:\{\s*\\([A-Za-z@]+)\s*\}|\\([A-Za-z@]+))\s*(?=\{)`, 'g');
       const defs = Object.create(null); // name -> [{ from, body }] in source order
       let found = false;
+      // definitions TeX skips (\iffalse … \fi) define nothing
+      const shown = literalSpans(text); // and those in literal code (\verb|\def\D{$}|) are only shown
+      // (a conditional written in a macro's body runs only when the macro does: \def\hide{\iffalse})
+      const deferred = [...text.matchAll(def)].map((m) => [m.index, readGroup(text, m.index + m[0].length).end]);
+      const { skipped, uncertain } = conditionals(text, shown.concat(deferred));
+      const bodies = []; // where definitions' bodies stand
       for (const m of text.matchAll(def)) {
+        if (skipped.some(([a, b]) => m.index >= a && m.index < b) || shown.some(([a, b]) => m.index >= a && m.index < b)) continue;
         const g = readGroup(text, m.index + m[0].length);
         const name = m[1] || m[2];
+        // \providecommand of a name already defined does nothing
+        if (/^\\providecommand/.test(m[0]) && defs[name]) continue;
         const counts = Object.create(null);
         let first = null;
         for (const e of g.content.matchAll(/\\(begin|end)\s*\{([^}]*)\}/g)) {
           if (!first) first = e[1];
           counts[e[2]] = (counts[e[2]] || 0) + (e[1] === 'begin' ? 1 : -1);
         }
-        const unbalanced = first === 'end' || Object.values(counts).some((c) => c !== 0);
-        (defs[name] || (defs[name] = [])).push({ from: g.end, body: unbalanced ? g.content : null });
+        // also a formula's half (\def\qed{\eqno\square $$}, ending the display it is used in)
+        // (\$ and other escapes left out, but as a space, so $\;$ stays two single dollars)
+        const dollars = g.content.replace(/\\csname(?![A-Za-z@])[^]*?\\endcsname/g, '').replace(/\\./g, ' ');
+        const doubles = (dollars.match(/\$\$/g) || []).length;
+        // (a paper's own, not package internals such as \gdef\@@display{$$}, which \let copies,
+        // or \def\endtabular{… $\egroup} closing a group the package opened)
+        // (a definition inside another macro's body happens only when that macro runs)
+        // (and one under a test this pass cannot decide, \ifnum1=2 … \fi, is left to the renderer)
+        const nested = bodies.some(([a, b]) => m.index > a && m.index < b) || uncertain.some(([a, b]) => m.index > a && m.index < b);
+        const halfMath = !nested && !/@/.test(name + g.content) && !/\\(?:[eb]group|begingroup|endgroup|[gex]?def|let|newcommand)(?![A-Za-z@])/.test(g.content) && (doubles % 2 === 1 || (dollars.replace(/\$\$/g, '').match(/\$/g) || []).length % 2 === 1);
+        const unbalanced = first === 'end' || halfMath || Object.values(counts).some((c) => c !== 0);
+        const list = defs[name] || (defs[name] = []);
+        const before = list.length ? list[list.length - 1] : null;
+        list.push({ from: g.end, body: unbalanced ? g.content : null, half: halfMath && !(first === 'end' || Object.values(counts).some((c) => c !== 0)) });
+        // a formula half defined inside a group ({\def\D{$}} …) ends with that group, as in TeX,
+        // unless it is global (\gdef, \global\def)
+        if (halfMath && !/^\\(?:[gx]def)/.test(m[0]) && !/\\global\s*$/.test(text.slice(Math.max(0, m.index - 12), m.index))) {
+          const close = groupClose(text, g.end);
+          if (close < text.length) list.push({ from: close, body: before ? before.body : null, half: before ? before.half : false });
+        }
+        bodies.push([m.index, g.end]);
         if (unbalanced) found = true;
       }
       if (!found) break;
+      // a name given another meaning later (\let\D\relax, \def\D#1{…} with parameters) is no
+      // longer the shorthand from there on
+      for (const m of text.matchAll(/\\(?:let\s*\\([A-Za-z@]+)(?![A-Za-z@])|[gex]?def\s*\\([A-Za-z@]+)(?![A-Za-z@])\s*(?=[^\s{]))/g)) {
+        const name = m[1] || m[2];
+        if (!defs[name] || skipped.some(([a, b]) => m.index >= a && m.index < b) || shown.some(([a, b]) => m.index >= a && m.index < b)) continue;
+        defs[name].push({ from: m.index + m[0].length, body: null });
+        defs[name].sort((a, b) => a.from - b.from);
+      }
       const out = [];
       const outMap = map ? [] : null;
       let last = 0;
       let changed = false;
+      // literal code (\verb|\D|, verbatim) shows the name as written
+      const literal = literalSpans(text);
       for (const m of text.matchAll(/\\([A-Za-z@]+)|\\./g)) {
         const list = m[1] && defs[m[1]];
         if (!list) continue;
+        if (literal.some(([a, b]) => m.index >= a && m.index < b)) continue;
         let d = null;
         for (const x of list) if (x.from <= m.index) d = x;
         if (!d || d.body === null) continue;
+        // a formula half named in another macro's body is that macro's when it is used
+        // (\def\saved{\D} keeps \D, which may be redefined before \saved is used)
+        if (d.half && bodies.some(([a, b]) => m.index > a && m.index < b)) continue;
         // the name in a later \renewcommand{\be}… stays as it is
-        if (/\\(?:(?:re)?newcommand|providecommand)\*?\s*\{?\s*$|\\(?:[gex]?def|let)\s*$/.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
+        // (nor the macro \let copies: \let\saved\D)
+        if (/\\(?:(?:re)?newcommand|providecommand)\*?\s*\{?\s*$|\\(?:[gex]?def|let)\s*$|\\let\s*\\[A-Za-z@]+\s*=?\s*$/.test(text.slice(Math.max(0, m.index - 64), m.index))) continue;
         out.push(text.slice(last, m.index), d.body);
         if (outMap) {
           for (let k = last; k < m.index; k++) outMap.push(map[k]);
