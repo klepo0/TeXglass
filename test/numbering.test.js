@@ -318,3 +318,11 @@ test('a package that only tests for \\chapter does not make an article number by
 \begin{document}\section{One}\label{s1}\subsection{A}\label{ss}\end{document}`,
   { s1: '1', ss: '1.1' });
 });
+
+test('an environment whose opening and closing commands are the paper\'s own macros stays as written', () => {
+  const html = render(String.raw`\documentclass{article}\newcommand{\note}{\textbf{Editor's note:}}\newcommand{\endnote}{\textit{End of note.}}
+\newenvironment{editorial}{\note}{\endnote}\begin{document}\begin{editorial}Text\end{editorial}\end{document}`).html.replace(/<[^>]*>/g, '');
+  assert.match(html, /Editor.s note:/);
+  assert.match(html, /End of note\./);
+  assert.doesNotMatch(html, /Note 1/);
+});

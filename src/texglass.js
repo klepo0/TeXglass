@@ -8280,7 +8280,9 @@
         // command form, written here as \begin{remx} … \end{remx} so it is numbered and closed
         const inner = /\\([A-Za-z]+)(?![A-Za-z@])\s*$/.exec(begin.replace(/(\[[^\]]*\])\s*$/, ''));
         if (inner && inner[1] !== name && new RegExp(`\\\\end${inner[1]}(?![A-Za-z@])`).test(finish) &&
-          (this.theoremDef(inner[1]) || inner[1] === 'proof' || this.envs[inner[1]] || this.enumLists.has(inner[1]))) {
+          // only environments the paper declared (or proof), and not when \X or \endX is the paper's own macro
+          !this.macros[inner[1]] && !this.macros['end' + inner[1]] &&
+          ((this.theorems && this.theorems[inner[1]]) || inner[1] === 'proof' || this.envs[inner[1]] || this.enumLists.has(inner[1]))) {
           const at = begin.lastIndexOf(`\\${inner[1]}`);
           begin = `${begin.slice(0, at)}\\begin{${inner[1]}}${begin.slice(at + inner[1].length + 1)}`;
           finish = finish.replace(new RegExp(`\\\\end${inner[1]}(?![A-Za-z@])`), `\\end{${inner[1]}}`);
