@@ -1689,6 +1689,13 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
     assert.match(out, /Done/);
     assert.match(out, /data-tex="y"/);
   }
+  // a half defined in a group ends with it
+  for (const src of [String.raw`\def\D{Done}{\def\D{$}}\D{} Text $x$ and $y$.`,
+    String.raw`\def\D{Done}\begingroup\def\D{$}\endgroup\D{} Text $x$ and $y$.`]) {
+    const out = render(src);
+    clean(out);
+    assert.match(out, /data-tex="x"[^]*data-tex="y"/);
+  }
   // a definition shown in \verb defines nothing; a \let copy of \sum stays maths
   const sample = render(String.raw`\def\D{Done}\verb|\def\D{$}| \D{} Text $x$ and $y$.`);
   clean(sample);

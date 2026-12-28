@@ -10192,6 +10192,23 @@
    * \newcommand{\newcom}{\newcommand}. `map` (source offsets, as from
    * stripCommentsMap) is kept in step: written-out text maps to the macro it came from.
    */
+  /** Where the group around text[i] closes (its } or \endgroup), or text.length at the top level. */
+  function groupClose(text, i) {
+    let depth = 0;
+    for (let k = i; k < text.length; k++) {
+      const c = text[k];
+      if (c === '\\') {
+        if (depth === 0 && text.startsWith('\\endgroup', k) && !/[A-Za-z@]/.test(text[k + 9] || '')) return k;
+        if (text.startsWith('\\begingroup', k) && !/[A-Za-z@]/.test(text[k + 11] || '')) depth++;
+        else if (text.startsWith('\\endgroup', k) && !/[A-Za-z@]/.test(text[k + 9] || '')) depth--;
+        k++;
+      } else if (c === '%') { while (k < text.length && text[k] !== '\n') k++; }
+      else if (c === '{') depth++;
+      else if (c === '}') { if (depth === 0) return k; depth--; }
+    }
+    return text.length;
+  }
+
   /** The spans of \iffalse … \fi (nested \if… \fi counted) in a text, as [from, to]. */
   function falseBranches(text, literal = []) {
     const spans = [];
@@ -10270,7 +10287,15 @@
         const nested = bodies.some(([a, b]) => m.index > a && m.index < b);
         const halfMath = !nested && !/@/.test(name + g.content) && !/\\(?:[eb]group|begingroup|endgroup|[gex]?def|let|newcommand)(?![A-Za-z@])/.test(g.content) && (doubles % 2 === 1 || (dollars.replace(/\$\$/g, '').match(/\$/g) || []).length % 2 === 1);
         const unbalanced = first === 'end' || halfMath || Object.values(counts).some((c) => c !== 0);
-        (defs[name] || (defs[name] = [])).push({ from: g.end, body: unbalanced ? g.content : null, half: halfMath && !(first === 'end' || Object.values(counts).some((c) => c !== 0)) });
+        const list = defs[name] || (defs[name] = []);
+        const before = list.length ? list[list.length - 1] : null;
+        list.push({ from: g.end, body: unbalanced ? g.content : null, half: halfMath && !(first === 'end' || Object.values(counts).some((c) => c !== 0)) });
+        // a formula half defined inside a group ({\def\D{$}} …) ends with that group, as in TeX,
+        // unless it is global (\gdef, \global\def)
+        if (halfMath && !/^\\(?:[gx]def)/.test(m[0]) && !/\\global\s*$/.test(text.slice(Math.max(0, m.index - 12), m.index))) {
+          const close = groupClose(text, g.end);
+          if (close < text.length) list.push({ from: close, body: before ? before.body : null, half: before ? before.half : false });
+        }
         bodies.push([m.index, g.end]);
         if (unbalanced) found = true;
       }
