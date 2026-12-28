@@ -1853,11 +1853,18 @@
       const names = vars[1].split('/').map((v) => v.trim().slice(1));
       i += vars[0].length;
       let count = null;
+      let from = 1;
       if (stmt[i] === '[') {
         const e = matchGroup(stmt, i);
         for (const o of splitTop(stmt.slice(i + 1, e - 1), ',')) {
           const [k, v] = keyVal(o);
-          if (k === 'count') count = v.replace(/\s+from.*$/, '').trim().slice(1);
+          if (k === 'count') {
+            // count=\i or count=\i from 5; a start not written as a number is left to TikZ
+            const c = /^\s*\\([A-Za-z]+)\s*(?:from\s*(-?\d+)\s*)?$/.exec(v || '');
+            if (!c) return null;
+            count = c[1];
+            if (c[2] !== undefined) from = +c[2];
+          }
           else return null; // other options (evaluate=, remember=) are left to TikZ
         }
         i = skipWs(stmt, e);
@@ -1874,7 +1881,7 @@
       const copies = items.map((item, idx) => {
         const vals = splitTop(item, '/');
         const subs = names.map((n, k) => [n, (vals[k] !== undefined ? vals[k] : vals[vals.length - 1]).trim()]);
-        if (count) subs.push([count, String(idx + 1)]);
+        if (count) subs.push([count, String(idx + from)]);
         subs.sort((a, c) => c[0].length - a[0].length);
         let b = body;
         for (const [n, v] of subs) b = b.replace(new RegExp('\\\\' + n + '(?![A-Za-z])', 'g'), () => v);

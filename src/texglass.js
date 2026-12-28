@@ -1181,6 +1181,8 @@
     '\\varepsilon \\vartheta \\varpi \\varrho \\varsigma \\varphi \\leftharpoonup \\leftharpoondown \\rightharpoonup \\rightharpoondown ` \' \\triangleright \\triangleleft ' +
     '0 1 2 3 4 5 6 7 8 9 . , < / > \\star \\partial').split(' '),
   'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), '\\flat \\natural \\sharp \\smile \\frown \\ell'.split(' '), 'abcdefghijklmnopqrstuvwxyz'.split(''), '\\imath \\jmath \\wp'.split(' '));
+  // cmex10: the big operators plain TeX's \sum, \prod, \int … are (\mathchar"1350 is \sum)
+  const CMEX = { 0x46: '\\bigsqcup', 0x47: '\\bigsqcup', 0x48: '\\oint', 0x49: '\\oint', 0x4a: '\\bigodot', 0x4b: '\\bigodot', 0x4c: '\\bigoplus', 0x4d: '\\bigoplus', 0x4e: '\\bigotimes', 0x4f: '\\bigotimes', 0x50: '\\sum', 0x51: '\\prod', 0x52: '\\int', 0x53: '\\bigcup', 0x54: '\\bigcap', 0x55: '\\biguplus', 0x56: '\\bigwedge', 0x57: '\\bigvee', 0x58: '\\sum', 0x59: '\\prod', 0x5a: '\\int', 0x5b: '\\bigcup', 0x5c: '\\bigcap', 0x5d: '\\biguplus', 0x5e: '\\bigwedge', 0x5f: '\\bigvee', 0x60: '\\coprod', 0x61: '\\coprod' };
   const MATHCHAR_CLASS = ['', '\\mathop', '\\mathbin', '\\mathrel', '\\mathopen', '\\mathclose', '\\mathpunct', ''];
   MATH_MACROS['\\mathchar'] = (ctx) => {
     ctx.consumeSpaces();
@@ -1191,13 +1193,15 @@
     const ok = base === 16 ? /^[0-9A-F]$/ : base === 8 ? /^[0-7]$/ : /^[0-9]$/;
     while (digits.length < 6 && ok.test(ctx.future().text)) digits += ctx.popToken().text;
     const code = parseInt(digits, base);
-    if (!isFinite(code)) return '';
+    if (!isFinite(code)) return '\\textcolor{#cc0000}{\\text{\\textbackslash mathchar}}';
     const cls = (code >> 12) & 7;
     const fam = (code >> 8) & 15;
     const slot = code & 255;
-    let sym = fam === 2 ? CMSY[slot] : fam === 1 ? CMMI[slot] : fam === 0 && slot < 11 ? GREEK_CAPS[slot] : null;
+    let sym = fam === 3 ? CMEX[slot] : fam === 2 ? CMSY[slot] : fam === 1 ? CMMI[slot] : fam === 0 && slot < 11 ? GREEK_CAPS[slot] : null;
     if (!sym && fam === 0 && slot >= 32 && slot < 127 && !/[#$%&_{}^~\\]/.test(String.fromCharCode(slot))) sym = String.fromCharCode(slot);
-    if (!sym) return '';
+    // a slot not read here is shown, as KaTeX shows a command it does not know
+    if (!sym) return `\\textcolor{#cc0000}{\\text{\\textbackslash mathchar"${code.toString(16).toUpperCase()}}}`;
+    if (fam === 3) return sym; // already an operator, with its limits
     return MATHCHAR_CLASS[cls] ? `${MATHCHAR_CLASS[cls]}{${sym}}` : `{${sym}}`;
   };
   // plain TeX's own macros that papers copied into theirs (\eqalign's \displ@y, \halign's \crcr)

@@ -770,6 +770,16 @@ test('tikzpicture: \\foreach inside a path is written out as the path operations
   const [m] = models(html, 'data-tikz');
   assert.deepEqual(m.paths[0].segs, [['M', [0, 0]], ['L', [1, 1]], ['L', [2, 2]], ['L', [3, 3]]]);
   assert.deepEqual(m.paths[1].segs.map((s) => s[1]), [[0, 1], [1, 2], [3, 4]]);
+  // count=\i from 5 numbers the copies from 5
+  const from = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+  \draw (0,0) \foreach \x [count=\i from 5] in {2,4} { -- (\x,\i) node {count\i} };
+\end{tikzpicture}
+\end{document}`).html;
+  assert.doesNotMatch(from, /tikz-note|tikz-fallback/);
+  assert.deepEqual(models(from, 'data-tikz')[0].paths[0].segs.map((s) => s[1]), [[0, 0], [2, 5], [4, 6]]);
+  assert.match(from, /count5/);
+  assert.match(from, /count6/);
 });
 
 test('tikzpicture: a paper\'s macros with delimited arguments, inside and outside the picture, draw', () => {

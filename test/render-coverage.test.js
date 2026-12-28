@@ -1646,10 +1646,14 @@ $$\linesno{x = y & (3)\cr z = w \cr}$$`);
   const chars = render(String.raw`\def\spose#1{\hbox to 0pt{#1\hss}}
 \def\lta{\mathrel{\spose{\lower 3pt\hbox{$\mathchar"218$}}\raise 2.0pt\hbox{$\mathchar"13C$}}}
 \newfont{\Bbbb}{msbm7 scaled 1200}
-$a \lta b$, $\mathchar"7141 + \mathchar"0B$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
+$a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
   clean(chars);
   assert.match(chars, /∼/);
   assert.match(chars, /&lt;/);
+  // plain TeX's own \sum is \mathchar"1350 (cmex10), and a slot not read here stays visible
+  const sum = render(String.raw`$\mathchar"1350_{i=1}^n x_i$ and $\mathchar"1362$`);
+  assert.match(sum, /∑/);
+  assert.match(sum, /color:#cc0000;">\\mathchar&quot;1362</);
   // a length set from another (\jot) does not swallow the definition after it
   clean(render(String.raw`\newdimen\gap \gap\jot
 \newif\ifold \oldtrue \def\new{\oldfalse}
