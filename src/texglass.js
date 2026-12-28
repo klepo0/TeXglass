@@ -10263,7 +10263,9 @@
       let found = false;
       // definitions TeX skips (\iffalse … \fi) define nothing
       const shown = literalSpans(text); // and those in literal code (\verb|\def\D{$}|) are only shown
-      const skipped = falseBranches(text, shown);
+      // (a conditional written in a macro's body runs only when the macro does: \def\hide{\iffalse})
+      const deferred = [...text.matchAll(def)].map((m) => [m.index, readGroup(text, m.index + m[0].length).end]);
+      const skipped = falseBranches(text, shown.concat(deferred));
       const bodies = []; // where definitions' bodies stand
       for (const m of text.matchAll(def)) {
         if (skipped.some(([a, b]) => m.index >= a && m.index < b) || shown.some(([a, b]) => m.index >= a && m.index < b)) continue;
