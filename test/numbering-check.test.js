@@ -59,12 +59,31 @@ test('compare lists labels and headings whose numbers differ', () => {
   assert.deepEqual(c.differ, [{ key: 'thm:main', pdf: '1.2', texglass: '2', kind: 'theorem' }]);
   assert.deepEqual(c.missing, []);
   assert.equal(c.headingsSame, 2);
-  assert.deepEqual(c.headingDiffer, [{ index: 2, level: 'section', pdf: 'A', texglass: 'B' }]);
+  assert.deepEqual(c.headingDiffer, [{ index: 2, level: 'section', pdfLevel: 'section', texglassLevel: 'section', pdf: 'A', texglass: 'B' }]);
   // \ref inside a number, on both sides
   assert.deepEqual(N.compare({ labels: { e1: { num: '1' }, e2: { num: "\\ref{e1}'" } }, toc: [] },
     { labels: { e1: '1', e2: "\\ref {e1}'" }, headings: [] }).differ, []);
   delete tg.labels['fig:a'];
   assert.deepEqual(N.compare(tg, pdf).missing, ['fig:a']);
+});
+
+test('compare: a heading at another level is a difference, with both levels kept', () => {
+  const c = N.compare({ labels: {}, toc: [{ level: 3, num: '1' }] }, { labels: {}, headings: [{ level: 'section', num: '1' }] });
+  assert.equal(c.headingsSame, 0);
+  assert.deepEqual(c.headingDiffer, [{ index: 0, level: 'section', pdfLevel: 'section', texglassLevel: 'subsection', pdf: '1', texglass: '1' }]);
+  assert.equal(N.statusOf(c), 'differs');
+  const papers = [Object.assign({ id: 'x', status: 'differs' }, c)];
+  assert.match(N.stepSummary({ set: 1, summary: N.summarise(papers).summary, papers }), /heading #1 section 1 → subsection 1/);
+});
+
+test('compare: TeXglass headings with none in the PDF are unchecked, so the paper is partial, not nolabels', () => {
+  const c = N.compare({ labels: {}, toc: [{ level: 2, num: '1' }] }, { labels: {}, headings: [] });
+  assert.deepEqual(c.headingDiffer, []);
+  assert.equal(c.headingsUnchecked, 1);
+  assert.equal(N.statusOf(c), 'partial');
+  assert.equal(N.statusOf(N.compare({ labels: {}, toc: [] }, { labels: {}, headings: [] })), 'nolabels');
+  // labels that agree, but headings only TeXglass has: still partial
+  assert.equal(N.statusOf(N.compare({ labels: { a: { num: '1' } }, toc: [{ level: 2, num: '1' }] }, { labels: { a: '1' }, headings: [] })), 'partial');
 });
 
 test('readLog tells missing files from other TeX errors', () => {

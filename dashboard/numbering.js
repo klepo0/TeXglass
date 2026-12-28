@@ -140,7 +140,8 @@ function resolveRefs(num, labels, depth = 0) {
  * tg: { labels: { key: { num } }, toc: [{ level, num }] } from TeXglass.render();
  * pdf: { labels: { key: num }, headings: [{ level, num }] } from the .aux file.
  * Returns { labels, same, differ: [{ key, pdf, texglass }], unsure: [numbers still TeX], missing: [keys TeXglass lacks],
- *           headings, headingsSame, headingDiffer: [{ index, level, pdf, texglass }] }.
+ *           headings, headingsSame, headingDiffer: [{ index, level, pdfLevel, texglassLevel, pdf, texglass }],
+ *           headingsUnchecked: TeXglass's numbered headings when pdfLaTeX listed none }.
  */
 function compare(tg, pdf) {
   const differ = [];
@@ -171,16 +172,32 @@ function compare(tg, pdf) {
   const pdfHeads = pdf.headings.filter((h) => LEVELS.indexOf(h.level) <= 4).map((h) => ({ level: h.level, num: clean(h.num) }));
   const headingDiffer = [];
   let headingsSame = 0;
-  const n = Math.max(tgHeads.length, pdfHeads.length);
+  // pdfLaTeX listed no headings at all (a class that writes no \numberline): nothing to
+  // compare TeXglass's with, so they are counted as unchecked, not as differences
+  const headingsUnchecked = pdfHeads.length ? 0 : tgHeads.length;
+  const n = pdfHeads.length ? Math.max(tgHeads.length, pdfHeads.length) : 0;
   for (let i = 0; i < n; i++) {
     const a = pdfHeads[i];
     const b = tgHeads[i];
-    if (a && b && (a.num === b.num || a.num === b.ref)) { headingsSame++; continue; }
-    headingDiffer.push({ index: i, level: (a || b).level, pdf: a ? a.num : null, texglass: b ? b.num : null });
+    // same level and number: a subsection "1" is not the section "1"
+    if (a && b && a.level === b.level && (a.num === b.num || a.num === b.ref)) { headingsSame++; continue; }
+    headingDiffer.push({ index: i, level: (a || b).level, pdfLevel: a ? a.level : null, texglassLevel: b ? b.level : null,
+      pdf: a ? a.num : null, texglass: b ? b.num : null });
     // after the first difference in order, the rest says little more
     if (headingDiffer.length >= 5) break;
   }
-  return { labels: keys.length, same, differ, unsure, missing, headings: pdfHeads.length, headingsSame, headingDiffer };
+  return { labels: keys.length, same, differ, unsure, missing, headings: pdfHeads.length, headingsSame, headingDiffer, headingsUnchecked };
+}
+
+/**
+ * A paper's status from compare(): same only when every number pdfLaTeX gave was compared
+ * and agreed; labels TeXglass lacks, numbers still TeX or TeXglass headings pdfLaTeX did
+ * not list make it partial (unverified, not wrong).
+ */
+function statusOf(c) {
+  if (!c.labels && !c.headings && !c.headingsUnchecked) return 'nolabels';
+  if (c.differ.length || c.headingDiffer.length) return 'differs';
+  return c.missing.length || c.unsure.length || c.headingsUnchecked ? 'partial' : 'same';
 }
 
 // --- building with pdflatex ---
@@ -336,10 +353,7 @@ async function checkPaper(id, srcFile, opts) {
     }
     const pdf = { labels: auxLabels(b.aux), headings: auxHeadings(b.aux) };
     const c = compare(tg, pdf);
-    // same only when every number pdfLaTeX gave was compared and agreed; labels TeXglass
-    // lacks or numbers still TeX make the comparison partial
-    const status = !c.labels && !c.headings ? 'nolabels' : c.differ.length || c.headingDiffer.length ? 'differs'
-      : c.missing.length || c.unsure.length ? 'partial' : 'same';
+    const status = statusOf(c);
     const out = Object.assign({ id, status }, c);
     if (b.errors.length || b.missing.length) out.texErrors = b.errors.length ? b.errors : [`missing ${b.missing.slice(0, 5).join(', ')}`];
     return out;
@@ -398,18 +412,23 @@ function summarise(papers, prev) {
   return { summary, changes };
 }
 
+/** "subsection 1" for a heading diagnostic, "–" when that side has none. */
+function headingText(level, num) {
+  return num == null ? '–' : `${level || ''} ${num}`.trim();
+}
+
 /** Markdown for the workflow run's page. */
 function stepSummary(r) {
   const s = r.summary;
   const lines = [`## Numbering vs pdfLaTeX, set ${r.set}`, '',
-    `${s.papers} papers: **${s.same} same**, ${s.partial} same where compared (some labels not found or not comparable), **${s.differs} differ**, ${s.nolabels} without labels, ${s.nobuild} pdfLaTeX could not build, ${s.nosource} without source, ${s.error} TeXglass errors.`,
+    `${s.papers} papers: **${s.same} same**, ${s.partial} same where compared (some labels not found or not comparable, or headings pdfLaTeX did not list), **${s.differs} differ**, ${s.nolabels} without labels, ${s.nobuild} pdfLaTeX could not build, ${s.nosource} without source, ${s.error} TeXglass errors.`,
     '', `Labels compared: ${s.labels}; same ${s.labelsSame}, differ ${s.labelsDiffer}, not found by TeXglass ${s.labelsMissing}.`, ''];
   const bad = r.papers.filter((p) => p.status === 'differs');
   if (bad.length) {
     lines.push('| Paper | Differences (pdfLaTeX → TeXglass) |', '|---|---|');
     for (const p of bad) {
       const items = p.differ.slice(0, 4).map((d) => `\`${d.key}\` ${d.pdf} → ${d.texglass}`)
-        .concat((p.headingDiffer || []).slice(0, 2).map((d) => `${d.level} #${d.index + 1} ${d.pdf ?? '–'} → ${d.texglass ?? '–'}`));
+        .concat((p.headingDiffer || []).slice(0, 2).map((d) => `heading #${d.index + 1} ${headingText(d.pdfLevel, d.pdf)} → ${headingText(d.texglassLevel, d.texglass)}`));
       lines.push(`| [${p.id}](https://arxiv.org/abs/${p.id}) | ${items.join('; ').replace(/\|/g, '\\|')}${p.texErrors ? ' (TeX errors)' : ''} |`);
     }
     lines.push('');
@@ -463,7 +482,7 @@ async function main() {
       papers[i] = r;
       running.delete(job);
       done++;
-      const extra = r.status === 'partial' ? `${r.same} labels same, ${r.missing.length} not found, ${r.unsure.length} not comparable` : r.status === 'differs' ? `${r.differ.length} labels, ${r.headingDiffer.length} headings differ`
+      const extra = r.status === 'partial' ? `${r.same} labels same, ${r.missing.length} not found, ${r.unsure.length} not comparable, ${r.headingsUnchecked || 0} headings unchecked` : r.status === 'differs' ? `${r.differ.length} labels, ${r.headingDiffer.length} headings differ`
         : r.status === 'same' ? `${r.same} labels, ${r.headingsSame} headings` : r.why || '';
       log(`${String(done).padStart(3)}/${corpus.length} ${entry.id.padEnd(18)} ${r.status.padEnd(8)} ${extra}`);
     });
@@ -483,4 +502,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
 
-module.exports = { auxLabels, auxHeadings, clean, resolveRefs, compare, readLog, readAux, unpack, build, checkPaper, summarise, stepSummary, hasPdflatex };
+module.exports = { auxLabels, auxHeadings, clean, resolveRefs, compare, statusOf, readLog, readAux, unpack, build, checkPaper, summarise, stepSummary, hasPdflatex };

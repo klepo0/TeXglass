@@ -173,9 +173,10 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
   function found(p) {
     if (p.status === 'same') return `${p.same} labels, ${p.headingsSame} headings${p.texErrors ? ' · <span class="muted">built with TeX errors</span>' : ''}`;
     if (p.status === 'partial') {
-      const parts = [`${p.same} of ${p.labels} labels compared, all the same`];
+      const parts = [p.labels ? `${p.same} of ${p.labels} labels compared, all the same` : 'no labels in the PDF'];
       if (p.missing.length) parts.push(`${p.missing.length} not found by TeXglass`);
       if (p.unsure.length) parts.push(`${p.unsure.length} not comparable`);
+      if (p.headingsUnchecked) parts.push(`${p.headingsUnchecked} TeXglass headings unchecked (none in the PDF's contents)`);
       if (p.texErrors) parts.push('<span class="muted">built with TeX errors</span>');
       return parts.join(' · ');
     }
@@ -196,7 +197,11 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
     html += table('Numbers that differ', p.differ);
     if (p.headingDiffer && p.headingDiffer.length) {
       html += `<h4>Headings, in order</h4><table class="diff"><tr><th>#</th><th>PDF</th><th>TeXglass</th></tr>${
-        p.headingDiffer.map((d) => `<tr><td>${d.index + 1} (${esc(d.level)})</td><td class="mono">${esc(d.pdf ?? '—')}</td><td class="mono">${esc(d.texglass ?? '—')}</td></tr>`).join('')}</table>`;
+        p.headingDiffer.map((d) => {
+          // older results have one level only
+          const side = (lv, num) => num == null ? '—' : `${esc(num)} <span class="muted">${esc(lv || d.level)}</span>`;
+          return `<tr><td>${d.index + 1}</td><td class="mono">${side(d.pdfLevel, d.pdf)}</td><td class="mono">${side(d.texglassLevel, d.texglass)}</td></tr>`;
+        }).join('')}</table>`;
     }
     html += table('Not comparable (still TeX)', p.unsure);
     if (p.missing && p.missing.length) html += `<h4>Labels TeXglass did not find (${p.missing.length})</h4><p class="mono">${p.missing.slice(0, 40).map(esc).join(', ')}</p>`;
@@ -222,7 +227,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.85rem; }
     const built = s.same + (s.partial || 0) + s.differs + s.nolabels;
     const tile = (cls, n, what, note) => `<div class="tile ${cls}"><b>${n}</b><span>${what}</span>${note ? `<small>${note}</small>` : ''}</div>`;
     $('tiles').innerHTML = tile('ok', s.same, 'papers with every number the same', built ? `of ${built} pdfLaTeX built` : '')
-      + tile('issues', s.partial || 0, 'the same where compared', 'some labels not found or not comparable')
+      + tile('issues', s.partial || 0, 'the same where compared', 'some labels not found, not comparable, or headings unchecked')
       + tile('broken', s.differs, 'papers where a number differs')
       + tile('', `${s.labelsSame}/${s.labels}`, 'labels with the same number', `${s.labelsDiffer} differ, ${s.labelsMissing} not found, ${s.labelsUnsure || 0} not comparable`)
       + tile('', s.nobuild, 'pdfLaTeX could not build', 'not counted either way')

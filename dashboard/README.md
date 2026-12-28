@@ -66,8 +66,10 @@ reads them (`?set=2` to `?set=5`, `?data=<url>` for another file).
 
 Each paper gets one status: **same** (every number pdfLaTeX gave was compared
 and agrees), **partial** (every number compared agrees, but some labels TeXglass
-did not find, or some numbers could not be compared), **differs** (the
-numbers that differ are listed, label by label, and headings in order),
+did not find, some numbers could not be compared, or TeXglass numbered
+headings where pdfLaTeX's contents list none), **differs** (the numbers that
+differ are listed, label by label, and headings in order; a heading counts as
+the same only at the same level, so a subsection 1 is not the section 1),
 **nolabels**, **nobuild** (pdfLaTeX could not build it here: a package not in
 TeX Live, a file the authors left out, a TeX error or 2 minutes per pass; the
 missing files are listed and counted, and these papers say nothing about
