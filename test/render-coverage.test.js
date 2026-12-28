@@ -1682,6 +1682,7 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
     String.raw`\def\D{Done}\providecommand{\D}{$}\D{} Text $x$ and $y$.`,
     String.raw`\def\D{$}\let\D\relax Done \D Text $x$ and $y$.`,
     String.raw`\def\D{Done}\def\setup{\def\D{$}}\D{} Text $x$ and $y$.`,
+    String.raw`\def\D{$}\verb|\iffalse|\def\D{Done}\verb|\fi| \D{} Text $x$ and $y$.`,
     String.raw`\def\D{$}\def\D#1{Done #1}\D{} Text $x$ and $y$.`]) {
     const out = render(src);
     clean(out);

@@ -10193,12 +10193,13 @@
    * stripCommentsMap) is kept in step: written-out text maps to the macro it came from.
    */
   /** The spans of \iffalse … \fi (nested \if… \fi counted) in a text, as [from, to]. */
-  function falseBranches(text) {
+  function falseBranches(text, literal = []) {
     const spans = [];
     const re = /\\(iffalse|if[A-Za-z@]*|else|fi)(?![A-Za-z@])/g;
     let from = -1;
     let depth = 0;
     for (const m of text.matchAll(re)) {
+      if (literal.some(([a, b]) => m.index >= a && m.index < b)) continue; // \verb|\iffalse| is only shown
       if (from === -1) { if (m[1] === 'iffalse') { from = m.index; depth = 1; } continue; }
       // (up to its own \else, whose branch TeX does take)
       if (m[1] === 'else') { if (depth === 1 && from >= 0) { spans.push([from, m.index]); from = -2; } continue; }
@@ -10244,8 +10245,8 @@
       const defs = Object.create(null); // name -> [{ from, body }] in source order
       let found = false;
       // definitions TeX skips (\iffalse … \fi) define nothing
-      const skipped = falseBranches(text);
       const shown = literalSpans(text); // and those in literal code (\verb|\def\D{$}|) are only shown
+      const skipped = falseBranches(text, shown);
       const bodies = []; // where definitions' bodies stand
       for (const m of text.matchAll(def)) {
         if (skipped.some(([a, b]) => m.index >= a && m.index < b) || shown.some(([a, b]) => m.index >= a && m.index < b)) continue;
