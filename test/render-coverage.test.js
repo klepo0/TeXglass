@@ -1677,6 +1677,14 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
   clean(slots);
   assert.match(slots, /Γ/);
   assert.match(slots, /∋/);
+  // a definition shown in \verb defines nothing; a \let copy of \sum stays maths
+  const sample = render(String.raw`\def\D{Done}\verb|\def\D{$}| \D{} Text $x$ and $y$.`);
+  clean(sample);
+  assert.match(sample, /Done/);
+  assert.match(sample, /data-tex="y"/);
+  const saved = render(String.raw`\let\oldsum\sum\def\sum{\oldsum}\def\expr{\sum a}Here \expr.`);
+  clean(saved);
+  assert.match(saved, /∑/);
   // a half named in another macro's body is looked up when that macro is used
   const later = render(String.raw`\def\D{$}\def\saved{\D}\def\D{Done}\saved{} Text $x$ and $y$.`);
   clean(later);

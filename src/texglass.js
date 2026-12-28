@@ -8058,7 +8058,11 @@
       body = body.replace(/\\[A-Za-z@]+(?:_[A-Za-z@]+)+:[A-Za-z]*/g, '');
       // a maths command the paper redefined counts for what its new body is (\def\ni{\noindent}),
       // which the walk below looks into
-      if (MATH_ONLY.test(body.replace(/\\([A-Za-z@]+)/g, (t, name) => (this.macros[name] ? '' : t)))) return true;
+      // (a \let copy keeps the meaning it was given: \let\oldsum\sum is \sum even after \def\sum{\oldsum})
+      if (MATH_ONLY.test(body.replace(/\\([A-Za-z@]+)/g, (t, name) => {
+        const mac = this.macros[name];
+        return !mac ? t : mac.let && typeof mac.body === 'string' ? mac.body : '';
+      }))) return true;
       if (depth > 8) return false;
       // Each macro is looked into once: package code (an author's own copy of
       // a .sty) has macros that use many others, and walking every path
@@ -10239,9 +10243,10 @@
       let found = false;
       // definitions TeX skips (\iffalse … \fi) define nothing
       const skipped = falseBranches(text);
+      const shown = literalSpans(text); // and those in literal code (\verb|\def\D{$}|) are only shown
       const bodies = []; // where definitions' bodies stand
       for (const m of text.matchAll(def)) {
-        if (skipped.some(([a, b]) => m.index >= a && m.index < b)) continue;
+        if (skipped.some(([a, b]) => m.index >= a && m.index < b) || shown.some(([a, b]) => m.index >= a && m.index < b)) continue;
         const g = readGroup(text, m.index + m[0].length);
         const name = m[1] || m[2];
         const counts = Object.create(null);
