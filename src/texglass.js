@@ -10225,9 +10225,12 @@
       const outMap = map ? [] : null;
       let last = 0;
       let changed = false;
+      // literal code (\verb|\D|, verbatim) shows the name as written
+      const literal = literalSpans(text);
       for (const m of text.matchAll(/\\([A-Za-z@]+)|\\./g)) {
         const list = m[1] && defs[m[1]];
         if (!list) continue;
+        if (literal.some(([a, b]) => m.index >= a && m.index < b)) continue;
         let d = null;
         for (const x of list) if (x.from <= m.index) d = x;
         if (!d || d.body === null) continue;

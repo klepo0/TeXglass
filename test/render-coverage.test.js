@@ -1653,6 +1653,12 @@ $a \lta b$, $\mathchar"7141 + \mathchar"0A$ and $\hbox{$\mbox{\Bbbb Z}$}$`);
   // plain TeX's own \sum is \mathchar"1350 (cmex10), and a slot not read here stays visible
   const sum = render(String.raw`$\mathchar"1350_{i=1}^n x_i$ and $\mathchar"1362$`);
   assert.match(sum, /∑/);
+  // literal code shows a dollar macro by its name
+  const lit = render(String.raw`\def\D{$}\verb|\D| and
+\begin{verbatim}
+\D
+\end{verbatim}`);
+  assert.equal((lit.match(/\\D/g) || []).length, 2);
   assert.match(sum, /color:#cc0000;">\\mathchar&quot;1362</);
   // a length set from another (\jot) does not swallow the definition after it
   clean(render(String.raw`\newdimen\gap \gap\jot

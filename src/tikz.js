@@ -1755,7 +1755,10 @@
         if (--this.budget < 0) { this.partial = true; return; }
         // the start of a statement that the text after it finishes (\def\dom{\node[big]} then
         // \dom (a) {A};): written out in place, as TeX would
-        if (/^\s*\\(?:draw|fill|filldraw|path|node|coordinate|clip|shade|shadedraw)(?![A-Za-z])(?:[^;{}]|\{[^{}]*\})*$/.test(c.text) && !/;\s*$/.test(c.text)) {
+        // (also through another such macro: \def\alias{\base}, written out until the statement shows)
+        const head = /^\s*\\([A-Za-z]+)/.exec(c.text);
+        const alias = head && !STATEMENTS.has(head[1]) && this.macro(head[1]) && !/;\s*$/.test(c.text);
+        if (alias || (/^\s*\\(?:draw|fill|filldraw|path|node|coordinate|clip|shade|shadedraw)(?![A-Za-z])(?:[^;{}]|\{[^{}]*\})*$/.test(c.text) && !/;\s*$/.test(c.text))) {
           s = s.slice(0, i) + c.text + ' ' + s.slice(c.end);
           continue;
         }
@@ -2035,7 +2038,17 @@
       const from = k;
       while (k < whole.length && whole[k] !== '{') k += whole[k] === '\\' ? 2 : 1;
       const parts = whole.slice(from, k).split(/#[1-9]/);
-      if (parts.length > 1) { nargs = parts.length - 1; delims = parts.map((x) => x.trim()); i = k; }
+      // a space in a delimiter counts (\def\f[#1 #2]: #1 ends at the space), runs of them as one;
+      // the spaces after the name do not, nor those trailing a written delimiter before the body
+      const last = parts.length - 1;
+      if (parts.length > 1) {
+        nargs = last;
+        delims = parts.map((x, n) => {
+          const d = n === 0 ? x.trim() : x.replace(/\s+/g, ' ');
+          return n === last && d.trim() ? d.replace(/ $/, '') : d;
+        });
+        i = k;
+      }
     }
     if (whole[i] !== '{') { this.skipTo = i; return; }
     const e = matchGroup(whole, i);

@@ -808,4 +808,18 @@ test('tikzpicture: a paper\'s macros with delimited arguments, inside and outsid
   assert.deepEqual(['a', 'b', 'c'].map((n) => m.nodes.find((x) => x.name === n).at), [[0, 0], [2, 1], [4, 0]]);
   assert.ok(m.nodes.some((x) => !x.name && x.at && x.at[0] === 1 && x.at[1] === 3), 'the node of \\boxed[1,3]');
   assert.equal(m.nodes.find((x) => x.name === 'c').shape, 'circle');
+  // a space in the parameter text ends an argument; a macro that only names such a start is followed
+  const more = plain(String.raw`\def\base{\node[circle]}\def\alias{\base}
+\begin{document}
+\begin{tikzpicture}
+  \def\putlabel[#1 #2]{\node at (0,0) {#1/#2};}
+  \putlabel[Alpha Beta]
+  \alias (d) at (4,2) {Delta};
+\end{tikzpicture}
+\end{document}`).html;
+  assert.doesNotMatch(more, /tikz-note|tikz-fallback/);
+  assert.match(more, /Alpha\/Beta/);
+  assert.match(more, /Delta/);
+  const d = models(more, 'data-tikz')[0].nodes.find((x) => x.name === 'd');
+  assert.deepEqual([d.at, d.shape], [[4, 2], 'circle']);
 });
