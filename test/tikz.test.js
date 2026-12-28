@@ -758,3 +758,44 @@ test('pgfplots: qualified stacked-bar keys fall back to source', () => {
     assert.doesNotMatch(html, /data-tikz=/, key);
   }
 });
+
+test('tikzpicture: \\foreach inside a path is written out as the path operations it stands for', () => {
+  const { html } = plain(String.raw`\begin{document}
+\begin{tikzpicture}
+  \draw (0,0) \foreach \x in {1,2,3} { -- (\x,\x) };
+  \draw (0,1) node {} \foreach \a/\b [count=\n] in {1/2,3/4} { -- (\a,\b) node {\n} };
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const [m] = models(html, 'data-tikz');
+  assert.deepEqual(m.paths[0].segs, [['M', [0, 0]], ['L', [1, 1]], ['L', [2, 2]], ['L', [3, 3]]]);
+  assert.deepEqual(m.paths[1].segs.map((s) => s[1]), [[0, 1], [1, 2], [3, 4]]);
+});
+
+test('tikzpicture: a paper\'s macros with delimited arguments, inside and outside the picture, draw', () => {
+  const { html } = plain(String.raw`\def \spot #1 (#2,#3){
+  \node[draw] (#1) at (#2, #3) {#1};
+}
+\def \link(#1,#2){ (#1) edge (#2) }
+\def\frame (#1) (#2){\draw (#1) rectangle (#2);}
+\def\scene{\spot a (0,0)
+  \spot b (2,1)}
+\begin{document}
+\begin{tikzpicture}
+  \def\boxed[#1,#2]{\node at (#1,#2) {box};}
+  \def\big{\node[circle]}
+  \scene
+  \path \link(a,b);
+  \frame
+     (a.south west)
+     (b.north east)
+  \boxed[1,3]
+  \big (c) at (4,0) {c};
+\end{tikzpicture}
+\end{document}`);
+  assert.doesNotMatch(html, /tikz-note|tikz-fallback/);
+  const [m] = models(html, 'data-tikz');
+  assert.deepEqual(['a', 'b', 'c'].map((n) => m.nodes.find((x) => x.name === n).at), [[0, 0], [2, 1], [4, 0]]);
+  assert.ok(m.nodes.some((x) => !x.name && x.at && x.at[0] === 1 && x.at[1] === 3), 'the node of \\boxed[1,3]');
+  assert.equal(m.nodes.find((x) => x.name === 'c').shape, 'circle');
+});

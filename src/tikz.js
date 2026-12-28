@@ -1696,7 +1696,7 @@
 
   TikzParser.prototype.run = function (body, st) {
     let i = 0;
-    const s = body;
+    let s = body;
     while (i < s.length) {
       if (--this.budget < 0) { this.partial = true; return; }
       i = skipWs(s, i);
@@ -1753,6 +1753,12 @@
       if (mac) {
         const c = callMacro(mac, s, j);
         if (--this.budget < 0) { this.partial = true; return; }
+        // the start of a statement that the text after it finishes (\def\dom{\node[big]} then
+        // \dom (a) {A};): written out in place, as TeX would
+        if (/^\s*\\(?:draw|fill|filldraw|path|node|coordinate|clip|shade|shadedraw)(?![A-Za-z])(?:[^;{}]|\{[^{}]*\})*$/.test(c.text) && !/;\s*$/.test(c.text)) {
+          s = s.slice(0, i) + c.text + ' ' + s.slice(c.end);
+          continue;
+        }
         this.run(c.text, st);
         i = c.end;
         continue;
@@ -1823,7 +1829,68 @@
     return '[top color=gray,bottom color=white]' + stmt;
   }
 
+  /**
+   * \foreach inside a path (\draw (0,0) \foreach \x in {1,2,3} { -- (\x,\x) };): written out as
+   * the path operations it stands for, one copy of its body per item, as TikZ does.
+   * The body may be in braces or run to the end of the path; [count=\i] is kept.
+   */
+  TikzParser.prototype.pathForeach = function (stmt) {
+    for (let guard = 0; guard < 20; guard++) {
+      let at = -1;
+      let depth = 0;
+      for (let k = 0; k < stmt.length; k++) {
+        const c = stmt[k];
+        if (c === '\\') {
+          if (depth === 0 && /^\\foreach(?![A-Za-z])/.test(stmt.slice(k, k + 9))) { at = k; break; }
+          k++;
+        } else if (c === '{') depth++;
+        else if (c === '}') depth--;
+      }
+      if (at < 0) return stmt;
+      let i = skipWs(stmt, at + 8);
+      const vars = /^(\\[A-Za-z]+(?:\s*\/\s*\\[A-Za-z]+)*)\s*/.exec(stmt.slice(i));
+      if (!vars) return null;
+      const names = vars[1].split('/').map((v) => v.trim().slice(1));
+      i += vars[0].length;
+      let count = null;
+      if (stmt[i] === '[') {
+        const e = matchGroup(stmt, i);
+        for (const o of splitTop(stmt.slice(i + 1, e - 1), ',')) {
+          const [k, v] = keyVal(o);
+          if (k === 'count') count = v.replace(/\s+from.*$/, '').trim().slice(1);
+          else return null; // other options (evaluate=, remember=) are left to TikZ
+        }
+        i = skipWs(stmt, e);
+      }
+      const inKw = /^in\s*/.exec(stmt.slice(i));
+      if (!inKw || stmt[i + inKw[0].length] !== '{') return null;
+      i += inKw[0].length;
+      const le = matchGroup(stmt, i);
+      const items = expandList(this.subst(stmt.slice(i + 1, le - 1)));
+      i = skipWs(stmt, le);
+      let body;
+      let end;
+      if (stmt[i] === '{') { end = matchGroup(stmt, i); body = stmt.slice(i + 1, end - 1); } else { body = stmt.slice(i); end = stmt.length; }
+      const copies = items.map((item, idx) => {
+        const vals = splitTop(item, '/');
+        const subs = names.map((n, k) => [n, (vals[k] !== undefined ? vals[k] : vals[vals.length - 1]).trim()]);
+        if (count) subs.push([count, String(idx + 1)]);
+        subs.sort((a, c) => c[0].length - a[0].length);
+        let b = body;
+        for (const [n, v] of subs) b = b.replace(new RegExp('\\\\' + n + '(?![A-Za-z])', 'g'), () => v);
+        return b;
+      });
+      stmt = stmt.slice(0, at) + ' ' + copies.join(' ') + ' ' + stmt.slice(end);
+    }
+    return null;
+  };
+
   TikzParser.prototype.statement = function (cmd, stmt, st, whole, at) {
+    if (/^(?:draw|fill|filldraw|path|shade|shadedraw|clip)$/.test(cmd) && /\\foreach(?![A-Za-z])/.test(stmt)) {
+      const written = this.pathForeach(stmt);
+      if (written === null) { this.partial = true; return undefined; }
+      stmt = written;
+    }
     // a tree (\node {a} child {node {b}} …): drawn as the nodes and edges it places
     if (/^(?:node|path|draw)$/.test(cmd) && /\bchild\s*[[{]/.test(stmt)) {
       const t = this.tree(cmd === 'node' ? 'node ' + stmt : stmt, cmd === 'draw', st.treeOpts);
@@ -1944,16 +2011,25 @@
       name = m[0];
       i = skipWs(whole, i + m[0].length);
     }
-    // arguments: \newcommand{\f}[2]{…} or \def\f#1#2{…}
+    // arguments: \newcommand{\f}[2]{…} or \def\f#1#2{…} (a [ after \def's name is a delimiter)
     let nargs = 0;
-    if (whole[i] === '[') {
+    if (whole[i] === '[' && !/^[gex]?def$/.test(cmd)) {
       const oe = matchGroup(whole, i);
       nargs = parseInt(whole.slice(i + 1, oe - 1), 10) || 0;
       i = skipWs(whole, oe);
       if (whole[i] === '[') i = skipWs(whole, matchGroup(whole, i)); // default for #1: ignored
     }
     const params = /^(?:#\d)+/.exec(whole.slice(i));
+    let delims = null;
     if (params) { nargs = params[0].length / 2; i = skipWs(whole, i + params[0].length); }
+    if (whole[i] !== '{' && (cmd === 'def' || cmd === 'gdef' || cmd === 'edef' || cmd === 'xdef')) {
+      // parameter text with delimiters, as in \def\loc#1 (#2,#3){…} or \def\pic[#1,#2]{…}
+      let k = params ? at + whole.slice(at).indexOf(params[0]) : i;
+      const from = k;
+      while (k < whole.length && whole[k] !== '{') k += whole[k] === '\\' ? 2 : 1;
+      const parts = whole.slice(from, k).split(/#[1-9]/);
+      if (parts.length > 1) { nargs = parts.length - 1; delims = parts.map((x) => x.trim()); i = k; }
+    }
     if (whole[i] !== '{') { this.skipTo = i; return; }
     const e = matchGroup(whole, i);
     let val = whole.slice(i + 1, e - 1);
@@ -1962,7 +2038,7 @@
       if (cmd === 'pgfmathtruncatemacro') val = String(Math.trunc(parseFloat(val)));
     }
     this.macros = this.macros || [];
-    this.macros.push([name.replace(/^\\/, ''), val, nargs]);
+    this.macros.push(delims && delims.some(Boolean) ? [name.replace(/^\\/, ''), val, nargs, delims] : [name.replace(/^\\/, ''), val, nargs]);
     this.skipTo = e;
   };
 
@@ -2030,10 +2106,16 @@
    * outside the tikzpicture), as [name, body, nargs], when its body is TikZ:
    * path coordinates or drawing commands, or a number. Other document macros stay for KaTeX.
    */
-  TikzParser.prototype.docMacro = function (name) {
+  TikzParser.prototype.docMacro = function (name, depth = 0) {
     const d = this.cb.macros && Object.prototype.hasOwnProperty.call(this.cb.macros, name) ? this.cb.macros[name] : null;
-    if (!d || d.delims || typeof d.body !== 'string') return undefined;
+    if (!d || typeof d.body !== 'string') return undefined;
     const b = d.body.trim();
+    // a body that starts with another such macro (\def\scene{\loc a (0,0) \loc b (1,0)}) draws too
+    const first = /^\\([A-Za-z]+)/.exec(b);
+    const drawsFirst = first && depth < 4 && first[1] !== name && !!this.docMacro(first[1], depth + 1);
+    // a delimited macro (\def\loc#1 (#2,#3){\node (#1) at (#2,#3) {};}) is TikZ only when its body draws
+    if (d.delims) return drawsFirst || /^(\(|\\(draw|fill|filldraw|path|node|coordinate|foreach|clip)\b|\\begin\s*\{(?:scope|pgfonlayer)\})/.test(b) ? [name, d.body, d.nargs || 0, d.delims] : undefined;
+    if (drawsFirst) return [name, d.body, d.nargs || 0];
     // a number, perhaps with a unit (\def\r{1.5}, or a \tgparam's value), also counts
     if (!/^(\(|\\(draw|fill|filldraw|path|node|coordinate|foreach|clip)\b)/.test(b) && !/^[-+]?(\d+\.?\d*|\.\d+)\s*(cm|mm|pt|in|em|ex|bp)?$/.test(b)
       && !this.numericMacro(b, 0)) return undefined;
@@ -2059,13 +2141,48 @@
   };
 
   /** The body of macro mac called at text[i] (just after its name), with its arguments put in: { text, end }. */
+  /**
+   * Where delimiter d next stands in text from i, outside braces, as { at, len }, or null.
+   * A space in it matches any run of spaces and line breaks, as one space token does in TeX.
+   */
+  function findDelim(text, d, i) {
+    const re = new RegExp(d.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'y');
+    let depth = 0;
+    for (let k = i; k < text.length; k++) {
+      const c = text[k];
+      if (depth === 0) {
+        re.lastIndex = k;
+        const m = re.exec(text);
+        if (m) return { at: k, len: m[0].length };
+      }
+      if (c === '\\') { k++; continue; }
+      if (c === '{') depth++;
+      else if (c === '}') { if (--depth < 0) return null; }
+    }
+    return null;
+  }
+
   function callMacro(mac, text, i) {
     let body = mac[1];
     let j = i;
+    const delims = mac[3];
+    if (delims && delims[0]) {
+      // the text before #1 (\def\pic[#1]{…}): there, or the macro takes nothing
+      j = skipWs(text, j);
+      const pre = findDelim(text, delims[0], j);
+      if (pre && pre.at === j) j += pre.len;
+    }
     for (let a = 1; a <= mac[2]; a++) {
       j = skipWs(text, j);
       let arg;
-      if (text[j] === '{') { const e = matchGroup(text, j); arg = text.slice(j + 1, e - 1); j = e; }
+      const d = delims && delims[a];
+      const found = d ? findDelim(text, d, j) : null;
+      if (found) {
+        // a delimited argument: up to its delimiter, one pair of braces around all of it taken off
+        arg = text.slice(j, found.at).trim();
+        if (arg[0] === '{' && matchGroup(arg, 0) === arg.length) arg = arg.slice(1, -1);
+        j = found.at + found.len;
+      } else if (text[j] === '{') { const e = matchGroup(text, j); arg = text.slice(j + 1, e - 1); j = e; }
       else if (text[j] === '\\') { const m = /^\\(?:[A-Za-z]+|.)/.exec(text.slice(j)); arg = m[0]; j += m[0].length; }
       else { arg = text[j] || ''; j++; }
       body = body.replace(new RegExp('#' + a, 'g'), () => arg);
