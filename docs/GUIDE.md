@@ -2529,8 +2529,9 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\mapsfrom`, `\iddots`, astronomy's `\fdg` and `\Sun`, `\dddot`, `\Sha`,
   `\sslash`, `\faktor`, `\tensor`, mathtools' `\leftindex` and
   `\underbracket`, stmaryrd's `\bigboxplus`, svjour's `\bbbr`, …) are drawn too, and
-  so are text symbols used in a formula (`\textmu`, `\textless`, textgreek's
-  `\textgamma`). Quantities from `siunitx` and `units` (`\SI{5}{\tesla}`,
+  so are text symbols (`\textmu`, `\textonehalf`, textgreek's `\textgamma`),
+  in running text and in formulas, and TIPA's phonetic symbols (`\textesh`,
+  `\textschwa`, `\textprimstress`) in papers that load `tipa`. Quantities from `siunitx` and `units` (`\SI{5}{\tesla}`,
   `\si`, `\num`, `\ang`, `\unit[10]{Oe}`) work in formulas and in running
   text, colour mixes such as `\color{black!30}` and TikZ's
   `rgb,255:red,0;green,14;blue,204` (as quiver writes them) work in formulas,

@@ -524,3 +524,18 @@ test('flatten: a % in a \\url or \\href address starts no comment, so an \\input
   const out = A.flatten('m.tex', { 'm.tex': 'See \\url{https://e.org/a%20b} \\input{ch}. % real \\input{ch}\nend', 'ch.tex': 'THE CHAPTER' });
   assert.equal(out, 'See \\url{https://e.org/a%20b} THE CHAPTER. % real \\input{ch}\nend');
 });
+
+test('flatten keeps a copy of tipa out and loads it by name, so its symbols are read natively', () => {
+  const out = A.flatten('p.tex', {
+    'p.tex': '\\documentclass{article}\n\\usepackage{amsmath,tipa}\n\\begin{document}\\textesh\\end{document}',
+    'tipa.sty': '% tipa.sty\n\\ProvidesPackage{tipa}[1996/06/10]\n\\DeclareTextSymbolDefault\\textesh{T3}% low-level',
+  });
+  assert.doesNotMatch(out, /low-level|DeclareTextSymbolDefault/);
+  assert.match(out, /\\usepackage\{amsmath,tipa\}/);
+  // a tipa.sty that is the paper's own macros is put in
+  const own = A.flatten('p.tex', {
+    'p.tex': '\\documentclass{article}\n\\usepackage{tipa}\n\\begin{document}x\\end{document}',
+    'tipa.sty': '% \\ProvidesPackage{tipa}\n\\newcommand{\\R}{\\mathbb{R}}',
+  });
+  assert.match(own, /\\newcommand\{\\R\}/);
+});
