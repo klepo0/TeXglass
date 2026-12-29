@@ -37,6 +37,8 @@ function inDir(dir, rel) {
   return out.join('/');
 }
 const PICTURE = /\.(png|jpe?g|gif|svg|webp)$/i;
+/** LaTeX text: .tex, .sty, .bib… and files with no extension (\input{section} of a file named section). */
+const isSource = (p) => TeXglassLocal.isText(p) || !p.split('/').pop().includes('.');
 
 /**
  * The paper at `doc.path` with what it pulls in (\input files, local
@@ -52,7 +54,7 @@ async function collect(doc) {
   const read = async (rel) => {
     const p = rel.startsWith('/') ? null : inDir(dir, rel);
     if (!p) return null;
-    if (TeXglassLocal.isText(rel)) {
+    if (isSource(rel)) {
       const text = await doc.read(p);
       if (text == null) return null;
       files.push(p);
@@ -72,7 +74,7 @@ async function collect(doc) {
   const raw = await TeXglassLocal.gather(main, read, undefined, 400, { keepParents: true });
   if (!raw) throw new Error(`${doc.path} could not be read.`);
   const texts = {};
-  for (const [p, bytes] of Object.entries(raw)) if (TeXglassLocal.isText(p)) texts[p] = bytes;
+  for (const [p, bytes] of Object.entries(raw)) if (isSource(p)) texts[p] = bytes;
   const paper = TeXglassArxiv.fromFiles(texts, { main, keepParents: true });
   return { source: paper.source, urls, files };
 }

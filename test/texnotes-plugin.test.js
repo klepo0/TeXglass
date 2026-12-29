@@ -141,3 +141,26 @@ test('\\graphicspath in the main file holds for figures in its \\input files', a
   assert.match(page.html, /src="vault:\/\/figs\/plot\.png"/);
   assert.ok(page.files.includes('figs/plot.png'));
 });
+
+test('\\graphicspath set in an \\input preamble holds for the main file\'s figures', async () => {
+  const { fn } = await load();
+  const d = doc('main.tex', {
+    'main.tex': '\\documentclass{article}\\input{preamble}\\begin{document}\\includegraphics{plot}\\end{document}',
+    'preamble.tex': '\\usepackage{graphicx}\\graphicspath{{figs/}}',
+    'figs/plot.png': 'png',
+  });
+  const page = await fn(d);
+  assert.match(page.html, /src="vault:\/\/figs\/plot\.png"/);
+  assert.ok(page.files.includes('figs/plot.png'));
+});
+
+test('\\input of a file with no extension', async () => {
+  const { fn } = await load();
+  const d = doc('main.tex', {
+    'main.tex': '\\documentclass{article}\\begin{document}\\input{section}\\end{document}',
+    section: 'Text of the section file.',
+  });
+  const page = await fn(d);
+  assert.match(page.html, /Text of the section file/);
+  assert.ok(page.files.includes('section'));
+});
