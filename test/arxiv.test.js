@@ -538,4 +538,10 @@ test('flatten keeps a copy of tipa out and loads it by name, so its symbols are 
     'tipa.sty': '% \\ProvidesPackage{tipa}\n\\newcommand{\\R}{\\mathbb{R}}',
   });
   assert.match(own, /\\newcommand\{\\R\}/);
+  // so is one that calls itself tipa but is the paper's shortcuts, not the T3 symbols
+  const local = A.flatten('p.tex', {
+    'p.tex': '\\documentclass{article}\n\\usepackage{tipa}\n\\begin{document}The \\labphoneme{}.\\end{document}',
+    'tipa.sty': '\\ProvidesPackage{tipa}[2026/01/01 Local phonetic shortcuts]\n\\newcommand{\\labphoneme}{LOCAL}',
+  });
+  assert.match(local, /\\newcommand\{\\labphoneme\}\{LOCAL\}/);
 });

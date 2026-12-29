@@ -259,11 +259,17 @@
   };
 
   /**
-   * Whether a .sty file is a copy of tipa, whose symbols TeXglass draws itself
-   * (it declares font encodings TeXglass can't read): it says so in
-   * \ProvidesPackage{tipa}, outside comments.
+   * Whether a .sty file is a copy of tipa, whose symbols TeXglass draws itself:
+   * outside comments, it says \ProvidesPackage{tipa} and declares its T3
+   * phonetic font encoding or symbols (\DeclareFontEncoding{T3},
+   * \DeclareTextSymbolDefault\textschwa{T3}). A paper's own tipa.sty of
+   * shortcuts is not, even with that \ProvidesPackage.
    */
-  const isTipaPackage = (text) => /\\ProvidesPackage\s*\{\s*tipa\s*\}/.test(String(text || '').replace(/(^|[^\\])%.*$/gm, '$1'));
+  const isTipaPackage = (text) => {
+    const code = String(text || '').replace(/(^|[^\\])%.*$/gm, '$1');
+    return /\\ProvidesPackage\s*\{\s*tipa\s*\}/.test(code)
+      && /\\Declare(?:FontEncoding|FontSubstitution|TextSymbol(?:Default)?\s*\{?\s*\\text[A-Za-z]+\s*\}?)\s*\{\s*T3\s*\}/.test(code);
+  };
 
   /**
    * Whether a diagrams.tex is Paul Taylor's package itself: outside comments,
