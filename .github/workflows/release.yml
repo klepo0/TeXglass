@@ -111,6 +111,11 @@ jobs:
         working-directory: vscode
         run: npx vsce package -o "../texglass-${TAG#v}.vsix"
 
+      # The TeXglass plugin for TeXnotes: one file, the same name every
+      # release, so installing a newer one replaces the old one in TeXnotes.
+      - name: Build the TeXnotes plugin
+        run: node texnotes-plugin/build.js texglass-texnotes-plugin.js
+
       # A push fails if main moved while this ran; nothing is published then,
       # so just run the workflow again.
       # main is protected by a ruleset, which GITHUB_TOKEN can't bypass. When
@@ -139,7 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="texglass-*.vsix"
+          files="texglass-*.vsix texglass-texnotes-plugin.js"
           # On a re-run (e.g. after fixing a publish token) the release exists:
           # replace its files instead of failing.
           if gh release view "$TAG" >/dev/null 2>&1; then

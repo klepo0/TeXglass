@@ -12,6 +12,7 @@ TeXglass runs in four places that share one reader:
 | [Browser extension](#browser-extension) | Chrome, Edge and Firefox: open arXiv, alphaXiv, HAL and ResearchGate papers in TeXglass, and a live preview beside Overleaf's editor. |
 | [VS Code extension](#vs-code-extension) | A live preview beside your `.tex` file, with jump to source and notes saved beside the file. |
 | [Command line](#command-line) | `npx texglass paper.tex -o paper.html` makes a standalone page; `--reader` adds the reading tools; `--epub` makes an e-book. |
+| [TeXnotes plugin](#texnotes-plugin) | Draws `.tex` files with TeXglass inside the TeXnotes notes app. |
 
 The web viewer and the bundled browser-extension reader share the full
 reader. VS Code focuses on previewing and studying the file you are editing;
@@ -40,6 +41,7 @@ read <kbd>Cmd</kbd> for <kbd>Ctrl</kbd> throughout.
 - [Browser extension](#browser-extension)
 - [VS Code extension](#vs-code-extension)
 - [Command line](#command-line)
+- [TeXnotes plugin](#texnotes-plugin)
 - [E-books (EPUB)](#e-books-epub)
 - [On phones and tablets](#on-phones-and-tablets)
 - [Offline and privacy](#offline-and-privacy)
@@ -2264,6 +2266,35 @@ Cited papers' titles and abstracts show when the page is online. Your own
 highlights and notes, My library, cited-theorem previews and the hypothesis
 checker stay in the viewer. The page remembers only the side panel's choices,
 in the browser that opens it.
+
+## TeXnotes plugin
+
+[TeXnotes](https://github.com/klepo0/TeXnotes), a notes app for maths, shows
+the `.tex` files of a notebook as drawn pages. Its own converter is an old
+version of TeXglass's; the TeXglass plugin draws them with the current one,
+with TikZ pictures and commutative diagrams, many more packages, and the
+paper's own macros.
+
+1. Download `texglass-texnotes-plugin.js` from the
+   [latest TeXglass release](https://github.com/klepo0/TeXglass/releases/latest)
+   (or build it: `node texnotes-plugin/build.js` in a clone of this repository
+   writes `texnotes-plugin/dist/texglass-texnotes-plugin.js`).
+2. In TeXnotes open Settings → Plugins, press **Install from file…** and pick it.
+3. Turn **TeXglass** on. It asks only to draw `.tex` files and read the files
+   each page uses (the `render` permission).
+
+Open a `.tex` file: the bar above the page says it was drawn by TeXglass. The
+plugin reads the paper's `\input`, `\include` and `\subfile` files, its own
+`.sty` packages, its `.bib` or `.bbl` bibliography and its PNG, JPEG, SVG, GIF
+and WebP figures from the notebook, and the page is drawn again when any of
+them changes. It runs in TeXnotes' plugin sandbox with no network access, and
+the page uses the viewer's paper style, light or dark with TeXnotes' theme.
+Turn the plugin off to go back to TeXnotes' own converter. The reading tools
+of the web viewer (previews on hover, the map, notes) are not in the plugin.
+
+To update it, install the newer file the same way: it replaces the old one,
+and you turn it on again. The plugin keeps TeXglass's licence (PolyForm
+Noncommercial 1.0.0), separate from TeXnotes' MIT licence.
 
 ## E-books (EPUB)
 
