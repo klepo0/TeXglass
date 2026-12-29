@@ -2275,16 +2275,23 @@ version of TeXglass's; the TeXglass plugin draws them with the current one,
 with TikZ pictures and commutative diagrams, many more packages, and the
 paper's own macros.
 
-1. Download `texglass-texnotes-plugin.js` from the
-   [latest TeXglass release](https://github.com/klepo0/TeXglass/releases/latest)
-   (or build it: `node texnotes-plugin/build.js` in a clone of this repository
-   writes `texnotes-plugin/dist/texglass-texnotes-plugin.js`).
+It needs the TeXnotes desktop app, in a version with renderer plugins
+(Settings → Plugins has an **Install from file…** button). The browser and
+Home Screen version of TeXnotes cannot run it.
+
+1. Build the plugin: in a clone of this repository, run
+   `node texnotes-plugin/build.js`, which writes
+   `texnotes-plugin/dist/texglass-texnotes-plugin.js`. TeXglass releases made
+   after this plugin was added also carry the file as
+   `texglass-texnotes-plugin.js`; older releases, such as 1.5.1, do not.
 2. In TeXnotes open Settings → Plugins, press **Install from file…** and pick it.
 3. Turn **TeXglass** on. It asks only to draw `.tex` files and read the files
    each page uses (the `render` permission).
 
 Open a `.tex` file: the bar above the page says it was drawn by TeXglass. The
-plugin reads the paper's `\input`, `\include` and `\subfile` files, its own
+plugin reads the paper's `\input`, `\include` and `\subfile` files (also
+`.tikz` and `.pgf` pictures, and files in folders above the paper's, such as
+`\input{../shared}`), its own
 `.sty` packages, its `.bib` or `.bbl` bibliography and its PNG, JPEG, SVG, GIF
 and WebP figures from the notebook, and the page is drawn again when any of
 them changes. It runs in TeXnotes' plugin sandbox with no network access, and

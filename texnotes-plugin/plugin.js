@@ -67,11 +67,13 @@ async function collect(doc) {
     }
     return null; // .pdf and .eps figures: not drawn here
   };
-  const raw = await TeXglassLocal.gather(main, read);
+  // keepParents: \input{../shared} names the notebook's shared.tex, asked for as ../shared.tex
+  // (inDir refuses only paths above the notebook itself).
+  const raw = await TeXglassLocal.gather(main, read, undefined, 400, { keepParents: true });
   if (!raw) throw new Error(`${doc.path} could not be read.`);
   const texts = {};
   for (const [p, bytes] of Object.entries(raw)) if (TeXglassLocal.isText(p)) texts[p] = bytes;
-  const paper = TeXglassArxiv.fromFiles(texts, { main });
+  const paper = TeXglassArxiv.fromFiles(texts, { main, keepParents: true });
   return { source: paper.source, urls, files };
 }
 

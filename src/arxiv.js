@@ -434,7 +434,7 @@
     const images = {};
     for (const [path, data] of Object.entries(raw)) {
       const ext = (path.split('.').pop() || '').toLowerCase();
-      if (/^(tex|ltx|latex|bbl|bib|sty|cls|def)$/.test(ext) || !path.includes('.')) texFiles[path] = decodeText(data);
+      if (/^(tex|ltx|latex|bbl|bib|sty|cls|def|tikz|pgf)$/.test(ext) || !path.includes('.')) texFiles[path] = decodeText(data);
       else if (IMAGE_TYPES[ext]) images[path] = new Blob([data], { type: IMAGE_TYPES[ext] });
     }
     // Use a browser-ready image if available. Otherwise draw EPS as SVG or
@@ -473,7 +473,7 @@
     const dir = main.includes('/') ? main.slice(0, main.lastIndexOf('/')) : '';
     const withTables = {};
     for (const n of Object.keys(texFiles)) withTables[n] = typeof texFiles[n] === 'string' ? plotTables(texFiles[n], raw, dir) : texFiles[n];
-    const source = flatten(main, withTables, { starts });
+    const source = flatten(main, withTables, { starts, keepParents: !!opts.keepParents });
     return { name: main.split('/').pop(), source, images, main, files: Object.keys(raw), starts };
   }
 

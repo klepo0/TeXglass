@@ -79,8 +79,42 @@ test('draws a paper with its \\input files, bibliography and figures from the no
 
 test('never asks for a path above the notebook', async () => {
   const { fn } = await load();
-  const d = doc('main.tex', { 'main.tex': '\\documentclass{article}\\begin{document}\\input{../secret}Hi\\end{document}' });
-  await fn(d);
-  assert.ok(d.asked.length > 1);
+  const d = doc('main.tex', {
+    'main.tex': '\\documentclass{article}\\begin{document}\\input{../secret}Hi\\end{document}',
+    'secret.tex': 'NOT THIS ONE',
+  });
+  const page = await fn(d);
   assert.ok(!d.asked.some((p) => p.split('/').includes('..') || p.startsWith('/')), d.asked.join(', '));
+  assert.ok(!d.asked.includes('secret.tex'), '../secret is not read as the notebook\'s secret.tex');
+  assert.doesNotMatch(page.html, /NOT THIS ONE/);
+});
+
+test('files above the paper\'s folder are the notebook\'s, not files beside the paper', async () => {
+  const { fn } = await load();
+  const d = doc('papers/main.tex', {
+    'papers/main.tex': '\\documentclass{article}\\begin{document}\\input{../shared}\n\\includegraphics{../figs/plot}\n\\cite{k}\\bibliographystyle{plain}\\bibliography{../refs}\\end{document}',
+    'shared.tex': 'From the shared file.',
+    'papers/shared.tex': 'From the wrong file.',
+    'figs/plot.png': 'png',
+    'refs.bib': '@book{k, author={A. Author}, title={A Made-up Book}, year={2001}}',
+  });
+  const page = await fn(d);
+  assert.match(page.html, /From the shared file/);
+  assert.doesNotMatch(page.html, /wrong file/);
+  assert.match(page.html, /src="vault:\/\/figs\/plot\.png"/);
+  assert.match(page.html, /Made-up Book/);
+  assert.deepEqual([...page.files].sort(), ['figs/plot.png', 'papers/main.tex', 'refs.bib', 'shared.tex']);
+});
+
+test('\\input of .tikz and .pgf files draws their pictures', async () => {
+  const { fn } = await load();
+  for (const ext of ['tikz', 'pgf']) {
+    const d = doc('main.tex', {
+      'main.tex': `\\documentclass{article}\\usepackage{tikz}\\begin{document}\\input{pic.${ext}}\\end{document}`,
+      [`pic.${ext}`]: '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}',
+    });
+    const page = await fn(d);
+    assert.match(page.html, /class="tikz-wrap" data-tikz=/, `.${ext}: ${page.html.slice(0, 200)}`);
+    assert.ok(page.files.includes(`pic.${ext}`));
+  }
 });
