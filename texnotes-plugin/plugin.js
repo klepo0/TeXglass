@@ -81,7 +81,7 @@ async function collect(doc) {
 
 async function render(doc) {
   const { source, urls, files } = await collect(doc);
-  const result = TeXglass.render(source, { resolveImage: TeXglassArxiv.imageResolver(urls, source) });
+  const result = TeXglass.render(source, { resolveImage: TeXglassArxiv.imageResolver(urls, source, { keepParents: true }) });
   return {
     html: `<article id="preview" class="document">\n${result.html}\n</article>`,
     title: result.title || '',

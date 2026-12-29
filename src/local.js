@@ -44,8 +44,10 @@
    * try (relative to the main file's folder), each list in order of preference:
    * [{ kind: 'tex' | 'sty' | 'bib' | 'figure', name, tries: [paths] }].
    * keepParents: a name above that folder stays ../name (else it is read as name).
+   * graphicsDirs: \graphicspath folders set in other files (the main file's
+   * preamble), which figures here are looked for in too.
    */
-  function references(text, mainName, keepParents = false) {
+  function references(text, mainName, keepParents = false, graphicsDirs = []) {
     const join = joiner(keepParents);
     const t = stripComments(text);
     const out = [];
@@ -66,7 +68,7 @@
       const bbl = mainName.replace(/\.[^./]+$/, '') + '.bbl';
       add('bib', bbl, [bbl]);
     }
-    const dirs = [''];
+    const dirs = ['', ...graphicsDirs];
     const gp = /\\graphicspath\s*\{((?:\s*,?\s*\{[^}]*\})+)\s*\}/.exec(t);
     if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) dirs.push(m[1].replace(/\/?$/, '/'));
     for (const m of t.matchAll(/\\includegraphics\s*\*?\s*(?:\[[^\]]*\]\s*)*\{([^}]*)\}/g)) {
@@ -96,13 +98,19 @@
   async function gather(mainName, read, mainBytes, limit = 400, opts = {}) {
     const raw = {};
     const tried = new Set();
+    const graphicsDirs = new Set();
     raw[mainName] = mainBytes || (await read(mainName));
     if (!raw[mainName]) return null;
     tried.add(mainName);
     let queue = [mainName];
     const decode = (b) => new TextDecoder('utf-8').decode(b);
     while (queue.length && Object.keys(raw).length < limit) {
-      const refs = queue.flatMap((p) => references(decode(raw[p]), mainName, !!opts.keepParents));
+      // \graphicspath holds for the files read after the one that sets it (the main file's preamble).
+      for (const p of queue) {
+        const gp = /\\graphicspath\s*\{((?:\s*,?\s*\{[^}]*\})+)\s*\}/.exec(stripComments(decode(raw[p])));
+        if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) graphicsDirs.add(m[1].replace(/\/?$/, '/'));
+      }
+      const refs = queue.flatMap((p) => references(decode(raw[p]), mainName, !!opts.keepParents, [...graphicsDirs]));
       queue = [];
       await Promise.all(refs.map(async (ref) => {
         for (const p of ref.tries) {

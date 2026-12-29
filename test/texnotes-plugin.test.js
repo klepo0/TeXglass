@@ -118,3 +118,26 @@ test('\\input of .tikz and .pgf files draws their pictures', async () => {
     assert.ok(page.files.includes(`pic.${ext}`));
   }
 });
+
+test('a figure above the paper\'s folder that is not there stays missing, even with one of that name beside the paper', async () => {
+  const { fn } = await load();
+  const d = doc('papers/main.tex', {
+    'papers/main.tex': '\\documentclass{article}\\begin{document}\\includegraphics{../plot}\\end{document}',
+    'papers/plot.png': 'png',
+  });
+  const page = await fn(d);
+  assert.doesNotMatch(page.html, /vault:\/\/papers\/plot\.png/);
+  assert.ok(!page.files.includes('papers/plot.png'));
+});
+
+test('\\graphicspath in the main file holds for figures in its \\input files', async () => {
+  const { fn } = await load();
+  const d = doc('main.tex', {
+    'main.tex': '\\documentclass{article}\\usepackage{graphicx}\\graphicspath{{figs/}}\\begin{document}\\input{sec}\\end{document}',
+    'sec.tex': 'A figure: \\includegraphics{plot}',
+    'figs/plot.png': 'png',
+  });
+  const page = await fn(d);
+  assert.match(page.html, /src="vault:\/\/figs\/plot\.png"/);
+  assert.ok(page.files.includes('figs/plot.png'));
+});

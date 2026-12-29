@@ -480,8 +480,12 @@
   /**
    * A resolveImage function for TeXglass.render from { path: url }:
    * matches \includegraphics paths with or without extension, relative to \graphicspath.
+   * opts.keepParents: a ../ figure is only ever the one above the folder
+   * (by default, when no figure above was given, ../fig is looked for as fig:
+   * archives drop the folders above the paper).
    */
-  function imageResolver(urls, source) {
+  function imageResolver(urls, source, opts) {
+    const keepParents = !!(opts && opts.keepParents);
     const dirs = [''];
     // (not one in a comment: %\graphicspath{{old/}} before the real one)
     const gp = /\\graphicspath\s*\{((?:\s*,?\s*\{[^}]*\})+)\s*\}/.exec(stripComments(source || ''));
@@ -517,7 +521,7 @@
         // GitHub projects may have figures above the main file's folder.
         // Their image-map keys keep that prefix to distinguish shadow files.
         const rel = normalize(d + clean, true);
-        const path = rel.startsWith('../') && !hasParent
+        const path = rel.startsWith('../') && !hasParent && !keepParents
           ? normalize(rel) : rel;
         for (const e of exts) candidates.push(path + e);
         // .pdf/.eps figures are often uploaded as .png too; try swapping the extension.
