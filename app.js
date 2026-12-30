@@ -1068,6 +1068,10 @@
   // closed and opens again, comes back to the paper and place last read instead
   // of the paper and section the link first opened.
   const LINK_PARAMS = ['arxiv', 'gh', 'github', 'preprint', 'goto', 'view', 'compare', 'tour', 'open', 'file'];
+  // Reopening the paper read last through its link (?arxiv=/?gh=, to get its figures back):
+  // the source as this browser kept it (edits made here included), not the downloaded one.
+  let reopenSource = null;
+  const keptSource = (fresh) => { const s = reopenSource; reopenSource = null; return s != null ? s : fresh; };
   let urlHold = false; // a link's paper is on its way: its address stays until it opens (a failed open can be reloaded)
   function syncUrl() {
     if (urlHold) return;
@@ -6417,7 +6421,7 @@
     try {
       const paper = await TeXglassArxiv.importPaper(id);
       fileHandle = null;
-      load(paper.source, paper.name, paper.images, null, id);
+      load(keptSource(paper.source), paper.name, paper.images, null, id);
       if (arxivDialog.open) arxivDialog.close();
       flashStatus(`Imported ${id} from arXiv`);
       return true;
@@ -7202,7 +7206,7 @@
     const source = { links: file.links, path };
     if (privateRepository) source.private = true;
     if (exactRef) Object.assign(source, { ref: file.ref, filePath, refKind: file.refKind });
-    const shown = load(file.source, file.name, file.images, source);
+    const shown = load(keptSource(file.source), file.name, file.images, source);
     const more = file.files.length > 1 ? ` with ${file.files.length - 1} included file${file.files.length > 2 ? 's' : ''}` : '';
     if (file.opened && file.opened !== file.path) {
       flashStatus(`Opened ${file.opened} as part of ${file.path}${more}`);
@@ -8142,7 +8146,8 @@
       // &view=…: the view the sharer had on screen (Read pinned items, What does this use?…)
       const view = params.get('view');
       placeSkip = !!(goto || view); // the link's place, not where this paper was left
-      return importArxiv(arxiv).then((ok) => { placeSkip = false; linkOpened(ok); return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; }, (e) => { placeSkip = false; linkOpened(false); throw e; });
+      if (!goto && !view && last && lastArxiv && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv)) reopenSource = last;
+      return importArxiv(arxiv).then((ok) => { reopenSource = null; placeSkip = false; linkOpened(ok); return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; }, (e) => { reopenSource = null; placeSkip = false; linkOpened(false); throw e; });
     }
     // A bare ?arxiv (the browser extension's toolbar button away from a paper)
     // opens the arXiv dialog over the last document.
@@ -8153,21 +8158,23 @@
     }
     if (gh && window.TeXglassGitHub) {
       const view = params.get('view');
+      const same = !view && last && lastGh && lastGh.links && lastGh.links.view === gh;
       const fetchIt = () => {
         urlHold = true;
         placeSkip = !!view;
-        return importGitHub(gh).then((ok) => { placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { placeSkip = false; urlHold = false; throw e; });
+        if (same) reopenSource = last;
+        return importGitHub(gh).then((ok) => { reopenSource = null; placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { reopenSource = null; placeSkip = false; urlHold = false; throw e; });
       };
+      // the link stays in the address bar while the last paper stands in (a failed open can be reloaded)
+      urlHold = true;
       // ?gh=<the file read last> (the address bar after reading it, see syncUrl), saved
       // offline: that copy, figures included (offline too); the link again if it is gone
-      if (!view && last && lastSavedKey && lastGh && lastGh.links && lastGh.links.view === gh) {
-        urlHold = true;
+      if (same && lastSavedKey) {
         return openSavedKey(lastSavedKey, { quiet: true, source: last }).then((ok) => {
-          urlHold = false;
-          if (ok) { syncUrl(); return ok; }
+          if (ok) { urlHold = false; syncUrl(); return ok; }
           loadLast();
           return fetchIt();
-        }, () => { urlHold = false; loadLast(); return fetchIt(); });
+        }, () => { loadLast(); return fetchIt(); });
       }
       if (last) loadLast();
       return fetchIt();

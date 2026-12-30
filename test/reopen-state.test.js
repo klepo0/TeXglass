@@ -372,3 +372,53 @@ test('a GitHub paper saved offline reopens from that copy, figures included, wit
     await browser.close();
   }
 });
+
+test('a failed GitHub link keeps its address while the last paper stands in, so a reload tries it again', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, fetched } = await setup(browser);
+    const page = await ctx.newPage();
+    const link = 'https://github.com/o/r/blob/main/missing.tex';
+    await page.goto('http://texglass.test/index.html?gh=' + encodeURIComponent(link));
+    await page.waitForFunction(() => /Theorem/.test(document.getElementById('preview').textContent)); // the stored paper stands in
+    await page.waitForFunction((n) => performance.now() > n, 1500);
+    assert.ok(fetched.some((u) => /missing\.tex/.test(u)));
+    assert.equal(new URL(page.url()).searchParams.get('gh'), link, 'the link stays');
+    const before = fetched.length;
+    await page.reload();
+    await page.waitForTimeout(1500);
+    assert.ok(fetched.slice(before).some((u) => /missing\.tex/.test(u)), 'a reload asks for the linked file again');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('edits made here survive a reload that fetches the figures again (arXiv and GitHub)', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx } = await setup(browser);
+    const page = await ctx.newPage();
+    const edit = (from, to) => page.evaluate(([a, b]) => localStorage.setItem('texglass:last', localStorage.getItem('texglass:last').replace(a, b)), [from, to]);
+    for (const [url, title] of [
+      ['http://texglass.test/index.html?arxiv=2303.00002', 'Figures and results'],
+      ['http://texglass.test/index.html?gh=' + encodeURIComponent('https://github.com/o/r/blob/main/main.tex'), 'Figures on GitHub'],
+    ]) {
+      await page.goto(url);
+      await page.waitForFunction((s) => document.getElementById('preview').textContent.includes(s), title);
+      assert.ok(await drawn(page));
+      await page.waitForTimeout(600);
+      await edit(title, title + ', edited here'); // as the source editor keeps it
+      await page.reload();
+      await page.waitForFunction((s) => document.getElementById('preview').textContent.includes(s), title);
+      assert.ok(await drawn(page), 'the figure is drawn again');
+      await page.waitForTimeout(400);
+      assert.ok(await page.evaluate((s) => document.getElementById('preview').textContent.includes(s), title + ', edited here'), 'the edit is still there: ' + title);
+    }
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});

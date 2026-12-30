@@ -1745,7 +1745,7 @@ that the address bar shows just the paper (`?arxiv=<id>` for an arXiv paper,
 or a tab the phone closed and opens again, comes back to where you were rather
 than to the link's section. A paper without figures, or saved offline, opens
 from the copy in this browser (offline too); otherwise it is downloaded again
-so its figures come back. A link that could not be opened stays in the
+so its figures come back, keeping any edits you made to its source here. A link that could not be opened stays in the
 address bar, so reloading tries it again. **What does this use?**, a search by
 use and **Read pinned items** come back on as well, if they were on when you
 left. The side panel, its tab and the proofs and sections you folded were
