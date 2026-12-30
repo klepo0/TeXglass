@@ -1725,3 +1725,27 @@ $$\F{x\cr y\cr}$$`);
 \newif\ifold \oldtrue \def\new{\oldfalse}
 $$\new a = b$$`));
 });
+
+test('a space command or \\big right before a script, textcomp symbols in text, and TIPA symbols', () => {
+  // KaTeX's \, \; \! \quad end in \relax, which a script after them can't take; TeX puts the
+  // script on an empty nucleus
+  const spaces = render(String.raw`\newcommand{\G}{\mathbb G\,}
+$\G_n$ and $a\;^2$ and $b\!_k$ and $c\quad_1 d\qquad^2 e\enskip_3$ and $\text{a\quad b}$ and $x\,-1$`);
+  clean(spaces);
+  // the same spaces as before where no script follows
+  const plain = (tex) => katex.renderToString(tex, { throwOnError: true }).replace(/<annotation[\s\S]*?<\/annotation>/, '');
+  assert.equal(plain(String.raw`a\,b\;c\!d\quad e\qquad f\enskip g`),
+    plain(String.raw`a\mskip3mu b\mskip5mu c\mskip-3mu d\hskip1em e\hskip2em f\hskip.5em g`));
+  // ^\big( : the sized delimiter as the script, as in plain TeX
+  clean(render(String.raw`$\vphantom{(^\big(} x^\Bigl[ y_\biggm| z^\big\langle$`));
+  // textcomp and textgreek symbols in text, not only in formulas
+  const text = render(String.raw`A \textonehalf{} cup, 5\textmu m, \textpm 2, \textgamma-rays.`);
+  assert.match(text, /A ½ cup, 5[µμ]m, ±2, γ-rays\./);
+  // tipa: its symbols in text and formulas, and its own \textepsilon (ɛ), not textgreek's (ε)
+  const ipa = render(String.raw`[\textesh\textschwa\textprimstress t\textopeno\textlengthmark\textglotstop] \textepsilon
+$\text{\textyogh}\wedge\textschwa$`, '\\usepackage{tipa}');
+  clean(ipa);
+  assert.match(ipa, /\[ʃəˈtɔːʔ\] ɛ/);
+  assert.match(ipa, />ʒ</);
+  assert.match(render(String.raw`\textepsilon`), /ε/);
+});

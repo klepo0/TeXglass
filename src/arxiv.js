@@ -259,6 +259,19 @@
   };
 
   /**
+   * Whether a .sty file is a copy of tipa, whose symbols TeXglass draws itself:
+   * outside comments, it says \ProvidesPackage{tipa} and declares its T3
+   * phonetic font encoding or symbols (\DeclareFontEncoding{T3},
+   * \DeclareTextSymbolDefault\textschwa{T3}). A paper's own tipa.sty of
+   * shortcuts is not, even with that \ProvidesPackage.
+   */
+  const isTipaPackage = (text) => {
+    const code = String(text || '').replace(/(^|[^\\])%.*$/gm, '$1');
+    return /\\ProvidesPackage\s*\{\s*tipa\s*\}/.test(code)
+      && /\\Declare(?:FontEncoding|FontSubstitution|TextSymbol(?:Default)?\s*\{?\s*\\text[A-Za-z]+\s*\}?)\s*\{\s*T3\s*\}/.test(code);
+  };
+
+  /**
    * Whether a diagrams.tex is Paul Taylor's package itself: outside comments,
    * it defines both of its commands \newarrow and \diagramstyle. An author's
    * file that defines one arrow, or wraps tikzcd as \diagram … \enddiagram,
@@ -321,8 +334,8 @@
       let inlined = '';
       for (const name of pkgs.split(',').map((n) => n.trim()).filter(Boolean)) {
         const found = !NATIVE_PACKAGES.has(name) && resolvePath(texFiles, mainDir, name, ['.sty'], !!(opts && opts.keepParents));
-        // (a copy of epsf, psfig or epsfig: TeXglass reads their figures itself)
-        if (found && isEpsfPackage(texFiles[found])) { kept.push(name); continue; }
+        // (a copy of epsf, psfig or epsfig: TeXglass reads their figures itself; of tipa: its symbols)
+        if (found && (isEpsfPackage(texFiles[found]) || isTipaPackage(texFiles[found]))) { kept.push(name); continue; }
         if (found && !seen.has(found)) inlined += `\n\\makeatletter\n${load(found)}\n\\makeatother\n`;
         else if (!found) kept.push(name);
       }

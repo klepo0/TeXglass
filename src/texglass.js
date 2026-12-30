@@ -518,6 +518,36 @@
 
   // complexity: its classes (sans serif) and functions (roman); \newclass and
   // friends are read as \newcommand (see the text commands)
+  /**
+   * TIPA's phonetic symbols (\usepackage{tipa}), as the IPA characters they
+   * draw, in text and formulas. They are defined only for a paper that loads
+   * tipa, whose \textepsilon (ɛ) and \textphi (ɸ) are not textgreek's.
+   */
+  const TIPA_SYMBOLS = {
+    textbaru: 'ʉ', textbari: 'ɨ', textturnv: 'ʌ', textrevepsilon: 'ɜ', textturnh: 'ɥ', textturna: 'ɐ',
+    textturnscripta: 'ɒ', textramshorns: 'ɤ', textbaro: 'ɵ', textreve: 'ɘ', textschwa: 'ə', textscripta: 'ɑ',
+    textbeta: 'β', textctc: 'ɕ', textepsilon: 'ɛ', textphi: 'ɸ', textgamma: 'ɣ', texthth: 'ɦ', textsci: 'ɪ',
+    textctj: 'ʝ', textinvscr: 'ʁ', textturny: 'ʎ', textltailm: 'ɱ', textopeno: 'ɔ', textglotstop: 'ʔ',
+    textrevglotstop: 'ʕ', textfishhookr: 'ɾ', textesh: 'ʃ', texttheta: 'θ', textupsilon: 'ʊ', textscriptv: 'ʋ',
+    textturnm: 'ɯ', textchi: 'χ', textscy: 'ʏ', textyogh: 'ʒ', textprimstress: 'ˈ', textsecstress: 'ˌ',
+    textlengthmark: 'ː', texthalflength: 'ˑ', textpipe: 'ǀ', textdoublepipe: 'ǁ', textscb: 'ʙ', texthtb: 'ɓ',
+    texthtd: 'ɗ', textrtaild: 'ɖ', texthtg: 'ɠ', textscg: 'ɢ', textcrh: 'ħ', textbardotlessj: 'ɟ',
+    texthtbardotlessj: 'ʄ', textltilde: 'ɫ', textbeltl: 'ɬ', textrtaill: 'ɭ', textturnmrleg: 'ɰ', textrtailn: 'ɳ',
+    textscn: 'ɴ', textltailn: 'ɲ', textbullseye: 'ʘ', textrtailr: 'ɽ', textturnr: 'ɹ', textturnrrtail: 'ɻ',
+    textscr: 'ʀ', textrtails: 'ʂ', textrtailt: 'ʈ', textturnw: 'ʍ', textrtailz: 'ʐ', textctz: 'ʑ', textthorn: 'þ',
+    texthvlig: 'ƕ', textsca: 'ᴀ', texthtc: 'ƈ', textstretchc: 'ʗ', textdyoghlig: 'ʤ', textteshlig: 'ʧ',
+    texttslig: 'ʦ', textdzlig: 'ʣ', textrhookschwa: 'ɚ', textcloseepsilon: 'ʚ', textcloserevepsilon: 'ɞ',
+    textrhookrevepsilon: 'ɝ', texthtscg: 'ʛ', texththeng: 'ɧ', textiota: 'ɩ', texthtk: 'ƙ', textscl: 'ʟ',
+    textlyoghlig: 'ɮ', textcloseomega: 'ɷ', texthtp: 'ƥ', texthtq: 'ʠ', textlonglegr: 'ɼ', textturnlonglegr: 'ɺ',
+    texthtt: 'ƭ', textscoelig: 'ɶ', textturnt: 'ʇ', textscu: 'ᴜ', textinvglotstop: 'ʖ', textbarglotstop: 'ʡ',
+    textbarrevglotstop: 'ʢ', textwynn: 'ƿ', textcrb: 'ƀ', textcrd: 'đ', textctd: 'ȡ', textctn: 'ȵ', textctt: 'ȶ',
+    textsce: 'ᴇ', textscj: 'ᴊ', textg: 'ɡ', textturnk: 'ʞ', textbarl: 'ƚ', textcrlambda: 'ƛ', textcrtwo: 'ƻ',
+    textcrg: 'ǥ', textlambda: 'λ', textomega: 'ω', textctesh: 'ʆ', textctyogh: 'ʓ', textrevyogh: 'ƹ',
+    textsoftsign: 'ь', texthardsign: 'ъ', textrhoticity: '˞', textraiseglotstop: 'ˀ', textdownstep: 'ꜜ',
+    textupstep: 'ꜛ', textglobrise: '↗', textglobfall: '↘', textctdctzlig: 'ʥ', texttctclig: 'ʨ',
+  };
+  const TIPA_DEFS = Object.entries(TIPA_SYMBOLS).map(([name, ch]) => `\\providecommand{\\${name}}{${ch}}`).join('\n');
+
   const COMPLEXITY_DEFS = [
     ...['P', 'NP', 'coNP', 'PSPACE', 'NPSPACE', 'EXP', 'NEXP', 'EXPSPACE', 'L', 'NL', 'coNL', 'PH', 'BPP', 'RP', 'coRP', 'ZPP', 'BQP', 'PP',
       'AC', 'NC', 'TC', 'ACC', 'SL', 'RL', 'MA', 'AM', 'IP', 'PCP', 'NEXPTIME', 'EXPTIME', 'FP', 'FNP', 'TFNP', 'PPAD', 'PLS', 'UP', 'AP', 'APX', 'PTAS', 'FPTAS']
@@ -832,6 +862,15 @@
     '\\shortleftarrow': '\\mathrel{\\scriptstyle\\leftarrow}',
     '\\shortrightarrow': '\\mathrel{\\scriptstyle\\rightarrow}',
     '\\mspace': '\\mskip#1',
+    // KaTeX ends \, \: \; \! and \quad, \qquad, \enskip with \relax, and a
+    // following ^ or _ then fails ("group of unknown type 'internal'"). In
+    // TeX `\,^p` is a script on an empty nucleus; the same spaces without
+    // the \relax draw identically and take the script. \mskip and a braced
+    // \hskip read no plus/minus, so nothing after them is swallowed.
+    '\\tmspace': '\\TextOrMath{\\kern#1#3}{\\mskip#1#2}',
+    '\\enskip': '\\hskip{.5em}',
+    '\\quad': '\\hskip{1em}',
+    '\\qquad': '\\hskip{2em}',
     // more package symbols KaTeX lacks: centernot, mathabx/txfonts, stmaryrd, wasysym, revtex
     '\\centernot': '\\not',
     '\\bigtimes': '\\mathop{\\vcenter{\\Large\\times}}',
@@ -3903,6 +3942,8 @@
     }
     // \mathop\bigwedge: TeX takes the operator as the atom's content; KaTeX wants it braced
     tex = tex.replace(/(\\math(?:op|bin|rel|ord|open|close|punct|inner)(?![A-Za-z@]))\s*(\\(?:big(?:wedge|vee|cup|cap|oplus|otimes|odot|uplus|sqcup)|sum|prod|coprod|i{0,3}nt|oint|oiint|oiiint|intop|smallint)(?![A-Za-z@]))/g, '$1{$2}');
+    // (^\big( : plain TeX's \big is a braced box, so a script takes it whole; KaTeX wants the braces)
+    tex = tex.replace(/(?<!\\)([_^])\s*(\\[Bb]igg?[lrm]?(?![A-Za-z@])\s*(?:\\[A-Za-z]+(?![A-Za-z@])|\\[^A-Za-z]|[^\s{}\\]))/g, '$1{$2}');
     // \begin{centering} … \end{centering} around a diagram in a display: the display is centred anyway
     tex = tex.replace(/\\(?:begin|end)\s*\{(?:centering|center)\}/g, '');
     // mathtools' multlined (lines one under another; its position and width are dropped)
@@ -5494,6 +5535,7 @@
       this.acronyms = loads('acronym') ? scanAcronyms(src) : null;
       this.toggles = Object.create(null);
       if (loads('complexity')) this.flow(COMPLEXITY_DEFS, false);
+      if (loads('tipa')) this.flow(TIPA_DEFS, false);
     }
 
     setPreamble(pre) {
@@ -6032,6 +6074,8 @@
       }
       // (a register of the paper's own, \newcount\i, is not the symbol: see count registers)
       if (name in SYMBOLS && !(this.registers && this.registers.has(name))) return res(SYMBOLS[name], i);
+      // textcomp and textgreek symbols (\textonehalf, \textmu): the same as in a formula
+      if (name in TEXT_SYMBOLS && !this.macros[name]) return res(escapeHtml(TEXT_SYMBOLS[name]), i);
       if ((name === 'begingroup' || name === 'endgroup') && !this.macros[name]) {
         // \begingroup\renewcommand\thetheo{\Alph{theo}} … \endgroup: how counters look is set back
         // at the end of the group (\the… commands only; counter values are global in LaTeX)
