@@ -948,6 +948,7 @@
     stopCompare();
     closeEditor(false);
     watcher = null;
+    fileUrlOpen = null;
     showFolderHint(null);
     setGitHub(gh || null);
     imageUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -1068,18 +1069,15 @@
   // closed and opens again, comes back to the paper and place last read instead
   // of the paper and section the link first opened.
   const LINK_PARAMS = ['arxiv', 'gh', 'github', 'preprint', 'goto', 'view', 'compare', 'tour', 'open', 'file'];
-  // Reopening the paper read last by itself (?arxiv=/?gh=, to get its figures back): the
-  // source on screen, edits made here included (also ones made while the download ran),
-  // not the downloaded one. {arxiv} or {gh}: the paper standing in while it downloads.
-  let reopenSource = null;
-  const keptSource = (fresh) => {
-    const r = reopenSource;
-    reopenSource = null;
-    if (!r || doc == null) return fresh;
-    const still = r.arxiv ? (opened.arxiv && window.TeXglassArxiv && TeXglassArxiv.parseId(opened.arxiv) === TeXglassArxiv.parseId(r.arxiv))
-      : !!(opened.gh && opened.gh.links && opened.gh.links.view === r.gh);
-    return still ? doc : fresh;
-  };
+  // Reopening the paper read last by itself (?arxiv=/?gh=, to get its figures back) keeps
+  // the source as the reader left it, edits made here included, not the downloaded one.
+  // keep = {arxiv} or {gh}, passed along with that one request: the paper it is about.
+  const samePaper = (keep, arxiv, gh) => !!keep && (keep.arxiv
+    ? !!(arxiv && window.TeXglassArxiv && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(keep.arxiv))
+    : !!(keep.gh && gh && gh.links && gh.links.view === keep.gh));
+  /** The source on screen, if it is still the paper keep is about (edits made while it downloaded included); else null. */
+  const liveSource = (keep) => (doc != null && samePaper(keep, opened.arxiv, opened.gh) ? doc : null);
+  let fileUrlOpen = null; // the ?file= address the open paper was read from (see openFileUrl)
   let urlHold = false; // a link's paper is on its way: its address stays until it opens (a failed open can be reloaded)
   function syncUrl() {
     if (urlHold) return;
@@ -1087,7 +1085,8 @@
       const u = new URL(location.href);
       for (const k of LINK_PARAMS) u.searchParams.delete(k);
       const id = opened.arxiv && !opened.gh && window.TeXglassArxiv ? TeXglassArxiv.parseId(opened.arxiv) : null;
-      if (id) u.searchParams.set('arxiv', id);
+      if (fileUrlOpen) u.searchParams.set('file', fileUrlOpen);
+      else if (id) u.searchParams.set('arxiv', id);
       // a public GitHub file (a preprint too) keeps its link: a reload fetches it, and its figures, again
       else if (opened.gh && !opened.gh.private && opened.gh.links && opened.gh.links.view) u.searchParams.set('gh', opened.gh.links.view);
       const next = u.pathname + u.search + u.hash;
@@ -1837,6 +1836,9 @@
     }
     fileHandle = null;
     load(opened.source, name, opened.images);
+    // the address keeps ?file=: a reload reads the file (and its figures) again
+    fileUrlOpen = url;
+    syncUrl();
     const others = opened.files.length - 1;
     flashStatus(others > 0 ? `Opened ${name} with ${others} other file${others === 1 ? '' : 's'} from its folder` : `Opened ${name}`);
     // Read the LaTeX files again every few seconds, and follow new \input files.
@@ -4005,8 +4007,14 @@
     const o = opts || {};
     if (!key) return false;
     const db = await dbForPaper(key);
-    const rec = db && await db.get(key).catch(() => null);
-    if (!rec || (o.source != null && rec.source !== o.source)) return false;
+    let rec = db && await db.get(key).catch(() => null);
+    if (!rec) return false;
+    // o.keep: a copy of the paper being reopened opens with the source on screen;
+    // o.edited {source, keep}: with that source, if the copy is that paper
+    const live = o.keep ? liveSource(o.keep) : null;
+    if (live != null) rec = { ...rec, source: live };
+    else if (o.edited && rec.source !== o.edited.source && samePaper(o.edited.keep, rec.arxiv, rec.gh)) rec = { ...rec, source: o.edited.source };
+    else if (o.source != null && rec.source !== o.source) return false;
     await openSaved(rec, o.quiet);
     return true;
   }
@@ -6409,7 +6417,9 @@
     setPdfLink(arxivOriginalPdf, pdfId);
   }
 
-  async function importArxiv(input) {
+  /** opts.keep: the paper read last, reopened for its figures (see liveSource). */
+  async function importArxiv(input, opts) {
+    const keep = opts && opts.keep;
     if (arxivBusy) return false;
     const id = TeXglassArxiv.parseId(input);
     if (!id) {
@@ -6418,7 +6428,7 @@
     }
     // Saved for offline reading: with no connection, the saved copy opens straight away.
     const savedKey = libraryKeyOf(id);
-    if (navigator.onLine === false && await openSavedKey(savedKey)) {
+    if (navigator.onLine === false && await openSavedKey(savedKey, { keep })) {
       if (arxivDialog.open) arxivDialog.close();
       return true;
     }
@@ -6429,13 +6439,14 @@
     try {
       const paper = await TeXglassArxiv.importPaper(id);
       fileHandle = null;
-      load(keptSource(paper.source), paper.name, paper.images, null, id);
+      const live = liveSource(keep);
+      load(live != null ? live : paper.source, paper.name, paper.images, null, id);
       if (arxivDialog.open) arxivDialog.close();
       flashStatus(`Imported ${id} from arXiv`);
       return true;
     } catch (e) {
       // could not download it, but it is saved here: open that copy
-      if (await openSavedKey(savedKey)) {
+      if (await openSavedKey(savedKey, { keep })) {
         if (arxivDialog.open) arxivDialog.close();
         return true;
       }
@@ -7046,7 +7057,9 @@
   let githubSession = null; // a token's session, from Browse my GitHub repositories (below)
   let githubRestoring = null; // while a token remembered on this device is decrypted on load
 
-  async function importGitHub(input, bookmark) {
+  /** opts.keep: the paper read last, reopened for its figures (see liveSource). */
+  async function importGitHub(input, bookmark, opts) {
+    const keep = opts && opts.keep;
     if (ghBusy || !window.TeXglassGitHub) return false;
     const loc = TeXglassGitHub.parseUrl(input);
     if (!loc) {
@@ -7088,7 +7101,7 @@
           throw new Error('GitHub did not return the bookmarked branch and file.');
         }
         if (arxivDialog.open) arxivDialog.close();
-        showGitHubFile(viaToken.file, !!bookmark?.private || isPrivateRepo(viaToken.repo), true);
+        showGitHubFile(viaToken.file, !!bookmark?.private || isPrivateRepo(viaToken.repo), true, keep);
         return true;
       }
       if (bookmark?.private) throw tokenError || new Error('Connect a token with read access to open this private GitHub bookmark.');
@@ -7096,7 +7109,7 @@
         if (!TeXglassGitHub.openExactPublic) throw new Error('Reload TeXglass while online to open this bookmark.');
         const result = await TeXglassGitHub.openExactPublic(input, exact);
         if (arxivDialog.open) arxivDialog.close();
-        showGitHubFile(result.file, isPrivateRepo(result.repo), true);
+        showGitHubFile(result.file, isPrivateRepo(result.repo), true, keep);
         return true;
       }
       let file;
@@ -7106,7 +7119,7 @@
         throw tokenError || e;
       }
       if (arxivDialog.open) arxivDialog.close();
-      showGitHubFile(file);
+      showGitHubFile(file, false, false, keep);
       return true;
     } catch (e) {
       let msg = e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message;
@@ -7207,14 +7220,15 @@
     }
   }
 
-  function showGitHubFile(file, privateRepository = false, exactRef = false) {
+  function showGitHubFile(file, privateRepository = false, exactRef = false, keep = null) {
     fileHandle = null;
     const filePath = file.opened || file.path;
     const path = `${file.owner}/${file.repo}/${filePath}`;
     const source = { links: file.links, path };
     if (privateRepository) source.private = true;
     if (exactRef) Object.assign(source, { ref: file.ref, filePath, refKind: file.refKind });
-    const shown = load(keptSource(file.source), file.name, file.images, source);
+    const live = liveSource(keep);
+    const shown = load(live != null ? live : file.source, file.name, file.images, source);
     const more = file.files.length > 1 ? ` with ${file.files.length - 1} included file${file.files.length > 2 ? 's' : ''}` : '';
     if (file.opened && file.opened !== file.path) {
       flashStatus(`Opened ${file.opened} as part of ${file.path}${more}`);
@@ -8154,8 +8168,8 @@
       // &view=…: the view the sharer had on screen (Read pinned items, What does this use?…)
       const view = params.get('view');
       placeSkip = !!(goto || view); // the link's place, not where this paper was left
-      if (!goto && !view && last && lastArxiv && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv)) reopenSource = { arxiv: lastArxiv };
-      return importArxiv(arxiv).then((ok) => { reopenSource = null; placeSkip = false; linkOpened(ok); return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; }, (e) => { reopenSource = null; placeSkip = false; linkOpened(false); throw e; });
+      const keep = !goto && !view && last && lastArxiv && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv) ? { arxiv: lastArxiv } : null;
+      return importArxiv(arxiv, { keep }).then((ok) => { placeSkip = false; linkOpened(ok); return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; }, (e) => { placeSkip = false; linkOpened(false); throw e; });
     }
     // A bare ?arxiv (the browser extension's toolbar button away from a paper)
     // opens the arXiv dialog over the last document.
@@ -8167,18 +8181,20 @@
     if (gh && window.TeXglassGitHub) {
       const view = params.get('view');
       const same = !view && last && lastGh && lastGh.links && lastGh.links.view === gh;
+      const keep = same ? { gh } : null;
+      // a file opened at an exact branch and path (Browse my GitHub repositories): that one again
+      const exact = same && lastGh.ref && lastGh.filePath ? { exact: { ref: lastGh.ref, path: lastGh.filePath, refKind: lastGh.refKind } } : undefined;
       const fetchIt = () => {
         urlHold = true;
         placeSkip = !!view;
-        if (same) reopenSource = { gh };
-        return importGitHub(gh).then((ok) => { reopenSource = null; placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { reopenSource = null; placeSkip = false; urlHold = false; throw e; });
+        return importGitHub(gh, exact, { keep }).then((ok) => { placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { placeSkip = false; urlHold = false; throw e; });
       };
       // the link stays in the address bar while the last paper stands in (a failed open can be reloaded)
       urlHold = true;
       // ?gh=<the file read last> (the address bar after reading it, see syncUrl), saved
       // offline: that copy, figures included (offline too); the link again if it is gone
       if (same && lastSavedKey) {
-        return openSavedKey(lastSavedKey, { quiet: true, source: last }).then((ok) => {
+        return openSavedKey(lastSavedKey, { quiet: true, source: last, edited: { source: last, keep } }).then((ok) => {
           if (ok) { urlHold = false; syncUrl(); return ok; }
           loadLast();
           return fetchIt();
@@ -8197,13 +8213,13 @@
     // The last paper was a saved one: open that copy, figures included (offline too).
     const lastSaved = store.get('texglass:last-saved');
     // (?arxiv=<that paper> with figures and the saved copy gone: download it again)
+    const sameKeep = sameArxiv ? { arxiv: lastArxiv } : null;
     const fallback = () => {
       if (!(sameArxiv && store.get('texglass:last-images') !== '0')) return loadLast();
       loadLast();
-      reopenSource = { arxiv: lastArxiv };
-      return importArxiv(sameArxiv).finally(() => { reopenSource = null; });
+      return importArxiv(sameArxiv, { keep: sameKeep });
     };
-    if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last }).then((ok) => ok || fallback(), fallback);
+    if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last, edited: sameKeep ? { source: last, keep: sameKeep } : null }).then((ok) => ok || fallback(), fallback);
     if (last) return loadLast();
     return loadWelcome();
   }

@@ -1741,7 +1741,8 @@ The place follows the text, not a pixel count, so a new zoom or text width
 still lands on the same paragraph. A link that names a result
 (`&goto=Theorem 4.1`) or a shared view opens there when you follow it; after
 that the address bar shows just the paper (`?arxiv=<id>` for an arXiv paper,
-`?gh=<link>` for a public GitHub file, nothing for other papers), so a reload,
+`?gh=<link>` for a public GitHub file, `?file=` for a file the browser
+extension opened from your computer, nothing for other papers), so a reload,
 or a tab the phone closed and opens again, comes back to where you were rather
 than to the link's section. A paper without figures, or saved offline, opens
 from the copy in this browser (offline too); otherwise it is downloaded again
