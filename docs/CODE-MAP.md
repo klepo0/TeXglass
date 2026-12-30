@@ -165,6 +165,11 @@ Writing and drawing:
 - `src/slidebuilder.js` — the slide builder.
 - `src/outline.js` — slide outlines.
 
+The TeXnotes plugin:
+
+- `texnotes-plugin/plugin.js` — the plugin's own code: reads a paper from the notebook and draws it.
+- `texnotes-plugin/build.js` — makes the one-file plugin (KaTeX, the converter, the stylesheet, plugin.js).
+
 AI:
 
 - `src/assistant.js` — the built-in AI assistant (chat, providers).

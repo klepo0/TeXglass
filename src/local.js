@@ -37,14 +37,18 @@
 
   const stripComments = (t) => String(t || '').replace(/(^|[^\\])%.*$/gm, '$1');
   const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-  const join = (d, n) => Arxiv.normalize((d ? d + '/' : '') + String(n).trim().replace(/^"|"$/g, ''));
+  const joiner = (keepParents) => (d, n) => Arxiv.normalize((d ? d + '/' : '') + String(n).trim().replace(/^"|"$/g, ''), keepParents);
 
   /**
    * What a LaTeX file names that lives in other files, as lists of paths to
    * try (relative to the main file's folder), each list in order of preference:
    * [{ kind: 'tex' | 'sty' | 'bib' | 'figure', name, tries: [paths] }].
+   * keepParents: a name above that folder stays ../name (else it is read as name).
+   * graphicsDirs: \graphicspath folders set in other files (the main file's
+   * preamble), which figures here are looked for in too.
    */
-  function references(text, mainName) {
+  function references(text, mainName, keepParents = false, graphicsDirs = []) {
+    const join = joiner(keepParents);
     const t = stripComments(text);
     const out = [];
     const add = (kind, name, tries) => out.push({ kind, name, tries: Array.from(new Set(tries)) });
@@ -64,7 +68,7 @@
       const bbl = mainName.replace(/\.[^./]+$/, '') + '.bbl';
       add('bib', bbl, [bbl]);
     }
-    const dirs = [''];
+    const dirs = ['', ...graphicsDirs];
     const gp = /\\graphicspath\s*\{((?:\s*,?\s*\{[^}]*\})+)\s*\}/.exec(t);
     if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) dirs.push(m[1].replace(/\/?$/, '/'));
     for (const m of t.matchAll(/\\includegraphics\s*\*?\s*(?:\[[^\]]*\]\s*)*\{([^}]*)\}/g)) {
@@ -88,17 +92,35 @@
    * resolves to the file's bytes (Uint8Array) or null, for paths relative to
    * the main file's folder. Follows \input files, local packages, the
    * bibliography and figures, at most `limit` files. Returns { path: bytes }.
+   * With opts.keepParents, files above the main file's folder are asked for
+   * (and kept) as ../name, for TeXglassArxiv.fromFiles with the same option.
    */
-  async function gather(mainName, read, mainBytes, limit = 400) {
+  async function gather(mainName, read, mainBytes, limit = 400, opts = {}) {
     const raw = {};
     const tried = new Set();
+    const graphicsDirs = new Set();
+    /** The .tex and .sty files read so far. */
+    const sources = [];
     raw[mainName] = mainBytes || (await read(mainName));
     if (!raw[mainName]) return null;
     tried.add(mainName);
     let queue = [mainName];
     const decode = (b) => new TextDecoder('utf-8').decode(b);
     while (queue.length && Object.keys(raw).length < limit) {
-      const refs = queue.flatMap((p) => references(decode(raw[p]), mainName));
+      // \graphicspath holds for the whole paper, wherever it is set (the main
+      // file's preamble, or a preamble file it \input-s).
+      const had = graphicsDirs.size;
+      for (const p of queue) {
+        const gp = /\\graphicspath\s*\{((?:\s*,?\s*\{[^}]*\})+)\s*\}/.exec(stripComments(decode(raw[p])));
+        if (gp) for (const m of gp[1].matchAll(/\{([^}]*)\}/g)) graphicsDirs.add(m[1].replace(/\/?$/, '/'));
+      }
+      const dirs = [...graphicsDirs];
+      const refs = queue.flatMap((p) => references(decode(raw[p]), mainName, !!opts.keepParents, dirs));
+      // New folders: look again for the figures of the files read before.
+      if (graphicsDirs.size > had) {
+        for (const p of sources) refs.push(...references(decode(raw[p]), mainName, !!opts.keepParents, dirs).filter((r) => r.kind === 'figure'));
+      }
+      sources.push(...queue);
       queue = [];
       await Promise.all(refs.map(async (ref) => {
         for (const p of ref.tries) {
