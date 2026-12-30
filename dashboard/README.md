@@ -26,7 +26,16 @@ fixed sets below and a random month since 1998, one of the first ten papers
 submitted then. After the night, papers of the issues set that render cleanly
 move to the library, and drawn library papers that no longer do move to the
 issues set (marked `from: "library"`). Papers without a LaTeX source leave for
-good (`skip`). A paper whose source could not be downloaded stays where it was.
+good (`skip`). A paper whose source could not be downloaded that night is not
+judged: it shows as not downloaded (not broken, not counted in the clean-render
+rate, never a regression) and stays where it was with its last render kept;
+the attempt is recorded (`tried`, `failures` in a row), so a library paper goes
+to the back of the draw instead of taking the same slot every night.
+
+The night builds a new pool from the fixed sets only when GitHub confirms the
+`render-dashboard` branch is absent, or the branch was read and holds no
+`pool.json`. If the branch cannot be read, or `pool.json` does not parse, the
+run stops and publishes nothing.
 
 The first night built both lists from the five fixed sets below and their last
 results (900 clean papers, 52 with issues, 4 without a source).
@@ -55,8 +64,10 @@ set across runs; a slow load and a broken render are reported separately.
 
 Paper sources are reused from the Actions cache when available. Uncached
 papers are downloaded one at a time, three seconds apart. The cache is kept
-under 3 GB: issues-set sources always stay, library sources go, longest
-undrawn first, and are downloaded again when they are next drawn.
+under 3 GB: issues-set sources always stay; sources of papers no longer in the
+pool go first, then library papers farthest from their next draw (the most
+recently drawn first, never-drawn ones last). A pruned source is downloaded
+again when its paper is next drawn.
 
 ## Running it yourself
 

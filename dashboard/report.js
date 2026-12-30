@@ -25,6 +25,8 @@ function mathErrorKey(message) {
  */
 function classify(raw) {
   const p = { id: raw.id, ms: raw.ms == null ? null : Math.round(raw.ms), packages: raw.packages || [] };
+  // arXiv could not be reached tonight: says nothing about the renderer, so it is not judged.
+  if (raw.unavailable) return Object.assign(p, { status: 'nosource', unavailable: true, why: 'Could not download the source from arXiv tonight', problems: {} });
   if (raw.kind && raw.kind !== 'tex') return Object.assign(p, { status: 'nosource', why: raw.kind === 'pdf' ? 'PDF only' : raw.kind === 'ps' ? 'PostScript only' : 'not on arXiv', problems: {} });
   const problems = {};
   const add = (kind, key) => {
@@ -208,6 +210,7 @@ function build(raws, corpus, prev, info) {
   });
   const summary = { papers: papers.length, ok: 0, issues: 0, broken: 0, nosource: 0, slow: 0 };
   for (const p of papers) { summary[p.status]++; if (p.slow) summary.slow++; }
+  summary.unavailable = papers.filter((p) => p.unavailable).length;
   const rendered = papers.filter((p) => p.ms != null && p.status !== 'broken').map((p) => p.ms).sort((a, b) => a - b);
   summary.medianMs = rendered.length ? rendered[Math.floor(rendered.length / 2)] : null;
   summary.p90Ms = rendered.length ? rendered[Math.min(rendered.length - 1, Math.floor(rendered.length * 0.9))] : null;

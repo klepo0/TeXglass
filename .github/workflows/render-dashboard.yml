@@ -52,14 +52,22 @@ jobs:
           key: arxiv-src-${{ github.run_id }}
           restore-keys: arxiv-src-
 
+      # Writes prev/branch: 'absent' only when GitHub says the branch is not there,
+      # 'fetched' once it has been read. Any other failure stops the run, so a
+      # night never builds a new pool over one it could not read.
       - name: Fetch the pool and the last run's results
         run: |
-          mkdir -p "$RUNNER_TEMP/prev"
-          if git fetch --depth=1 origin render-dashboard; then
-            for f in pool.json results-issues.json results-library.json results.json results-2.json results-3.json results-4.json results-5.json; do
-              git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/prev/$f" 2>/dev/null || rm -f "$RUNNER_TEMP/prev/$f"
-            done
-          fi
+          prev="$RUNNER_TEMP/prev"
+          mkdir -p "$prev"
+          st=0
+          git ls-remote --exit-code --heads origin render-dashboard > /dev/null || st=$?
+          if [ "$st" = 2 ]; then echo absent > "$prev/branch"; exit 0; fi
+          if [ "$st" != 0 ]; then echo "Could not ask GitHub for the render-dashboard branch (exit $st)."; exit 1; fi
+          git fetch --depth=1 origin render-dashboard
+          for f in pool.json results-issues.json results-library.json results.json results-2.json results-3.json results-4.json results-5.json; do
+            if git cat-file -e "FETCH_HEAD:$f" 2> /dev/null; then git show "FETCH_HEAD:$f" > "$prev/$f"; fi
+          done
+          echo fetched > "$prev/branch"
 
       # Builds the pool from the five fixed sets on the first night, fills the
       # issues set up from arXiv when it is short and draws tonight's library papers.
@@ -100,13 +108,18 @@ jobs:
           dir="$RUNNER_TEMP/site"
           git config --global user.name 'github-actions[bot]'
           git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if git fetch --depth=1 origin render-dashboard; then
+          st=0
+          git ls-remote --exit-code --heads origin render-dashboard > /dev/null || st=$?
+          if [ "$st" = 0 ]; then
+            git fetch --depth=1 origin render-dashboard
             git worktree add "$dir" FETCH_HEAD
             git -C "$dir" checkout -B render-dashboard
-          else
+          elif [ "$st" = 2 ]; then
             git worktree add --detach "$dir"
             git -C "$dir" checkout --orphan render-dashboard
             git -C "$dir" rm -rf --quiet .
+          else
+            echo "Could not ask GitHub for the render-dashboard branch (exit $st)."; exit 1
           fi
           # The fixed sets' last results (results.json, results-2.json …) stay as they are.
           files=README.md

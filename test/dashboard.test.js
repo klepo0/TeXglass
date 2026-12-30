@@ -329,13 +329,13 @@ test('each night draws library papers not drawn for longest, at random among tho
 test('after the night, papers move between the library and the issues set', () => {
   const pool = require('../dashboard/pool.js');
   const before = {
-    library: [{ id: 'L1', field: 'maths', since: 'x' }, { id: 'L2', field: 'cs', since: 'x' }, { id: 'L3', field: 'cs' }, { id: 'L4', field: 'cs' }],
+    library: [{ id: 'L1', field: 'maths', since: 'x' }, { id: 'L2', field: 'cs', since: 'x' }, { id: 'L3', field: 'cs', drawn: 'C', ms: 700 }, { id: 'L4', field: 'cs' }],
     issues: [{ id: 'I1', field: 'maths' }, { id: 'I2', field: 'maths', added: 'd' }, { id: 'I3', field: 'cs' }, { id: 'I4', field: 'cs' }],
     skip: [],
   };
   const issues = { papers: [{ id: 'I1', status: 'ok', ms: 1000 }, { id: 'I2', status: 'issues' }, { id: 'I3', status: 'nosource' },
-    { id: 'I4', status: 'broken', why: 'Could not download the source from arXiv' }] };
-  const drawn = { papers: [{ id: 'L1', status: 'ok', ms: 800 }, { id: 'L2', status: 'issues' }, { id: 'L3', status: 'broken', why: 'Could not download the source from arXiv' }] };
+    { id: 'I4', status: 'nosource', unavailable: true }] };
+  const drawn = { papers: [{ id: 'L1', status: 'ok', ms: 800 }, { id: 'L2', status: 'issues' }, { id: 'L3', status: 'nosource', unavailable: true }] };
   const { pool: after, moves } = pool.update(before, issues, drawn, 'D');
   assert.deepEqual(moves, { toLibrary: ['I1'], toIssues: ['L2'], dropped: ['I3'] });
   assert.deepEqual(after.library.map((e) => e.id).sort(), ['I1', 'L1', 'L3', 'L4'], 'a failed download stays where it was');
@@ -344,6 +344,11 @@ test('after the night, papers move between the library and the issues set', () =
   assert.equal(after.library.find((e) => e.id === 'L1').drawn, 'D');
   assert.equal(after.library.find((e) => e.id === 'I1').since, 'D');
   assert.equal(after.issues.find((e) => e.id === 'L2').from, 'library');
+  const l3 = after.library.find((e) => e.id === 'L3');
+  assert.deepEqual([l3.drawn, l3.ms, l3.tried, l3.failures], ['C', 700, 'D', 1], 'a failed download keeps its last render and records the attempt');
+  assert.equal(after.issues.find((e) => e.id === 'I4').failures, 1);
+  const { draw } = pool;
+  assert.notEqual(draw(after, 1)[0].id, 'L3', 'and goes to the back of the draw');
   assert.equal(before.library.length, 4, 'the old pool is left as it was');
   const results = pool.stamp({ history: [{ summary: {} }] }, pool.poolInfo(after, moves, ['I2']));
   assert.deepEqual(results.history[0].pool, { library: 4, issues: 3, added: 1, toLibrary: 1, toIssues: 1 });
@@ -376,11 +381,75 @@ test('new arXiv papers: random category and month, not already known, LaTeX sour
   assert.ok(asked.every(([, y, m]) => y < 2026 || Number(m) <= 11), 'only whole months');
 });
 
-test('the cache keeps every issues-set source and drops library sources, longest undrawn first', () => {
+test('the cache keeps every issues-set source and drops library sources farthest from their next draw', () => {
   const { pruneList } = require('../dashboard/pool.js');
-  const pool = { issues: [{ id: 'i' }], library: [{ id: 'old', drawn: '2026-12-01' }, { id: 'new', drawn: '2026-12-29' }] };
-  const sizes = new Map([['i', 50], ['old', 40], ['new', 40], ['gone', 10]]);
-  assert.deepEqual(pruneList(pool, sizes, 200), []);
-  assert.deepEqual(pruneList(pool, sizes, 100), ['gone', 'old'], 'papers no longer in the pool go first');
-  assert.deepEqual(pruneList(pool, sizes, 0), ['gone', 'old', 'new']);
+  const pool = { issues: [{ id: 'i' }], library: [{ id: 'old', drawn: '2026-12-01' }, { id: 'new', drawn: '2026-12-29' }, { id: 'never' }] };
+  const sizes = new Map([['i', 50], ['old', 40], ['new', 40], ['never', 40], ['gone', 10]]);
+  assert.deepEqual(pruneList(pool, sizes, 500), []);
+  assert.deepEqual(pruneList(pool, sizes, 130), ['gone', 'new'], 'papers no longer in the pool, then the most recently drawn');
+  assert.deepEqual(pruneList(pool, sizes, 0), ['gone', 'new', 'old', 'never'], 'never-drawn papers (next in line) last');
+});
+
+test('a full rotation under a tight cache budget downloads only what does not fit', () => {
+  const { draw, update, pruneList } = require('../dashboard/pool.js');
+  let pool = { library: Array.from({ length: 6 }, (_, i) => ({ id: `p${i}` })), issues: [], skip: [] };
+  const cache = new Map(pool.library.map((e) => [e.id, 1]));
+  const budget = 4;
+  let misses = 0;
+  for (let night = 0; night < 12; night++) {
+    const date = `2026-12-${String(10 + night).padStart(2, '0')}`;
+    const list = draw(pool, 2, () => 0.3);
+    for (const e of list) if (!cache.has(e.id)) { misses++; cache.set(e.id, 1); }
+    pool = update(pool, null, { papers: list.map((e) => ({ id: e.id, status: 'ok', ms: 1 })) }, date).pool;
+    for (const id of pruneList(pool, cache, budget)) cache.delete(id);
+    assert.ok(cache.size <= budget);
+  }
+  // 6 papers, room for 4: each round of 3 nights needs the 2 that were pruned, nothing more.
+  assert.ok(misses <= 8, `${misses} downloads in 12 nights`);
+  const seen = new Set();
+  let p2 = { library: Array.from({ length: 6 }, (_, i) => ({ id: `p${i}` })), issues: [], skip: [] };
+  for (let night = 0; night < 3; night++) {
+    const list = draw(p2, 2, () => 0.3);
+    for (const e of list) seen.add(e.id);
+    p2 = update(p2, null, { papers: list.map((e) => ({ id: e.id, status: 'ok' })) }, `2026-12-0${night + 1}`).pool;
+  }
+  assert.equal(seen.size, 6, 'three nights draw all six papers once');
+});
+
+test('a night builds a new pool only when the branch was read and has none', () => {
+  const os = require('os');
+  const { loadPool } = require('../dashboard/pool.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-'));
+  const sets = () => [{ papers: [{ id: 'a', field: 'maths' }], results: { papers: [{ id: 'a', status: 'ok' }] } }];
+  const existing = { library: [{ id: 'x' }, { id: 'y' }], issues: [{ id: 'z' }], skip: [] };
+  fs.writeFileSync(path.join(dir, 'pool.json'), JSON.stringify(existing));
+  // The fetch failed: no state written. The populated pool is not replaced.
+  assert.throws(() => loadPool(dir, sets, 'D'), /not read/);
+  fs.writeFileSync(path.join(dir, 'branch'), 'fetched\n');
+  assert.deepEqual(loadPool(dir, sets, 'D').pool, existing, 'a read pool is used as it is');
+  fs.writeFileSync(path.join(dir, 'pool.json'), '{"library": [');
+  assert.throws(() => loadPool(dir, sets, 'D'), /not valid JSON/, 'a pool that does not parse stops the night');
+  fs.writeFileSync(path.join(dir, 'pool.json'), '{}');
+  assert.throws(() => loadPool(dir, sets, 'D'), /no library/);
+  fs.rmSync(path.join(dir, 'pool.json'));
+  const fresh = loadPool(dir, sets, 'D');
+  assert.ok(fresh.seeded, 'the branch was read and has no pool.json: first night');
+  assert.deepEqual(fresh.pool.library.map((e) => e.id), ['a']);
+  fs.writeFileSync(path.join(dir, 'branch'), 'absent\n');
+  assert.ok(loadPool(dir, sets, 'D').seeded, 'no branch yet: first night');
+  fs.rmSync(dir, { recursive: true });
+  const flow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-dashboard.yml'), 'utf8');
+  assert.ok(!flow.includes('if git fetch'), 'a failed fetch is not taken for a missing branch');
+  assert.match(flow, /ls-remote --exit-code --heads origin render-dashboard/);
+});
+
+test('a source that could not be downloaded is not judged: no regression, no drop in the clean rate', () => {
+  const report = require('../dashboard/report.js');
+  const { drawPrev } = require('../dashboard/pool.js');
+  const r = report.build([{ id: 'a', unavailable: true }, { id: 'b', kind: 'tex', blocks: 2, ms: 500 }], [{ id: 'a' }, { id: 'b' }], drawPrev([{ id: 'a' }, { id: 'b' }]), { set: 'library' });
+  assert.equal(r.papers[0].status, 'nosource');
+  assert.ok(r.papers[0].unavailable);
+  assert.equal(r.summary.clean, 1);
+  assert.equal(r.summary.unavailable, 1);
+  assert.deepEqual(r.changes, []);
 });

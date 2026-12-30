@@ -30,7 +30,6 @@ const path = require('path');
 const ISSUES_MIN = 100; // fill the issues set up when it holds fewer than this
 const ISSUES_TARGET = 195; // … up to this many papers
 const DRAW = 100; // library papers rendered each night
-const NO_DOWNLOAD = 'Could not download the source from arXiv';
 
 // --- parts of the pool ---
 
@@ -89,6 +88,9 @@ function shortfall(pool) {
   return pool.issues.length < ISSUES_MIN ? ISSUES_TARGET - pool.issues.length : 0;
 }
 
+/** When a library paper was last drawn, rendered or not ('' for never). */
+const lastTry = (e) => e.tried || e.drawn || '';
+
 /**
  * Tonight's library papers: n at random, never-drawn and longest-undrawn first.
  * rng: () => [0, 1).
@@ -101,11 +103,11 @@ function draw(pool, n, rng) {
     [lib[i], lib[j]] = [lib[j], lib[i]];
   }
   // Array sort is stable, so papers last drawn the same night stay shuffled.
-  lib.sort((a, b) => (a.drawn || '').localeCompare(b.drawn || ''));
+  lib.sort((a, b) => lastTry(a).localeCompare(lastTry(b)));
   return lib.slice(0, Math.min(n, lib.length));
 }
 
-/** Results to compare tonight's draw with: every drawn paper was clean. */
+/** Results to compare tonight's draw with: every drawn paper was clean (a paper not downloaded is not judged). */
 function drawPrev(list, history) {
   return {
     papers: list.map((e) => ({ id: e.id, status: 'ok', problems: {}, counts: {}, ms: e.ms == null ? null : e.ms, since: e.since })),
@@ -118,8 +120,10 @@ function drawPrev(list, history) {
 /**
  * Moves papers by tonight's results: clean issues-set papers to the library,
  * drawn library papers with problems to the issues set, papers without a source
- * out of the pool. A paper whose source could not be downloaded stays where it
- * was. Returns { pool, moves: { toLibrary, toIssues, dropped } } (ids).
+ * out of the pool. A paper whose source could not be downloaded tonight
+ * (unavailable) stays where it was with its last render (drawn, ms) kept; its
+ * attempt is recorded (tried, and failures in a row), so a library paper goes to
+ * the back of the draw and does not take the same slot every night. Returns { pool, moves: { toLibrary, toIssues, dropped } } (ids).
  */
 function update(pool, issuesResults, drawResults, date) {
   const next = { updated: date, library: pool.library.slice(), issues: pool.issues.slice(), skip: (pool.skip || []).slice() };
@@ -133,22 +137,27 @@ function update(pool, issuesResults, drawResults, date) {
     next.skip.push(p.id);
     moves.dropped.push(p.id);
   };
+  const missed = (list, p) => {
+    const e = list.find((x) => x.id === p.id);
+    if (e) Object.assign(e, { tried: date, failures: (e.failures || 0) + 1 });
+  };
   for (const p of (issuesResults && issuesResults.papers) || []) {
-    if (p.why === NO_DOWNLOAD) continue;
+    if (p.unavailable) { missed(next.issues, p); continue; }
     if (p.status === 'nosource') { drop(next.issues, p); continue; }
     if (p.status !== 'ok') continue;
     const e = take(next.issues, p.id);
     if (!e) continue;
-    delete e.added;
+    for (const k of ['added', 'tried', 'failures']) delete e[k];
     delete e.from;
     next.library.push(Object.assign(e, { since: date, drawn: date, ms: p.ms }));
     moves.toLibrary.push(p.id);
   }
   for (const p of (drawResults && drawResults.papers) || []) {
-    if (p.why === NO_DOWNLOAD) continue;
+    if (p.unavailable) { missed(next.library, p); continue; }
     if (p.status === 'nosource') { drop(next.library, p); continue; }
     const e = next.library.find((x) => x.id === p.id);
     if (!e) continue;
+    for (const k of ['tried', 'failures']) delete e[k];
     if (p.status === 'ok') { Object.assign(e, { drawn: date, ms: p.ms }); continue; }
     take(next.library, p.id);
     delete e.drawn;
@@ -181,16 +190,18 @@ function stamp(results, info) {
 
 /**
  * Which cached sources to delete to keep the cache under maxBytes: issues-set
- * papers always stay; library papers go, longest-undrawn first (they are
- * downloaded again, politely, when they are next drawn).
+ * papers always stay. Sources of papers no longer in the pool go first, then
+ * library papers farthest from their next draw: the most recently drawn first,
+ * never-drawn ones last (they come next). A deleted source is downloaded again,
+ * politely, when its paper is next drawn.
  * sizes: Map id -> bytes on disk.
  */
 function pruneList(pool, sizes, maxBytes) {
   let total = [...sizes.values()].reduce((a, b) => a + b, 0);
   const keep = new Set(pool.issues.map((e) => e.id));
-  const order = new Map(pool.library.map((e) => [e.id, e.drawn || e.since || '']));
+  const order = new Map(pool.library.map((e) => [e.id, lastTry(e)]));
   const victims = [...sizes.keys()].filter((id) => !keep.has(id))
-    .sort((a, b) => (order.has(a) ? 1 : 0) - (order.has(b) ? 1 : 0) || (order.get(a) || '').localeCompare(order.get(b) || ''));
+    .sort((a, b) => (order.has(a) ? 1 : 0) - (order.has(b) ? 1 : 0) || (order.get(b) || '').localeCompare(order.get(a) || ''));
   const out = [];
   for (const id of victims) {
     if (total <= maxBytes) break;
@@ -237,6 +248,34 @@ async function pickNew(n, have, deps) {
 // --- command line ---
 
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; } };
+/** A JSON file, or null only when it is not there: a file that does not parse is an error. */
+function readIfThere(file) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  try { return JSON.parse(text); } catch (e) { throw new Error(`${file} is not valid JSON (${e.message}); not starting a new pool over it`); }
+}
+
+/**
+ * The pool to start the night from. prev/branch says what the workflow found:
+ * 'fetched' (the render-dashboard branch was read; its files are in prev) or
+ * 'absent' (the branch is not there). Only when the branch is confirmed absent,
+ * or was read and holds no pool.json, is a new pool built from the fixed sets;
+ * anything else (no prev/branch, so the fetch failed, or a pool.json that does
+ * not parse) throws, so a night never replaces the pool it could not read.
+ * sets: () => [{ papers, results }] for seed().
+ */
+function loadPool(prev, sets, date) {
+  let state = null;
+  try { state = fs.readFileSync(path.join(prev, 'branch'), 'utf8').trim(); } catch (e) { /* no state written: the fetch did not finish */ }
+  if (state !== 'fetched' && state !== 'absent') throw new Error(`The render-dashboard branch was not read (${path.join(prev, 'branch')}: ${state || 'missing'}); not starting a new pool`);
+  const pool = state === 'fetched' ? readIfThere(path.join(prev, 'pool.json')) : null;
+  if (pool) {
+    if (!Array.isArray(pool.library) || !Array.isArray(pool.issues)) throw new Error('pool.json has no library or issues list; not starting a new pool over it');
+    return { pool, seeded: false, last: null };
+  }
+  const s = seed(sets(), date);
+  return { pool: s.pool, seeded: true, last: s.last };
+}
 const writeJson = (file, v) => fs.writeFileSync(file, JSON.stringify(v));
 
 function args(v) {
@@ -253,17 +292,16 @@ async function plan(a) {
   const date = new Date().toISOString();
   const prev = a.prev;
   fs.mkdirSync(a.out, { recursive: true });
-  let pool = readJson(path.join(prev, 'pool.json'));
-  let issuesPrev = readJson(path.join(prev, 'results-issues.json'));
-  if (!pool) {
-    const { corpusFile } = require('./run.js');
-    const sets = [1, 2, 3, 4, 5].map((n) => ({
-      papers: readJson(corpusFile(n)) || [],
-      results: readJson(path.join(prev, n === 1 ? 'results.json' : `results-${n}.json`)),
-    }));
-    const s = seed(sets, date);
-    pool = s.pool;
-    if (!issuesPrev) issuesPrev = { papers: s.last, history: [] };
+  const { corpusFile } = require('./run.js');
+  const sets = () => [1, 2, 3, 4, 5].map((n) => ({
+    papers: readJson(corpusFile(n)) || [],
+    results: readIfThere(path.join(prev, n === 1 ? 'results.json' : `results-${n}.json`)),
+  }));
+  const loaded = loadPool(prev, sets, date);
+  const pool = loaded.pool;
+  let issuesPrev = readIfThere(path.join(prev, 'results-issues.json'));
+  if (loaded.seeded) {
+    if (!issuesPrev) issuesPrev = { papers: loaded.last, history: [] };
     console.log(`New pool from the fixed sets: ${pool.library.length} in the library, ${pool.issues.length} in the issues set.`);
   }
   let downloaded = 0;
@@ -286,7 +324,7 @@ async function plan(a) {
   writeJson(path.join(a.out, 'issues.json'), pool.issues);
   writeJson(path.join(a.out, 'draw.json'), list);
   if (issuesPrev) writeJson(path.join(a.out, 'issues-prev.json'), issuesPrev);
-  const libPrev = readJson(path.join(prev, 'results-library.json'));
+  const libPrev = readIfThere(path.join(prev, 'results-library.json'));
   writeJson(path.join(a.out, 'draw-prev.json'), drawPrev(list, libPrev && libPrev.history));
   console.log(`Tonight: ${pool.issues.length} papers in the issues set, ${list.length} of ${pool.library.length} library papers.`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `downloaded=${downloaded}\n`);
@@ -295,7 +333,8 @@ async function plan(a) {
 /** Moves papers by tonight's results and writes pool.json and the two results files. */
 function finish(a) {
   const date = new Date().toISOString();
-  const pool = readJson(a.pool);
+  const pool = readIfThere(a.pool);
+  if (!pool) throw new Error(`No planned pool at ${a.pool}`);
   const issues = readJson(a.issues);
   const drawn = readJson(a.draw);
   const added = readJson(path.join(path.dirname(a.pool), 'added.json')) || [];
@@ -344,4 +383,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
 
-module.exports = { ISSUES_MIN, ISSUES_TARGET, DRAW, fieldOf, entryOf, seed, known, shortfall, draw, drawPrev, update, poolInfo, stamp, pruneList, pickNew };
+module.exports = { ISSUES_MIN, ISSUES_TARGET, DRAW, fieldOf, entryOf, seed, loadPool, readIfThere, known, shortfall, draw, drawPrev, update, poolInfo, stamp, pruneList, pickNew };

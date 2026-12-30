@@ -172,7 +172,7 @@ function setQuery(set) {
 function stepSummary(r) {
   const s = r.summary;
   const lines = [`## Render dashboard, ${SET_NAMES[r.set] || `set ${r.set}`}`, '',
-    `Clean-render rate **${Math.round((s.clean || 0) * 100)}%**. ${s.papers} papers: **${s.ok} OK**, **${s.issues} with issues**, **${s.broken} broken**, ${s.slow} slow, ${s.nosource} without source. Median load ${((s.medianMs || 0) / 1000).toFixed(1)} s.`, ''];
+    `Clean-render rate **${Math.round((s.clean || 0) * 100)}%**. ${s.papers} papers: **${s.ok} OK**, **${s.issues} with issues**, **${s.broken} broken**, ${s.slow} slow, ${s.nosource} without source${s.unavailable ? ` (${s.unavailable} could not be downloaded)` : ''}. Median load ${((s.medianMs || 0) / 1000).toFixed(1)} s.`, ''];
   const worse = r.changes.filter((c) => c.change === 'worse');
   if (worse.length) {
     lines.push(`### Worse than the last run (${worse.length})`, '');
@@ -204,7 +204,7 @@ async function main() {
   let downloaded = 0;
   for (const [i, paper] of corpus.entries()) {
     const src = await fetchSource(paper.id, { log, onDownload: () => downloaded++ });
-    if (!src) { raws.push({ id: paper.id, error: 'Could not download the source from arXiv' }); continue; }
+    if (!src) { raws.push({ id: paper.id, unavailable: true }); continue; }
     if (src.kind !== 'tex') { raws.push({ id: paper.id, kind: src.kind }); continue; }
     const raw = await renderOne(browser, paper, src, a.timeout * 1000, a.shots);
     raw.packages = await packagesOf(paper.id, src);
