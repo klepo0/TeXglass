@@ -69,7 +69,7 @@ async function setup(browser) {
     route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
   });
   const fetched = [];
-  const net = { down: false, delay: 0, gate: null };
+  const net = { down: false, delay: 0, gate: null, ghGate: null };
   await ctx.route('https://arxiv.org/src/**', async (route) => {
     const url = route.request().url();
     fetched.push(url);
@@ -84,7 +84,7 @@ async function setup(browser) {
     const url = route.request().url();
     fetched.push(url);
     if (net.delay) await new Promise((r) => setTimeout(r, net.delay));
-    if (net.gate) await net.gate;
+    if (net.ghGate) await net.ghGate;
     if (net.down) return route.abort('internetdisconnected');
     if (/\/main\.tex(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: FIG_TEX.replace('Figures and results', 'Figures on GitHub') });
     if (/\/fig\.png(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: PNG });
@@ -503,6 +503,46 @@ test('reopening keeps edits when the saved copy is older, or gone', { skip: !chr
     assert.ok(await drawn(page), 'the figure comes back');
     await page.waitForTimeout(400);
     assert.ok(await has('Figures and results, edited before'), 'the edit is kept');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a paper the reader opens while a reopen downloads is not replaced by it (arXiv and GitHub)', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, net } = await setup(browser);
+    const page = await ctx.newPage();
+    const text = () => page.evaluate(() => document.getElementById('preview').textContent);
+    const other = '\\documentclass{article}\n\\title{Another paper entirely}\n\\begin{document}\n\\maketitle\nSomething else to read.\n\\end{document}\n';
+    for (const [url, title] of [
+      ['http://texglass.test/index.html?arxiv=2303.00002', 'Figures and results'],
+      ['http://texglass.test/index.html?gh=' + encodeURIComponent('https://github.com/o/r/blob/main/main.tex'), 'Figures on GitHub'],
+    ]) {
+      net.gate = net.ghGate = null;
+      await page.goto(url);
+      await page.waitForFunction((s) => document.getElementById('preview').textContent.includes(s), title);
+      assert.ok(await drawn(page));
+      await page.waitForTimeout(600);
+      let free;
+      net.gate = net.ghGate = new Promise((r) => { free = r; });
+      await page.reload(); // reopens the paper, its download held
+      await page.waitForFunction((s) => document.getElementById('preview').textContent.includes(s), title);
+      // the reader opens a file from the computer meanwhile
+      await page.setInputFiles('#file-input', { name: 'other.tex', mimeType: 'text/x-tex', buffer: Buffer.from(other) });
+      await page.waitForFunction(() => /Another paper entirely/.test(document.getElementById('preview').textContent), null, { timeout: 5000 });
+      free();
+      net.gate = net.ghGate = null;
+      await page.waitForTimeout(1500);
+      const now = await text();
+      assert.match(now, /Another paper entirely/, 'the paper the reader opened stays: ' + title);
+      assert.ok(!now.includes(title), 'the reopen does not land over it: ' + title);
+      const u = new URL(page.url());
+      assert.equal(u.searchParams.get('gh'), null);
+      assert.equal(u.searchParams.get('arxiv'), null);
+    }
     await ctx.close();
   } finally {
     await browser.close();

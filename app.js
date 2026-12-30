@@ -1077,6 +1077,8 @@
     : !!(keep.gh && gh && gh.links && gh.links.view === keep.gh));
   /** The source on screen, if it is still the paper keep is about (edits made while it downloaded included); else null. */
   const liveSource = (keep) => (doc != null && samePaper(keep, opened.arxiv, opened.gh) ? doc : null);
+  /** The reader opened something else while that reopen downloaded: it is dropped, not shown over it. */
+  const movedOn = (keep) => !!keep && !samePaper(keep, opened.arxiv, opened.gh);
   let fileUrlOpen = null; // the ?file= address the open paper was read from (see openFileUrl)
   let urlHold = false; // a link's paper is on its way: its address stays until it opens (a failed open can be reloaded)
   function syncUrl() {
@@ -6438,6 +6440,7 @@
     showStatus(`Importing ${id}…`);
     try {
       const paper = await TeXglassArxiv.importPaper(id);
+      if (movedOn(keep)) return true;
       fileHandle = null;
       const live = liveSource(keep);
       load(live != null ? live : paper.source, paper.name, paper.images, null, id);
@@ -6445,6 +6448,7 @@
       flashStatus(`Imported ${id} from arXiv`);
       return true;
     } catch (e) {
+      if (movedOn(keep)) return true;
       // could not download it, but it is saved here: open that copy
       if (await openSavedKey(savedKey, { keep })) {
         if (arxivDialog.open) arxivDialog.close();
@@ -7122,6 +7126,7 @@
       showGitHubFile(file, false, false, keep);
       return true;
     } catch (e) {
+      if (movedOn(keep)) return true; // nothing to report over the document opened since
       let msg = e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message;
       if (!githubSession && /private/.test(msg)) msg += ' For a private repository, choose Browse my GitHub repositories, connect a token, then open it here again.';
       ghSay(msg, true);
@@ -7221,6 +7226,7 @@
   }
 
   function showGitHubFile(file, privateRepository = false, exactRef = false, keep = null) {
+    if (movedOn(keep)) return;
     fileHandle = null;
     const filePath = file.opened || file.path;
     const path = `${file.owner}/${file.repo}/${filePath}`;
