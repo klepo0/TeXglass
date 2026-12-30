@@ -256,8 +256,11 @@ async function pickNew(n, have, deps) {
     const c = list[Math.floor(rng() * list.length)];
     seen.add(c.id);
     try { src = await deps.fetchSource(c.id); } catch (e) { errors++; log(`${c.id}: ${e.message}`); continue; }
+    // null: arXiv did not send it (retries used up, or an HTTP error), a failure;
+    // a PDF- or PostScript-only paper is an answer, just not one we can use.
+    if (!src) { errors++; log(`${c.id}: no source from arXiv`); continue; }
     errors = 0;
-    if (!src || src.kind !== 'tex') continue;
+    if (src.kind !== 'tex') continue;
     out.push({ id: c.id, field: fieldOf(cat), cat, year, title: c.title });
     log(`new ${out.length}/${n}: ${c.id} ${cat} ${year}-${month} ${c.title}`);
   }

@@ -468,6 +468,19 @@ test('arXiv failing while new papers are looked for does not stop the night', as
     candidates: async () => { throw new Error('offline'); }, fetchSource: async () => ({ kind: 'tex' }),
   });
   assert.deepEqual(none, [], 'arXiv down: no new papers, and the search gives up');
+  let fetches = 0;
+  const nulls = await pickNew(25, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, now: '2026-12-30T00:00:00Z',
+    candidates: async () => [{ id: `c${Math.random()}`, title: 'T' }], fetchSource: async () => { fetches++; return null; },
+  });
+  assert.deepEqual(nulls, []);
+  assert.equal(fetches, 10, 'sources that never come count as failures: 10 in a row end the search');
+  let pdfs = 0;
+  const some = await pickNew(3, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, now: '2026-12-30T00:00:00Z',
+    candidates: async () => [{ id: `c${Math.random()}`, title: 'T' }], fetchSource: async () => (++pdfs <= 10 ? { kind: 'pdf' } : { kind: 'tex' }),
+  });
+  assert.equal(some.length, 2, 'ten PDF-only papers in a row are answers, not failures: the search goes on');
 });
 
 test('a library paper that moved to the issues set is compared with its library result', () => {
