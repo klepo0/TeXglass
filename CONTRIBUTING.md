@@ -69,7 +69,9 @@ TeXglass has **two version numbers**, each with its own release workflow:
 
 - the `"version"` in `vscode/package.json`, for the VS Code extension; the
   **Release** workflow gives the npm package (the root `package.json`) the
-  same one;
+  same one, and so does the Claude plugin in `plugins/texglass` (its
+  `plugin.json` and the `texglass@X.Y.Z` its `.mcp.json` runs, set by
+  `node plugins/sync-version.js`);
 - the `"version"` in `browser/package.json`, for the browser extension
   (`browser/build.js` reads it from there); only the **Browser release**
   workflow moves it.

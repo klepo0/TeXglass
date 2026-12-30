@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "texglass": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "texglass@1.4.0",
+        "mcp"
+      ]
+    }
+  }
+}

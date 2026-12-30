@@ -1,0 +1,17 @@
+{
+  "name": "texglass",
+  "owner": {
+    "name": "Khoa Le",
+    "url": "https://github.com/klepo0"
+  },
+  "metadata": {
+    "description": "TeXglass plugins for Claude"
+  },
+  "plugins": [
+    {
+      "name": "texglass",
+      "source": "./plugins/texglass",
+      "description": "Read, search and annotate the LaTeX paper open in the TeXglass reader."
+    }
+  ]
+}
