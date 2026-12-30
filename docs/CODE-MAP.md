@@ -165,6 +165,10 @@ Writing and drawing:
 - `src/slidebuilder.js` — the slide builder.
 - `src/outline.js` — slide outlines.
 
+The Claude plugin:
+
+- `plugins/sync-version.js` — keeps the Claude plugin (plugins/texglass) on the npm package's version; the Release workflow runs it.
+
 The TeXnotes plugin:
 
 - `texnotes-plugin/plugin.js` — the plugin's own code: reads a paper from the notebook and draws it.
