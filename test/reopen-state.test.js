@@ -601,3 +601,48 @@ test('a saved copy of another arXiv version does not lend its figures or address
     await browser.close();
   }
 });
+
+test('a paper the reader opens while the saved copy is looked up at startup stays', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx } = await setup(browser);
+    // the saved-copy lookup takes a while when sessionStorage asks for it
+    await ctx.addInitScript(() => {
+      let lib;
+      Object.defineProperty(window, 'TeXglassLibrary', {
+        configurable: true,
+        get: () => lib,
+        set: (v) => {
+          const open = v.open;
+          lib = { ...v, open: (...a) => open(...a).then((db) => db && { ...db, get: (k) => {
+            const p = db.get(k);
+            return sessionStorage.getItem('test:slow-db') ? new Promise((r) => setTimeout(r, 1500)).then(() => p) : p;
+          } }) };
+        },
+      });
+    });
+    const page = await ctx.newPage();
+    const other = '\\documentclass{article}\n\\title{Another paper entirely}\n\\begin{document}\n\\maketitle\nSomething else to read.\n\\end{document}\n';
+    for (const url of ['http://texglass.test/index.html?arxiv=2303.00002', 'http://texglass.test/index.html?gh=' + encodeURIComponent('https://github.com/o/r/blob/main/main.tex')]) {
+      await page.evaluate(() => sessionStorage.removeItem('test:slow-db')).catch(() => {});
+      await page.goto(url);
+      await page.waitForFunction(() => /Figures (and results|on GitHub)/.test(document.getElementById('preview').textContent));
+      assert.ok(await drawn(page));
+      await page.evaluate(() => document.getElementById('save-offline').click());
+      await page.waitForFunction(() => !!localStorage.getItem('texglass:last-saved'), null, { timeout: 5000 });
+      await page.waitForTimeout(500);
+      await page.evaluate(() => sessionStorage.setItem('test:slow-db', '1'));
+      await page.reload();
+      await page.setInputFiles('#file-input', { name: 'other.tex', mimeType: 'text/x-tex', buffer: Buffer.from(other) });
+      await page.waitForFunction(() => /Another paper entirely/.test(document.getElementById('preview').textContent), null, { timeout: 5000 });
+      await page.waitForTimeout(2500);
+      const now = await page.evaluate(() => document.getElementById('preview').textContent);
+      assert.match(now, /Another paper entirely/, 'the reader\'s paper stays: ' + url);
+      assert.doesNotMatch(now, /Figures (and results|on GitHub)/);
+    }
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});

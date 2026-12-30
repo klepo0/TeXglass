@@ -1077,8 +1077,14 @@
     : !!(keep.gh && gh && gh.links && gh.links.view === keep.gh));
   /** The source on screen, if it is still the paper keep is about (edits made while it downloaded included); else null. */
   const liveSource = (keep) => (doc != null && samePaper(keep, opened.arxiv, opened.gh) ? doc : null);
-  /** The reader opened something else while that reopen downloaded: it is dropped, not shown over it. */
-  const movedOn = (keep) => !!keep && !samePaper(keep, opened.arxiv, opened.gh);
+  /**
+   * The reader opened something else while that reopen downloaded (or looked for its saved
+   * copy): it is dropped, not shown over it. keep.inst: the document standing in (each load()
+   * makes a new `opened`), so another document, even of the same paper, wins.
+   */
+  const movedOn = (keep) => !!keep && (keep.inst ? opened !== keep.inst : !samePaper(keep, opened.arxiv, opened.gh));
+  /** After a startup lookup: still the document that was there when it began (opts.since)? */
+  const stillAt = (since) => since == null || opened === since;
   let fileUrlOpen = null; // the ?file= address the open paper was read from (see openFileUrl)
   let urlHold = false; // a link's paper is on its way: its address stays until it opens (a failed open can be reloaded)
   function syncUrl() {
@@ -4012,7 +4018,7 @@
     const db = await dbForPaper(key);
     let rec = db && await db.get(key).catch(() => null);
     if (!rec) return false;
-    if (o.keep && movedOn(o.keep)) return true; // the reader opened another paper meanwhile: leave it
+    if ((o.keep && movedOn(o.keep)) || !stillAt(o.since)) return true; // the reader opened another paper meanwhile: leave it
     // (a saved copy of another arXiv version is not this paper's figures)
     const sameVersion = (k) => !k || !k.arxiv || !window.TeXglassArxiv || TeXglassArxiv.parseId(rec.arxiv || '') === TeXglassArxiv.parseId(k.arxiv);
     if (o.keep && !sameVersion(o.keep)) return false;
@@ -8182,7 +8188,7 @@
       // &view=…: the view the sharer had on screen (Read pinned items, What does this use?…)
       const view = params.get('view');
       placeSkip = !!(goto || view); // the link's place, not where this paper was left
-      const keep = !goto && !view && last && lastArxiv && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv) ? { arxiv: lastArxiv } : null;
+      const keep = !goto && !view && last && lastArxiv && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv) ? { arxiv: lastArxiv, inst: opened } : null;
       return importArxiv(arxiv, { keep }).then((ok) => { placeSkip = false; linkOpened(ok); return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; }, (e) => { placeSkip = false; linkOpened(false); throw e; });
     }
     // A bare ?arxiv (the browser extension's toolbar button away from a paper)
@@ -8201,6 +8207,7 @@
       const fetchIt = () => {
         urlHold = true;
         placeSkip = !!view;
+        if (keep) keep.inst = opened; // the stand-in just loaded
         return importGitHub(gh, exact, { keep }).then((ok) => { placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { placeSkip = false; urlHold = false; throw e; });
       };
       // the link stays in the address bar while the last paper stands in (a failed open can be reloaded)
@@ -8208,11 +8215,16 @@
       // ?gh=<the file read last> (the address bar after reading it, see syncUrl), saved
       // offline: that copy, figures included (offline too); the link again if it is gone
       if (same && lastSavedKey) {
-        return openSavedKey(lastSavedKey, { quiet: true, source: last, edited: { source: last, keep } }).then((ok) => {
-          if (ok) { urlHold = false; syncUrl(); return ok; }
+        const since = opened;
+        const missed = () => {
+          if (!stillAt(since)) { urlHold = false; syncUrl(); return true; } // the reader opened something else meanwhile
           loadLast();
           return fetchIt();
-        }, () => { loadLast(); return fetchIt(); });
+        };
+        return openSavedKey(lastSavedKey, { quiet: true, source: last, edited: { source: last, keep }, since }).then((ok) => {
+          if (ok) { urlHold = false; syncUrl(); return ok; }
+          return missed();
+        }, missed);
       }
       if (last) loadLast();
       return fetchIt();
@@ -8228,12 +8240,15 @@
     const lastSaved = store.get('texglass:last-saved');
     // (?arxiv=<that paper> with figures and the saved copy gone: download it again)
     const sameKeep = sameArxiv ? { arxiv: lastArxiv } : null;
+    const since = opened; // what is open before the saved copy is looked up (nothing yet)
     const fallback = () => {
+      if (!stillAt(since)) return true; // the reader opened something else meanwhile
       if (!(sameArxiv && store.get('texglass:last-images') !== '0')) return loadLast();
       loadLast();
+      sameKeep.inst = opened;
       return importArxiv(sameArxiv, { keep: sameKeep });
     };
-    if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last, edited: sameKeep ? { source: last, keep: sameKeep } : null }).then((ok) => ok || fallback(), fallback);
+    if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last, edited: sameKeep ? { source: last, keep: sameKeep } : null, since }).then((ok) => ok || fallback(), fallback);
     if (last) return loadLast();
     return loadWelcome();
   }
