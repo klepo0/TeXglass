@@ -33,7 +33,7 @@
   /** Settings that depend on the screen: layout, looks, reading aids, the last paper. */
   const KEYS = [
     // the last paper opened (reopened on the next visit)
-    'texglass:last', 'texglass:last-name', 'texglass:last-arxiv', 'texglass:last-gh', 'texglass:last-saved',
+    'texglass:last', 'texglass:last-name', 'texglass:last-arxiv', 'texglass:last-gh', 'texglass:last-saved', 'texglass:last-images',
     // where each paper was left (app.js "where the reader left off")
     'texglass:places',
     // layout

@@ -34,6 +34,10 @@ function tar(files) {
 const filler = (s) => Array.from({ length: 30 }, (_, k) => `Filler ${s} paragraph ${k} with enough words to make the page scroll well past one screen.`).join('\n\n');
 const TEX = `\\documentclass{article}\n\\title{Heat bounds again}\n\\begin{document}\n\\maketitle\n\\section{Introduction}\n${filler('a')}\n\\section{Estimates}\n${filler('b')}\n\\section{Main result}\n${filler('c')}\n\\section{Outlook}\n${filler('d')}\n\\end{document}\n`;
 const TARBALL = zlib.gzipSync(tar({ 'main.tex': TEX }));
+// a paper with a figure and results that use each other (made up)
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+const FIG_TEX = `\\documentclass{article}\n\\usepackage{graphicx}\n\\newtheorem{theorem}{Theorem}\n\\newtheorem{lemma}[theorem]{Lemma}\n\\title{Figures and results}\n\\begin{document}\n\\maketitle\n\\section{One}\n\\begin{lemma}\\label{l:a} A bound. \\end{lemma}\n\\begin{lemma}\\label{l:b} Another bound. \\end{lemma}\n\\begin{figure}\\includegraphics{fig}\\caption{A picture.}\\end{figure}\n${filler('g')}\n\\section{Two}\n\\begin{theorem}\\label{t:one} First. \\end{theorem}\n\\begin{proof} By Lemma~\\ref{l:a}. \\end{proof}\n\\begin{theorem}\\label{t:two} Second. \\end{theorem}\n\\begin{proof} By Lemma~\\ref{l:b}. \\end{proof}\n${filler('h')}\n\\end{document}\n`;
+const FIG_TARBALL = zlib.gzipSync(tar({ 'main.tex': FIG_TEX, 'fig.png': PNG }));
 
 // made-up results: Theorem 2.1 uses Lemma 1.1; Lemma 1.2 stands alone
 const OWN = String.raw`\documentclass{article}
@@ -66,8 +70,10 @@ async function setup(browser) {
   });
   const fetched = [];
   await ctx.route('https://arxiv.org/src/**', (route) => {
-    fetched.push(route.request().url());
-    route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/gzip', body: TARBALL });
+    const url = route.request().url();
+    fetched.push(url);
+    if (/2302\.99999/.test(url)) return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' });
+    route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/gzip', body: /2303\.00002/.test(url) ? FIG_TARBALL : TARBALL });
   });
   await ctx.route(/^https?:\/\/(?!texglass\.test|arxiv\.org\/src)/, (route) => route.fulfill({ status: 503, body: '' }));
   return { ctx, fetched };
@@ -102,13 +108,17 @@ test('a page opened from a link with &goto= reopens where it was last read, from
     assert.equal(seen, true, 'the link opens at its section');
     // the address bar now names the paper only
     assert.equal(new URL(page.url()).search, '?arxiv=2301.00001');
-    // read on to section 3, then the phone closes the tab and it opens again
-    await page.evaluate(() => {
-      const pane = document.getElementById('preview-pane');
-      pane.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 })); // the reader takes over from the link's jump
-      const h = [...document.querySelectorAll('#preview h2')].find((x) => /Main result/.test(x.textContent));
-      for (let i = 0; i < 4; i++) pane.scrollTo({ top: pane.scrollTop + h.getBoundingClientRect().top - pane.getBoundingClientRect().top, behavior: 'instant' });
-    });
+    // read on to section 3 (the link's jump may still be settling: scroll until it holds)
+    for (let i = 0; i < 6 && !/Main result/.test(await topSection(page) || ''); i++) {
+      await page.evaluate(() => {
+        const pane = document.getElementById('preview-pane');
+        pane.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 })); // the reader takes over from the link's jump
+        const h = [...document.querySelectorAll('#preview h2')].find((x) => /Main result/.test(x.textContent));
+        for (let k = 0; k < 4; k++) pane.scrollTo({ top: pane.scrollTop + h.getBoundingClientRect().top - pane.getBoundingClientRect().top, behavior: 'instant' });
+      });
+      await page.waitForTimeout(400);
+    }
+    assert.match(await topSection(page) || '', /Main result/);
     await page.waitForTimeout(900);
     const before = fetched.length;
     await page.reload();
@@ -158,6 +168,88 @@ test('What does this use? is still on after the page opens again', { skip: !chro
     await page.waitForSelector(byName('Theorem 2.1'));
     await page.waitForTimeout(800);
     assert.equal(await shown(), null, 'the whole paper again');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a failed open keeps its link in the address bar, so a reload tries it again', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, fetched } = await setup(browser);
+    const page = await ctx.newPage();
+    await page.goto('http://texglass.test/index.html?arxiv=2302.99999&goto=§2');
+    await page.waitForFunction(() => /Theorem/.test(document.getElementById('preview').textContent)); // the stored paper shows meanwhile
+    await page.waitForFunction(() => document.getElementById('status').textContent.length > 0, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(800);
+    assert.ok(fetched.some((u) => /2302\.99999/.test(u)));
+    assert.equal(new URL(page.url()).searchParams.get('arxiv'), '2302.99999', 'the link stays');
+    assert.equal(new URL(page.url()).searchParams.get('goto'), '§2');
+    const before = fetched.length;
+    await page.reload();
+    await page.waitForTimeout(1200);
+    assert.ok(fetched.length > before, 'a reload asks for the linked paper again');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('an arXiv paper with figures gets them again after a reload', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx } = await setup(browser);
+    const page = await ctx.newPage();
+    const figure = () => page.evaluate(() => { const img = document.querySelector('#preview figure img'); return img ? img.getAttribute('src') : null; });
+    await page.goto('http://texglass.test/index.html?arxiv=2303.00002');
+    await page.waitForFunction(() => /Figures and results/.test(document.getElementById('preview').textContent));
+    await page.waitForFunction(() => /^blob:/.test(document.querySelector('#preview figure img')?.getAttribute('src') || ''), null, { timeout: 5000 });
+    await page.reload();
+    await page.waitForFunction(() => /Figures and results/.test(document.getElementById('preview').textContent));
+    await page.waitForFunction(() => /^blob:/.test(document.querySelector('#preview figure img')?.getAttribute('src') || ''), null, { timeout: 5000 }).catch(() => {});
+    assert.match(await figure() || '', /^blob:/, 'the figure is drawn after the reload');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a view that came in a link is not kept as the reader\'s own', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const Share = require('../src/share.js');
+    const { ctx } = await setup(browser);
+    const page = await ctx.newPage();
+    const byName = (name) => `#preview .theorem:has(.thm-name:text-is("${name}"))`;
+    const shown = () => page.evaluate(() => (document.getElementById('preview').classList.contains('pick-view')
+      ? Array.from(document.querySelectorAll('#preview .theorem')).filter((el) => el.offsetParent).map((el) => el.querySelector('.thm-name').textContent)
+      : null));
+    const ready = async () => {
+      await page.waitForSelector(byName('Theorem 4'), { state: 'attached' });
+      await page.waitForTimeout(900);
+    };
+    // the reader's own: what Theorem 3 uses
+    await page.goto('http://texglass.test/index.html?arxiv=2303.00002');
+    await ready();
+    await page.hover(byName('Theorem 3'));
+    await page.click(`${byName('Theorem 3')} .uses-btn`);
+    assert.deepEqual(await shown(), ['Lemma 1', 'Theorem 3']);
+    await page.waitForTimeout(300);
+    // a link shows what Theorem 4 uses
+    const code = await Share.encodeView({ m: 'u', f: 'label:t:two', d: 'uses', h: 1 });
+    await page.goto('http://texglass.test/index.html?arxiv=2303.00002&view=' + encodeURIComponent(code));
+    await ready();
+    assert.deepEqual(await shown(), ['Lemma 2', 'Theorem 4'], 'the shared view shows');
+    await page.evaluate(() => { const p = document.getElementById('preview-pane'); p.dispatchEvent(new WheelEvent('wheel', { deltaY: 50 })); p.scrollTop += 50; });
+    await page.waitForTimeout(800);
+    // reopened: the reader's own view, not the one from the link
+    await page.reload();
+    await ready();
+    assert.deepEqual(await shown(), ['Lemma 1', 'Theorem 3']);
     await ctx.close();
   } finally {
     await browser.close();
