@@ -86,6 +86,7 @@ async function setup(browser) {
     if (net.delay) await new Promise((r) => setTimeout(r, net.delay));
     if (net.ghGate) await net.ghGate;
     if (net.down) return route.abort('internetdisconnected');
+    if (/\/plain\.tex(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: TEX.replace('Heat bounds again', 'Plain on GitHub') });
     if (/\/main\.tex(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: FIG_TEX.replace('Figures and results', 'Figures on GitHub') });
     if (/\/fig\.png(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: PNG });
     return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' });
@@ -624,6 +625,14 @@ test('a paper the reader opens while the saved copy is looked up at startup stay
     });
     const page = await ctx.newPage();
     const other = '\\documentclass{article}\n\\title{Another paper entirely}\n\\begin{document}\n\\maketitle\nSomething else to read.\n\\end{document}\n';
+    const check = async (what) => {
+      await page.setInputFiles('#file-input', { name: 'other.tex', mimeType: 'text/x-tex', buffer: Buffer.from(other) });
+      await page.waitForFunction(() => /Another paper entirely/.test(document.getElementById('preview').textContent), null, { timeout: 5000 });
+      await page.waitForTimeout(2500);
+      const now = await page.evaluate(() => document.getElementById('preview').textContent);
+      assert.match(now, /Another paper entirely/, 'the reader\'s paper stays: ' + what);
+      assert.doesNotMatch(now, /Figures (and results|on GitHub)/);
+    };
     for (const url of ['http://texglass.test/index.html?arxiv=2303.00002', 'http://texglass.test/index.html?gh=' + encodeURIComponent('https://github.com/o/r/blob/main/main.tex')]) {
       await page.evaluate(() => sessionStorage.removeItem('test:slow-db')).catch(() => {});
       await page.goto(url);
@@ -632,15 +641,46 @@ test('a paper the reader opens while the saved copy is looked up at startup stay
       await page.evaluate(() => document.getElementById('save-offline').click());
       await page.waitForFunction(() => !!localStorage.getItem('texglass:last-saved'), null, { timeout: 5000 });
       await page.waitForTimeout(500);
-      await page.evaluate(() => sessionStorage.setItem('test:slow-db', '1'));
-      await page.reload();
-      await page.setInputFiles('#file-input', { name: 'other.tex', mimeType: 'text/x-tex', buffer: Buffer.from(other) });
-      await page.waitForFunction(() => /Another paper entirely/.test(document.getElementById('preview').textContent), null, { timeout: 5000 });
-      await page.waitForTimeout(2500);
-      const now = await page.evaluate(() => document.getElementById('preview').textContent);
-      assert.match(now, /Another paper entirely/, 'the reader\'s paper stays: ' + url);
-      assert.doesNotMatch(now, /Figures (and results|on GitHub)/);
+      const snap = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+      // found, and (the saved copy gone) not found: no fallback runs over the reader's paper either
+      for (const gone of [false, true]) {
+        await page.evaluate(([j, g]) => {
+          const o = JSON.parse(j);
+          localStorage.clear();
+          for (const [k, v] of Object.entries(o)) localStorage.setItem(k, v);
+          if (g) localStorage.setItem('texglass:last-saved', o['texglass:last-saved'] + '-gone');
+          sessionStorage.setItem('test:slow-db', '1');
+        }, [snap, gone]);
+        await page.goto(url);
+        await check(url + (gone ? ' (saved copy gone)' : ''));
+        await page.evaluate(() => sessionStorage.removeItem('test:slow-db'));
+      }
     }
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a GitHub paper without figures reopens from this browser, offline too, with no download', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, net, fetched } = await setup(browser);
+    const page = await ctx.newPage();
+    const link = 'https://github.com/o/r/blob/main/plain.tex';
+    await page.goto('http://texglass.test/index.html?gh=' + encodeURIComponent(link));
+    await page.waitForFunction(() => /Plain on GitHub/.test(document.getElementById('preview').textContent));
+    await page.waitForTimeout(600);
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:last-images')), '0');
+    net.down = true;
+    const before = fetched.length;
+    await page.reload();
+    await page.waitForFunction(() => /Plain on GitHub/.test(document.getElementById('preview').textContent));
+    await page.waitForTimeout(1200);
+    assert.equal(fetched.length, before, 'nothing downloaded');
+    assert.equal(await page.evaluate(() => document.getElementById('arxiv-dialog')?.open || false), false, 'no error dialog');
+    assert.equal(new URL(page.url()).searchParams.get('gh'), link);
     await ctx.close();
   } finally {
     await browser.close();

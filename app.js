@@ -4017,8 +4017,10 @@
     if (!key) return false;
     const db = await dbForPaper(key);
     let rec = db && await db.get(key).catch(() => null);
+    // the reader opened another paper meanwhile: leave it, found or not, so no fallback runs
+    // either (o.since: the document there when a startup lookup began, before any stand-in)
+    if ((o.keep && movedOn(o.keep)) || !stillAt(o.since)) return true;
     if (!rec) return false;
-    if ((o.keep && movedOn(o.keep)) || !stillAt(o.since)) return true; // the reader opened another paper meanwhile: leave it
     // (a saved copy of another arXiv version is not this paper's figures)
     const sameVersion = (k) => !k || !k.arxiv || !window.TeXglassArxiv || TeXglassArxiv.parseId(rec.arxiv || '') === TeXglassArxiv.parseId(k.arxiv);
     if (o.keep && !sameVersion(o.keep)) return false;
@@ -8227,6 +8229,8 @@
         }, missed);
       }
       if (last) loadLast();
+      // the file read last, known to have no figures: this browser's copy is all of it (offline too)
+      if (same && store.get('texglass:last-images') === '0') { urlHold = false; syncUrl(); return true; }
       return fetchIt();
     }
     const preprint = params.get('preprint');
