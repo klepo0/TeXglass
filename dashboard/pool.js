@@ -231,7 +231,9 @@ function pruneList(pool, sizes, maxBytes) {
  * n new papers with a LaTeX source, none already in `have`: a random category
  * of the fixed sets, a random month since 1998, and a random one of the first
  * ten papers submitted then. Asks arXiv politely (3 s between requests).
- * deps: { candidates(cat, year, month, max), fetchSource(id), rng, now, log }.
+ * Failed searches and sources that never come count as failures: 10 in a row,
+ * or an hour in all (deps.budgetMs), end the search with what was found.
+ * deps: { candidates(cat, year, month, max), fetchSource(id), rng, now, log, clock, budgetMs }.
  */
 async function pickNew(n, have, deps) {
   const rng = deps.rng || Math.random;
@@ -243,7 +245,10 @@ async function pickNew(n, have, deps) {
   const seen = new Set(have);
   const lastYear = now.getUTCFullYear();
   let errors = 0;
+  const clock = deps.clock || Date.now;
+  const until = clock() + (deps.budgetMs || 60 * 60 * 1000); // at most an hour, so the night still renders
   for (let tries = 0; out.length < n && tries < n * 4 && errors < 10; tries++) {
+    if (clock() > until) { log(`Stopped looking for new papers after ${Math.round((deps.budgetMs || 3600000) / 60000)} minutes`); break; }
     const cat = cats[Math.floor(rng() * cats.length)];
     const year = 1998 + Math.floor(rng() * (lastYear - 1998 + 1));
     const months = year === lastYear ? Math.max(1, now.getUTCMonth()) : 12; // whole months only
@@ -334,7 +339,8 @@ async function plan(a) {
     const { fetchSource } = require('./sources.js');
     const log = (m) => console.log(m);
     added = await pickNew(need, known(pool), {
-      sets: SETS, candidates, log,
+      sets: SETS, log,
+      candidates: (cat, year, month, max) => candidates(cat, year, month, max, { strict: true }),
       fetchSource: (id) => fetchSource(id, { log, onDownload: () => downloaded++ }),
     });
     for (const p of added) pool.issues.push(entryOf(p, { since: date, added: date }));

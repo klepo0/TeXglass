@@ -481,6 +481,28 @@ test('arXiv failing while new papers are looked for does not stop the night', as
     candidates: async () => [{ id: `c${Math.random()}`, title: 'T' }], fetchSource: async () => (++pdfs <= 10 ? { kind: 'pdf' } : { kind: 'tex' }),
   });
   assert.equal(some.length, 2, 'ten PDF-only papers in a row are answers, not failures: the search goes on');
+  let t = 0;
+  const slow = await pickNew(50, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, now: '2026-12-30T00:00:00Z', budgetMs: 1000, clock: () => (t += 100),
+    candidates: async () => [], fetchSource: async () => ({ kind: 'tex' }),
+  });
+  assert.deepEqual(slow, []);
+  assert.ok(t <= 1300, 'the search stops when its time is up');
+});
+
+test('arXiv\'s API failing for good throws in strict mode instead of looking like an empty month', async () => {
+  const { candidates } = require('../dashboard/pick-corpus.js');
+  const real = global.fetch;
+  const realTimeout = global.setTimeout;
+  global.fetch = async () => ({ ok: false, status: 503, text: async () => '' });
+  global.setTimeout = (f) => realTimeout(f, 0);
+  try {
+    await assert.rejects(candidates('math.AG', 2020, '01', 10, { strict: true }), /kept failing/);
+    assert.deepEqual(await candidates('math.AG', 2020, '01', 10), []);
+  } finally {
+    global.fetch = real;
+    global.setTimeout = realTimeout;
+  }
 });
 
 test('a library paper that moved to the issues set is compared with its library result', () => {

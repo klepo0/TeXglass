@@ -134,7 +134,12 @@ const SETS = {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const UA = 'TeXglass-render-dashboard/1 (+https://github.com/klepo0/TeXglass)';
 
-async function candidates(cat, year, month, max) {
+/**
+ * The first max papers of a category submitted in a month. When arXiv keeps
+ * failing, returns [] (opts.strict: throws, so a caller can tell that from an
+ * empty month).
+ */
+async function candidates(cat, year, month, max, opts) {
   const last = new Date(Date.UTC(year, Number(month), 0)).getUTCDate(); // 30 for June: arXiv's API fails on June 31
   const q = `cat:${cat} AND submittedDate:[${year}${month}010000 TO ${year}${month}${last}2359]`;
   const url = `https://export.arxiv.org/api/query?search_query=${encodeURIComponent(q)}&sortBy=submittedDate&sortOrder=ascending&max_results=${max}`;
@@ -148,6 +153,7 @@ async function candidates(cat, year, month, max) {
     return [...xml.matchAll(/<entry>[\s\S]*?<id>https?:\/\/arxiv\.org\/abs\/([^<]+?)(v\d+)?<\/id>[\s\S]*?<title>([\s\S]*?)<\/title>/g)]
       .map((m) => ({ id: m[1], title: m[3].replace(/\s+/g, ' ').trim() }));
   }
+  if (opts && opts.strict) throw new Error(`arXiv's API kept failing for ${cat} ${year}-${month}`);
   return [];
 }
 
