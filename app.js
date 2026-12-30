@@ -948,6 +948,7 @@
     stopCompare();
     closeEditor(false);
     watcher = null;
+    fileUrlOpen = null;
     showFolderHint(null);
     setGitHub(gh || null);
     imageUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -981,10 +982,18 @@
     if (viewHistory) viewHistory.clear(); // a new document: nowhere to go back to
     reopenPlace(shown);
     if (!gh?.private) {
+      // the stored copy again (a reload's stand-in while the paper is fetched): what is known of its figures stays
+      // (null images: none to hand; an import that found none gives {} and settles it)
+      const again = !images && doc === store.get('texglass:last');
       store.set('texglass:last', doc);
       store.set('texglass:last-name', name || '');
       store.set('texglass:last-arxiv', opened.arxiv || '');
+      // figures live only in this tab (unless the paper is saved offline): a reload must fetch them again
+      // '1' it has some, '0' none; missing (versions before) counts as not known
+      if (!again) store.set('texglass:last-images', images && Object.keys(images).length ? '1' : '0');
     }
+    sharedFocus = null;
+    syncUrl();
     if (noteDrafts.size) {
       const view = opened;
       const key = noteDraftKey();
@@ -1052,6 +1061,95 @@
     return paper.key;
   }
   let placeKeyNow = null; // the key the open paper's place was read or saved under
+  let placeViewNow = 'null'; // the view (JSON) last read or saved with it
+
+  // The address bar follows the paper on screen: ?arxiv=<id> for an arXiv paper,
+  // ?gh=<link> for a public GitHub file, nothing for anything else. A link's other parts (&goto=, &view=, ?tour, ?gh=…)
+  // are done with once the page has opened, so a reload, or a tab the phone
+  // closed and opens again, comes back to the paper and place last read instead
+  // of the paper and section the link first opened.
+  const LINK_PARAMS = ['arxiv', 'gh', 'github', 'preprint', 'goto', 'view', 'compare', 'tour', 'open', 'file'];
+  // Reopening the paper read last by itself (?arxiv=/?gh=, to get its figures back) keeps
+  // the source as the reader left it, edits made here included, not the downloaded one.
+  // keep = {arxiv} or {gh}, passed along with that one request: the paper it is about.
+  const samePaper = (keep, arxiv, gh) => !!keep && (keep.arxiv
+    ? !!(arxiv && window.TeXglassArxiv && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(keep.arxiv))
+    : !!(keep.gh && gh && gh.links && gh.links.view === keep.gh));
+  /** The source on screen, if it is still the paper keep is about (edits made while it downloaded included); else null. */
+  const liveSource = (keep) => (doc != null && samePaper(keep, opened.arxiv, opened.gh) ? doc : null);
+  /**
+   * The reader opened something else while that reopen downloaded (or looked for its saved
+   * copy): it is dropped, not shown over it. keep.inst: the document standing in (each load()
+   * makes a new `opened`), so another document, even of the same paper, wins.
+   */
+  const movedOn = (keep) => !!keep && (keep.inst ? opened !== keep.inst : !samePaper(keep, opened.arxiv, opened.gh));
+  /** After a startup lookup: still the document that was there when it began (opts.since)? */
+  const stillAt = (since) => since == null || opened === since;
+  let fileUrlOpen = null; // the ?file= address the open paper was read from (see openFileUrl)
+  let urlHold = false; // a link's paper is on its way: its address stays until it opens (a failed open can be reloaded)
+  function syncUrl() {
+    if (urlHold) return;
+    try {
+      const u = new URL(location.href);
+      for (const k of LINK_PARAMS) u.searchParams.delete(k);
+      const id = opened.arxiv && !opened.gh && window.TeXglassArxiv ? TeXglassArxiv.parseId(opened.arxiv) : null;
+      if (fileUrlOpen) u.searchParams.set('file', fileUrlOpen);
+      else if (id) u.searchParams.set('arxiv', id);
+      // a public GitHub file (a preprint too) keeps its link: a reload fetches it, and its figures, again
+      else if (opened.gh && !opened.gh.private && opened.gh.links && opened.gh.links.view) u.searchParams.set('gh', opened.gh.links.view);
+      const next = u.pathname + u.search + u.hash;
+      if (next !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', next);
+    } catch (e) { /* a page that may not change its address (sandboxed) */ }
+  }
+
+  /**
+   * The reader's own view on screen, kept with the place: Read pinned items, What does
+   * this use?, a search by use. null for the whole paper, and for views that came in a
+   * link or a pin set opened for a while (those end when the paper closes).
+   */
+  let sharedFocus = null; // the temporary set a link's What does this use? / search by use showed in (picker.temp())
+  /** The view that came in a link is on screen (it is the sharer's, not kept as the reader's). */
+  function sharedShowing() {
+    if (sharedView && picker && picker.isShared()) return true;
+    // that very set: once it is left, one the reader opens, even with the same results, is theirs
+    return !!(sharedFocus && picker && picker.temp && picker.temp() === sharedFocus);
+  }
+  /** What does this use? or a search by use, as placeView gives them, or null. */
+  function focusView() {
+    const f = insight && insight.focused && insight.focused();
+    const temp = picker && picker.temp && picker.temp();
+    if (!f || !temp || temp.edited) return null;
+    if (f.search) return temp.partial ? null : { m: 's', s: { inc: f.search.inc, exc: f.search.exc, any: f.search.any, direct: f.search.direct } };
+    // (p: Direct rather than All levels)
+    if (f.key) return temp.partial ? { m: 'u', f: f.key, d: f.dir, p: 1 } : { m: 'u', f: f.key, d: f.dir };
+    return null;
+  }
+
+  function placeView() {
+    if (!insight || !picker || sharedShowing()) return null;
+    const fv = focusView();
+    if (fv) return fv;
+    const temp = picker.temp && picker.temp();
+    if (picker.mode() === 'view' && !temp && !picker.isShared()) return { m: 'p' };
+    return null;
+  }
+
+  /** Bring back a view placeView() gave; whether it showed. */
+  function showPlaceView(v) {
+    if (!v || !insight || !picker) return false;
+    try {
+      if (v.m === 'p') {
+        // pinned results and equations, or pinned passages only: the picker's own items
+        const any = insight.pinnedEls().length || (margin && margin.pinnedTextEls ? margin.pinnedTextEls().length : 0);
+        if (!any) return false;
+        picker.show();
+        return picker.mode() === 'view';
+      }
+      if (v.m === 'u') { const el = insight.elOfKey(v.f); if (el) insight.focus(el, v.d, { depth: v.p ? 'direct' : 'all' }); return !!insight.focused(); }
+      if (v.m === 's') return !!insight.showUses(v.s);
+    } catch (e) { /* not in this version of the paper */ }
+    return false;
+  }
 
   function readPlaces() {
     try {
@@ -1065,9 +1163,13 @@
     clearTimeout(placeTimer);
     const key = placeReady && placeKey();
     if (!key || renderedDoc !== doc) return;
+    // a view from a link on screen: where it is scrolled says nothing about the reader's own place or view
+    if (sharedShowing()) return;
     const all = readPlaces();
     const was = placeKeyNow;
     placeKeyNow = key;
+    const view = placeView();
+    if (JSON.stringify(view) !== placeViewNow) placeDirty = true; // a view opened or closed here
     // Only a move made in this tab is written: a tab left untouched must not put back
     // an older place over one another tab saved since. Edited here, an untitled file's
     // key changes with its source: its place moves to the new key.
@@ -1081,8 +1183,9 @@
     placeDirty = false;
     if (was && was !== key) delete all[was];
     const p = hostPlace();
-    if (p.top < 1) delete all[key]; // at the very top: as it would open anyway
-    else all[key] = { at: p.at, f: Math.round(p.f * 1000) / 1000, t: Date.now() };
+    placeViewNow = JSON.stringify(view);
+    if (p.top < 1 && !view) delete all[key]; // at the very top of the whole paper: as it would open anyway
+    else all[key] = Object.assign({ at: p.at, f: Math.round(p.f * 1000) / 1000, t: Date.now() }, view ? { v: view } : {});
     const keys = Object.keys(all);
     if (keys.length > PLACES_MAX) {
       keys.sort((a, b) => (all[b].t || 0) - (all[a].t || 0));
@@ -1101,10 +1204,13 @@
     // a note draft left in this tab brings the reader back to it instead (load)
     const place = key && !placeSkip && !noteDrafts.has(noteDraftKey()) && readPlaces()[key];
     placeSkip = false;
+    placeViewNow = 'null';
     const view = opened;
     Promise.resolve(shown).then(() => {
       if (opened !== view) return;
-      if (place && Number.isFinite(place.at) && Number.isFinite(place.f) && previewPane.scrollTop < 1) {
+      // the view that was on first: it hides the rest of the paper, which moves the place
+      if (place && place.v && showPlaceView(place.v)) placeViewNow = JSON.stringify(placeView());
+      if (place && Number.isFinite(place.at) && Number.isFinite(place.f) && (previewPane.scrollTop < 1 || place.v)) {
         const f = Math.max(0, Math.min(1, place.f));
         placeOwnUntil = Date.now() + 1200;
         hostShow(place.at, f);
@@ -1739,6 +1845,9 @@
     }
     fileHandle = null;
     load(opened.source, name, opened.images);
+    // the address keeps ?file=: a reload reads the file (and its figures) again
+    fileUrlOpen = url;
+    syncUrl();
     const others = opened.files.length - 1;
     flashStatus(others > 0 ? `Opened ${name} with ${others} other file${others === 1 ? '' : 's'} from its folder` : `Opened ${name}`);
     // Read the LaTeX files again every few seconds, and follow new \input files.
@@ -3907,8 +4016,21 @@
     const o = opts || {};
     if (!key) return false;
     const db = await dbForPaper(key);
-    const rec = db && await db.get(key).catch(() => null);
-    if (!rec || (o.source != null && rec.source !== o.source)) return false;
+    let rec = db && await db.get(key).catch(() => null);
+    // the reader opened another paper meanwhile: leave it, found or not, so no fallback runs
+    // either (o.since: the document there when a startup lookup began, before any stand-in)
+    if ((o.keep && movedOn(o.keep)) || !stillAt(o.since)) return true;
+    if (!rec) return false;
+    // (a saved copy of another arXiv version is not this paper's figures)
+    const sameVersion = (k) => !k || !k.arxiv || !window.TeXglassArxiv || TeXglassArxiv.parseId(rec.arxiv || '') === TeXglassArxiv.parseId(k.arxiv);
+    if (o.keep && !sameVersion(o.keep)) return false;
+    if (o.edited && o.edited.keep && !sameVersion(o.edited.keep) && rec.source !== o.edited.source) return false;
+    // o.keep: a copy of the paper being reopened opens with the source on screen;
+    // o.edited {source, keep}: with that source, if the copy is that paper
+    const live = o.keep ? liveSource(o.keep) : null;
+    if (live != null) rec = { ...rec, source: live };
+    else if (o.edited && rec.source !== o.edited.source && samePaper(o.edited.keep, rec.arxiv, rec.gh)) rec = { ...rec, source: o.edited.source };
+    else if (o.source != null && rec.source !== o.source) return false;
     await openSaved(rec, o.quiet);
     return true;
   }
@@ -4680,6 +4802,8 @@
     } else if (v.m === 's') {
       ok = insight.showUses(v.s);
     }
+    // the sharer's, not the reader's: not kept as where this paper was left (placeView)
+    if (ok && (v.m === 'u' || v.m === 's')) sharedFocus = (picker && picker.temp && picker.temp()) || null;
     flashStatus(ok ? `Showing the view that was shared: ${Share.describeView(v, viewName)}` : 'The shared view is not in this version of the paper; showing the whole paper');
     return ok;
   }
@@ -6309,7 +6433,9 @@
     setPdfLink(arxivOriginalPdf, pdfId);
   }
 
-  async function importArxiv(input) {
+  /** opts.keep: the paper read last, reopened for its figures (see liveSource). */
+  async function importArxiv(input, opts) {
+    const keep = opts && opts.keep;
     if (arxivBusy) return false;
     const id = TeXglassArxiv.parseId(input);
     if (!id) {
@@ -6318,7 +6444,7 @@
     }
     // Saved for offline reading: with no connection, the saved copy opens straight away.
     const savedKey = libraryKeyOf(id);
-    if (navigator.onLine === false && await openSavedKey(savedKey)) {
+    if (navigator.onLine === false && await openSavedKey(savedKey, { keep })) {
       if (arxivDialog.open) arxivDialog.close();
       return true;
     }
@@ -6328,17 +6454,22 @@
     showStatus(`Importing ${id}…`);
     try {
       const paper = await TeXglassArxiv.importPaper(id);
+      if (movedOn(keep)) return true;
       fileHandle = null;
-      load(paper.source, paper.name, paper.images, null, id);
+      const live = liveSource(keep);
+      load(live != null ? live : paper.source, paper.name, paper.images, null, id);
       if (arxivDialog.open) arxivDialog.close();
       flashStatus(`Imported ${id} from arXiv`);
       return true;
     } catch (e) {
+      if (movedOn(keep)) return true;
       // could not download it, but it is saved here: open that copy
-      if (await openSavedKey(savedKey)) {
+      if (await openSavedKey(savedKey, { keep })) {
         if (arxivDialog.open) arxivDialog.close();
         return true;
       }
+      // reopening the paper read last: it shows already, from this browser's copy, just without its figures
+      if (keep) { showStatus(''); flashStatus(`Could not download the figures of ${id}: showing this browser's copy`); return false; }
       const blocked = e instanceof TypeError || /Failed to fetch|NetworkError|Load failed|Could not reach/.test(e.message);
       arxivSay(blocked
         ? `Could not download ${id}. This page may not be allowed to reach arxiv.org here. Download arxiv.org/src/${id}, unpack it and open the .tex file instead.`
@@ -6946,7 +7077,9 @@
   let githubSession = null; // a token's session, from Browse my GitHub repositories (below)
   let githubRestoring = null; // while a token remembered on this device is decrypted on load
 
-  async function importGitHub(input, bookmark) {
+  /** opts.keep: the paper read last, reopened for its figures (see liveSource). */
+  async function importGitHub(input, bookmark, opts) {
+    const keep = opts && opts.keep;
     if (ghBusy || !window.TeXglassGitHub) return false;
     const loc = TeXglassGitHub.parseUrl(input);
     if (!loc) {
@@ -6988,7 +7121,7 @@
           throw new Error('GitHub did not return the bookmarked branch and file.');
         }
         if (arxivDialog.open) arxivDialog.close();
-        showGitHubFile(viaToken.file, !!bookmark?.private || isPrivateRepo(viaToken.repo), true);
+        showGitHubFile(viaToken.file, !!bookmark?.private || isPrivateRepo(viaToken.repo), true, keep);
         return true;
       }
       if (bookmark?.private) throw tokenError || new Error('Connect a token with read access to open this private GitHub bookmark.');
@@ -6996,7 +7129,7 @@
         if (!TeXglassGitHub.openExactPublic) throw new Error('Reload TeXglass while online to open this bookmark.');
         const result = await TeXglassGitHub.openExactPublic(input, exact);
         if (arxivDialog.open) arxivDialog.close();
-        showGitHubFile(result.file, isPrivateRepo(result.repo), true);
+        showGitHubFile(result.file, isPrivateRepo(result.repo), true, keep);
         return true;
       }
       let file;
@@ -7006,9 +7139,10 @@
         throw tokenError || e;
       }
       if (arxivDialog.open) arxivDialog.close();
-      showGitHubFile(file);
+      showGitHubFile(file, false, false, keep);
       return true;
     } catch (e) {
+      if (movedOn(keep)) return true; // nothing to report over the document opened since
       let msg = e instanceof TypeError ? 'Could not reach GitHub from this page. Check your connection.' : e.message;
       if (!githubSession && /private/.test(msg)) msg += ' For a private repository, choose Browse my GitHub repositories, connect a token, then open it here again.';
       ghSay(msg, true);
@@ -7107,14 +7241,16 @@
     }
   }
 
-  function showGitHubFile(file, privateRepository = false, exactRef = false) {
+  function showGitHubFile(file, privateRepository = false, exactRef = false, keep = null) {
+    if (movedOn(keep)) return;
     fileHandle = null;
     const filePath = file.opened || file.path;
     const path = `${file.owner}/${file.repo}/${filePath}`;
     const source = { links: file.links, path };
     if (privateRepository) source.private = true;
     if (exactRef) Object.assign(source, { ref: file.ref, filePath, refKind: file.refKind });
-    const shown = load(file.source, file.name, file.images, source);
+    const live = liveSource(keep);
+    const shown = load(live != null ? live : file.source, file.name, file.images, source);
     const more = file.files.length > 1 ? ` with ${file.files.length - 1} included file${file.files.length > 2 ? 's' : ''}` : '';
     if (file.opened && file.opened !== file.path) {
       flashStatus(`Opened ${file.opened} as part of ${file.path}${more}`);
@@ -8032,42 +8168,91 @@
       showLocalDialog();
       return done;
     }
-    const arxiv = params.get('arxiv');
+    let arxiv = params.get('arxiv');
     const gh = params.get('gh') || params.get('github');
-    if (arxiv && window.TeXglassArxiv) {
+    // ?arxiv=<the paper read last> on its own (the address bar after reading it, see
+    // syncUrl): reopen it as it was left, from this browser's copy (offline too)
+    // (a paper with figures only from its saved offline copy: this browser keeps no other copy of them)
+    const lastSavedKey = store.get('texglass:last-saved');
+    let sameArxiv = null; // ?arxiv=<the paper read last>, opened from this browser's copy
+    if (arxiv && window.TeXglassArxiv && last && lastArxiv && !gh && !['goto', 'view', 'compare'].some((k) => params.has(k))
+      && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv)
+      && (store.get('texglass:last-images') === '0' || lastSavedKey)) { sameArxiv = arxiv; arxiv = null; }
+    else if (arxiv && window.TeXglassArxiv) {
+      urlHold = true; // the link stays in the address bar until its paper opens
+      const linkOpened = (ok) => { urlHold = false; if (ok) syncUrl(); return ok; };
       if (last) loadLast();
       // &goto=Theorem 4.1 (from a cited result's preview): show that result once the paper is in
       const goto = params.get('goto');
       // &compare=v1: mark what changed since that version (src/diff.js)
       const older = params.get('compare');
-      if (older && Diff) return compareArxiv(arxiv, older);
+      if (older && Diff) return compareArxiv(arxiv, older).then((ok) => linkOpened(ok !== false), (e) => { linkOpened(false); throw e; });
       // &view=…: the view the sharer had on screen (Read pinned items, What does this use?…)
       const view = params.get('view');
       placeSkip = !!(goto || view); // the link's place, not where this paper was left
-      return importArxiv(arxiv).then((ok) => { placeSkip = false; return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; });
+      const keep = !goto && !view && last && lastArxiv && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv) ? { arxiv: lastArxiv, inst: opened } : null;
+      return importArxiv(arxiv, { keep }).then((ok) => { placeSkip = false; linkOpened(ok); return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; }, (e) => { placeSkip = false; linkOpened(false); throw e; });
     }
     // A bare ?arxiv (the browser extension's toolbar button away from a paper)
     // opens the arXiv dialog over the last document.
-    if (params.has('arxiv') && window.TeXglassArxiv) {
+    if (params.has('arxiv') && !params.get('arxiv') && window.TeXglassArxiv) {
       const done = last ? loadLast() : loadWelcome();
       showArxivDialog();
       return done;
     }
     if (gh && window.TeXglassGitHub) {
-      if (last) loadLast();
       const view = params.get('view');
-      placeSkip = !!view;
-      return importGitHub(gh).then((ok) => { placeSkip = false; return ok && view ? render().then(() => showSharedView(view)) : ok; });
+      const same = !view && last && lastGh && lastGh.links && lastGh.links.view === gh;
+      const keep = same ? { gh } : null;
+      // a file opened at an exact branch and path (Browse my GitHub repositories): that one again
+      const exact = same && lastGh.ref && lastGh.filePath ? { exact: { ref: lastGh.ref, path: lastGh.filePath, refKind: lastGh.refKind } } : undefined;
+      const fetchIt = () => {
+        urlHold = true;
+        placeSkip = !!view;
+        if (keep) keep.inst = opened; // the stand-in just loaded
+        return importGitHub(gh, exact, { keep }).then((ok) => { placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { placeSkip = false; urlHold = false; throw e; });
+      };
+      // the link stays in the address bar while the last paper stands in (a failed open can be reloaded)
+      urlHold = true;
+      // ?gh=<the file read last> (the address bar after reading it, see syncUrl), saved
+      // offline: that copy, figures included (offline too); the link again if it is gone
+      if (same && lastSavedKey) {
+        const since = opened;
+        const missed = () => {
+          if (!stillAt(since)) { urlHold = false; syncUrl(); return true; } // the reader opened something else meanwhile
+          loadLast();
+          return fetchIt();
+        };
+        return openSavedKey(lastSavedKey, { quiet: true, source: last, edited: { source: last, keep }, since }).then((ok) => {
+          if (ok) { urlHold = false; syncUrl(); return ok; }
+          return missed();
+        }, missed);
+      }
+      if (last) loadLast();
+      // the file read last, known to have no figures: this browser's copy is all of it (offline too)
+      if (same && store.get('texglass:last-images') === '0') { urlHold = false; syncUrl(); return true; }
+      return fetchIt();
     }
     const preprint = params.get('preprint');
     if (preprint && window.TeXglassOpenAIMath) {
+      urlHold = true;
       if (last) loadLast();
       else loadWelcome();
-      return openPreprintByFolder(preprint);
+      return openPreprintByFolder(preprint).then((ok) => { urlHold = false; if (ok) syncUrl(); return ok; }, (e) => { urlHold = false; throw e; });
     }
     // The last paper was a saved one: open that copy, figures included (offline too).
     const lastSaved = store.get('texglass:last-saved');
-    if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last }).then((ok) => ok || loadLast(), loadLast);
+    // (?arxiv=<that paper> with figures and the saved copy gone: download it again)
+    const sameKeep = sameArxiv ? { arxiv: lastArxiv } : null;
+    const since = opened; // what is open before the saved copy is looked up (nothing yet)
+    const fallback = () => {
+      if (!stillAt(since)) return true; // the reader opened something else meanwhile
+      if (!(sameArxiv && store.get('texglass:last-images') !== '0')) return loadLast();
+      loadLast();
+      sameKeep.inst = opened;
+      return importArxiv(sameArxiv, { keep: sameKeep });
+    };
+    if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last, edited: sameKeep ? { source: last, keep: sameKeep } : null, since }).then((ok) => ok || fallback(), fallback);
     if (last) return loadLast();
     return loadWelcome();
   }
