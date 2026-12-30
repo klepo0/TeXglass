@@ -1,7 +1,7 @@
 {
   "name": "texglass",
   "displayName": "TeXglass",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Read, search and annotate the LaTeX paper open in the TeXglass reader: sections, theorems and proofs as TeX, notes, pins and slides, each approved by you in the reader.",
   "author": {
     "name": "Khoa Le",

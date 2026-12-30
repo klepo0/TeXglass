@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "texglass@1.5.1",
+        "texglass@1.5.2",
         "mcp"
       ]
     }
