@@ -261,6 +261,39 @@ test('a view that came in a link is not kept as the reader\'s own', { skip: !chr
     await page.reload();
     await ready();
     assert.deepEqual(await shown(), ['Lemma 1', 'Theorem 3']);
+    // once the linked view has ended, the same view opened by the reader is theirs
+    await page.goto('http://texglass.test/index.html?arxiv=2303.00002&view=' + encodeURIComponent(code));
+    await ready();
+    assert.deepEqual(await shown(), ['Lemma 2', 'Theorem 4']);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('preview').classList.contains('pick-view'), null, { timeout: 3000 }).catch(() => {});
+    if (await shown()) await page.click('.pick-bar [data-act="done"]').catch(() => {});
+    assert.equal(await shown(), null);
+    await page.hover(byName('Theorem 4'));
+    await page.click(`${byName('Theorem 4')} .uses-btn`);
+    assert.deepEqual(await shown(), ['Lemma 2', 'Theorem 4']);
+    await page.waitForTimeout(300);
+    await page.reload();
+    await ready();
+    assert.deepEqual(await shown(), ['Lemma 2', 'Theorem 4'], 'kept as the reader\'s own');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('opening the same paper again from a link settles that it has no figures', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, fetched } = await setup(browser);
+    const page = await ctx.newPage();
+    await page.goto('http://texglass.test/index.html?arxiv=2301.00001');
+    await page.waitForFunction(() => /Heat bounds again/.test(document.getElementById('preview').textContent));
+    await page.evaluate(() => localStorage.removeItem('texglass:last-images')); // as left by an older version
+    await page.goto('http://texglass.test/index.html?arxiv=2301.00001&goto=' + encodeURIComponent('§2'));
+    await page.waitForFunction(() => !/goto/.test(location.search), null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => localStorage.getItem('texglass:last-images')), '0');
     await ctx.close();
   } finally {
     await browser.close();

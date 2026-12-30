@@ -982,7 +982,8 @@
     reopenPlace(shown);
     if (!gh?.private) {
       // the stored copy again (a reload's stand-in while the paper is fetched): what is known of its figures stays
-      const again = !(images && Object.keys(images).length) && doc === store.get('texglass:last');
+      // (null images: none to hand; an import that found none gives {} and settles it)
+      const again = !images && doc === store.get('texglass:last');
       store.set('texglass:last', doc);
       store.set('texglass:last-name', name || '');
       store.set('texglass:last-arxiv', opened.arxiv || '');
@@ -1087,11 +1088,12 @@
    * this use?, a search by use. null for the whole paper, and for views that came in a
    * link or a pin set opened for a while (those end when the paper closes).
    */
-  let sharedFocus = null; // the What does this use? / search by use a link opened (JSON), while it is that one
+  let sharedFocus = null; // the temporary set a link's What does this use? / search by use showed in (picker.temp())
   /** The view that came in a link is on screen (it is the sharer's, not kept as the reader's). */
   function sharedShowing() {
     if (sharedView && picker && picker.isShared()) return true;
-    return !!(sharedFocus && JSON.stringify(focusView()) === sharedFocus);
+    // that very set: once it is left, one the reader opens, even with the same results, is theirs
+    return !!(sharedFocus && picker && picker.temp && picker.temp() === sharedFocus);
   }
   /** What does this use? or a search by use, as placeView gives them, or null. */
   function focusView() {
@@ -4765,7 +4767,7 @@
       ok = insight.showUses(v.s);
     }
     // the sharer's, not the reader's: not kept as where this paper was left (placeView)
-    if (ok && (v.m === 'u' || v.m === 's')) sharedFocus = JSON.stringify(focusView());
+    if (ok && (v.m === 'u' || v.m === 's')) sharedFocus = (picker && picker.temp && picker.temp()) || null;
     flashStatus(ok ? `Showing the view that was shared: ${Share.describeView(v, viewName)}` : 'The shared view is not in this version of the paper; showing the whole paper');
     return ok;
   }
