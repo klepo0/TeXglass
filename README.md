@@ -276,8 +276,9 @@ setting, in the **[TeXglass guide](docs/GUIDE.md)**.
 ## Reliability, privacy and offline use
 
 - **Nightly render checks**: the [render dashboard](https://klepo0.github.io/TeXglass/dashboard/)
-  opens 780 arXiv papers across four test sets and reports what rendered, what
-  broke, and how long the papers took to load.
+  opens every arXiv paper that had issues and 100 drawn from the 900 or so that
+  render cleanly, adds new arXiv papers when few have issues, and reports what
+  rendered, what broke, and how long the papers took to load.
 - **Private**: local rendering does not upload source files. Optional sync
   and sharing can send annotations or copied excerpts. If you use a cloud AI
   provider, the prompts and paper excerpts it reads go to that provider. Citation

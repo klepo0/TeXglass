@@ -25,6 +25,8 @@ function mathErrorKey(message) {
  */
 function classify(raw) {
   const p = { id: raw.id, ms: raw.ms == null ? null : Math.round(raw.ms), packages: raw.packages || [] };
+  // arXiv could not be reached tonight: says nothing about the renderer, so it is not judged.
+  if (raw.unavailable) return Object.assign(p, { status: 'nosource', unavailable: true, why: 'Could not download the source from arXiv tonight', problems: {} });
   if (raw.kind && raw.kind !== 'tex') return Object.assign(p, { status: 'nosource', why: raw.kind === 'pdf' ? 'PDF only' : raw.kind === 'ps' ? 'PostScript only' : 'not on arXiv', problems: {} });
   const problems = {};
   const add = (kind, key) => {
@@ -119,7 +121,9 @@ function changes(papers, prev) {
   const before = new Map((prev.papers || []).map((p) => [p.id, p]));
   const out = [];
   for (const p of papers) {
-    const q = before.get(p.id);
+    let q = before.get(p.id);
+    // Not downloaded last night: compare with the last result that was judged.
+    if (q && q.unavailable && q.last) q = Object.assign({ id: q.id }, q.last);
     if (!q) { out.push({ id: p.id, change: 'new', to: p.status }); continue; }
     if (p.status === 'nosource' || q.status === 'nosource') continue;
     const dr = (RANK[p.status] || 0) - (RANK[q.status] || 0);
@@ -203,11 +207,18 @@ function build(raws, corpus, prev, info) {
     Object.assign(p, { field: c.field, title: c.title || '', note: c.note || '' });
     const q = before.get(p.id);
     p.since = q && q.status === p.status && q.since ? q.since : date;
+    // A paper not downloaded tonight carries its last judged result, so the next
+    // night still compares with it (issues → not downloaded → OK shows as better).
+    if (p.unavailable && q) {
+      const last = q.unavailable ? q.last : q.status !== 'nosource' ? { status: q.status, problems: q.problems, counts: q.counts, ms: q.ms, since: q.since } : null;
+      if (last) p.last = last;
+    }
     p.badness = badness(p);
     return p;
   });
   const summary = { papers: papers.length, ok: 0, issues: 0, broken: 0, nosource: 0, slow: 0 };
   for (const p of papers) { summary[p.status]++; if (p.slow) summary.slow++; }
+  summary.unavailable = papers.filter((p) => p.unavailable).length;
   const rendered = papers.filter((p) => p.ms != null && p.status !== 'broken').map((p) => p.ms).sort((a, b) => a - b);
   summary.medianMs = rendered.length ? rendered[Math.floor(rendered.length / 2)] : null;
   summary.p90Ms = rendered.length ? rendered[Math.min(rendered.length - 1, Math.floor(rendered.length * 0.9))] : null;
@@ -234,18 +245,4 @@ function build(raws, corpus, prev, info) {
   return { date, commit: info.commit || '', set: info.set || 1, papers, summary, changes: changed, top, groups, slowest, history };
 }
 
-/**
- * Whether a weekly set is due: its last results (an ISO date, or nothing) are
- * from before the start of the most recent Sunday (00:00 UTC). So it runs on
- * Sunday, and on the first night after a missed Sunday, whenever the last run
- * was; a run already made since Sunday (by hand, say) counts for the week.
- */
-function weeklyDue(last, now) {
-  const t = Date.parse(last || '');
-  if (!t) return true;
-  const d = new Date(now || Date.now());
-  const sunday = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - d.getUTCDay());
-  return t < sunday;
-}
-
-module.exports = { weeklyDue, classify, mathErrorKey, figureKind, yearOf, yearBucket, breakdown, byType, badness, tally, packageTally, changes, build, SLOW_MS };
+module.exports = { classify, mathErrorKey, figureKind, yearOf, yearBucket, breakdown, byType, badness, tally, packageTally, changes, build, SLOW_MS };

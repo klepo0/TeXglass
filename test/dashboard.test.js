@@ -154,10 +154,14 @@ test('each set of papers is its own file, and no paper is in two sets', () => {
     }
   }
   const page = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'index.html'), 'utf8');
-  for (const n of Object.keys(SETS)) assert.ok(page.includes(`data-set="${n}"`), `the page has a button for set ${n}`);
+  for (const n of ['issues', 'library']) assert.ok(page.includes(`data-set="${n}"`), `the page has a button for the ${n} results`);
+  for (const n of Object.keys(SETS)) assert.ok(page.includes(`?set=${n}"`), `the page still links the old set ${n}'s last results`);
   const flow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-dashboard.yml'), 'utf8');
-  for (const n of Object.keys(SETS).filter((k) => k !== '1')) assert.ok(flow.includes(`--set ${n}`), `the workflow renders set ${n}`);
-  assert.match(flow, /- name: Render set 1\n\s+id: run\n\s+if: \$\{\{ steps\.weekly\.outputs\.due == 'true' \}\}/, 'set 1 runs only when it is due (weekly)');
+  assert.match(flow, /pool\.js plan/, 'the workflow plans the night from the pool');
+  assert.match(flow, /run\.js --set issues --list/, 'the workflow renders the issues set');
+  assert.match(flow, /run\.js --set library --list/, 'the workflow renders the library draw');
+  assert.match(flow, /pool\.js update/, 'the workflow moves papers between the library and the issues set');
+  for (const f of ['pool.json', 'results-issues.json', 'results-library.json']) assert.ok(flow.includes(f), `the workflow publishes ${f}`);
 });
 
 // A paper's source as arXiv sends it: a gzipped tar of main.tex.
@@ -223,18 +227,6 @@ test('set 4 picks papers by their own .sty/.cls files and macros, and skips slid
   for (const [year] of SETS[4].periods) assert.ok(year >= 2025, 'set 4 is recent papers only');
 });
 
-test('set 1 is due weekly: on Sunday or the first night after a missed Sunday', () => {
-  const { weeklyDue } = require('../dashboard/report.js');
-  // 2026-12-20 is a Sunday.
-  assert.equal(weeklyDue('2026-12-13T19:00:00Z', '2026-12-20T18:30:00Z'), true, 'Sunday after last Sunday\'s run');
-  assert.equal(weeklyDue('2026-12-20T18:30:00Z', '2026-12-21T18:00:00Z'), false, 'Monday after Sunday\'s run');
-  assert.equal(weeklyDue('2026-12-13T19:00:00Z', '2026-12-21T18:00:00Z'), true, 'Monday after a missed Sunday');
-  assert.equal(weeklyDue('2026-12-18T10:00:00Z', '2026-12-21T18:00:00Z'), true, 'Friday manual run, missed Sunday: Monday catches up');
-  assert.equal(weeklyDue('2026-12-20T02:00:00Z', '2026-12-20T18:00:00Z'), false, 'already ran by hand this Sunday');
-  assert.equal(weeklyDue('2026-12-15T10:00:00Z', '2026-12-19T18:00:00Z'), false, 'Saturday, ran since last Sunday');
-  assert.equal(weeklyDue(undefined, '2026-12-19T18:00:00Z'), true, 'no results yet');
-});
-
 test('set 5 picks papers written the old way: plain TeX, LaTeX 2.09, macro packages, EPS', async () => {
   const { difficulty, SETS } = require('../dashboard/pick-corpus.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pick-'));
@@ -289,4 +281,253 @@ test('a run in the browser notices maths, figures and diagrams the viewer could 
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the pool: clean papers in the library, the rest in the issues set', () => {
+  const pool = require('../dashboard/pool.js');
+  const { pool: p, last } = pool.seed([
+    { papers: [{ id: 'a', field: 'maths' }, { id: 'b', field: 'cs' }, { id: 'c', field: 'physics' }],
+      results: { papers: [{ id: 'a', status: 'ok', ms: 900 }, { id: 'b', status: 'issues' }, { id: 'c', status: 'nosource' }] } },
+    { papers: [{ id: 'a', field: 'maths' }, { id: 'd', field: 'maths' }], results: null },
+  ], '2026-12-30T00:00:00Z');
+  assert.deepEqual(p.library.map((e) => e.id), ['a']);
+  assert.deepEqual(p.issues.map((e) => e.id), ['b', 'd'], 'issues, and papers without results yet');
+  assert.deepEqual(p.skip, ['c'], 'no LaTeX source: left out');
+  assert.deepEqual(last.map((r) => r.id), ['b']);
+  assert.deepEqual([...pool.known(p)].sort(), ['a', 'b', 'c', 'd']);
+  assert.equal(pool.fieldOf('math.AG'), 'maths');
+  assert.equal(pool.fieldOf('math-ph'), 'physics');
+  assert.equal(pool.fieldOf('cs.LG'), 'cs');
+  assert.equal(pool.fieldOf('q-fin.MF'), 'other');
+});
+
+test('the issues set is filled up to 195 only when it holds fewer than 100', () => {
+  const { shortfall } = require('../dashboard/pool.js');
+  const of = (n) => ({ library: [], issues: Array.from({ length: n }, (_, i) => ({ id: String(i) })) });
+  assert.equal(shortfall(of(52)), 143);
+  assert.equal(shortfall(of(99)), 96);
+  assert.equal(shortfall(of(100)), 0);
+  assert.equal(shortfall(of(150)), 0);
+});
+
+test('each night draws library papers not drawn for longest, at random among those', () => {
+  const { draw } = require('../dashboard/pool.js');
+  let seed = 7;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const library = Array.from({ length: 250 }, (_, i) => ({ id: `p${i}`, drawn: i < 50 ? '2026-12-29' : i < 150 ? '2026-12-28' : undefined }));
+  const pool = { library, issues: [] };
+  const night1 = draw(pool, 100, rng);
+  assert.equal(night1.length, 100);
+  assert.ok(night1.every((e) => !e.drawn), 'never-drawn papers first');
+  for (const e of night1) e.drawn = '2026-12-30';
+  const night2 = draw(pool, 100, rng);
+  assert.ok(night2.every((e) => e.drawn === '2026-12-28'), 'then the longest undrawn');
+  assert.notDeepEqual(night2.map((e) => e.id), library.slice(50, 150).map((e) => e.id), 'in random order');
+  assert.equal(draw({ library: library.slice(0, 30), issues: [] }, 100).length, 30, 'a small library is drawn whole');
+});
+
+test('after the night, papers move between the library and the issues set', () => {
+  const pool = require('../dashboard/pool.js');
+  const before = {
+    library: [{ id: 'L1', field: 'maths', since: 'x' }, { id: 'L2', field: 'cs', since: 'x' }, { id: 'L3', field: 'cs', drawn: 'C', ms: 700 }, { id: 'L4', field: 'cs' }],
+    issues: [{ id: 'I1', field: 'maths' }, { id: 'I2', field: 'maths', added: 'd' }, { id: 'I3', field: 'cs' }, { id: 'I4', field: 'cs' }],
+    skip: [],
+  };
+  const issues = { papers: [{ id: 'I1', status: 'ok', ms: 1000 }, { id: 'I2', status: 'issues' }, { id: 'I3', status: 'nosource' },
+    { id: 'I4', status: 'nosource', unavailable: true }] };
+  const drawn = { papers: [{ id: 'L1', status: 'ok', ms: 800 }, { id: 'L2', status: 'issues' }, { id: 'L3', status: 'nosource', unavailable: true }] };
+  const { pool: after, moves } = pool.update(before, issues, drawn, 'D');
+  assert.deepEqual(moves, { toLibrary: ['I1'], toIssues: ['L2'], dropped: ['I3'] });
+  assert.deepEqual(after.library.map((e) => e.id).sort(), ['I1', 'L1', 'L3', 'L4'], 'a failed download stays where it was');
+  assert.deepEqual(after.issues.map((e) => e.id).sort(), ['I2', 'I4', 'L2']);
+  assert.deepEqual(after.skip, ['I3']);
+  assert.equal(after.library.find((e) => e.id === 'L1').drawn, 'D');
+  assert.equal(after.library.find((e) => e.id === 'I1').since, 'D');
+  assert.equal(after.issues.find((e) => e.id === 'L2').from, 'library');
+  const l3 = after.library.find((e) => e.id === 'L3');
+  assert.deepEqual([l3.drawn, l3.ms, l3.tried, l3.failures], ['C', 700, 'D', 1], 'a failed download keeps its last render and records the attempt');
+  assert.equal(after.issues.find((e) => e.id === 'I4').failures, 1);
+  const { draw } = pool;
+  assert.notEqual(draw(after, 1)[0].id, 'L3', 'and goes to the back of the draw');
+  assert.equal(before.library.length, 4, 'the old pool is left as it was');
+  const results = pool.stamp({ history: [{ summary: {} }] }, pool.poolInfo(after, moves, ['I2']));
+  assert.deepEqual(results.history[0].pool, { library: 4, issues: 3, added: 1, toLibrary: 1, toIssues: 1 });
+  // The draw is compared with what the library said: clean. A drawn paper with issues is "worse".
+  const report = require('../dashboard/report.js');
+  const prev = pool.drawPrev([{ id: 'L2', ms: 900 }], []);
+  const r = report.build([{ id: 'L2', kind: 'tex', blocks: 3, ms: 900, mathErrors: ['KaTeX parse error: Undefined control sequence: \\foo'] }], [{ id: 'L2', field: 'cs' }], prev, { set: 'library' });
+  assert.equal(r.changes[0].change, 'worse');
+  assert.equal(r.set, 'library');
+});
+
+test('new arXiv papers: random category and month, not already known, LaTeX source only', async () => {
+  const { pickNew } = require('../dashboard/pool.js');
+  const asked = [];
+  const deps = {
+    sets: { 1: { categories: { maths: ['math.AG'], cs: ['cs.LG'] } } },
+    rng: () => 0.5,
+    now: '2026-12-30T00:00:00Z',
+    candidates: async (cat, year, month) => { asked.push([cat, year, month]); return [{ id: 'known', title: 'K' }, { id: `n${asked.length}`, title: 'New' }, { id: `pdf${asked.length}`, title: 'P' }]; },
+    fetchSource: async (id) => ({ kind: id.startsWith('pdf') ? 'pdf' : 'tex' }),
+  };
+  let flip = 0;
+  deps.rng = () => (flip++ % 2 ? 0.1 : 0.6);
+  const got = await pickNew(3, new Set(['known']), deps);
+  assert.equal(got.length, 3);
+  for (const p of got) {
+    assert.ok(!p.id.startsWith('pdf') && p.id !== 'known');
+    assert.ok(p.field && p.cat && p.year >= 1998 && p.year <= 2026);
+  }
+  assert.ok(asked.every(([, y, m]) => y < 2026 || Number(m) <= 11), 'only whole months');
+});
+
+test('the cache keeps every issues-set source and drops library sources farthest from their next draw', () => {
+  const { pruneList } = require('../dashboard/pool.js');
+  const pool = { issues: [{ id: 'i' }], library: [{ id: 'old', drawn: '2026-12-01' }, { id: 'new', drawn: '2026-12-29' }, { id: 'never' }] };
+  const sizes = new Map([['i', 50], ['old', 40], ['new', 40], ['never', 40], ['gone', 10]]);
+  assert.deepEqual(pruneList(pool, sizes, 500), []);
+  assert.deepEqual(pruneList(pool, sizes, 130), ['gone', 'new'], 'papers no longer in the pool, then the most recently drawn');
+  assert.deepEqual(pruneList(pool, sizes, 0), ['gone', 'new', 'old', 'never'], 'never-drawn papers (next in line) last');
+});
+
+test('a full rotation under a tight cache budget downloads only what does not fit', () => {
+  const { draw, update, pruneList } = require('../dashboard/pool.js');
+  let pool = { library: Array.from({ length: 6 }, (_, i) => ({ id: `p${i}` })), issues: [], skip: [] };
+  const cache = new Map(pool.library.map((e) => [e.id, 1]));
+  const budget = 4;
+  let misses = 0;
+  for (let night = 0; night < 12; night++) {
+    const date = `2026-12-${String(10 + night).padStart(2, '0')}`;
+    const list = draw(pool, 2, () => 0.3);
+    for (const e of list) if (!cache.has(e.id)) { misses++; cache.set(e.id, 1); }
+    pool = update(pool, null, { papers: list.map((e) => ({ id: e.id, status: 'ok', ms: 1 })) }, date).pool;
+    for (const id of pruneList(pool, cache, budget)) cache.delete(id);
+    assert.ok(cache.size <= budget);
+  }
+  // 6 papers, room for 4: each round of 3 nights needs the 2 that were pruned, nothing more.
+  assert.ok(misses <= 8, `${misses} downloads in 12 nights`);
+  const seen = new Set();
+  let p2 = { library: Array.from({ length: 6 }, (_, i) => ({ id: `p${i}` })), issues: [], skip: [] };
+  for (let night = 0; night < 3; night++) {
+    const list = draw(p2, 2, () => 0.3);
+    for (const e of list) seen.add(e.id);
+    p2 = update(p2, null, { papers: list.map((e) => ({ id: e.id, status: 'ok' })) }, `2026-12-0${night + 1}`).pool;
+  }
+  assert.equal(seen.size, 6, 'three nights draw all six papers once');
+});
+
+test('a night builds a new pool only when the branch was read and has none', () => {
+  const os = require('os');
+  const { loadPool } = require('../dashboard/pool.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-'));
+  const sets = () => [{ papers: [{ id: 'a', field: 'maths' }], results: { papers: [{ id: 'a', status: 'ok' }] } }];
+  const existing = { library: [{ id: 'x' }, { id: 'y' }], issues: [{ id: 'z' }], skip: [] };
+  fs.writeFileSync(path.join(dir, 'pool.json'), JSON.stringify(existing));
+  // The fetch failed: no state written. The populated pool is not replaced.
+  assert.throws(() => loadPool(dir, sets, 'D'), /not read/);
+  fs.writeFileSync(path.join(dir, 'branch'), 'fetched\n');
+  assert.deepEqual(loadPool(dir, sets, 'D').pool, existing, 'a read pool is used as it is');
+  fs.writeFileSync(path.join(dir, 'pool.json'), '{"library": [');
+  assert.throws(() => loadPool(dir, sets, 'D'), /not valid JSON/, 'a pool that does not parse stops the night');
+  fs.writeFileSync(path.join(dir, 'pool.json'), '{}');
+  assert.throws(() => loadPool(dir, sets, 'D'), /no library/);
+  fs.rmSync(path.join(dir, 'pool.json'));
+  const fresh = loadPool(dir, sets, 'D');
+  assert.ok(fresh.seeded, 'the branch was read and has no pool.json: first night');
+  assert.deepEqual(fresh.pool.library.map((e) => e.id), ['a']);
+  fs.writeFileSync(path.join(dir, 'branch'), 'absent\n');
+  assert.ok(loadPool(dir, sets, 'D').seeded, 'no branch yet: first night');
+  fs.rmSync(dir, { recursive: true });
+  const flow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-dashboard.yml'), 'utf8');
+  assert.ok(!flow.includes('if git fetch'), 'a failed fetch is not taken for a missing branch');
+  assert.match(flow, /ls-remote --exit-code --heads origin render-dashboard/);
+});
+
+test('a source that could not be downloaded is not judged: no regression, no drop in the clean rate', () => {
+  const report = require('../dashboard/report.js');
+  const { drawPrev } = require('../dashboard/pool.js');
+  const r = report.build([{ id: 'a', unavailable: true }, { id: 'b', kind: 'tex', blocks: 2, ms: 500 }], [{ id: 'a' }, { id: 'b' }], drawPrev([{ id: 'a' }, { id: 'b' }]), { set: 'library' });
+  assert.equal(r.papers[0].status, 'nosource');
+  assert.ok(r.papers[0].unavailable);
+  assert.equal(r.summary.clean, 1);
+  assert.equal(r.summary.unavailable, 1);
+  assert.deepEqual(r.changes, []);
+});
+
+test('arXiv failing while new papers are looked for does not stop the night', async () => {
+  const { pickNew } = require('../dashboard/pool.js');
+  let calls = 0;
+  const got = await pickNew(2, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, rng: () => 0.4, now: '2026-12-30T00:00:00Z',
+    candidates: async () => { calls++; if (calls % 2) throw new Error('fetch failed'); return [{ id: `n${calls}`, title: 'T' }]; },
+    fetchSource: async () => ({ kind: 'tex' }),
+  });
+  assert.equal(got.length, 2, 'failed searches are skipped');
+  const none = await pickNew(5, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, now: '2026-12-30T00:00:00Z',
+    candidates: async () => { throw new Error('offline'); }, fetchSource: async () => ({ kind: 'tex' }),
+  });
+  assert.deepEqual(none, [], 'arXiv down: no new papers, and the search gives up');
+  let fetches = 0;
+  const nulls = await pickNew(25, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, now: '2026-12-30T00:00:00Z',
+    candidates: async () => [{ id: `c${Math.random()}`, title: 'T' }], fetchSource: async () => { fetches++; return null; },
+  });
+  assert.deepEqual(nulls, []);
+  assert.equal(fetches, 10, 'sources that never come count as failures: 10 in a row end the search');
+  let pdfs = 0;
+  const some = await pickNew(3, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, now: '2026-12-30T00:00:00Z',
+    candidates: async () => [{ id: `c${Math.random()}`, title: 'T' }], fetchSource: async () => (++pdfs <= 10 ? { kind: 'pdf' } : { kind: 'tex' }),
+  });
+  assert.equal(some.length, 2, 'ten PDF-only papers in a row are answers, not failures: the search goes on');
+  let t = 0;
+  const slow = await pickNew(50, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, now: '2026-12-30T00:00:00Z', budgetMs: 1000, clock: () => (t += 100),
+    candidates: async () => [], fetchSource: async () => ({ kind: 'tex' }),
+  });
+  assert.deepEqual(slow, []);
+  assert.ok(t <= 1300, 'the search stops when its time is up');
+});
+
+test('arXiv\'s API failing for good throws in strict mode instead of looking like an empty month', async () => {
+  const { candidates } = require('../dashboard/pick-corpus.js');
+  const real = global.fetch;
+  const realTimeout = global.setTimeout;
+  global.fetch = async () => ({ ok: false, status: 503, text: async () => '' });
+  global.setTimeout = (f) => realTimeout(f, 0);
+  try {
+    await assert.rejects(candidates('math.AG', 2020, '01', 10, { strict: true }), /kept failing/);
+    assert.deepEqual(await candidates('math.AG', 2020, '01', 10), []);
+  } finally {
+    global.fetch = real;
+    global.setTimeout = realTimeout;
+  }
+});
+
+test('a library paper that moved to the issues set is compared with its library result', () => {
+  const { withLibraryBaselines } = require('../dashboard/pool.js');
+  const pool = { library: [], issues: [{ id: 'a' }, { id: 'm', from: 'library' }] };
+  const issuesPrev = { papers: [{ id: 'a', status: 'issues' }], history: [{ date: 'h' }] };
+  const libPrev = { papers: [{ id: 'm', status: 'issues' }, { id: 'ok', status: 'ok' }], history: [{ date: 'lib' }] };
+  const out = withLibraryBaselines(issuesPrev, pool, libPrev);
+  assert.deepEqual(out.papers.map((p) => p.id), ['a', 'm']);
+  assert.deepEqual(out.history, [{ date: 'h' }], 'the issues set keeps its own history');
+  const report = require('../dashboard/report.js');
+  const r = report.build([{ id: 'm', kind: 'tex', blocks: 1, ms: 1 }], [{ id: 'm' }], out, { set: 'issues' });
+  assert.equal(r.changes[0].change, 'better');
+});
+
+test('issues, then not downloaded, then OK still shows as better', () => {
+  const report = require('../dashboard/report.js');
+  const bad = { id: 'a', kind: 'tex', blocks: 1, ms: 1, mathErrors: ['KaTeX parse error: Undefined control sequence: \\foo'] };
+  const n1 = report.build([bad], [{ id: 'a' }], null, {});
+  const n2 = report.build([{ id: 'a', unavailable: true }], [{ id: 'a' }], n1, {});
+  assert.deepEqual(n2.changes, [], 'not judged tonight');
+  assert.equal(n2.papers[0].last.status, 'issues', 'the last judged result is kept');
+  const n3 = report.build([{ id: 'a', unavailable: true }], [{ id: 'a' }], n2, {});
+  assert.equal(n3.papers[0].last.status, 'issues', 'and kept over several missed nights');
+  const n4 = report.build([{ id: 'a', kind: 'tex', blocks: 1, ms: 1 }], [{ id: 'a' }], n3, {});
+  assert.equal(n4.changes[0].change, 'better');
+  assert.equal(n4.changes[0].from, 'issues');
 });

@@ -1,16 +1,17 @@
-# Render dashboard: open five fixed sets of about 200 arXiv papers each
-# (dashboard/papers.json and papers-2.json to papers-5.json) in the web viewer in
-# headless Chromium and record what broke. Sets 2 to 5 run every night; set 1,
-# which has rendered cleanly for weeks, runs once a week (on Sundays, or the next
-# night if Sunday's run was missed, unless it already ran since that Sunday) and
-# whenever the workflow is run by hand.
-# Results go to the render-dashboard branch as results.json and results-<n>.json,
-# which the page at /dashboard/ on GitHub Pages reads (?set=2 … ?set=5 for the
-# other sets). Free: GitHub-hosted runner, GITHUB_TOKEN only, no secrets.
+# Render dashboard: every night, open the issues set (every paper that had
+# issues, topped up with new arXiv papers when it holds fewer than 100) and 100
+# papers drawn at random from the library (every paper that rendered cleanly)
+# in the web viewer in headless Chromium, and record what broke. Clean papers
+# of the issues set then move to the library, drawn library papers with
+# problems to the issues set (dashboard/pool.js).
+# The pool and the results go to the render-dashboard branch as pool.json,
+# results-issues.json and results-library.json, which the page at /dashboard/
+# on GitHub Pages reads (?set=library for the draw). Free: GitHub-hosted runner,
+# GITHUB_TOKEN only, no secrets.
 #
-# Paper sources are kept in the Actions cache, so each paper is downloaded from
-# arXiv only once (politely, 3 s apart); the cache is saved again only when a
-# run downloaded something new.
+# Paper sources are kept in the Actions cache, so a paper is downloaded from
+# arXiv (politely, 3 s apart) only when it is new or its source was pruned to
+# keep the cache under 3 GB.
 name: Render dashboard
 
 on:
@@ -19,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # push results.json to the render-dashboard branch
+  contents: write # push pool.json and the results to the render-dashboard branch
 
 concurrency:
   group: render-dashboard
@@ -51,57 +52,50 @@ jobs:
           key: arxiv-src-${{ github.run_id }}
           restore-keys: arxiv-src-
 
-      - name: Fetch the last run's results
+      # Writes prev/branch: 'absent' only when GitHub says the branch is not there,
+      # 'fetched' once it has been read. Any other failure stops the run, so a
+      # night never builds a new pool over one it could not read.
+      - name: Fetch the pool and the last run's results
         run: |
-          if git fetch --depth=1 origin render-dashboard; then
-            git show FETCH_HEAD:results.json > "$RUNNER_TEMP/prev.json" || true
-            git show FETCH_HEAD:results-2.json > "$RUNNER_TEMP/prev-2.json" || true
-            git show FETCH_HEAD:results-3.json > "$RUNNER_TEMP/prev-3.json" || true
-            git show FETCH_HEAD:results-4.json > "$RUNNER_TEMP/prev-4.json" || true
-            git show FETCH_HEAD:results-5.json > "$RUNNER_TEMP/prev-5.json" || true
-          fi
+          prev="$RUNNER_TEMP/prev"
+          mkdir -p "$prev"
+          st=0
+          git ls-remote --exit-code --heads origin render-dashboard > /dev/null || st=$?
+          if [ "$st" = 2 ]; then echo absent > "$prev/branch"; exit 0; fi
+          if [ "$st" != 0 ]; then echo "Could not ask GitHub for the render-dashboard branch (exit $st)."; exit 1; fi
+          git fetch --depth=1 origin render-dashboard
+          for f in pool.json results-issues.json results-library.json results.json results-2.json results-3.json results-4.json results-5.json; do
+            if git cat-file -e "FETCH_HEAD:$f" 2> /dev/null; then git show "FETCH_HEAD:$f" > "$prev/$f"; fi
+          done
+          echo fetched > "$prev/branch"
 
-      # Set 1 is weekly: it runs when run by hand, or when its last results are
-      # from before the most recent Sunday 00:00 UTC (so on Sunday, or the first
-      # night after a missed Sunday; a run already made since Sunday counts).
-      - name: Is set 1 due?
-        id: weekly
-        run: |
-          due=true
-          if [ '${{ github.event_name }}' = schedule ] && [ -f "$RUNNER_TEMP/prev.json" ]; then
-            due=$(node -e 'let d; try { d = require(process.argv[1]).date } catch (e) {} console.log(require("./dashboard/report.js").weeklyDue(d))' "$RUNNER_TEMP/prev.json")
-          fi
-          echo "due=$due" >> "$GITHUB_OUTPUT"
-          echo "Set 1 due: $due"
+      # Builds the pool from the five fixed sets on the first night, fills the
+      # issues set up from arXiv when it is short and draws tonight's library papers.
+      - name: Plan tonight's papers
+        id: plan
+        run: node dashboard/pool.js plan --prev "$RUNNER_TEMP/prev" --out "$RUNNER_TEMP/plan"
 
-      - name: Render set 1
+      - name: Render the issues set
         id: run
-        if: ${{ steps.weekly.outputs.due == 'true' }}
-        run: node dashboard/run.js --out "$RUNNER_TEMP/out" --prev "$RUNNER_TEMP/prev.json"
+        run: node dashboard/run.js --set issues --list "$RUNNER_TEMP/plan/issues.json" --out "$RUNNER_TEMP/out-issues" --prev "$RUNNER_TEMP/plan/issues-prev.json"
 
-      - name: Render set 2
+      - name: Render the library draw
         id: run2
         if: ${{ !cancelled() }}
-        run: node dashboard/run.js --set 2 --out "$RUNNER_TEMP/out-2" --prev "$RUNNER_TEMP/prev-2.json"
+        run: node dashboard/run.js --set library --list "$RUNNER_TEMP/plan/draw.json" --out "$RUNNER_TEMP/out-library" --prev "$RUNNER_TEMP/plan/draw-prev.json"
 
-      - name: Render set 3
-        id: run3
-        if: ${{ !cancelled() }}
-        run: node dashboard/run.js --set 3 --out "$RUNNER_TEMP/out-3" --prev "$RUNNER_TEMP/prev-3.json"
+      - name: Move papers between the library and the issues set
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' }}
+        run: node dashboard/pool.js update --pool "$RUNNER_TEMP/plan/pool.json" --issues "$RUNNER_TEMP/out-issues/results.json" --draw "$RUNNER_TEMP/out-library/results.json" --out "$RUNNER_TEMP/next"
 
-      - name: Render set 4
-        id: run4
-        if: ${{ !cancelled() }}
-        run: node dashboard/run.js --set 4 --out "$RUNNER_TEMP/out-4" --prev "$RUNNER_TEMP/prev-4.json"
-
-      - name: Render set 5
-        id: run5
-        if: ${{ !cancelled() }}
-        run: node dashboard/run.js --set 5 --out "$RUNNER_TEMP/out-5" --prev "$RUNNER_TEMP/prev-5.json"
+      - name: Keep the source cache under 3 GB
+        id: prune
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' }}
+        run: node dashboard/pool.js prune --pool "$RUNNER_TEMP/next/pool.json" --max-gb 3
 
       - name: Save paper sources
-        # A skipped set has no output, which counts as 0 here.
-        if: always() && (steps.run.outputs.downloaded > 0 || steps.run2.outputs.downloaded > 0 || steps.run3.outputs.downloaded > 0 || steps.run4.outputs.downloaded > 0 || steps.run5.outputs.downloaded > 0)
+        # A skipped step has no output, which counts as 0 here.
+        if: always() && (steps.plan.outputs.downloaded > 0 || steps.run.outputs.downloaded > 0 || steps.run2.outputs.downloaded > 0 || steps.prune.outputs.pruned > 0)
         uses: actions/cache/save@v4
         with:
           path: .dashboard-cache
@@ -110,27 +104,34 @@ jobs:
       - name: Publish results to the render-dashboard branch
         if: ${{ !cancelled() }}
         run: |
+          if [ ! -f "$RUNNER_TEMP/next/pool.json" ]; then echo 'No new pool tonight; nothing to publish.'; exit 0; fi
           dir="$RUNNER_TEMP/site"
           git config --global user.name 'github-actions[bot]'
           git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if git fetch --depth=1 origin render-dashboard; then
+          st=0
+          git ls-remote --exit-code --heads origin render-dashboard > /dev/null || st=$?
+          if [ "$st" = 0 ]; then
+            git fetch --depth=1 origin render-dashboard
             git worktree add "$dir" FETCH_HEAD
             git -C "$dir" checkout -B render-dashboard
-          else
+          elif [ "$st" = 2 ]; then
             git worktree add --detach "$dir"
             git -C "$dir" checkout --orphan render-dashboard
             git -C "$dir" rm -rf --quiet .
+          else
+            echo "Could not ask GitHub for the render-dashboard branch (exit $st)."; exit 1
           fi
+          # The fixed sets' last results (results.json, results-2.json …) stay as they are.
           files=README.md
-          # A set that did not run this night keeps its last results.json.
-          for n in '' -2 -3 -4 -5; do
-            if [ -f "$RUNNER_TEMP/out$n/results.json" ]; then
-              cp "$RUNNER_TEMP/out$n/results.json" "$dir/results$n.json"
-              files="$files results$n.json"
+          for f in pool.json results-issues.json results-library.json; do
+            if [ -f "$RUNNER_TEMP/next/$f" ]; then
+              cp "$RUNNER_TEMP/next/$f" "$dir/$f"
+              files="$files $f"
             fi
           done
           printf '%s\n' '# Render dashboard results' '' \
-            'Written by .github/workflows/render-dashboard.yml on main: sets 2 to 5 every night, set 1 weekly.' \
+            'Written every night by .github/workflows/render-dashboard.yml on main: pool.json (the library and the issues set),' \
+            'results-issues.json and results-library.json. results.json and results-2.json … results-5.json are the last results of the old fixed sets.' \
             'See https://klepo0.github.io/TeXglass/dashboard/' > "$dir/README.md"
           git -C "$dir" add $files
           git -C "$dir" commit --quiet -m "Render dashboard run $(date -u +%Y-%m-%d)"
