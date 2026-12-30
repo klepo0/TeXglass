@@ -1739,8 +1739,14 @@ page. Each kind of screen keeps its own place, so the phone comes back to the
 page you read on the train and the laptop to the one you read at your desk.
 The place follows the text, not a pixel count, so a new zoom or text width
 still lands on the same paragraph. A link that names a result
-(`&goto=Theorem 4.1`) or a shared view opens there instead. The last 100
-papers are remembered.
+(`&goto=Theorem 4.1`) or a shared view opens there when you follow it; after
+that the address bar shows just the paper (`?arxiv=<id>` for an arXiv paper,
+nothing for other papers), so a reload, or a tab the phone closed and opens
+again, comes back to where you were rather than to the link's section, from
+the copy in this browser (offline too). **What does this use?**, a search by
+use and **Read pinned items** come back on as well, if they were on when you
+left. The side panel, its tab and the proofs and sections you folded were
+already remembered. The last 100 papers are remembered.
 
 **Opening a document**
 

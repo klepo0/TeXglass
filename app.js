@@ -985,6 +985,7 @@
       store.set('texglass:last-name', name || '');
       store.set('texglass:last-arxiv', opened.arxiv || '');
     }
+    syncUrl();
     if (noteDrafts.size) {
       const view = opened;
       const key = noteDraftKey();
@@ -1052,6 +1053,52 @@
     return paper.key;
   }
   let placeKeyNow = null; // the key the open paper's place was read or saved under
+  let placeViewNow = 'null'; // the view (JSON) last read or saved with it
+
+  // The address bar follows the paper on screen: ?arxiv=<id> for an arXiv paper,
+  // nothing for anything else. A link's other parts (&goto=, &view=, ?tour, ?gh=…)
+  // are done with once the page has opened, so a reload, or a tab the phone
+  // closed and opens again, comes back to the paper and place last read instead
+  // of the paper and section the link first opened.
+  const LINK_PARAMS = ['arxiv', 'gh', 'github', 'preprint', 'goto', 'view', 'compare', 'tour', 'open', 'file'];
+  function syncUrl() {
+    try {
+      const u = new URL(location.href);
+      for (const k of LINK_PARAMS) u.searchParams.delete(k);
+      const id = opened.arxiv && !opened.gh && window.TeXglassArxiv ? TeXglassArxiv.parseId(opened.arxiv) : null;
+      if (id) u.searchParams.set('arxiv', id);
+      const next = u.pathname + u.search + u.hash;
+      if (next !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', next);
+    } catch (e) { /* a page that may not change its address (sandboxed) */ }
+  }
+
+  /**
+   * The reader's own view on screen, kept with the place: Read pinned items, What does
+   * this use?, a search by use. null for the whole paper, and for views that came in a
+   * link or a pin set opened for a while (those end when the paper closes).
+   */
+  function placeView() {
+    if (!insight || !picker) return null;
+    const f = insight.focused && insight.focused();
+    const temp = picker.temp && picker.temp();
+    if (f && temp && !temp.edited && !temp.partial) {
+      if (f.search) return { m: 's', s: { inc: f.search.inc, exc: f.search.exc, any: f.search.any, direct: f.search.direct } };
+      if (f.key) return { m: 'u', f: f.key, d: f.dir };
+    }
+    if (picker.mode() === 'view' && !temp && !picker.isShared()) return { m: 'p' };
+    return null;
+  }
+
+  /** Bring back a view placeView() gave; whether it showed. */
+  function showPlaceView(v) {
+    if (!v || !insight || !picker) return false;
+    try {
+      if (v.m === 'p') { if (!insight.pinnedEls().length) return false; picker.show(); return picker.mode() === 'view'; }
+      if (v.m === 'u') { const el = insight.elOfKey(v.f); if (el) insight.focus(el, v.d, { depth: 'all' }); return !!insight.focused(); }
+      if (v.m === 's') return !!insight.showUses(v.s);
+    } catch (e) { /* not in this version of the paper */ }
+    return false;
+  }
 
   function readPlaces() {
     try {
@@ -1068,6 +1115,8 @@
     const all = readPlaces();
     const was = placeKeyNow;
     placeKeyNow = key;
+    const view = placeView();
+    if (JSON.stringify(view) !== placeViewNow) placeDirty = true; // a view opened or closed here
     // Only a move made in this tab is written: a tab left untouched must not put back
     // an older place over one another tab saved since. Edited here, an untitled file's
     // key changes with its source: its place moves to the new key.
@@ -1081,8 +1130,9 @@
     placeDirty = false;
     if (was && was !== key) delete all[was];
     const p = hostPlace();
-    if (p.top < 1) delete all[key]; // at the very top: as it would open anyway
-    else all[key] = { at: p.at, f: Math.round(p.f * 1000) / 1000, t: Date.now() };
+    placeViewNow = JSON.stringify(view);
+    if (p.top < 1 && !view) delete all[key]; // at the very top of the whole paper: as it would open anyway
+    else all[key] = Object.assign({ at: p.at, f: Math.round(p.f * 1000) / 1000, t: Date.now() }, view ? { v: view } : {});
     const keys = Object.keys(all);
     if (keys.length > PLACES_MAX) {
       keys.sort((a, b) => (all[b].t || 0) - (all[a].t || 0));
@@ -1101,10 +1151,13 @@
     // a note draft left in this tab brings the reader back to it instead (load)
     const place = key && !placeSkip && !noteDrafts.has(noteDraftKey()) && readPlaces()[key];
     placeSkip = false;
+    placeViewNow = 'null';
     const view = opened;
     Promise.resolve(shown).then(() => {
       if (opened !== view) return;
-      if (place && Number.isFinite(place.at) && Number.isFinite(place.f) && previewPane.scrollTop < 1) {
+      // the view that was on first: it hides the rest of the paper, which moves the place
+      if (place && place.v && showPlaceView(place.v)) placeViewNow = JSON.stringify(placeView());
+      if (place && Number.isFinite(place.at) && Number.isFinite(place.f) && (previewPane.scrollTop < 1 || place.v)) {
         const f = Math.max(0, Math.min(1, place.f));
         placeOwnUntil = Date.now() + 1200;
         hostShow(place.at, f);
@@ -8032,9 +8085,13 @@
       showLocalDialog();
       return done;
     }
-    const arxiv = params.get('arxiv');
+    let arxiv = params.get('arxiv');
     const gh = params.get('gh') || params.get('github');
-    if (arxiv && window.TeXglassArxiv) {
+    // ?arxiv=<the paper read last> on its own (the address bar after reading it, see
+    // syncUrl): reopen it as it was left, from this browser's copy (offline too)
+    if (arxiv && window.TeXglassArxiv && last && lastArxiv && !gh && !['goto', 'view', 'compare'].some((k) => params.has(k))
+      && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv)) arxiv = null;
+    else if (arxiv && window.TeXglassArxiv) {
       if (last) loadLast();
       // &goto=Theorem 4.1 (from a cited result's preview): show that result once the paper is in
       const goto = params.get('goto');
@@ -8048,7 +8105,7 @@
     }
     // A bare ?arxiv (the browser extension's toolbar button away from a paper)
     // opens the arXiv dialog over the last document.
-    if (params.has('arxiv') && window.TeXglassArxiv) {
+    if (params.has('arxiv') && !params.get('arxiv') && window.TeXglassArxiv) {
       const done = last ? loadLast() : loadWelcome();
       showArxivDialog();
       return done;
