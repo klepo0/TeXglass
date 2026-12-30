@@ -1111,7 +1111,13 @@
   function showPlaceView(v) {
     if (!v || !insight || !picker) return false;
     try {
-      if (v.m === 'p') { if (!insight.pinnedEls().length) return false; picker.show(); return picker.mode() === 'view'; }
+      if (v.m === 'p') {
+        // pinned results and equations, or pinned passages only: the picker's own items
+        const any = insight.pinnedEls().length || (margin && margin.pinnedTextEls ? margin.pinnedTextEls().length : 0);
+        if (!any) return false;
+        picker.show();
+        return picker.mode() === 'view';
+      }
       if (v.m === 'u') { const el = insight.elOfKey(v.f); if (el) insight.focus(el, v.d, { depth: 'all' }); return !!insight.focused(); }
       if (v.m === 's') return !!insight.showUses(v.s);
     } catch (e) { /* not in this version of the paper */ }
