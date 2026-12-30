@@ -1112,9 +1112,10 @@
   function focusView() {
     const f = insight && insight.focused && insight.focused();
     const temp = picker && picker.temp && picker.temp();
-    if (!f || !temp || temp.edited || temp.partial) return null;
-    if (f.search) return { m: 's', s: { inc: f.search.inc, exc: f.search.exc, any: f.search.any, direct: f.search.direct } };
-    if (f.key) return { m: 'u', f: f.key, d: f.dir };
+    if (!f || !temp || temp.edited) return null;
+    if (f.search) return temp.partial ? null : { m: 's', s: { inc: f.search.inc, exc: f.search.exc, any: f.search.any, direct: f.search.direct } };
+    // (p: Direct rather than All levels)
+    if (f.key) return temp.partial ? { m: 'u', f: f.key, d: f.dir, p: 1 } : { m: 'u', f: f.key, d: f.dir };
     return null;
   }
 
@@ -1138,7 +1139,7 @@
         picker.show();
         return picker.mode() === 'view';
       }
-      if (v.m === 'u') { const el = insight.elOfKey(v.f); if (el) insight.focus(el, v.d, { depth: 'all' }); return !!insight.focused(); }
+      if (v.m === 'u') { const el = insight.elOfKey(v.f); if (el) insight.focus(el, v.d, { depth: v.p ? 'direct' : 'all' }); return !!insight.focused(); }
       if (v.m === 's') return !!insight.showUses(v.s);
     } catch (e) { /* not in this version of the paper */ }
     return false;
@@ -4011,6 +4012,11 @@
     const db = await dbForPaper(key);
     let rec = db && await db.get(key).catch(() => null);
     if (!rec) return false;
+    if (o.keep && movedOn(o.keep)) return true; // the reader opened another paper meanwhile: leave it
+    // (a saved copy of another arXiv version is not this paper's figures)
+    const sameVersion = (k) => !k || !k.arxiv || !window.TeXglassArxiv || TeXglassArxiv.parseId(rec.arxiv || '') === TeXglassArxiv.parseId(k.arxiv);
+    if (o.keep && !sameVersion(o.keep)) return false;
+    if (o.edited && o.edited.keep && !sameVersion(o.edited.keep) && rec.source !== o.edited.source) return false;
     // o.keep: a copy of the paper being reopened opens with the source on screen;
     // o.edited {source, keep}: with that source, if the copy is that paper
     const live = o.keep ? liveSource(o.keep) : null;
@@ -6454,6 +6460,8 @@
         if (arxivDialog.open) arxivDialog.close();
         return true;
       }
+      // reopening the paper read last: it shows already, from this browser's copy, just without its figures
+      if (keep) { showStatus(''); flashStatus(`Could not download the figures of ${id}: showing this browser's copy`); return false; }
       const blocked = e instanceof TypeError || /Failed to fetch|NetworkError|Load failed|Could not reach/.test(e.message);
       arxivSay(blocked
         ? `Could not download ${id}. This page may not be allowed to reach arxiv.org here. Download arxiv.org/src/${id}, unpack it and open the .tex file instead.`

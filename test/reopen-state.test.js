@@ -548,3 +548,56 @@ test('a paper the reader opens while a reopen downloads is not replaced by it (a
     await browser.close();
   }
 });
+
+test('What does this use? at Direct depth comes back at Direct depth', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx } = await setup(browser);
+    const page = await ctx.newPage();
+    await page.goto('http://texglass.test/index.html');
+    const byName = (name) => `#preview .theorem:has(.thm-name:text-is("${name}"))`;
+    await page.waitForSelector(byName('Theorem 2.1'));
+    await page.hover(byName('Theorem 2.1'));
+    await page.click(`${byName('Theorem 2.1')} .uses-btn`);
+    await page.click('[data-act="depth"][data-depth="direct"]');
+    assert.equal(await page.getAttribute('[data-act="depth"][data-depth="direct"]', 'aria-pressed'), 'true');
+    await page.waitForTimeout(400);
+    await page.reload();
+    await page.waitForSelector('[data-act="depth"][data-depth="direct"]', { timeout: 5000 });
+    assert.equal(await page.getAttribute('[data-act="depth"][data-depth="direct"]', 'aria-pressed'), 'true', 'still Direct');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a saved copy of another arXiv version does not lend its figures or address to this one', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, net } = await setup(browser);
+    const page = await ctx.newPage();
+    const has = (s) => page.evaluate((x) => document.getElementById('preview').textContent.includes(x), s);
+    await page.goto('http://texglass.test/index.html?arxiv=2303.00002v1');
+    await page.waitForFunction(() => /Figures and results/.test(document.getElementById('preview').textContent));
+    assert.ok(await drawn(page));
+    await page.evaluate(() => document.getElementById('save-offline').click());
+    await page.waitForFunction(() => !!localStorage.getItem('texglass:last-saved'), null, { timeout: 5000 });
+    await page.waitForTimeout(500);
+    await page.goto('http://texglass.test/index.html?arxiv=2303.00002v2');
+    await page.waitForFunction(() => new URLSearchParams(location.search).get('arxiv') === '2303.00002v2' && !!document.querySelector('#preview figure img'));
+    await page.waitForTimeout(600);
+    await page.evaluate(() => localStorage.setItem('texglass:last', localStorage.getItem('texglass:last').replace('Figures and results', 'Figures and results, version two')));
+    net.down = true;
+    await page.reload();
+    await page.waitForFunction(() => /Figures and results/.test(document.getElementById('preview').textContent));
+    await page.waitForTimeout(1500);
+    assert.ok(await has('Figures and results, version two'), 'version 2 as kept here');
+    assert.equal(new URL(page.url()).searchParams.get('arxiv'), '2303.00002v2', 'the address stays on version 2');
+    assert.equal(await page.evaluate(() => document.getElementById('arxiv-dialog')?.open || false), false, 'no error dialog over it');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
