@@ -69,14 +69,25 @@ async function setup(browser) {
     route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
   });
   const fetched = [];
+  const net = { down: false };
   await ctx.route('https://arxiv.org/src/**', (route) => {
     const url = route.request().url();
     fetched.push(url);
+    if (net.down) return route.abort('internetdisconnected');
     if (/2302\.99999/.test(url)) return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' });
     route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/gzip', body: /2303\.00002/.test(url) ? FIG_TARBALL : TARBALL });
   });
-  await ctx.route(/^https?:\/\/(?!texglass\.test|arxiv\.org\/src)/, (route) => route.fulfill({ status: 503, body: '' }));
-  return { ctx, fetched };
+  // a public GitHub repository o/r holding the figure paper
+  await ctx.route('https://raw.githubusercontent.com/o/r/**', (route) => {
+    const url = route.request().url();
+    fetched.push(url);
+    if (net.down) return route.abort('internetdisconnected');
+    if (/\/main\.tex(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: FIG_TEX.replace('Figures and results', 'Figures on GitHub') });
+    if (/\/fig\.png(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: PNG });
+    return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' });
+  });
+  await ctx.route(/^https?:\/\/(?!texglass\.test|arxiv\.org\/src|raw\.githubusercontent\.com\/o\/r\/)/, (route) => route.fulfill({ status: 503, body: '' }));
+  return { ctx, fetched, net };
 }
 
 /** The section heading at (or just above) the top of the pane. */
@@ -250,6 +261,53 @@ test('a view that came in a link is not kept as the reader\'s own', { skip: !chr
     await page.reload();
     await ready();
     assert.deepEqual(await shown(), ['Lemma 1', 'Theorem 3']);
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+const drawn = (page) => page.waitForFunction(() => /^blob:/.test(document.querySelector('#preview figure img')?.getAttribute('src') || ''), null, { timeout: 6000 }).then(() => true, () => false);
+
+test('a failed reload of a paper with figures does not forget them: the next reload fetches them again', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, net } = await setup(browser);
+    const page = await ctx.newPage();
+    await page.goto('http://texglass.test/index.html?arxiv=2303.00002');
+    assert.ok(await drawn(page));
+    net.down = true;
+    await page.reload();
+    await page.waitForFunction(() => /Figures and results/.test(document.getElementById('preview').textContent)); // this browser's copy meanwhile
+    await page.waitForTimeout(1000);
+    assert.equal(new URL(page.url()).searchParams.get('arxiv'), '2303.00002');
+    net.down = false;
+    await page.reload();
+    assert.ok(await drawn(page), 'the figure is back once the network is');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a public GitHub paper keeps its link, and its figures come back after a reload', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx } = await setup(browser);
+    const page = await ctx.newPage();
+    const link = 'https://github.com/o/r/blob/main/main.tex';
+    await page.goto('http://texglass.test/index.html?gh=' + encodeURIComponent(link) + '&view=nothing');
+    await page.waitForFunction(() => /Figures on GitHub/.test(document.getElementById('preview').textContent));
+    assert.ok(await drawn(page));
+    await page.waitForTimeout(500);
+    const u = new URL(page.url());
+    assert.equal(u.searchParams.get('gh'), link, 'the link to the file stays');
+    assert.equal(u.searchParams.get('view'), null, 'the rest of the link is done with');
+    await page.reload();
+    await page.waitForFunction(() => /Figures on GitHub/.test(document.getElementById('preview').textContent));
+    assert.ok(await drawn(page), 'the figure is drawn after the reload');
     await ctx.close();
   } finally {
     await browser.close();

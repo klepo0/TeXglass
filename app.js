@@ -981,11 +981,14 @@
     if (viewHistory) viewHistory.clear(); // a new document: nowhere to go back to
     reopenPlace(shown);
     if (!gh?.private) {
+      // the stored copy again (a reload's stand-in while the paper is fetched): what is known of its figures stays
+      const again = !(images && Object.keys(images).length) && doc === store.get('texglass:last');
       store.set('texglass:last', doc);
       store.set('texglass:last-name', name || '');
       store.set('texglass:last-arxiv', opened.arxiv || '');
       // figures live only in this tab (unless the paper is saved offline): a reload must fetch them again
-      store.set('texglass:last-images', images && Object.keys(images).length ? '1' : '');
+      // '1' it has some, '0' none; missing (versions before) counts as not known
+      if (!again) store.set('texglass:last-images', images && Object.keys(images).length ? '1' : '0');
     }
     sharedFocus = null;
     syncUrl();
@@ -1059,7 +1062,7 @@
   let placeViewNow = 'null'; // the view (JSON) last read or saved with it
 
   // The address bar follows the paper on screen: ?arxiv=<id> for an arXiv paper,
-  // nothing for anything else. A link's other parts (&goto=, &view=, ?tour, ?gh=…)
+  // ?gh=<link> for a public GitHub file, nothing for anything else. A link's other parts (&goto=, &view=, ?tour, ?gh=…)
   // are done with once the page has opened, so a reload, or a tab the phone
   // closed and opens again, comes back to the paper and place last read instead
   // of the paper and section the link first opened.
@@ -1072,6 +1075,8 @@
       for (const k of LINK_PARAMS) u.searchParams.delete(k);
       const id = opened.arxiv && !opened.gh && window.TeXglassArxiv ? TeXglassArxiv.parseId(opened.arxiv) : null;
       if (id) u.searchParams.set('arxiv', id);
+      // a public GitHub file (a preprint too) keeps its link: a reload fetches it, and its figures, again
+      else if (opened.gh && !opened.gh.private && opened.gh.links && opened.gh.links.view) u.searchParams.set('gh', opened.gh.links.view);
       const next = u.pathname + u.search + u.hash;
       if (next !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', next);
     } catch (e) { /* a page that may not change its address (sandboxed) */ }
@@ -8121,7 +8126,7 @@
     const lastSavedKey = store.get('texglass:last-saved');
     if (arxiv && window.TeXglassArxiv && last && lastArxiv && !gh && !['goto', 'view', 'compare'].some((k) => params.has(k))
       && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv)
-      && (!store.get('texglass:last-images') || lastSavedKey)) arxiv = null;
+      && (store.get('texglass:last-images') === '0' || lastSavedKey)) arxiv = null;
     else if (arxiv && window.TeXglassArxiv) {
       urlHold = true; // the link stays in the address bar until its paper opens
       const linkOpened = (ok) => { urlHold = false; if (ok) syncUrl(); return ok; };
