@@ -453,3 +453,32 @@ test('a source that could not be downloaded is not judged: no regression, no dro
   assert.equal(r.summary.unavailable, 1);
   assert.deepEqual(r.changes, []);
 });
+
+test('arXiv failing while new papers are looked for does not stop the night', async () => {
+  const { pickNew } = require('../dashboard/pool.js');
+  let calls = 0;
+  const got = await pickNew(2, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, rng: () => 0.4, now: '2026-12-30T00:00:00Z',
+    candidates: async () => { calls++; if (calls % 2) throw new Error('fetch failed'); return [{ id: `n${calls}`, title: 'T' }]; },
+    fetchSource: async () => ({ kind: 'tex' }),
+  });
+  assert.equal(got.length, 2, 'failed searches are skipped');
+  const none = await pickNew(5, new Set(), {
+    sets: { 1: { categories: { maths: ['math.AG'] } } }, now: '2026-12-30T00:00:00Z',
+    candidates: async () => { throw new Error('offline'); }, fetchSource: async () => ({ kind: 'tex' }),
+  });
+  assert.deepEqual(none, [], 'arXiv down: no new papers, and the search gives up');
+});
+
+test('a library paper that moved to the issues set is compared with its library result', () => {
+  const { withLibraryBaselines } = require('../dashboard/pool.js');
+  const pool = { library: [], issues: [{ id: 'a' }, { id: 'm', from: 'library' }] };
+  const issuesPrev = { papers: [{ id: 'a', status: 'issues' }], history: [{ date: 'h' }] };
+  const libPrev = { papers: [{ id: 'm', status: 'issues' }, { id: 'ok', status: 'ok' }], history: [{ date: 'lib' }] };
+  const out = withLibraryBaselines(issuesPrev, pool, libPrev);
+  assert.deepEqual(out.papers.map((p) => p.id), ['a', 'm']);
+  assert.deepEqual(out.history, [{ date: 'h' }], 'the issues set keeps its own history');
+  const report = require('../dashboard/report.js');
+  const r = report.build([{ id: 'm', kind: 'tex', blocks: 1, ms: 1 }], [{ id: 'm' }], out, { set: 'issues' });
+  assert.equal(r.changes[0].change, 'better');
+});

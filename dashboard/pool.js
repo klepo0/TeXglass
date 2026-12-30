@@ -115,6 +115,20 @@ function drawPrev(list, history) {
   };
 }
 
+/**
+ * The issues set's last results, plus the last library-draw result of each paper
+ * that moved from the library to the issues set, so fixing it shows as better,
+ * not new. The issues set's own history is kept.
+ */
+function withLibraryBaselines(issuesPrev, pool, libPrev) {
+  const moved = new Set(pool.issues.filter((e) => e.from === 'library').map((e) => e.id));
+  const extra = ((libPrev && libPrev.papers) || []).filter((p) => moved.has(p.id));
+  if (!extra.length) return issuesPrev;
+  const base = issuesPrev || { papers: [], history: [] };
+  const have = new Set((base.papers || []).map((p) => p.id));
+  return Object.assign({}, base, { papers: (base.papers || []).concat(extra.filter((p) => !have.has(p.id))) });
+}
+
 // --- after the night ---
 
 /**
@@ -228,16 +242,21 @@ async function pickNew(n, have, deps) {
   const out = [];
   const seen = new Set(have);
   const lastYear = now.getUTCFullYear();
-  for (let tries = 0; out.length < n && tries < n * 4; tries++) {
+  let errors = 0;
+  for (let tries = 0; out.length < n && tries < n * 4 && errors < 10; tries++) {
     const cat = cats[Math.floor(rng() * cats.length)];
     const year = 1998 + Math.floor(rng() * (lastYear - 1998 + 1));
     const months = year === lastYear ? Math.max(1, now.getUTCMonth()) : 12; // whole months only
     const month = String(1 + Math.floor(rng() * months)).padStart(2, '0');
-    const list = (await deps.candidates(cat, year, month, 10)).filter((c) => !seen.has(c.id));
+    // arXiv being unreachable must not stop the night: keep what was found and
+    // render the rest of the pool (10 failures in a row end the search).
+    let list, src;
+    try { list = (await deps.candidates(cat, year, month, 10)).filter((c) => !seen.has(c.id)); } catch (e) { errors++; log(`arXiv search failed: ${e.message}`); continue; }
     if (!list.length) continue;
     const c = list[Math.floor(rng() * list.length)];
     seen.add(c.id);
-    const src = await deps.fetchSource(c.id);
+    try { src = await deps.fetchSource(c.id); } catch (e) { errors++; log(`${c.id}: ${e.message}`); continue; }
+    errors = 0;
     if (!src || src.kind !== 'tex') continue;
     out.push({ id: c.id, field: fieldOf(cat), cat, year, title: c.title });
     log(`new ${out.length}/${n}: ${c.id} ${cat} ${year}-${month} ${c.title}`);
@@ -323,8 +342,9 @@ async function plan(a) {
   writeJson(path.join(a.out, 'added.json'), added.map((p) => p.id));
   writeJson(path.join(a.out, 'issues.json'), pool.issues);
   writeJson(path.join(a.out, 'draw.json'), list);
-  if (issuesPrev) writeJson(path.join(a.out, 'issues-prev.json'), issuesPrev);
   const libPrev = readIfThere(path.join(prev, 'results-library.json'));
+  issuesPrev = withLibraryBaselines(issuesPrev, pool, libPrev);
+  if (issuesPrev) writeJson(path.join(a.out, 'issues-prev.json'), issuesPrev);
   writeJson(path.join(a.out, 'draw-prev.json'), drawPrev(list, libPrev && libPrev.history));
   console.log(`Tonight: ${pool.issues.length} papers in the issues set, ${list.length} of ${pool.library.length} library papers.`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `downloaded=${downloaded}\n`);
@@ -383,4 +403,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
 
-module.exports = { ISSUES_MIN, ISSUES_TARGET, DRAW, fieldOf, entryOf, seed, loadPool, readIfThere, known, shortfall, draw, drawPrev, update, poolInfo, stamp, pruneList, pickNew };
+module.exports = { ISSUES_MIN, ISSUES_TARGET, DRAW, fieldOf, entryOf, seed, loadPool, readIfThere, known, shortfall, draw, drawPrev, withLibraryBaselines, update, poolInfo, stamp, pruneList, pickNew };
