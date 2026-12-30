@@ -1,10 +1,8 @@
 # Render dashboard
 
-`.github/workflows/render-dashboard.yml` opens each paper in five
-fixed sets, [papers.json](papers.json) (set 1), [papers-2.json](papers-2.json)
-(set 2), [papers-3.json](papers-3.json) (set 3), [papers-4.json](papers-4.json)
-(set 4) and [papers-5.json](papers-5.json) (set 5), in the web viewer (`index.html?arxiv=<id>`, the same
-import path people use) in headless Chromium and records:
+`.github/workflows/render-dashboard.yml` opens arXiv papers every night in the
+web viewer (`index.html?arxiv=<id>`, the same import path people use) in
+headless Chromium and records:
 
 - maths KaTeX could not render (undefined macros, parse errors),
 - figures that are missing or did not load,
@@ -12,18 +10,37 @@ import path people use) in headless Chromium and records:
 - text commands the converter does not know (listed, but they do not make a paper fail),
 - papers that never finished rendering (2 minutes) or took longer than 20 seconds.
 
-Sets 2 to 5 run every night. Set 1 has rendered cleanly for weeks, so it runs
-once a week: on a scheduled night it runs when its last results are from before
-the most recent Sunday 00:00 UTC, so on Sundays, or the next night if Sunday's run
-was missed (a run already made since that Sunday counts for the week). It always
-runs when the workflow is started by hand (Actions → Render
-dashboard → Run workflow). On other nights its last results stay on the page.
+## The library and the issues set
 
-The results go to the `render-dashboard` branch as `results.json` (set 1) and
-`results-<n>.json` (sets 2 to 5), and
+The papers live in two lists that change every night ([pool.js](pool.js)):
+
+- **the library**: every paper that rendered cleanly;
+- **the issues set**: every paper with issues or broken.
+
+Each night the run opens the whole issues set and 100 papers drawn at random
+from the library. Library papers not drawn for longest come first, so the
+nights go round the whole library before any paper comes back. Before that,
+when the issues set holds fewer than 100 papers, it is filled up to 195 with
+new arXiv papers that have a LaTeX source: each from a random category of the
+fixed sets below and a random month since 1998, one of the first ten papers
+submitted then. After the night, papers of the issues set that render cleanly
+move to the library, and drawn library papers that no longer do move to the
+issues set (marked `from: "library"`). Papers without a LaTeX source leave for
+good (`skip`). A paper whose source could not be downloaded stays where it was.
+
+The first night built both lists from the five fixed sets below and their last
+results (900 clean papers, 52 with issues, 4 without a source).
+
+The lists are in `pool.json` and the night's results in `results-issues.json`
+and `results-library.json` on the `render-dashboard` branch;
 [the dashboard page](https://klepo0.github.io/TeXglass/dashboard/) reads them
-from there (`?set=2` to `?set=5`, or the buttons at the top, for the other sets). Use the tested commit in each set to match a report to the code it ran.
-Each set keeps its own history: the clean-render rate and median load time over time, newly broken
+(the issues set by default, `?set=library` for the draw). Each results file
+also says how big both lists are and which papers moved (`pool`). The draw is
+compared with what the library said, so any drawn paper with problems shows as
+worse: a regression. The old fixed sets' last results stay on the branch
+(`results.json`, `results-2.json` … `results-5.json`, `?set=1` … `?set=5`).
+Use the tested commit in each results file to match a report to the code it ran.
+Each keeps its own history: the clean-render rate and median load time over time, newly broken
 and newly fixed papers since the last run, how many papers have each kind of
 failure, the macros, commands, figure types and packages affecting the most
 papers, the slowest papers, and the clean-render rate by field and by year. The page can read another
@@ -37,7 +54,9 @@ Background preview changes can delay the settling point. Compare the same
 set across runs; a slow load and a broken render are reported separately.
 
 Paper sources are reused from the Actions cache when available. Uncached
-papers are downloaded one at a time, three seconds apart.
+papers are downloaded one at a time, three seconds apart. The cache is kept
+under 3 GB: issues-set sources always stay, library sources go, longest
+undrawn first, and are downloaded again when they are next drawn.
 
 ## Running it yourself
 
@@ -46,7 +65,16 @@ npm install --no-save playwright && npx playwright install chromium
 node dashboard/run.js --only 1907.00578,2609.02755 --shots /tmp/shots
 ```
 
-Options: `--set <n>` for another set of papers (`--set 2` reads `papers-2.json`), `--out <dir>` (default `dashboard/out`), `--prev <results.json>` to
+To render tonight's issues set as the nightly run does:
+
+```sh
+git fetch origin render-dashboard && git show FETCH_HEAD:pool.json > /tmp/pool.json
+node dashboard/pool.js list issues --pool /tmp/pool.json > /tmp/issues.json
+node dashboard/run.js --set issues --list /tmp/issues.json --out /tmp/issues
+```
+
+Options: `--list <papers.json>` for any list of papers (`--set` then only names
+the results), `--set <n>` for one of the fixed sets (`--set 2` reads `papers-2.json`), `--out <dir>` (default `dashboard/out`), `--prev <results.json>` to
 compare with an earlier run, `--only <id,id>`, `--limit <n>`, `--timeout <seconds>`,
 and `--shots <dir>` for a screenshot of each paper. Sources are cached in
 `.dashboard-cache/` (or `$DASHBOARD_CACHE`). To view local results, serve the repository
@@ -91,7 +119,11 @@ Options as for `run.js` (`--set`, `--out`, `--prev`, `--only`, `--limit`,
 `--timeout` per pdflatex pass), and `--jobs <n>` papers at once (default: up
 to 4). Each paper runs in its own process, so one that hangs costs only itself.
 
-## The papers
+## The fixed sets
+
+Until 29 December 2026 the dashboard rendered five fixed sets of papers. They
+seeded the library and the issues set, and the weekly numbering check still uses
+them.
 
 Set 1, `papers.json`, holds the papers that rendered badly when someone opened them,
 plus, for each of 38 arXiv categories in maths, physics and computer science and
@@ -152,5 +184,5 @@ slots stay empty. Each entry records those counts (`format`, `inputs`, `eps`,
 `macros`). `node dashboard/pick-corpus.js --set 5 > dashboard/papers-5.json`
 rebuilds it.
 
-A new set goes in `papers-<n>.json`, with its own entry in `pick-corpus.js`, a
-`--set <n>` step in the workflow and a button on the page.
+A new fixed set goes in `papers-<n>.json`, with its own entry in `pick-corpus.js`
+(its categories then also feed the new papers of the issues set).

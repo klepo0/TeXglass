@@ -7,9 +7,11 @@
  * figures that did not show, diagrams and TikZ that were not drawn, commands the
  * viewer does not know, papers that never finished, and how long each took.
  *
- *   node dashboard/run.js [--set n] [--out dir] [--prev results.json] [--only id,id] [--limit n] [--timeout s] [--shots dir]
+ *   node dashboard/run.js [--set n] [--list papers.json] [--out dir] [--prev results.json] [--only id,id] [--limit n] [--timeout s] [--shots dir]
  *
- * Writes <out>/results.json (see report.js). Sources come from the cache in
+ * --list renders the papers of any list instead of a fixed set (the nightly run
+ * gives it the issues set and the library draw, see pool.js); --set then only
+ * names the results ('issues', 'library'). Writes <out>/results.json (see report.js). Sources come from the cache in
  * sources.js; only papers not in it are downloaded, politely.
  */
 const fs = require('fs');
@@ -22,12 +24,13 @@ const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 function args() {
-  const a = { set: 1, out: path.join(__dirname, 'out'), prev: null, only: null, limit: 0, timeout: 120, shots: null };
+  const a = { set: 1, list: null, out: path.join(__dirname, 'out'), prev: null, only: null, limit: 0, timeout: 120, shots: null };
   const v = process.argv.slice(2);
   for (let i = 0; i < v.length; i++) {
     const k = v[i].replace(/^--/, '');
     if (k === 'only') a.only = v[++i].split(',');
-    else if (k === 'limit' || k === 'timeout' || k === 'set') a[k] = Number(v[++i]);
+    else if (k === 'limit' || k === 'timeout') a[k] = Number(v[++i]);
+    else if (k === 'set') a.set = /^\d+$/.test(v[++i]) ? Number(v[i]) : v[i];
     else a[k] = v[++i];
   }
   return a;
@@ -159,9 +162,16 @@ async function renderOne(browser, paper, src, timeoutMs, shots) {
   }
 }
 
+const SET_NAMES = { issues: 'issues set', library: 'library draw' };
+
+/** The results page of a set: ?set=library, ?set=2; the issues set is the page's default. */
+function setQuery(set) {
+  return set === 'issues' ? '' : set && set !== 1 ? `?set=${set}` : '?set=1';
+}
+
 function stepSummary(r) {
   const s = r.summary;
-  const lines = [r.set > 1 ? `## Render dashboard, set ${r.set}` : `## Render dashboard`, '',
+  const lines = [`## Render dashboard, ${SET_NAMES[r.set] || `set ${r.set}`}`, '',
     `Clean-render rate **${Math.round((s.clean || 0) * 100)}%**. ${s.papers} papers: **${s.ok} OK**, **${s.issues} with issues**, **${s.broken} broken**, ${s.slow} slow, ${s.nosource} without source. Median load ${((s.medianMs || 0) / 1000).toFixed(1)} s.`, ''];
   const worse = r.changes.filter((c) => c.change === 'worse');
   if (worse.length) {
@@ -172,13 +182,13 @@ function stepSummary(r) {
   const better = r.changes.filter((c) => c.change === 'better');
   if (better.length) lines.push(`${better.length} papers better than the last run, ${better.filter((c) => c.to === 'ok').length} of them now OK.`, '');
   if (r.top.math.length) lines.push('### Most common maths errors', '', ...r.top.math.slice(0, 10).map((e) => `- \`${e.key}\`: ${e.papers.length} papers`), '');
-  lines.push(`Full results: https://klepo0.github.io/TeXglass/dashboard/${r.set > 1 ? `?set=${r.set}` : ''}`, '');
+  lines.push(`Full results: https://klepo0.github.io/TeXglass/dashboard/${setQuery(r.set)}`, '');
   return lines.join('\n');
 }
 
 async function main() {
   const a = args();
-  let corpus = JSON.parse(fs.readFileSync(corpusFile(a.set), 'utf8'));
+  let corpus = JSON.parse(fs.readFileSync(a.list || corpusFile(a.set), 'utf8'));
   if (a.only) corpus = corpus.filter((p) => a.only.includes(p.id)).concat(a.only.filter((id) => !corpus.some((p) => p.id === id)).map((id) => ({ id })));
   if (a.limit) corpus = corpus.slice(0, a.limit);
   if (a.shots) fs.mkdirSync(a.shots, { recursive: true });
@@ -221,4 +231,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
 
-module.exports = { renderOne, packagesOf, corpusFile };
+module.exports = { renderOne, packagesOf, corpusFile, setQuery };

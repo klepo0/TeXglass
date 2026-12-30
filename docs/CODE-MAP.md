@@ -236,7 +236,8 @@ Build scripts, run with `npm run …` inside `vscode/`:
 Described in [dashboard/README.md](../dashboard/README.md).
 
 - `dashboard/run.js` — the nightly run over the papers.
+- `dashboard/pool.js` — the library (clean papers) and the issues set: tonight's draw, new arXiv papers, moves after the night.
 - `dashboard/report.js` — turns what it saw into results.
 - `dashboard/sources.js` — arXiv sources kept on disk.
-- `dashboard/pick-corpus.js` — picks a set of papers once.
+- `dashboard/pick-corpus.js` — picked the fixed sets of papers once; its categories feed the issues set's new papers.
 - `dashboard/numbering.js` — the weekly numbering check: builds each paper with pdfLaTeX and compares the numbers in its `.aux` file with TeXglass's (`.github/workflows/numbering.yml`, page `dashboard/numbering.html`).
