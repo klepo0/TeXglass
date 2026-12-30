@@ -121,7 +121,9 @@ function changes(papers, prev) {
   const before = new Map((prev.papers || []).map((p) => [p.id, p]));
   const out = [];
   for (const p of papers) {
-    const q = before.get(p.id);
+    let q = before.get(p.id);
+    // Not downloaded last night: compare with the last result that was judged.
+    if (q && q.unavailable && q.last) q = Object.assign({ id: q.id }, q.last);
     if (!q) { out.push({ id: p.id, change: 'new', to: p.status }); continue; }
     if (p.status === 'nosource' || q.status === 'nosource') continue;
     const dr = (RANK[p.status] || 0) - (RANK[q.status] || 0);
@@ -205,6 +207,12 @@ function build(raws, corpus, prev, info) {
     Object.assign(p, { field: c.field, title: c.title || '', note: c.note || '' });
     const q = before.get(p.id);
     p.since = q && q.status === p.status && q.since ? q.since : date;
+    // A paper not downloaded tonight carries its last judged result, so the next
+    // night still compares with it (issues → not downloaded → OK shows as better).
+    if (p.unavailable && q) {
+      const last = q.unavailable ? q.last : q.status !== 'nosource' ? { status: q.status, problems: q.problems, counts: q.counts, ms: q.ms, since: q.since } : null;
+      if (last) p.last = last;
+    }
     p.badness = badness(p);
     return p;
   });

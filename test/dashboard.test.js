@@ -495,3 +495,17 @@ test('a library paper that moved to the issues set is compared with its library 
   const r = report.build([{ id: 'm', kind: 'tex', blocks: 1, ms: 1 }], [{ id: 'm' }], out, { set: 'issues' });
   assert.equal(r.changes[0].change, 'better');
 });
+
+test('issues, then not downloaded, then OK still shows as better', () => {
+  const report = require('../dashboard/report.js');
+  const bad = { id: 'a', kind: 'tex', blocks: 1, ms: 1, mathErrors: ['KaTeX parse error: Undefined control sequence: \\foo'] };
+  const n1 = report.build([bad], [{ id: 'a' }], null, {});
+  const n2 = report.build([{ id: 'a', unavailable: true }], [{ id: 'a' }], n1, {});
+  assert.deepEqual(n2.changes, [], 'not judged tonight');
+  assert.equal(n2.papers[0].last.status, 'issues', 'the last judged result is kept');
+  const n3 = report.build([{ id: 'a', unavailable: true }], [{ id: 'a' }], n2, {});
+  assert.equal(n3.papers[0].last.status, 'issues', 'and kept over several missed nights');
+  const n4 = report.build([{ id: 'a', kind: 'tex', blocks: 1, ms: 1 }], [{ id: 'a' }], n3, {});
+  assert.equal(n4.changes[0].change, 'better');
+  assert.equal(n4.changes[0].from, 'issues');
+});
