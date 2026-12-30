@@ -69,18 +69,20 @@ async function setup(browser) {
     route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(p)] || 'application/octet-stream' });
   });
   const fetched = [];
-  const net = { down: false };
-  await ctx.route('https://arxiv.org/src/**', (route) => {
+  const net = { down: false, delay: 0 };
+  await ctx.route('https://arxiv.org/src/**', async (route) => {
     const url = route.request().url();
     fetched.push(url);
+    if (net.delay) await new Promise((r) => setTimeout(r, net.delay));
     if (net.down) return route.abort('internetdisconnected');
     if (/2302\.99999/.test(url)) return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' });
     route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/gzip', body: /2303\.00002/.test(url) ? FIG_TARBALL : TARBALL });
   });
   // a public GitHub repository o/r holding the figure paper
-  await ctx.route('https://raw.githubusercontent.com/o/r/**', (route) => {
+  await ctx.route('https://raw.githubusercontent.com/o/r/**', async (route) => {
     const url = route.request().url();
     fetched.push(url);
+    if (net.delay) await new Promise((r) => setTimeout(r, net.delay));
     if (net.down) return route.abort('internetdisconnected');
     if (/\/main\.tex(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: FIG_TEX.replace('Figures and results', 'Figures on GitHub') });
     if (/\/fig\.png(\?|$)/.test(url)) return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: PNG });
@@ -417,6 +419,52 @@ test('edits made here survive a reload that fetches the figures again (arXiv and
       await page.waitForTimeout(400);
       assert.ok(await page.evaluate((s) => document.getElementById('preview').textContent.includes(s), title + ', edited here'), 'the edit is still there: ' + title);
     }
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('reopening keeps edits made while the figures download, and when the saved copy has gone', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, net } = await setup(browser);
+    const page = await ctx.newPage();
+    const has = (s) => page.evaluate((x) => document.getElementById('preview').textContent.includes(x), s);
+    for (const [url, title] of [
+      ['http://texglass.test/index.html?arxiv=2303.00002', 'Figures and results'],
+      ['http://texglass.test/index.html?gh=' + encodeURIComponent('https://github.com/o/r/blob/main/main.tex'), 'Figures on GitHub'],
+    ]) {
+      net.delay = 0;
+      await page.goto(url);
+      await page.waitForFunction((s) => document.getElementById('preview').textContent.includes(s), title);
+      assert.ok(await drawn(page));
+      await page.waitForTimeout(600);
+      // an edit made while the figures are still downloading
+      net.delay = 1500;
+      await page.reload();
+      await page.waitForFunction((s) => document.getElementById('preview').textContent.includes(s), title);
+      await page.evaluate(([a, b]) => window.TeXglassViewer.setSource(localStorage.getItem('texglass:last').replace(a, b)), [title, title + ', edited meanwhile']);
+      assert.ok(await drawn(page), 'the figure is drawn');
+      await page.waitForTimeout(500);
+      assert.ok(await has(title + ', edited meanwhile'), 'the edit made meanwhile is kept: ' + title);
+    }
+    // arXiv, saved offline, then that copy gone: downloaded again for the figure, edit kept
+    net.delay = 0;
+    await page.goto('http://texglass.test/index.html?arxiv=2303.00002');
+    await page.waitForFunction(() => /Figures and results/.test(document.getElementById('preview').textContent));
+    assert.ok(await drawn(page));
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      localStorage.setItem('texglass:last-saved', 'arxiv:2399.99999');
+      localStorage.setItem('texglass:last', localStorage.getItem('texglass:last').replace(/Figures and results(, edited meanwhile)?/, 'Figures and results, edited before'));
+    });
+    await page.reload();
+    await page.waitForFunction(() => /Figures and results/.test(document.getElementById('preview').textContent));
+    assert.ok(await drawn(page), 'the figure comes back');
+    await page.waitForTimeout(400);
+    assert.ok(await has('Figures and results, edited before'), 'the edit is kept');
     await ctx.close();
   } finally {
     await browser.close();

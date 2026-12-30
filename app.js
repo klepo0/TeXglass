@@ -1068,10 +1068,18 @@
   // closed and opens again, comes back to the paper and place last read instead
   // of the paper and section the link first opened.
   const LINK_PARAMS = ['arxiv', 'gh', 'github', 'preprint', 'goto', 'view', 'compare', 'tour', 'open', 'file'];
-  // Reopening the paper read last through its link (?arxiv=/?gh=, to get its figures back):
-  // the source as this browser kept it (edits made here included), not the downloaded one.
+  // Reopening the paper read last by itself (?arxiv=/?gh=, to get its figures back): the
+  // source on screen, edits made here included (also ones made while the download ran),
+  // not the downloaded one. {arxiv} or {gh}: the paper standing in while it downloads.
   let reopenSource = null;
-  const keptSource = (fresh) => { const s = reopenSource; reopenSource = null; return s != null ? s : fresh; };
+  const keptSource = (fresh) => {
+    const r = reopenSource;
+    reopenSource = null;
+    if (!r || doc == null) return fresh;
+    const still = r.arxiv ? (opened.arxiv && window.TeXglassArxiv && TeXglassArxiv.parseId(opened.arxiv) === TeXglassArxiv.parseId(r.arxiv))
+      : !!(opened.gh && opened.gh.links && opened.gh.links.view === r.gh);
+    return still ? doc : fresh;
+  };
   let urlHold = false; // a link's paper is on its way: its address stays until it opens (a failed open can be reloaded)
   function syncUrl() {
     if (urlHold) return;
@@ -8146,7 +8154,7 @@
       // &view=…: the view the sharer had on screen (Read pinned items, What does this use?…)
       const view = params.get('view');
       placeSkip = !!(goto || view); // the link's place, not where this paper was left
-      if (!goto && !view && last && lastArxiv && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv)) reopenSource = last;
+      if (!goto && !view && last && lastArxiv && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv)) reopenSource = { arxiv: lastArxiv };
       return importArxiv(arxiv).then((ok) => { reopenSource = null; placeSkip = false; linkOpened(ok); return ok && (goto || view) ? render().then(() => (view ? showSharedView(view) : goToNamed(goto))) : ok; }, (e) => { reopenSource = null; placeSkip = false; linkOpened(false); throw e; });
     }
     // A bare ?arxiv (the browser extension's toolbar button away from a paper)
@@ -8162,7 +8170,7 @@
       const fetchIt = () => {
         urlHold = true;
         placeSkip = !!view;
-        if (same) reopenSource = last;
+        if (same) reopenSource = { gh };
         return importGitHub(gh).then((ok) => { reopenSource = null; placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { reopenSource = null; placeSkip = false; urlHold = false; throw e; });
       };
       // the link stays in the address bar while the last paper stands in (a failed open can be reloaded)
@@ -8189,7 +8197,12 @@
     // The last paper was a saved one: open that copy, figures included (offline too).
     const lastSaved = store.get('texglass:last-saved');
     // (?arxiv=<that paper> with figures and the saved copy gone: download it again)
-    const fallback = () => (sameArxiv && store.get('texglass:last-images') !== '0' ? (loadLast(), importArxiv(sameArxiv)) : loadLast());
+    const fallback = () => {
+      if (!(sameArxiv && store.get('texglass:last-images') !== '0')) return loadLast();
+      loadLast();
+      reopenSource = { arxiv: lastArxiv };
+      return importArxiv(sameArxiv).finally(() => { reopenSource = null; });
+    };
     if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last }).then((ok) => ok || fallback(), fallback);
     if (last) return loadLast();
     return loadWelcome();
