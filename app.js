@@ -8124,9 +8124,10 @@
     // syncUrl): reopen it as it was left, from this browser's copy (offline too)
     // (a paper with figures only from its saved offline copy: this browser keeps no other copy of them)
     const lastSavedKey = store.get('texglass:last-saved');
+    let sameArxiv = null; // ?arxiv=<the paper read last>, opened from this browser's copy
     if (arxiv && window.TeXglassArxiv && last && lastArxiv && !gh && !['goto', 'view', 'compare'].some((k) => params.has(k))
       && TeXglassArxiv.parseId(arxiv) && TeXglassArxiv.parseId(arxiv) === TeXglassArxiv.parseId(lastArxiv)
-      && (store.get('texglass:last-images') === '0' || lastSavedKey)) arxiv = null;
+      && (store.get('texglass:last-images') === '0' || lastSavedKey)) { sameArxiv = arxiv; arxiv = null; }
     else if (arxiv && window.TeXglassArxiv) {
       urlHold = true; // the link stays in the address bar until its paper opens
       const linkOpened = (ok) => { urlHold = false; if (ok) syncUrl(); return ok; };
@@ -8149,11 +8150,25 @@
       return done;
     }
     if (gh && window.TeXglassGitHub) {
-      urlHold = true;
-      if (last) loadLast();
       const view = params.get('view');
-      placeSkip = !!view;
-      return importGitHub(gh).then((ok) => { placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { placeSkip = false; urlHold = false; throw e; });
+      const fetchIt = () => {
+        urlHold = true;
+        placeSkip = !!view;
+        return importGitHub(gh).then((ok) => { placeSkip = false; urlHold = false; if (ok) syncUrl(); return ok && view ? render().then(() => showSharedView(view)) : ok; }, (e) => { placeSkip = false; urlHold = false; throw e; });
+      };
+      // ?gh=<the file read last> (the address bar after reading it, see syncUrl), saved
+      // offline: that copy, figures included (offline too); the link again if it is gone
+      if (!view && last && lastSavedKey && lastGh && lastGh.links && lastGh.links.view === gh) {
+        urlHold = true;
+        return openSavedKey(lastSavedKey, { quiet: true, source: last }).then((ok) => {
+          urlHold = false;
+          if (ok) { syncUrl(); return ok; }
+          loadLast();
+          return fetchIt();
+        }, () => { urlHold = false; loadLast(); return fetchIt(); });
+      }
+      if (last) loadLast();
+      return fetchIt();
     }
     const preprint = params.get('preprint');
     if (preprint && window.TeXglassOpenAIMath) {
@@ -8164,7 +8179,9 @@
     }
     // The last paper was a saved one: open that copy, figures included (offline too).
     const lastSaved = store.get('texglass:last-saved');
-    if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last }).then((ok) => ok || loadLast(), loadLast);
+    // (?arxiv=<that paper> with figures and the saved copy gone: download it again)
+    const fallback = () => (sameArxiv && store.get('texglass:last-images') !== '0' ? (loadLast(), importArxiv(sameArxiv)) : loadLast());
+    if (lastSaved && last) return openSavedKey(lastSaved, { quiet: true, source: last }).then((ok) => ok || fallback(), fallback);
     if (last) return loadLast();
     return loadWelcome();
   }

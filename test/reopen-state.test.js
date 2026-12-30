@@ -313,3 +313,29 @@ test('a public GitHub paper keeps its link, and its figures come back after a re
     await browser.close();
   }
 });
+
+test('a GitHub paper saved offline reopens from that copy, figures included, with the network down', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  try {
+    const { ctx, net, fetched } = await setup(browser);
+    const page = await ctx.newPage();
+    const link = 'https://github.com/o/r/blob/main/main.tex';
+    await page.goto('http://texglass.test/index.html?gh=' + encodeURIComponent(link));
+    await page.waitForFunction(() => /Figures on GitHub/.test(document.getElementById('preview').textContent));
+    assert.ok(await drawn(page));
+    await page.evaluate(() => document.getElementById('save-offline').click());
+    await page.waitForFunction(() => !!localStorage.getItem('texglass:last-saved'), null, { timeout: 5000 });
+    await page.waitForTimeout(500);
+    net.down = true;
+    const before = fetched.length;
+    await page.reload();
+    await page.waitForFunction(() => /Figures on GitHub/.test(document.getElementById('preview').textContent));
+    assert.ok(await drawn(page), 'the saved figure is drawn');
+    assert.equal(fetched.length, before, 'nothing downloaded: the saved copy is used');
+    assert.equal(new URL(page.url()).searchParams.get('gh'), link);
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
