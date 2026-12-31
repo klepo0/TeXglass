@@ -1802,7 +1802,7 @@
           const c = topConditional(s, j, end);
           if (!c) break;
           const from = c.at + c.cmd.length + 1;
-          const branch = c.cmd === 'ifthenelse' ? null : this.conditional(c.cmd, s, from);
+          const branch = c.cmd === 'ifthenelse' ? this.ifthenelse(s, from) : this.conditional(c.cmd, s, from);
           if (!branch) break;
           s = s.slice(0, c.at) + ' ' + branch.text + ' ' + s.slice(branch.end);
           end = statementEnd(s, j);
@@ -2265,10 +2265,24 @@
       if (word('isodd')) return Math.trunc(num(group())) % 2 !== 0;
       if (word('lengthtest')) { const g = group(); const m = /^([^<=>]+)([<=>])([^<=>]+)$/.exec(g); if (!m) throw new Error('test'); return rel(num(m[1]), m[2], num(m[3])); }
       ws();
-      const m = /^([^<=>\\]+(?:\\(?!AND|OR|NOT|\)|\()[A-Za-z]+[^<=>\\]*)*)([<=>])([^<=>\\]+?)(?=\s*(?:\\AND|\\OR|\\\)|$))/.exec(src.slice(i));
-      if (!m) throw new Error('test');
-      i += m[0].length;
-      return rel(num(m[1]), m[2], num(m[3]));
+      // a <rel> b, read one token at a time up to the relation, then up to \AND, \OR, \) or the end
+      const stop = (k) => /^\\(?:AND|OR|\))(?![A-Za-z])/.test(src.slice(k));
+      let k = i;
+      while (k < src.length && !/[<=>]/.test(src[k])) {
+        if (stop(k)) throw new Error('test');
+        k += src[k] === '\\' ? 2 : 1;
+      }
+      if (k >= src.length) throw new Error('test');
+      const left = src.slice(i, k);
+      const r = src[k];
+      let e = k + 1;
+      while (e < src.length && !stop(e)) {
+        if (/[<=>]/.test(src[e])) throw new Error('test');
+        e += src[e] === '\\' ? 2 : 1;
+      }
+      const right = src.slice(k + 1, e);
+      i = e;
+      return rel(num(left), r, num(right));
     };
     const rel = (a, r, b) => (r === '<' ? a < b : r === '>' ? a > b : Math.abs(a - b) < 1e-9);
     // \AND and \OR have the same precedence and go left to right, as in ifthen

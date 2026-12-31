@@ -600,6 +600,14 @@ test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between 
   // \ifx compares the parameter text too
   r = picture(String.raw`\def\a#1x{#1}\def\b#1y{#1}\def\c#1x{#1} \ifx\a\b \draw (0,0) -- (1,0); \fi \ifx\a\c \draw (0,0) -- (2,0); \fi`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);
+  // an \ifthenelse branch holding the path's ';'
+  r = picture(String.raw`\draw[red] (0,0) \ifthenelse{1=1}{--(1,0);}{--(2,0);} \draw[blue, opacity=0.2] (3,0)--(4,0);`);
+  assert.deepEqual([r.partial, ends(r.pic), r.pic.paths.map((p) => p.dop)], [false, ['1,0', '4,0'], [undefined, 0.2]]);
+  // a test with no relation is rejected quickly
+  const t0 = Date.now();
+  r = picture(String.raw`\ifthenelse{1` + '\\unknown'.repeat(30) + String.raw`}{\draw (0,0) -- (1,0);}{} \draw (0,0) -- (2,0);`);
+  assert.equal(r.partial, true);
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
   // spaces in \equal's arguments count, as in ifthen
   r = picture(String.raw`\ifthenelse{\equal{draft }{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);
