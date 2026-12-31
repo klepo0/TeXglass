@@ -5860,9 +5860,10 @@
             const at = i;
             const display = d === '$';
             const start = i + (display ? 2 : 1);
-            const end = findMathEnd(src, display ? '$$' : '$', start);
+            // (\) closes it too, unless the paper made \) a command of its own: \def\){\right)})
+            const end = findMathEnd(src, display ? '$$' : '$', start, !display && !this.macros[')']);
             let tex = src.slice(start, end);
-            i = end + (display ? 2 : 1);
+            i = end + (display || src.startsWith('\\)', end) ? 2 : 1);
             // a list starting inside $…$ (a stray $ before it): TeX ends the formula
             // there, so the rest of the paper keeps its $ in pairs
             const cut = display ? -1 : listInMath(tex);
@@ -10751,6 +10752,8 @@
     return src;
   }
 
+  // --- where a formula ends: findMathEnd, \verb, lists in a formula -----------
+
   /**
    * Where $…$ (or $$…$$) that starts at `from` ends: the first unescaped
    * token outside braces, so $x^{\text{$a$}}$ stays one formula. Unbalanced
@@ -10776,8 +10779,9 @@
     return -1;
   }
 
-  function findMathEnd(src, token, from) {
+  function findMathEnd(src, token, from, parenCloses = false) {
     let depth = 0;
+    let parenAt = -1;
     let environments = 0;
     for (let i = from; i < src.length; i++) {
       const c = src[i];
@@ -10792,6 +10796,10 @@
           const e = findVerbatimAwareEnd(src, i + table[0].length, table[1]);
           if (e) { i = e.end - 1; continue; }
         }
+        // $ … \) : LaTeX's \) ends any inline formula, also one opened with $; it is taken only
+        // when the formula has no $ of its own before its group or paragraph ends (below), so
+        // a \) the formula uses otherwise ($\iffalse\)\fi$, $\char`\)$, \let\x\)) is left as it was
+        if (parenAt < 0 && parenCloses && token === '$' && src[i + 1] === ')' && depth === 0) parenAt = i;
         if (src.startsWith('\\begin{', i)) environments++;
         else if (src.startsWith('\\end{', i)) environments--;
         i++;
@@ -10803,6 +10811,7 @@
       // Comment-only lines in a multiline array can leave blank lines.
       else if (c === '\n' && depth === 0 && environments === 0 && token === '$' && /^\n[ \t]*\n/.test(src.slice(i, i + 40))) break;
     }
+    if (parenAt >= 0) return parenAt;
     return findUnescaped(src, token, from);
   }
 

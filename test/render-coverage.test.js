@@ -1749,3 +1749,33 @@ $\text{\textyogh}\wedge\textschwa$`, '\\usepackage{tipa}');
   assert.match(ipa, />ʒ</);
   assert.match(render(String.raw`\textepsilon`), /ε/);
 });
+
+test('a formula opened with $ and closed with \\), as LaTeX allows', () => {
+  const html = render(String.raw`\begin{itemize}\item {$\mathcal{C}_i \gets \left\{\xi : \xi < c\right\}\)} then $y$ and \(z\) and $\text{\(w\)}$.\end{itemize}`);
+  clean(html);
+  assert.equal((html.match(/class="math math-inline"/g) || []).length, 4);
+  assert.match(html.replace(/<span class="katex">[\s\S]*?<\/annotation><\/semantics><\/math><\/span>/g, ''), /then/);
+  // the formula ends at the \), which is not part of it
+  assert.equal(/data-tex="([^"]*)"/.exec(html)[1], String.raw`\mathcal{C}_i \gets \left\{\xi : \xi &lt; c\right\}`);
+  // a paper's own \) (\def\){\right)}) is a command inside the formula, not its end
+  const own = render(String.raw`$T = \( n/2 \)^{2/3}$ and $O\(A\)$`, String.raw`\def\({\left(}\def\){\right)}`);
+  clean(own);
+  assert.deepEqual(Array.from(own.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), [String.raw`T = \( n/2 \)^{2/3}`, String.raw`O\(A\)`]);
+  // \) is taken only when the formula has no $ of its own before its group or paragraph
+  // ends, so a \) the formula uses otherwise stays inside it
+  for (const [body, first] of [
+    [String.raw`$\def\){\right)}\left(x\)$ and $y$.`, String.raw`\def\){\right)}\left(x\)`],
+    [String.raw`$\iffalse\)\fi x$ and $y$.`, String.raw`\iffalse\)\fi x`],
+    [String.raw`$\def\paren#1\){#1}\paren x\)$ and $y$.`, String.raw`\def\paren#1\){#1}\paren x\)`],
+  ]) {
+    const html = render(body);
+    clean(html);
+    assert.deepEqual(Array.from(html.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), [first, 'y'], body);
+  }
+  // in a paragraph of its own, $ … \) ends at the \)
+  const para = render(String.raw`Then $x^2\) holds.
+
+Next $y$.`);
+  clean(para);
+  assert.deepEqual(Array.from(para.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), ['x^2', 'y']);
+});
