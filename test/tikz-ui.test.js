@@ -139,3 +139,40 @@ test('a quarter-turned node is placed by its own anchors (rotate=90,anchor=south
     await browser.close();
   }
 });
+
+test('opacity: paths get stroke-/fill-opacity, arrow tips fade with the line, nodes with their text', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+  let browser;
+  try { browser = await chromium.launch(); } catch (e) { t.skip('no browser: ' + e.message.split('\n')[0]); return; }
+  try {
+    const { html } = TeXglass.render(String.raw`\begin{document}
+\begin{tikzpicture}
+\filldraw[fill=red, fill opacity=0.5, draw opacity=0.2] (0,0) rectangle (1,1);
+\draw[->, opacity=0.3] (0,0) -- (2,0);
+\node[draw, fill=blue, fill opacity=0.4, text opacity=0.7] at (3,0) {A};
+\end{tikzpicture}
+\end{document}`, { renderMath: (s) => s });
+    const page = await browser.newPage({ viewport: { width: 600, height: 800 } });
+    await page.setContent(`<style>${fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8')}</style><article id="doc" style="width:500px">${html}</article>`);
+    await page.addScriptTag({ path: path.join(ROOT, 'src/diagrams.js') });
+    await page.waitForFunction(() => document.querySelectorAll('.tikz-svg').length === 1);
+    const r = await page.evaluate(() => new Promise((done) => setTimeout(() => {
+      const cs = (e) => getComputedStyle(e);
+      const paths = [...document.querySelectorAll('.tikz-svg > path')];
+      const rect = document.querySelector('.tikz-svg > rect');
+      done({
+        square: [cs(paths[0]).strokeOpacity, cs(paths[0]).fillOpacity],
+        line: [cs(paths[1]).strokeOpacity, cs(paths[1]).fillOpacity],
+        tips: paths.slice(2).map((p) => cs(p).opacity),
+        box: rect && [cs(rect).strokeOpacity, cs(rect).fillOpacity],
+        text: cs(document.querySelector('.tikz-node')).opacity,
+      });
+    }, 300)));
+    assert.deepEqual(r.square, ['0.2', '0.5']);
+    assert.deepEqual(r.line, ['0.3', '0.3']);
+    assert.ok(r.tips.length && r.tips.every((o) => o === '0.3'), `tips ${r.tips}`);
+    assert.deepEqual(r.box, ['1', '0.4']);
+    assert.equal(r.text, '0.7');
+  } finally {
+    await browser.close();
+  }
+});

@@ -2741,8 +2741,13 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   draw too: with delimited arguments (`\def\spot#1 (#2,#3){\node (#1) at (#2,#3) {#1};}`,
   `\def\scene[#1]{…}`), or holding the start of a statement that the text
   after them finishes (`\def\big{\node[circle]}` then `\big (a) {A};`).
-  `\ifnum … \else … \fi` tests inside a picture (in a `\foreach` body, say)
-  draw the branch TeX would, and a one-statement picture in a formula
+  `\ifnum … \else … \fi` tests inside a picture (in a `\foreach` body, say,
+  with numbers from `\pgfmathtruncatemacro`, `\pgfmathparse` or `\numexpr`),
+  as well as `\ifdim`, `\ifx`, `\iftrue`/`\iffalse` and
+  `\ifthenelse{…}{…}{…}`, draw the branch TeX would, also between the
+  operations of one path. `opacity`, `draw opacity`, `fill opacity`,
+  `text opacity` and the named ones (`semitransparent`, `nearly opaque`, …)
+  fade paths, arrow tips and nodes as in TikZ, and a one-statement picture in a formula
   without braces (`\tikz\draw (0,0) circle (1pt);`, also from a macro) is
   drawn in place. pgfplots axes (`axis`, `loglogaxis`, `semilogyaxis`,
   `groupplot`) are drawn with their ticks, labels, legend and grid:
