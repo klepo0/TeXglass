@@ -1799,9 +1799,9 @@
       let end = statementEnd(s, j);
       if (/^(?:draw|fill|filldraw|path|shade|shadedraw|clip)$/.test(cmd)) {
         for (let guard = 0; guard < 50; guard++) {
-          // (not past a \foreach: its body's tests wait for the loop's values)
-          const fe = s.slice(j, end).search(/\\foreach(?![A-Za-z])/);
-          const c = topConditional(s, j, fe >= 0 ? j + fe : end);
+          // (not past a \foreach with an unbraced body: its tests wait for the loop's values;
+          // a braced body's tests are inside braces, which the scan skips)
+          const c = topConditional(s, j, unbracedForeach(s, j, end));
           if (!c) break;
           const from = c.at + c.cmd.length + 1;
           const branch = c.cmd === 'ifthenelse' ? this.ifthenelse(s, from) : this.conditional(c.cmd, s, from);
@@ -2241,6 +2241,8 @@
     let t = this.subst(text);
     for (let guard = 0; guard < 50; guard++) {
       let changed = false;
+      // (the picture's own macros first, also those a document macro wrote out)
+      if (guard) { const u = this.subst(t); if (u !== t) { t = u; changed = true; } }
       t = t.replace(/\\([A-Za-z]+) ?/g, (all, name) => {
         const mac = this.textMacro(name);
         if (!mac || mac[2] || mac[3]) return all;
@@ -2714,6 +2716,21 @@
       ws();
       return i === src.length && Number.isSafeInteger(v) ? v : null;
     } catch (err) { return null; }
+  }
+
+  /** Where the first \foreach in s[from, to) whose body is not in braces starts, or to. */
+  function unbracedForeach(s, from, to) {
+    const re = /\\foreach(?![A-Za-z])\s*(?:\[[^\]]*\]\s*)?\\[A-Za-z]+(?:\s*\/\s*\\[A-Za-z]+)*\s*(?:\[[^\]]*\]\s*)?in\s*/g;
+    re.lastIndex = from;
+    let m;
+    while ((m = re.exec(s)) && m.index < to) {
+      let k = m.index + m[0].length;
+      if (s[k] === '{') k = skipWs(s, matchGroup(s, k));
+      else { const w = /^\\[A-Za-z]+\s*/.exec(s.slice(k)); if (w) k += w[0].length; }
+      if (s[k] !== '{') return m.index;
+      re.lastIndex = matchGroup(s, k);
+    }
+    return to;
   }
 
   /** The first conditional (\ifnum, …, \ifthenelse) outside braces in s[from, to): { at, cmd }, or null. */

@@ -606,6 +606,9 @@ test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between 
   // a path \foreach's tests use each pass's value, not a macro of the same name defined before
   r = picture(String.raw`\def\i{0}\draw (0,0) \foreach \i in {1,2,3} \ifnum\i=2 -- (\i,1) \else -- (\i,0) \fi;`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0 2,1 3,0']]);
+  // after a braced path \foreach, a later conditional holding the ';' is still decided first
+  r = picture(String.raw`\draw (0,0) \foreach \i in {1,2} {--(\i,0)} \ifthenelse{1=1}{--(3,0);}{--(4,0);} \draw[blue] (0,0)--(5,0);`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0 2,0 3,0', '5,0']]);
   // a test with no relation is rejected quickly
   const t0 = Date.now();
   r = picture(String.raw`\ifthenelse{1` + '\\unknown'.repeat(30) + String.raw`}{\draw (0,0) -- (1,0);}{} \draw (0,0) -- (2,0);`);
@@ -635,17 +638,18 @@ test('opacity, draw opacity, fill opacity and text opacity on paths, scopes and 
 });
 
 test('conditionals in a picture read text macros the document defined', () => {
-  const { html } = plain(String.raw`\def\mode{draft}\newcommand{\other}{final}
+  const { html } = plain(String.raw`\def\mode{draft}\newcommand{\other}{final}\def\chain{\currentmode}
 \begin{document}
 \begin{tikzpicture}
 \ifthenelse{\equal{\mode}{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}
 \ifthenelse{\equal{\other}{draft}}{\draw (0,0) -- (3,0);}{\draw (0,0) -- (4,0);}
 \def\here{draft} \ifx\here\mode \draw (0,0) -- (5,0); \fi
+\def\currentmode{draft} \ifthenelse{\equal{\chain}{draft}}{\draw (0,0) -- (6,0);}{\draw (0,0) -- (7,0);}
 \end{tikzpicture}
 \end{document}`);
   const [pic] = models(html, 'data-tikz');
   assert.doesNotMatch(html, /tikz-note/);
-  assert.deepEqual(ends(pic), ['1,0', '4,0', '5,0']);
+  assert.deepEqual(ends(pic), ['1,0', '4,0', '5,0', '6,0']);
 });
 
 test('a document macro that copies itself leaves the test undecided instead of growing without end', () => {
