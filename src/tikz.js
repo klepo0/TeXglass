@@ -2474,6 +2474,13 @@
 
   // --- paths --------------------------------------------------------------------
 
+  /**
+   * Radii of circles, ellipses and arcs from evaluate()-style { v, unit }: a radius
+   * with a unit is absolute, a bare number is in units of the picture's x= / y= vectors.
+   */
+  function radiusX(r, st) { return r.unit ? r.v : (r.v * st.ux[0] || r.v); }
+  function radiusY(r, st) { return r.unit ? r.v : (r.v * st.uy[1] || r.v); }
+
   /** A cubic for an arc from angle a0 to a1 (degrees) on the ellipse (rx, ry) around c, under the linear part of tf. */
   function arcSegs(tf, c, rx, ry, a0, a1) {
     const out = [];
@@ -2773,9 +2780,11 @@
       if ((m = /^(circle|ellipse)\b\s*/.exec(rest))) {
         i += m[0].length;
         const o = readOpts();
-        let rx = 1; let ry = 1;
         const c = xy(cur || [0, 0]);
-        const val = (v) => { const r = evaluate(v); return r.unit ? r.v / (Math.hypot(st.tf[0], st.tf[1]) || 1) : r.v; };
+        // A radius with a unit (2pt) is absolute and ignores x= and y=; a bare
+        // number is in coordinate units, so it is scaled by them (each axis by itself).
+        const val = (v) => { const r = evaluate(v); return r.unit ? { v: r.v / (Math.hypot(st.tf[0], st.tf[1]) || 1), unit: true } : { v: r.v, unit: false }; };
+        let rx = { v: 1, unit: false }; let ry = rx;
         i = skipWs(s, i);
         if (s[i] === '(') {
           const e = matchGroup(s, i);
@@ -2789,14 +2798,15 @@
           else if (k === 'x radius') rx = val(v);
           else if (k === 'y radius') ry = val(v);
         }
-        const seg = arcSegs(st.tf, c, rx * st.ux[0] || rx, ry * st.uy[1] || ry, 0, 360);
+        const seg = arcSegs(st.tf, c, radiusX(rx, st), radiusY(ry, st), 0, 360);
         segs.push(['M', [seg[seg.length - 1][3][0], seg[seg.length - 1][3][1]]], ...seg, ['Z'], ['M', c]);
         continue;
       }
       if ((m = /^arc\b\s*/.exec(rest))) {
         i += m[0].length;
         const o = readOpts();
-        let a0 = 0; let a1 = 90; let rx = 1; let ry = 1; let delta = null;
+        let a0 = 0; let a1 = 90; let delta = null;
+        let rr0 = { v: 1, unit: false }; let rr1 = rr0;
         const val = (v) => evaluate(v);
         i = skipWs(s, i);
         if (s[i] === '(') {
@@ -2804,7 +2814,7 @@
           const parts = splitTop(s.slice(i + 1, e - 1), ':');
           a0 = val(parts[0]).v; a1 = val(parts[1]).v;
           const rr = (parts[2] || '1').split(/\s+and\s+/);
-          rx = val(rr[0]).v; ry = rr[1] ? val(rr[1]).v : rx;
+          rr0 = val(rr[0]); rr1 = rr[1] ? val(rr[1]) : rr0;
           i = e;
         }
         for (const oo of o ? this.expand(o) : []) {
@@ -2812,11 +2822,13 @@
           if (k === 'start angle') a0 = val(v).v;
           else if (k === 'end angle') a1 = val(v).v;
           else if (k === 'delta angle') delta = val(v).v;
-          else if (k === 'radius') rx = ry = val(v).v;
-          else if (k === 'x radius') rx = val(v).v;
-          else if (k === 'y radius') ry = val(v).v;
+          else if (k === 'radius') rr0 = rr1 = val(v);
+          else if (k === 'x radius') rr0 = val(v);
+          else if (k === 'y radius') rr1 = val(v);
         }
         if (delta !== null) a1 = a0 + delta;
+        // As for circles: unitless radii follow x= and y=, radii with units do not.
+        const rx = radiusX(rr0, st); const ry = radiusY(rr1, st);
         const p0 = xy(cur || [0, 0]);
         const off = linear(st.tf, [rx * Math.cos(a0 * DEG), ry * Math.sin(a0 * DEG)]);
         const c = [p0[0] - off[0], p0[1] - off[1]];

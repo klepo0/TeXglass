@@ -844,3 +844,55 @@ test('tikzpicture: a paper\'s macros with delimited arguments, inside and outsid
   assert.match(tok, /1Hello Earth/);
   assert.doesNotMatch(tok, /\[Earth\]/);
 });
+
+// --- circle and arc radii with x= / y= units ---------------------------------
+
+/** Width and height (cm) of the first path of a picture, from its segment end points. */
+function pathBox(body, opts = '') {
+  const m = models(Tikz.tikzpicture(`${opts}${body}`, { math: (t) => t, text: (t) => t }), 'data-tikz')[0];
+  const pts = m.paths[0].segs.filter((g) => g[0] === 'C' || g[0] === 'M').map((g) => g[g.length - 1]);
+  const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]);
+  return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+}
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.01, `${msg}: ${a} vs ${b}`); // the model rounds to 0.01
+const PT = 2.54 / 72.27; // cm
+
+test('circle: a radius with a unit ignores x= and y=', () => {
+  for (const body of [String.raw`\fill (0,0) circle (2pt);`, String.raw`\fill (0,0) circle [radius=2pt];`]) {
+    const plainBox = pathBox(body);
+    const custom = pathBox(body, '[x=11cm,y=70cm]');
+    near(custom[0], plainBox[0], 'width');
+    near(custom[1], plainBox[1], 'height');
+    near(custom[0], 4 * PT, 'diameter');
+  }
+});
+
+test('circle: a unitless radius scales with x= and y=', () => {
+  const [w, h] = pathBox(String.raw`\draw (0,0) circle (0.5);`, '[x=2cm,y=3cm]');
+  near(w, 2, 'width');
+  near(h, 3, 'height');
+  const [w2, h2] = pathBox(String.raw`\draw (0,0) ellipse [x radius=1, y radius=0.5];`, '[x=2cm,y=3cm]');
+  near(w2, 4, 'x radius');
+  near(h2, 3, 'y radius');
+});
+
+test('circle (2pt and 1): each axis follows its own rule', () => {
+  const [w, h] = pathBox(String.raw`\draw (0,0) circle (2pt and 1);`, '[x=11cm,y=3cm]');
+  near(w, 4 * PT, 'dimensioned x radius');
+  near(h, 6, 'unitless y radius');
+});
+
+test('arc: unitless radii follow x= and y=, radii with units do not', () => {
+  // quarter arc from angle 0 to 90 around the centre (-rx, 0): spans rx by ry
+  const [w, h] = pathBox(String.raw`\draw (0,0) arc (0:90:1);`, '[x=2cm,y=3cm]');
+  near(w, 2, 'unitless width');
+  near(h, 3, 'unitless height');
+  const [w1, h1] = pathBox(String.raw`\draw (0,0) arc [start angle=0, end angle=90, x radius=1, y radius=0.5];`, '[x=2cm,y=3cm]');
+  near(w1, 2, 'x radius');
+  near(h1, 1.5, 'y radius');
+  const [w2, h2] = pathBox(String.raw`\draw (0,0) arc (0:90:1cm);`, '[x=2cm,y=3cm]');
+  const [w3, h3] = pathBox(String.raw`\draw (0,0) arc (0:90:1cm);`);
+  near(w2, w3, 'dimensioned width');
+  near(h2, h3, 'dimensioned height');
+  near(w2, 1, 'dimensioned radius');
+});
