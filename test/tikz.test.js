@@ -598,6 +598,9 @@ test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between 
   // \ifx compares the parameter text too
   r = picture(String.raw`\def\a#1x{#1}\def\b#1y{#1}\def\c#1x{#1} \ifx\a\b \draw (0,0) -- (1,0); \fi \ifx\a\c \draw (0,0) -- (2,0); \fi`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);
+  // spaces in \equal's arguments count, as in ifthen
+  r = picture(String.raw`\ifthenelse{\equal{draft }{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);
   // a test that can't be worked out still marks the picture
   r = picture(String.raw`\ifnum\unknown=1 \draw (0,0) -- (1,0); \fi \draw (0,0) -- (2,0);`);
   assert.equal(r.partial, true);
@@ -616,6 +619,26 @@ test('opacity, draw opacity, fill opacity and text opacity on paths, scopes and 
   const op = pic.paths.map((p) => [p.dop, p.fop]);
   assert.deepEqual(op, [[0.3, 0.3], [0.2, 0.5], [0, 0], [0.5, 0.5], [0.4, 0.4], [undefined, undefined]]);
   assert.deepEqual(pic.nodes.map((n) => [n.dop, n.fop, n.top]), [[undefined, 0.3, 0.9], [0.6, 0.6, 0.6]]);
+});
+
+test('conditionals in a picture read text macros the document defined', () => {
+  const { html } = plain(String.raw`\def\mode{draft}\newcommand{\other}{final}
+\begin{document}
+\begin{tikzpicture}
+\ifthenelse{\equal{\mode}{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}
+\ifthenelse{\equal{\other}{draft}}{\draw (0,0) -- (3,0);}{\draw (0,0) -- (4,0);}
+\def\here{draft} \ifx\here\mode \draw (0,0) -- (5,0); \fi
+\end{tikzpicture}
+\end{document}`);
+  const [pic] = models(html, 'data-tikz');
+  assert.doesNotMatch(html, /tikz-note/);
+  assert.deepEqual(ends(pic), ['1,0', '4,0', '5,0']);
+});
+
+test('labels fade with their scope and take their own opacity keys', () => {
+  const { pic } = picture(String.raw`\begin{scope}[opacity=0] \node[label=above:A] at (0,0) {B}; \end{scope}
+\node[label={[fill opacity=0.4]below:C}] at (1,0) {D};`);
+  assert.deepEqual(pic.nodes.map((n) => [n.dop, n.fop, n.top]), [[0, 0, 0], [0, 0, 0], [undefined, undefined, undefined], [undefined, 0.4, 0.4]]);
 });
 
 test('fill opacity also fades a node\'s text unless text opacity is given', () => {

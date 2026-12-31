@@ -2158,7 +2158,7 @@
         if (m[2] !== undefined) return { v: 'c' + m[2], end };
         if (m[1] === 'empty') return { v: JSON.stringify([0, null, '']), end };
         if (m[1] === 'relax') return { v: 'relax', end };
-        const mac = this.macro(m[1]);
+        const mac = this.macro(m[1]) || this.textMacro(m[1]);
         // (the parameter text counts too: \def\a#1x{#1} is not \def\b#1y{#1})
         return mac ? { v: JSON.stringify([mac[2] || 0, mac[3] || null, mac[1]]), end } : null;
       };
@@ -2227,9 +2227,32 @@
     return { text: truth ? groups[1] : groups[2], end: k };
   };
 
+  /** A macro the document defined, whatever its body holds, as [name, body, nargs, delims?], or undefined. */
+  TikzParser.prototype.textMacro = function (name) {
+    const d = this.cb.macros && Object.prototype.hasOwnProperty.call(this.cb.macros, name) ? this.cb.macros[name] : null;
+    if (!d || typeof d.body !== 'string') return undefined;
+    return d.delims ? [name, d.body, d.nargs || 0, d.delims] : [name, d.body, d.nargs || 0];
+  };
+
+  /** A test's text with the picture's macros and the document's argument-free ones written out. */
+  TikzParser.prototype.testText = function (text) {
+    let t = this.subst(text);
+    for (let guard = 0; guard < 50; guard++) {
+      let changed = false;
+      t = t.replace(/\\([A-Za-z]+) ?/g, (all, name) => {
+        const mac = this.textMacro(name);
+        if (!mac || mac[2] || mac[3]) return all;
+        changed = true;
+        return mac[1];
+      });
+      if (!changed) break;
+    }
+    return t;
+  };
+
   /** The truth of an \ifthenelse test, or null. */
   TikzParser.prototype.ifthenTest = function (test) {
-    const src = this.subst(test);
+    const src = this.testText(test);
     let i = 0;
     const ws = () => { while (i < src.length && /\s/.test(src[i])) i++; };
     const word = (w) => { ws(); const m = new RegExp('^\\\\' + w + '(?![A-Za-z])').exec(src.slice(i)); if (m) i += m[0].length; return !!m; };
@@ -2238,7 +2261,7 @@
     const atom = () => {
       if (word('NOT')) return !atom();
       if (word('\\(')) { const v = or(); if (!word('\\)')) throw new Error(')'); return v; }
-      if (word('equal')) { const a = group(); const b = group(); return a.trim() === b.trim(); }
+      if (word('equal')) { const a = group(); const b = group(); return a === b; }
       if (word('isodd')) return Math.trunc(num(group())) % 2 !== 0;
       if (word('lengthtest')) { const g = group(); const m = /^([^<=>]+)([<=>])([^<=>]+)$/.exec(g); if (!m) throw new Error('test'); return rel(num(m[1]), m[2], num(m[3])); }
       ws();
@@ -3314,15 +3337,20 @@
       else if (/^-?[\d.]+$/.test(d)) { dir = parseFloat(d); text = parts.slice(1).join(':'); }
     }
     const n = { k: this.labels.length, shape: 'rect', anchor: 'center', dx: 0, dy: 0, is: 0.3333 * 10 * CM_PER_PT, mw: 0, mh: 0, lw: st.lw, col: st.text || null, scale: st.font, of: parent, dir };
+    const nop = { dop: st.dop, fop: st.fop, top: st.top };
     for (const o of this.expand([this.styles['every label'] || ''].concat(st.every.label, opts ? [opts] : []).join(','))) {
       const [k, v] = keyVal(o);
-      if (this.isColor(k)) n.col = this.color(k);
+      if (OPACITY_KEYS[k]) { const x = k in OPACITY_NAMED ? OPACITY_NAMED[k] : opacityValue(v); if (x !== null) for (const c of OPACITY_KEYS[k]) nop[c] = x; }
+      else if (this.isColor(k)) n.col = this.color(k);
       else if (k === 'text' || k === 'color') n.col = this.color(v);
       else if (k === 'font') n.scale = fontScale(v);
       else if (k === 'draw') n.draw = v ? this.color(v) : 'currentColor';
       else if (k === 'fill') n.fill = v ? this.color(v) : 'currentColor';
       else if (k === 'inner sep') { try { n.is = evaluate(v).v; } catch (e) { /* default */ } }
     }
+    // (a label fades with its scope, as other nodes do)
+    if (nop.top === null) nop.top = nop.fop;
+    for (const c in nop) if (nop[c] !== 1) n[c] = nop[c];
     this.labels.push(this.cb.text(unbrace(text)));
     this.nodes.push(n);
   };
