@@ -477,6 +477,7 @@
         }
         if (n.tw) { e.style.width = `${n.tw * S}px`; e.classList.add('tikz-multi'); } else if (n.multi) e.classList.add('tikz-multi');
         if (n.col) e.style.color = n.col;
+        e.style.opacity = n.top !== undefined ? String(n.top) : '';
         tw = e.offsetWidth; th = e.offsetHeight;
         // the line box is taller than the text; TikZ boxes hug the glyphs more closely
         th = Math.max(0, th - 0.18 * em * (n.scale || 1));
@@ -667,7 +668,10 @@
       let style = `stroke-width:${f2(w)}px;stroke-linejoin:round`;
       style += `;stroke:${P.draw || 'none'};fill:${P.fill || 'none'}`;
       if (P.fill) style += ';fill-rule:nonzero';
-      if (P.op) style += `;opacity:${P.op}`;
+      // draw opacity= and fill opacity= (opacity= sets both)
+      const sop = P.dop !== undefined ? `;stroke-opacity:${P.dop}` : '';
+      const fop = P.fop !== undefined ? `;fill-opacity:${P.fop}` : '';
+      style += sop + fop;
       if (P.dash) {
         style += `;stroke-dasharray:${P.dash.map((x) => f2(Math.max(x * pt, 0.001))).join(' ')}`;
         if (P.dash.includes(0)) style += ';stroke-linecap:round';
@@ -702,12 +706,12 @@
           if (!/vertical/.test(kind)) pat.appendChild(el('line', { x1: 0, y1: f2(g / 2), x2: f2(g), y2: f2(g / 2), style: ls }));
           if (/vertical|grid|crosshatch/.test(kind)) pat.appendChild(el('line', { x1: f2(g / 2), y1: 0, x2: f2(g / 2), y2: f2(g), style: ls }));
         }
-        svg.appendChild(el('path', { d: p.d, style: `stroke:none;fill:url(#${id})${P.op ? `;opacity:${P.op}` : ''}`, 'clip-path': clip }));
+        svg.appendChild(el('path', { d: p.d, style: `stroke:none;fill:url(#${id})${fop}`, 'clip-path': clip }));
         if (!P.draw && !P.fill) continue;
       }
       svg.appendChild(el('path', { d: p.d, style, 'clip-path': clip }));
       if (P.draw && p.last) {
-        const ts = `stroke:${P.draw};stroke-width:${f2(w)}px;stroke-linecap:round;stroke-linejoin:round`;
+        const ts = `stroke:${P.draw};stroke-width:${f2(w)}px;stroke-linecap:round;stroke-linejoin:round${P.dop !== undefined ? `;opacity:${P.dop}` : ''}`;
         const big = Math.max(1, (P.lw || 0.4) / 0.4) * em * 0.85;
         if (P.head && P.head !== 'none') tip(svg, P.head, p.last, p.lastDir, big, false, ts);
         if (P.tail && P.tail !== 'none') tip(svg, P.tail, p.first, mul(p.firstDir, -1), big, false, ts);
@@ -717,6 +721,8 @@
       if (!b.ok || b.shape === 'coord' || (!b.n.draw && !b.n.fill)) continue;
       const w = (b.n.lw || 0.4) * pt;
       let style = `stroke:${b.n.draw || 'none'};fill:${b.n.fill || 'none'};stroke-width:${f2(w)}px`;
+      if (b.n.dop !== undefined) style += `;stroke-opacity:${b.n.dop}`;
+      if (b.n.fop !== undefined) style += `;fill-opacity:${b.n.fop}`;
       if (b.n.dash) style += `;stroke-dasharray:${b.n.dash.map((x) => f2(Math.max(x * pt, 0.001))).join(' ')}`;
       if (b.shape === 'poly' || b.shape === 'diamond') {
         // regular polygon (one corner up, inside the circle of the node's size) or diamond

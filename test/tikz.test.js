@@ -526,6 +526,162 @@ test('\\ifnum … \\else … \\fi in a \\foreach body picks a branch', () => {
   assert.deepEqual(pic.paths.slice(0, 6).map((p) => (p.fill ? /red/.test(p.fill) ? 'r' : 'b' : '-')), ['b', '-', 'r', '-', 'b', '-']);
 });
 
+// One picture's model, and whether it was marked as only partly drawn.
+const picture = (body) => {
+  const { html } = plain(`\\begin{document}\n\\begin{tikzpicture}\n${body}\n\\end{tikzpicture}\n\\end{document}`);
+  const [pic] = models(html, 'data-tikz');
+  return { pic, partial: /tikz-note|tikz-fallback/.test(html) };
+};
+const ends = (pic) => pic.paths.map((p) => p.segs.filter((g) => g[0] === 'L').map((g) => g[1].join(',')).join(' '));
+
+test('\\ifnum with a \\pgfmathtruncatemacro number: true and false, with and without \\else', () => {
+  const run = (show, rest) => picture(`\\pgfmathtruncatemacro{\\show}{${show}}\n${rest}`);
+  // true, no \else: the line is drawn
+  let r = run(1, String.raw`\ifnum\show=1 \draw (0,0) -- (1,1); \fi`);
+  assert.equal(r.partial, false);
+  assert.deepEqual(ends(r.pic), ['1,1']);
+  // false, no \else: nothing from the conditional, the rest still drawn
+  r = run(0, String.raw`\ifnum\show=1 \draw (0,0) -- (1,1); \fi \draw (0,0) -- (2,0);`);
+  assert.equal(r.partial, false);
+  assert.deepEqual(ends(r.pic), ['2,0']);
+  // true and false with \else
+  r = run(1, String.raw`\ifnum\show=1 \draw (0,0) -- (1,1); \else \draw (0,0) -- (3,3); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,1']]);
+  r = run(0, String.raw`\ifnum\show=1 \draw (0,0) -- (1,1); \else \draw (0,0) -- (3,3); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['3,3']]);
+  // < and >, no spaces around the test
+  r = run(2, String.raw`\ifnum\show<3\draw (0,0) -- (1,0);\fi\ifnum\show>3\draw (0,0) -- (0,1);\fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0']]);
+});
+
+test('\\ifnum in \\foreach bodies: braced, unbraced, nested loops, \\pgfmathparse and \\numexpr', () => {
+  let r = picture(String.raw`\foreach \i in {1,2,3} { \pgfmathtruncatemacro{\show}{\i-1} \ifnum\show=1 \draw (\i,0) -- (\i,1); \else \draw (\i,0) -- (\i,2); \fi }`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,2', '2,1', '3,2']]);
+  r = picture(String.raw`\foreach \i in {1,2,3} \ifnum\i>1 \draw (\i,0) -- (\i,1); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,1', '3,1']]);
+  r = picture(String.raw`\foreach \i in {1,2} \ifthenelse{\i=1}{\draw (0,0) -- (1,1);}{\draw (0,0) -- (2,2);} \draw (0,0) -- (3,0);`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,1', '2,2', '3,0']]);
+  r = picture(String.raw`\foreach \i in {1,2,3} { \foreach \j in {1,2,3} { \ifnum\i<\j \draw (\i,\j) -- (\j,\i); \fi } }`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,1', '3,1', '3,2']]);
+  r = picture(String.raw`\foreach \i in {1,2,3} { \pgfmathparse{mod(\i,2)} \ifnum\pgfmathresult=1 \draw (0,0) -- (\i,0); \fi }`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '3,0']]);
+  r = picture(String.raw`\foreach \i in {1,...,4} { \ifnum\numexpr\i-2\relax>0 \draw (0,0) -- (\i,0); \fi }`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['3,0', '4,0']]);
+  // \numexpr division rounds (halves away from zero), as e-TeX does
+  r = picture(String.raw`\ifnum\numexpr1/2\relax=1 \draw (0,0) -- (1,0); \else \draw (0,0) -- (2,0); \fi
+\ifnum\numexpr-3/2\relax=-2 \draw (0,0) -- (3,0); \fi \ifnum\numexpr7/3*3\relax=6 \draw (0,0) -- (4,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '3,0', '4,0']]);
+  // \dimexpr is not worked out here: the picture says so rather than guess
+  r = picture(String.raw`\ifdim\dimexpr 1pt/3\relax>0.3pt \draw (0,0) -- (1,0); \fi \draw (0,0) -- (2,0);`);
+  assert.equal(r.partial, true);
+});
+
+test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between path operations', () => {
+  let r = picture(String.raw`\pgfmathsetmacro{\r}{0.5} \ifdim\r pt>0.2pt \draw (0,0) -- (1,0); \else \draw (0,0) -- (2,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0']]);
+  r = picture(String.raw`\def\a{x}\def\b{x}\def\c{y} \ifx\a\b \draw (0,0) -- (1,0); \fi \ifx\a\c \draw (0,0) -- (2,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0']]);
+  r = picture(String.raw`\iftrue \draw (0,0) -- (1,0); \fi \iffalse \draw (0,0) -- (2,0); \else \draw (0,0) -- (3,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '3,0']]);
+  r = picture(String.raw`\foreach \i in {1,...,4} { \ifthenelse{\i>2 \AND \NOT \equal{\i}{4}}{\draw (0,0) -- (\i,0);}{\draw (0,0) -- (0,\i);} }`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['0,1', '0,2', '3,0', '0,4']]);
+  // \AND and \OR share one precedence, left to right: (1=1 \OR 1=0) \AND 1=0 is false
+  r = picture(String.raw`\ifthenelse{1=1 \OR 1=0 \AND 1=0}{\draw (0,0) -- (1,1);}{\draw (0,0) -- (2,2);}
+\ifthenelse{1=0 \AND 1=1 \OR 1=1}{\draw (0,0) -- (3,3);}{\draw (0,0) -- (4,4);}
+\ifthenelse{1=1 \OR \(1=0 \AND 1=0\)}{\draw (0,0) -- (5,5);}{\draw (0,0) -- (6,6);}`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,2', '3,3', '5,5']]);
+  r = picture(String.raw`\draw (0,0) \foreach \i in {1,2,3} { \ifnum\i=2 -- (\i,1) \else -- (\i,0) \fi };`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0 2,1 3,0']]);
+  // the path's ';' inside the branches
+  r = picture(String.raw`\draw (0,0) \ifnum1=1 -- (1,0); \else -- (2,0); \fi \draw (0,0) \ifnum1=0 -- (3,0); \else -- (4,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '4,0']]);
+  r = picture(String.raw`\draw (0,0) \ifnum1=1 --(1,1)\fi \ifnum1=2 --(2,0); \else --(3,0); \fi \draw (4,0)--(4,1);`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,1 3,0', '4,1']]);
+  // \ifx compares the parameter text too
+  r = picture(String.raw`\def\a#1x{#1}\def\b#1y{#1}\def\c#1x{#1} \ifx\a\b \draw (0,0) -- (1,0); \fi \ifx\a\c \draw (0,0) -- (2,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);
+  // an \ifthenelse branch holding the path's ';'
+  r = picture(String.raw`\draw[red] (0,0) \ifthenelse{1=1}{--(1,0);}{--(2,0);} \draw[blue, opacity=0.2] (3,0)--(4,0);`);
+  assert.deepEqual([r.partial, ends(r.pic), r.pic.paths.map((p) => p.dop)], [false, ['1,0', '4,0'], [undefined, 0.2]]);
+  // a path \foreach's tests use each pass's value, not a macro of the same name defined before
+  r = picture(String.raw`\def\i{0}\draw (0,0) \foreach \i in {1,2,3} \ifnum\i=2 -- (\i,1) \else -- (\i,0) \fi;`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0 2,1 3,0']]);
+  // after a braced path \foreach, a later conditional holding the ';' is still decided first
+  r = picture(String.raw`\draw (0,0) \foreach \i in {1,2} {--(\i,0)} \ifthenelse{1=1}{--(3,0);}{--(4,0);} \draw[blue] (0,0)--(5,0);`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0 2,0 3,0', '5,0']]);
+  // a test with no relation is rejected quickly
+  const t0 = Date.now();
+  r = picture(String.raw`\ifthenelse{1` + '\\unknown'.repeat(30) + String.raw`}{\draw (0,0) -- (1,0);}{} \draw (0,0) -- (2,0);`);
+  assert.equal(r.partial, true);
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+  // a chain of the picture's own macros, defined in either order
+  r = picture(String.raw`\def\a{\b}\def\b{draft} \ifthenelse{\equal{\a}{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0']]);
+  // spaces in \equal's arguments count, as in ifthen
+  r = picture(String.raw`\ifthenelse{\equal{draft }{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);
+  // a test that can't be worked out still marks the picture
+  r = picture(String.raw`\ifnum\unknown=1 \draw (0,0) -- (1,0); \fi \draw (0,0) -- (2,0);`);
+  assert.equal(r.partial, true);
+});
+
+test('opacity, draw opacity, fill opacity and text opacity on paths, scopes and nodes', () => {
+  const { pic, partial } = picture(String.raw`\draw[opacity=0.3] (0,0) -- (1,0);
+\filldraw[fill opacity=0.5, draw opacity=0.2] (0,0) circle (1);
+\draw[->, opacity=0] (0,0) -- (2,0);
+\fill[semitransparent] (0,0) rectangle (1,1);
+\begin{scope}[opacity=0.4] \draw (0,0) -- (3,0); \end{scope}
+\draw (0,0) -- (4,0);
+\node[fill=red, fill opacity=0.3, text opacity=0.9] at (0,0) {A};
+\node[draw, opacity=0.6] at (1,0) {B};`);
+  assert.equal(partial, false);
+  const op = pic.paths.map((p) => [p.dop, p.fop]);
+  assert.deepEqual(op, [[0.3, 0.3], [0.2, 0.5], [0, 0], [0.5, 0.5], [0.4, 0.4], [undefined, undefined]]);
+  assert.deepEqual(pic.nodes.map((n) => [n.dop, n.fop, n.top]), [[undefined, 0.3, 0.9], [0.6, 0.6, 0.6]]);
+});
+
+test('conditionals in a picture read text macros the document defined', () => {
+  const { html } = plain(String.raw`\def\mode{draft}\newcommand{\other}{final}\def\chain{\currentmode}
+\begin{document}
+\begin{tikzpicture}
+\ifthenelse{\equal{\mode}{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}
+\ifthenelse{\equal{\other}{draft}}{\draw (0,0) -- (3,0);}{\draw (0,0) -- (4,0);}
+\def\here{draft} \ifx\here\mode \draw (0,0) -- (5,0); \fi
+\def\currentmode{draft} \ifthenelse{\equal{\chain}{draft}}{\draw (0,0) -- (6,0);}{\draw (0,0) -- (7,0);}
+\end{tikzpicture}
+\end{document}`);
+  const [pic] = models(html, 'data-tikz');
+  assert.doesNotMatch(html, /tikz-note/);
+  assert.deepEqual(ends(pic), ['1,0', '4,0', '5,0', '6,0']);
+});
+
+test('a document macro that copies itself leaves the test undecided instead of growing without end', () => {
+  const t0 = Date.now();
+  const { html } = plain(String.raw`\def\mode{\mode\mode}
+\begin{document}
+\begin{tikzpicture}
+\ifthenelse{\equal{\mode}{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);} \draw (0,0) -- (3,0);
+\end{tikzpicture}
+\end{document}`);
+  assert.match(html, /tikz-note/);
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+});
+
+test('labels fade with their scope and take their own opacity keys', () => {
+  const { pic } = picture(String.raw`\begin{scope}[opacity=0] \node[label=above:A] at (0,0) {B}; \end{scope}
+\node[label={[fill opacity=0.4]below:C}] at (1,0) {D};`);
+  assert.deepEqual(pic.nodes.map((n) => [n.dop, n.fop, n.top]), [[0, 0, 0], [0, 0, 0], [undefined, undefined, undefined], [undefined, 0.4, 0.4]]);
+});
+
+test('fill opacity also fades a node\'s text unless text opacity is given', () => {
+  const { pic } = picture(String.raw`\node[fill=blue, fill opacity=0.2] at (0,0) {a};
+\node[fill=blue, fill opacity=0.2, text opacity=1] at (1,0) {b};
+\begin{scope}[fill opacity=0.5] \node at (2,0) {c}; \end{scope}
+\begin{scope}[text opacity=0.7] \node[fill opacity=0.2] at (3,0) {d}; \end{scope}
+\node[text opacity=1, opacity=0] at (4,0) {e};`);
+  assert.deepEqual(pic.nodes.map((n) => [n.fop, n.top]), [[0.2, 0.2], [0.2, undefined], [0.5, 0.5], [0.2, 0.7], [0, undefined]]);
+});
+
 test('pgfplots: axes, ticks, plots from coordinates, tables and expressions, legends', () => {
   const { html } = plain(String.raw`\begin{document}
 \begin{tikzpicture}

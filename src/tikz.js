@@ -1419,8 +1419,27 @@
   function baseState() {
     return {
       tf: ID.slice(), ux: [1, 0], uy: [0, 1], draw: null, fill: null, col: null, lw: 0.4, dash: null, head: 'none', tail: 'none',
-      arrow: 'to', node: [], opacity: 1, text: null, every: { node: [], label: [] }, font: 1, round: 0,
+      arrow: 'to', node: [], dop: 1, fop: 1, top: null, text: null, every: { node: [], label: [] }, font: 1, round: 0,
     };
+  }
+
+  // (fill opacity also fades the text of nodes, unless text opacity says otherwise)
+  const OPACITY_KEYS = {
+    opacity: ['dop', 'fop'], 'draw opacity': ['dop'], 'fill opacity': ['fop'], 'text opacity': ['top'],
+  };
+  // the opacity keys that take no value, as TikZ defines them
+  const OPACITY_NAMED = {
+    transparent: 0, 'ultra nearly transparent': 0.05, 'very nearly transparent': 0.1, 'nearly transparent': 0.25, semitransparent: 0.5,
+    'nearly opaque': 0.75, 'very nearly opaque': 0.9, 'ultra nearly opaque': 0.95, opaque: 1,
+  };
+
+  for (const k in OPACITY_NAMED) OPACITY_KEYS[k] = OPACITY_KEYS.opacity;
+
+  /** An opacity value (0 to 1, maybe a formula), or null when it can't be read. */
+  function opacityValue(v) {
+    let x;
+    try { x = evaluate(String(v || '').trim()).v; } catch (e) { return null; }
+    return typeof x === 'number' && isFinite(x) ? Math.max(0, Math.min(1, x)) : null;
   }
 
   /** Expand user styles in an option list. */
@@ -1462,7 +1481,9 @@
       if (DASHES[k]) { st.dash = DASHES[k]; continue; }
       if (k === 'solid') { st.dash = null; continue; }
       if (k === '>') { const t = arrowSpec('-' + (v || '')); if (t) st.arrow = t[1]; continue; }
-      if (k === 'opacity' || k === 'draw opacity' || k === 'fill opacity') { st.opacity = parseFloat(v) || 1; continue; }
+      // opacity= sets the draw, fill and text opacity at once; each may also be set alone
+      const op = OPACITY_KEYS[k];
+      if (op) { const x = k in OPACITY_NAMED ? OPACITY_NAMED[k] : opacityValue(v); if (x !== null) for (const c of op) st[c] = x; continue; }
       if (k === 'rounded corners') { st.round = v ? toEm(v, 'pt') || 0.4 : 0.4; continue; }
       if (k === 'sharp corners') { st.round = 0; continue; }
       if (k === 'font') { st.font = fontScale(v); continue; }
@@ -1738,10 +1759,10 @@
         i = e.end;
         continue;
       }
-      // \ifnum a<b … \else … \fi (in a \foreach body, with numbers from \pgfmathtruncatemacro):
-      // the branch the test picks
-      if (cmd === 'ifnum' || cmd === 'ifodd') {
-        const branch = this.ifnum(cmd, s, j);
+      // \ifnum a<b … \else … \fi, \ifdim, \ifx, \iftrue, \iffalse, \ifthenelse{…}{…}{…} (in a \foreach
+      // body, with numbers from \pgfmathtruncatemacro): the branch the test picks
+      if (CONDITIONALS.has(cmd)) {
+        const branch = cmd === 'ifthenelse' ? this.ifthenelse(s, j) : this.conditional(cmd, s, j);
         if (!branch) { this.partial = true; i = j; continue; }
         if (--this.budget < 0) { this.partial = true; return; }
         this.run(branch.text, st);
@@ -1773,8 +1794,22 @@
         i = Math.max(this.skipTo, j);
         continue;
       }
-      // the rest of the statement, up to ';' at top level
-      const end = statementEnd(s, j);
+      // the rest of the statement, up to ';' at top level; a path's conditionals are decided first,
+      // one after another, since a branch may hold the ';' (\draw (0,0) \ifnum\n=1 -- (1,0); \else -- (2,0); \fi)
+      let end = statementEnd(s, j);
+      if (/^(?:draw|fill|filldraw|path|shade|shadedraw|clip)$/.test(cmd)) {
+        for (let guard = 0; guard < 50; guard++) {
+          // (not past a \foreach with an unbraced body: its tests wait for the loop's values;
+          // a braced body's tests are inside braces, which the scan skips)
+          const c = topConditional(s, j, unbracedForeach(s, j, end));
+          if (!c) break;
+          const from = c.at + c.cmd.length + 1;
+          const branch = c.cmd === 'ifthenelse' ? this.ifthenelse(s, from) : this.conditional(c.cmd, s, from);
+          if (!branch) break;
+          s = s.slice(0, c.at) + ' ' + branch.text + ' ' + s.slice(branch.end);
+          end = statementEnd(s, j);
+        }
+      }
       const stmt = s.slice(j, end);
       i = end + 1;
       try {
@@ -1785,9 +1820,11 @@
     }
   };
 
-  const NO_SEMI = new Set(['foreach', 'def', 'tikzstyle', 'pgfmathsetmacro', 'pgfmathtruncatemacro', 'tikzset', 'newcommand', 'renewcommand',
+  const NO_SEMI = new Set(['foreach', 'def', 'tikzstyle', 'pgfmathparse', 'pgfmathsetmacro', 'pgfmathtruncatemacro', 'tikzset', 'newcommand', 'renewcommand',
     'usetikzlibrary', 'pgfsetlinewidth', 'pgfdeclarelayer', 'pgfsetlayers', 'small', 'footnotesize', 'scriptsize', 'tiny', 'large',
     'normalsize', 'centering', 'noindent', 'definecolor', 'colorlet', 'put', 'setlength']);
+
+  const CONDITIONALS = new Set(['ifnum', 'ifodd', 'ifdim', 'ifx', 'iftrue', 'iffalse', 'ifthenelse']);
 
   const STATEMENTS = new Set(['draw', 'fill', 'filldraw', 'shade', 'shadedraw', 'path', 'useasboundingbox', 'clip', 'node', 'coordinate', 'tikzstyle', 'begin', 'end']);
 
@@ -1904,6 +1941,12 @@
       if (written === null) { this.partial = true; return undefined; }
       stmt = written;
     }
+    // \ifnum … \fi between path operations (often from a \foreach in the path)
+    if (/^(?:draw|fill|filldraw|path|shade|shadedraw|clip)$/.test(cmd) && /\\if(?:num|odd|dim|x|true|false|thenelse)(?![A-Za-z])/.test(stmt)) {
+      const written = this.pathConditionals(stmt);
+      if (written === null) { this.partial = true; return undefined; }
+      stmt = written;
+    }
     // a tree (\node {a} child {node {b}} …): drawn as the nodes and edges it places
     if (/^(?:node|path|draw)$/.test(cmd) && /\bchild\s*[[{]/.test(stmt)) {
       const t = this.tree(cmd === 'node' ? 'node ' + stmt : stmt, cmd === 'draw', st.treeOpts);
@@ -1934,6 +1977,17 @@
       case 'matrix': return this.matrix(stmt, st);
       case 'coordinate': return this.path('coordinate ' + stmt, st, {});
       case 'foreach': return this.foreach(whole, at, st);
+      case 'pgfmathparse': {
+        // \pgfmathparse{…}: the value is \pgfmathresult
+        const k = skipWs(whole, at);
+        if (whole[k] !== '{') { this.skipTo = k; this.partial = true; return undefined; }
+        const e = matchGroup(whole, k);
+        let val;
+        try { val = String(round(evaluate(this.subst(whole.slice(k + 1, e - 1))).v)); } catch (err) { this.partial = true; }
+        if (val !== undefined) (this.macros = this.macros || []).push(['pgfmathresult', val, 0]);
+        this.skipTo = e;
+        return undefined;
+      }
       case 'def': case 'pgfmathsetmacro': case 'pgfmathtruncatemacro': case 'newcommand': case 'renewcommand':
         return this.define(cmd, whole, at);
       case 'tikzset': {
@@ -2065,35 +2119,72 @@
     this.skipTo = e;
   };
 
+  // --- conditionals: \ifnum, \ifdim, \ifx, \ifthenelse ------------------------
+
   /**
-   * \ifnum<a><rel><b> … \else … \fi (or \ifodd<a> …) starting after the \ifnum at i:
+   * A TeX conditional starting after its \if… at i: \ifnum<a><rel><b>, \ifodd<a>, \ifdim<a><rel><b>
+   * (lengths), \ifx<token><token>, \iftrue, \iffalse, each with an optional \else, up to its \fi.
+   * Numbers may come from macros (\pgfmathtruncatemacro, \foreach variables) or \numexpr … \relax.
    * { text: the branch the test picks, end: after the \fi }, or null if the test can't be worked out.
    */
-  TikzParser.prototype.ifnum = function (cmd, s, i) {
-    const operand = (at) => {
-      at = skipWs(s, at);
-      const m = /^(?:\\[A-Za-z]+|[+-]?\s*\d+(?:\.\d+)?|#\d)/.exec(s.slice(at));
-      if (!m) return null;
+  TikzParser.prototype.conditional = function (cmd, s, i) {
+    const value = (text, dim) => {
       let v;
-      try { v = evaluate(this.subst(m[0])).v; } catch (err) { return null; }
-      if (typeof v !== 'number' || !isFinite(v)) return null;
+      try { v = evaluate(this.subst(text)).v; } catch (err) { return null; }
+      return typeof v === 'number' && isFinite(v) ? (dim ? v : Math.trunc(v)) : null;
+    };
+    const operand = (at, dim) => {
+      at = skipWs(s, at);
+      // \numexpr 2*\i+1\relax, worked out with TeX's integer arithmetic (\dimexpr is left to TeX)
+      const ex = !dim && /^\\numexpr(?![A-Za-z])([\s\S]*?)(?:\\relax(?![A-Za-z])|(?=[<=>]|\\(?:else|fi)(?![A-Za-z])))/.exec(s.slice(at));
+      const m = ex || (dim
+        ? /^(?:\\[A-Za-z]+|[+-]?\s*(?:\d+(?:\.\d*)?|\.\d+))(?:\s*(?:pt|cm|mm|in|bp|em|ex|pc|sp|dd)(?![A-Za-z]))?/.exec(s.slice(at))
+        : /^(?:\\[A-Za-z]+|[+-]?\s*\d+(?:\.\d+)?|#\d)/.exec(s.slice(at)));
+      if (!m || /^\\dimexpr(?![A-Za-z])/.test(s.slice(at))) return null;
+      const v = ex ? numexpr(this.subst(ex[1])) : value(m[0], dim);
+      if (v === null) return null;
       let end = at + m[0].length;
       if (s[end] === ' ') end++;
-      return { v: Math.trunc(v), end };
+      return { v, end };
     };
-    const a = operand(i);
-    if (!a) return null;
-    let k = a.end;
+    let k = i;
     let truth;
-    if (cmd === 'ifodd') truth = a.v % 2 !== 0;
-    else {
-      k = skipWs(s, k);
-      const rel = s[k];
-      if (!/[<=>]/.test(rel || '')) return null;
-      const b = operand(k + 1);
+    if (cmd === 'iftrue' || cmd === 'iffalse') truth = cmd === 'iftrue';
+    else if (cmd === 'ifx') {
+      // two tokens, equal when both are the same character or macros with the same meaning
+      const token = (at) => {
+        at = skipWs(s, at);
+        const m = /^\\([A-Za-z]+|.)|^([^\\\s{}])/.exec(s.slice(at));
+        if (!m) return null;
+        const end = at + m[0].length;
+        if (m[2] !== undefined) return { v: 'c' + m[2], end };
+        if (m[1] === 'empty') return { v: JSON.stringify([0, null, '']), end };
+        if (m[1] === 'relax') return { v: 'relax', end };
+        const mac = this.macro(m[1]) || this.textMacro(m[1]);
+        // (the parameter text counts too: \def\a#1x{#1} is not \def\b#1y{#1})
+        return mac ? { v: JSON.stringify([mac[2] || 0, mac[3] || null, mac[1]]), end } : null;
+      };
+      const a = token(k);
+      const b = a && token(a.end);
       if (!b) return null;
-      truth = rel === '<' ? a.v < b.v : rel === '>' ? a.v > b.v : a.v === b.v;
+      truth = a.v === b.v;
       k = b.end;
+    } else {
+      const dim = cmd === 'ifdim';
+      const a = operand(k, dim);
+      if (!a) return null;
+      k = a.end;
+      if (cmd === 'ifodd') truth = a.v % 2 !== 0;
+      else {
+        k = skipWs(s, k);
+        const rel = s[k];
+        if (!/[<=>]/.test(rel || '')) return null;
+        const b = operand(k + 1, dim);
+        if (!b) return null;
+        const eps = dim ? 1e-9 : 0;
+        truth = rel === '<' ? a.v < b.v - eps : rel === '>' ? a.v > b.v + eps : Math.abs(a.v - b.v) <= eps;
+        k = b.end;
+      }
     }
     // the usual \relax that ends a number is a no-op, not a statement of the branch
     const relax = /^\s*\\relax(?![A-Za-z])/.exec(s.slice(k));
@@ -2114,6 +2205,131 @@
       } else if (m[1] === 'else') {
         if (depth === 0) elseAt = { start: m.index, end: m.index + m[0].length };
       } else depth++;
+    }
+    return null;
+  };
+
+  /**
+   * \ifthenelse{test}{yes}{no} (ifthen package) starting after the \ifthenelse at i:
+   * { text, end }, or null if the test can't be worked out. Tests: a<b, a=b, a>b (numbers),
+   * \equal{x}{y}, \isodd{n}, joined by \AND, \OR, \NOT and \( … \).
+   */
+  TikzParser.prototype.ifthenelse = function (s, i) {
+    const groups = [];
+    let k = i;
+    for (let n = 0; n < 3; n++) {
+      k = skipWs(s, k);
+      if (s[k] !== '{') return null;
+      const e = matchGroup(s, k);
+      groups.push(s.slice(k + 1, e - 1));
+      k = e;
+    }
+    const truth = this.ifthenTest(groups[0]);
+    if (truth === null) return null;
+    return { text: truth ? groups[1] : groups[2], end: k };
+  };
+
+  /** A macro the document defined, whatever its body holds, as [name, body, nargs, delims?], or undefined. */
+  TikzParser.prototype.textMacro = function (name) {
+    const d = this.cb.macros && Object.prototype.hasOwnProperty.call(this.cb.macros, name) ? this.cb.macros[name] : null;
+    if (!d || typeof d.body !== 'string') return undefined;
+    return d.delims ? [name, d.body, d.nargs || 0, d.delims] : [name, d.body, d.nargs || 0];
+  };
+
+  /** A test's text with the picture's macros and the document's argument-free ones written out. */
+  TikzParser.prototype.testText = function (text) {
+    let t = this.subst(text);
+    for (let guard = 0; guard < 50; guard++) {
+      let changed = false;
+      // (the picture's own macros first, also those a document macro wrote out)
+      const u = this.subst(t);
+      if (u !== t) { t = u; changed = true; }
+      t = t.replace(/\\([A-Za-z]+) ?/g, (all, name) => {
+        const mac = this.textMacro(name);
+        if (!mac || mac[2] || mac[3]) return all;
+        changed = true;
+        return mac[1];
+      });
+      if (!changed) break;
+      // (a macro that copies itself grows the text without end: the test is left undecided)
+      if (t.length > 20000) return null;
+    }
+    return t;
+  };
+
+  /** The truth of an \ifthenelse test, or null. */
+  TikzParser.prototype.ifthenTest = function (test) {
+    const src = this.testText(test);
+    if (src === null) return null;
+    let i = 0;
+    const ws = () => { while (i < src.length && /\s/.test(src[i])) i++; };
+    const word = (w) => { ws(); const m = new RegExp('^\\\\' + w + '(?![A-Za-z])').exec(src.slice(i)); if (m) i += m[0].length; return !!m; };
+    const group = () => { ws(); if (src[i] !== '{') throw new Error('group'); const e = matchGroup(src, i); const g = src.slice(i + 1, e - 1); i = e; return g; };
+    const num = (t) => { const v = evaluate(t).v; if (typeof v !== 'number' || !isFinite(v)) throw new Error('number'); return v; };
+    const atom = () => {
+      if (word('NOT')) return !atom();
+      if (word('\\(')) { const v = or(); if (!word('\\)')) throw new Error(')'); return v; }
+      if (word('equal')) { const a = group(); const b = group(); return a === b; }
+      if (word('isodd')) return Math.trunc(num(group())) % 2 !== 0;
+      if (word('lengthtest')) { const g = group(); const m = /^([^<=>]+)([<=>])([^<=>]+)$/.exec(g); if (!m) throw new Error('test'); return rel(num(m[1]), m[2], num(m[3])); }
+      ws();
+      // a <rel> b, read one token at a time up to the relation, then up to \AND, \OR, \) or the end
+      const stop = (k) => /^\\(?:AND|OR|\))(?![A-Za-z])/.test(src.slice(k));
+      let k = i;
+      while (k < src.length && !/[<=>]/.test(src[k])) {
+        if (stop(k)) throw new Error('test');
+        k += src[k] === '\\' ? 2 : 1;
+      }
+      if (k >= src.length) throw new Error('test');
+      const left = src.slice(i, k);
+      const r = src[k];
+      let e = k + 1;
+      while (e < src.length && !stop(e)) {
+        if (/[<=>]/.test(src[e])) throw new Error('test');
+        e += src[e] === '\\' ? 2 : 1;
+      }
+      const right = src.slice(k + 1, e);
+      i = e;
+      return rel(num(left), r, num(right));
+    };
+    const rel = (a, r, b) => (r === '<' ? a < b : r === '>' ? a > b : Math.abs(a - b) < 1e-9);
+    // \AND and \OR have the same precedence and go left to right, as in ifthen
+    const or = () => {
+      let v = atom();
+      for (;;) {
+        if (word('AND')) { const w = atom(); v = v && w; } else if (word('OR')) { const w = atom(); v = v || w; } else return v;
+      }
+    };
+    try {
+      const v = or();
+      ws();
+      return i >= src.length ? v : null;
+    } catch (err) { return null; }
+  };
+
+  /**
+   * The conditionals at the top level of a path (\draw (0,0) \foreach \i in {1,2,3} {\ifnum\i=2 -- (\i,1) \else -- (\i,0) \fi};)
+   * written as the branches they pick; null when one can't be worked out. Node texts keep theirs.
+   */
+  TikzParser.prototype.pathConditionals = function (stmt) {
+    for (let guard = 0; guard < 200; guard++) {
+      let at = -1;
+      let cmd = null;
+      let depth = 0;
+      for (let k = 0; k < stmt.length; k++) {
+        const c = stmt[k];
+        if (c === '\\') {
+          const m = depth === 0 && /^\\(if(?:num|odd|dim|x|true|false)|ifthenelse)(?![A-Za-z])/.exec(stmt.slice(k));
+          if (m) { at = k; cmd = m[1]; break; }
+          k++;
+        } else if (c === '{') depth++;
+        else if (c === '}') depth--;
+      }
+      if (at < 0) return stmt;
+      const from = at + cmd.length + 1;
+      const branch = cmd === 'ifthenelse' ? this.ifthenelse(stmt, from) : this.conditional(cmd, stmt, from);
+      if (!branch) return null;
+      stmt = stmt.slice(0, at) + ' ' + branch.text + ' ' + stmt.slice(branch.end);
     }
     return null;
   };
@@ -2249,7 +2465,7 @@
     return text;
   };
 
-  // --- matrices, \foreach and \ifnum -------------------------------------------
+  // --- matrices and \foreach -------------------------------------------------
 
   /**
    * \matrix (m) [matrix of math nodes, row sep=2em, column sep=3em] { A & B \\ C & D \\ };
@@ -2407,6 +2623,14 @@
       const e = matchGroup(whole, i);
       body = whole.slice(i + 1, e - 1);
       resume = e;
+    } else if (/^\\if(?:num|odd|dim|x|true|false)(?![A-Za-z])/.test(whole.slice(i)) && conditionalEnd(whole, i) > 0) {
+      // \foreach \i in {1,2,3} \ifnum\i>1 \draw …; \fi: the conditional is the body
+      resume = conditionalEnd(whole, i);
+      body = whole.slice(i, resume);
+    } else if (/^\\ifthenelse(?![A-Za-z])/.test(whole.slice(i)) && ifthenelseEnd(whole, i + 11) > 0) {
+      // \foreach \i in {1,2} \ifthenelse{…}{…}{…}: the body ends with its third argument
+      resume = ifthenelseEnd(whole, i + 11);
+      body = whole.slice(i, resume);
     } else {
       const e = statementEnd(whole, i);
       body = whole.slice(i, e + 1);
@@ -2445,6 +2669,109 @@
     // after the body, which may hold statements that set skipTo themselves (\pgfmathsetmacro)
     this.skipTo = resume;
   };
+
+  /**
+   * The value of a \numexpr body (integers, + - * / and parentheses) with e-TeX's rules:
+   * division rounds to the nearest integer, halves away from zero. null for anything else.
+   */
+  function numexpr(text) {
+    const src = String(text);
+    let i = 0;
+    const ws = () => { while (i < src.length && /\s/.test(src[i])) i++; };
+    const fail = () => { throw new Error('numexpr'); };
+    const factor = () => {
+      ws();
+      if (src[i] === '-') { i++; return -factor(); }
+      if (src[i] === '+') { i++; return factor(); }
+      if (src[i] === '(') { i++; const v = sum(); ws(); if (src[i] !== ')') fail(); i++; return v; }
+      const m = /^\d+/.exec(src.slice(i));
+      if (!m) fail();
+      i += m[0].length;
+      return parseInt(m[0], 10);
+    };
+    const product = () => {
+      let v = factor();
+      for (;;) {
+        ws();
+        const op = src[i];
+        if (op !== '*' && op !== '/') return v;
+        i++;
+        const w = factor();
+        if (op === '*') v *= w;
+        else { if (!w) fail(); v = Math.sign(v) * Math.sign(w) * Math.floor(Math.abs(v) / Math.abs(w) + 0.5); }
+      }
+    };
+    const sum = () => {
+      let v = product();
+      for (;;) {
+        ws();
+        const op = src[i];
+        if (op !== '+' && op !== '-') return v;
+        i++;
+        const w = product();
+        v = op === '+' ? v + w : v - w;
+      }
+    };
+    try {
+      const v = sum();
+      ws();
+      return i === src.length && Number.isSafeInteger(v) ? v : null;
+    } catch (err) { return null; }
+  }
+
+  /** Where the first \foreach in s[from, to) whose body is not in braces starts, or to. */
+  function unbracedForeach(s, from, to) {
+    const re = /\\foreach(?![A-Za-z])\s*(?:\[[^\]]*\]\s*)?\\[A-Za-z]+(?:\s*\/\s*\\[A-Za-z]+)*\s*(?:\[[^\]]*\]\s*)?in\s*/g;
+    re.lastIndex = from;
+    let m;
+    while ((m = re.exec(s)) && m.index < to) {
+      let k = m.index + m[0].length;
+      if (s[k] === '{') k = skipWs(s, matchGroup(s, k));
+      else { const w = /^\\[A-Za-z]+\s*/.exec(s.slice(k)); if (w) k += w[0].length; }
+      if (s[k] !== '{') return m.index;
+      re.lastIndex = matchGroup(s, k);
+    }
+    return to;
+  }
+
+  /** The first conditional (\ifnum, …, \ifthenelse) outside braces in s[from, to): { at, cmd }, or null. */
+  function topConditional(s, from, to) {
+    let depth = 0;
+    for (let k = from; k < to; k++) {
+      const c = s[k];
+      if (c === '\\') {
+        const m = depth === 0 && /^\\(if(?:num|odd|dim|x|true|false)|ifthenelse)(?![A-Za-z])/.exec(s.slice(k));
+        if (m) return { at: k, cmd: m[1] };
+        k++;
+      } else if (c === '{') depth++;
+      else if (c === '}') depth--;
+    }
+    return null;
+  }
+
+  /** Just after the third argument of an \ifthenelse whose name ends at i, or -1. */
+  function ifthenelseEnd(s, i) {
+    let k = i;
+    for (let n = 0; n < 3; n++) {
+      k = skipWs(s, k);
+      if (s[k] !== '{') return -1;
+      k = matchGroup(s, k);
+    }
+    return k;
+  }
+
+  /** Just after the \fi that ends the conditional starting at i (an \if…), or -1. */
+  function conditionalEnd(s, i) {
+    const re = /\\(if(?:num|odd|dim|x|case|cat|true|false|defined|csname|vmode|hmode|mmode|inner|void|hbox|vbox|eof)?|fi)(?![A-Za-z])/g;
+    re.lastIndex = i;
+    let depth = 0;
+    let m;
+    while ((m = re.exec(s))) {
+      if (m[1] !== 'fi') depth++;
+      else if (--depth === 0) return m.index + m[0].length;
+    }
+    return -1;
+  }
 
   /** "1,...,5", "0,0.5,...,2", "a,b,c" -> items. */
   function expandList(text) {
@@ -2916,11 +3243,11 @@
       else this.partial = true;
     }
     if (segs.length) {
-      this.paths.push({ segs, draw: st.draw, fill: st.fill, lw: st.lw, dash: st.dash, head: st.head, tail: st.tail, op: st.opacity !== 1 ? st.opacity : undefined, rc: st.round || undefined, clip: st.clip, pat: st.pattern || undefined, sh: shading(st.shade) });
+      this.paths.push({ segs, draw: st.draw, fill: st.fill, lw: st.lw, dash: st.dash, head: st.head, tail: st.tail, dop: st.dop !== 1 ? st.dop : undefined, fop: st.fop !== 1 ? st.fop : undefined, rc: st.round || undefined, clip: st.clip, pat: st.pattern || undefined, sh: shading(st.shade) });
     }
     for (const sp of subpaths) {
       const e = sp.st;
-      this.paths.push({ segs: sp.e.segs, draw: e.draw, fill: null, lw: e.lw, dash: e.dash, head: e.head, tail: e.tail, clip: st.clip });
+      this.paths.push({ segs: sp.e.segs, draw: e.draw, fill: null, lw: e.lw, dash: e.dash, head: e.head, tail: e.tail, dop: e.dop !== 1 ? e.dop : undefined, clip: st.clip });
       const at = this.paths.length - 1;
       for (const n of sp.nodes) this.nodes[n].on = { path: at, seg: 1, t: this.nodes[n].on.t };
     }
@@ -2961,6 +3288,7 @@
       k: -1, shape: isCoord ? 'coord' : 'rect', anchor: 'center', dx: 0, dy: 0, is: 0.3333 * 10 * CM_PER_PT, mw: 0, mh: 0, lw: st.lw,
       draw: null, fill: null, col: st.text || st.col || null, scale: st.font, dash: null, os: 0, tw: 0, align: null,
     };
+    const nop = { dop: st.dop, fop: st.fop, top: st.top };
     let pos = null;
     const labels = [];
     for (const o of allOpts) {
@@ -2985,6 +3313,7 @@
       else if (k === 'anchor') n.anchor = anchorWord(v) || v;
       else if (k === 'text' || k === 'color' || k === 'text color') n.col = this.color(v);
       else if (k === 'font') n.scale = fontScale(v);
+      else if (OPACITY_KEYS[k]) { const x = k in OPACITY_NAMED ? OPACITY_NAMED[k] : opacityValue(v); if (x !== null) for (const c of OPACITY_KEYS[k]) nop[c] = x; }
       else if (k === 'overlay') n.ov = 1;
       else if (k === 'scale') { /* node scale ignored */ }
       else if (k === 'rotate') { const a = parseFloat(v); if (isFinite(a) && a % 360) n.rot = a; }
@@ -3029,6 +3358,8 @@
       else if (k === 'name') name = v;
       else if (k === 'alias' && v) aliases.push(v.trim());
     }
+    if (nop.top === null) nop.top = nop.fop;
+    for (const c in nop) if (nop[c] !== 1) n[c] = nop[c];
     // a size command around the whole text: {\tiny{$0$}} or {\small label}
     const sz = /^\s*\\(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)(?![A-Za-z])\s*/.exec(text);
     if (sz) {
@@ -3085,15 +3416,20 @@
       else if (/^-?[\d.]+$/.test(d)) { dir = parseFloat(d); text = parts.slice(1).join(':'); }
     }
     const n = { k: this.labels.length, shape: 'rect', anchor: 'center', dx: 0, dy: 0, is: 0.3333 * 10 * CM_PER_PT, mw: 0, mh: 0, lw: st.lw, col: st.text || null, scale: st.font, of: parent, dir };
+    const nop = { dop: st.dop, fop: st.fop, top: st.top };
     for (const o of this.expand([this.styles['every label'] || ''].concat(st.every.label, opts ? [opts] : []).join(','))) {
       const [k, v] = keyVal(o);
-      if (this.isColor(k)) n.col = this.color(k);
+      if (OPACITY_KEYS[k]) { const x = k in OPACITY_NAMED ? OPACITY_NAMED[k] : opacityValue(v); if (x !== null) for (const c of OPACITY_KEYS[k]) nop[c] = x; }
+      else if (this.isColor(k)) n.col = this.color(k);
       else if (k === 'text' || k === 'color') n.col = this.color(v);
       else if (k === 'font') n.scale = fontScale(v);
       else if (k === 'draw') n.draw = v ? this.color(v) : 'currentColor';
       else if (k === 'fill') n.fill = v ? this.color(v) : 'currentColor';
       else if (k === 'inner sep') { try { n.is = evaluate(v).v; } catch (e) { /* default */ } }
     }
+    // (a label fades with its scope, as other nodes do)
+    if (nop.top === null) nop.top = nop.fop;
+    for (const c in nop) if (nop[c] !== 1) n[c] = nop[c];
     this.labels.push(this.cb.text(unbrace(text)));
     this.nodes.push(n);
   };
