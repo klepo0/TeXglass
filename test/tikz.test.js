@@ -614,6 +614,9 @@ test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between 
   r = picture(String.raw`\ifthenelse{1` + '\\unknown'.repeat(30) + String.raw`}{\draw (0,0) -- (1,0);}{} \draw (0,0) -- (2,0);`);
   assert.equal(r.partial, true);
   assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+  // a chain of the picture's own macros, defined in either order
+  r = picture(String.raw`\def\a{\b}\def\b{draft} \ifthenelse{\equal{\a}{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0']]);
   // spaces in \equal's arguments count, as in ifthen
   r = picture(String.raw`\ifthenelse{\equal{draft }{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);}`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);

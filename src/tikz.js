@@ -2242,7 +2242,8 @@
     for (let guard = 0; guard < 50; guard++) {
       let changed = false;
       // (the picture's own macros first, also those a document macro wrote out)
-      if (guard) { const u = this.subst(t); if (u !== t) { t = u; changed = true; } }
+      const u = this.subst(t);
+      if (u !== t) { t = u; changed = true; }
       t = t.replace(/\\([A-Za-z]+) ?/g, (all, name) => {
         const mac = this.textMacro(name);
         if (!mac || mac[2] || mac[3]) return all;
