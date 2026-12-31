@@ -590,6 +590,12 @@ test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between 
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,2', '3,3', '5,5']]);
   r = picture(String.raw`\draw (0,0) \foreach \i in {1,2,3} { \ifnum\i=2 -- (\i,1) \else -- (\i,0) \fi };`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0 2,1 3,0']]);
+  // the path's ';' inside the branches
+  r = picture(String.raw`\draw (0,0) \ifnum1=1 -- (1,0); \else -- (2,0); \fi \draw (0,0) \ifnum1=0 -- (3,0); \else -- (4,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '4,0']]);
+  // \ifx compares the parameter text too
+  r = picture(String.raw`\def\a#1x{#1}\def\b#1y{#1}\def\c#1x{#1} \ifx\a\b \draw (0,0) -- (1,0); \fi \ifx\a\c \draw (0,0) -- (2,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);
   // a test that can't be worked out still marks the picture
   r = picture(String.raw`\ifnum\unknown=1 \draw (0,0) -- (1,0); \fi \draw (0,0) -- (2,0);`);
   assert.equal(r.partial, true);
@@ -614,8 +620,9 @@ test('fill opacity also fades a node\'s text unless text opacity is given', () =
   const { pic } = picture(String.raw`\node[fill=blue, fill opacity=0.2] at (0,0) {a};
 \node[fill=blue, fill opacity=0.2, text opacity=1] at (1,0) {b};
 \begin{scope}[fill opacity=0.5] \node at (2,0) {c}; \end{scope}
-\begin{scope}[text opacity=0.7] \node[fill opacity=0.2] at (3,0) {d}; \end{scope}`);
-  assert.deepEqual(pic.nodes.map((n) => [n.fop, n.top]), [[0.2, 0.2], [0.2, undefined], [0.5, 0.5], [0.2, 0.7]]);
+\begin{scope}[text opacity=0.7] \node[fill opacity=0.2] at (3,0) {d}; \end{scope}
+\node[text opacity=1, opacity=0] at (4,0) {e};`);
+  assert.deepEqual(pic.nodes.map((n) => [n.fop, n.top]), [[0.2, 0.2], [0.2, undefined], [0.5, 0.5], [0.2, 0.7], [0, undefined]]);
 });
 
 test('pgfplots: axes, ticks, plots from coordinates, tables and expressions, legends', () => {

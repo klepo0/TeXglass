@@ -1794,8 +1794,20 @@
         i = Math.max(this.skipTo, j);
         continue;
       }
-      // the rest of the statement, up to ';' at top level
-      const end = statementEnd(s, j);
+      // the rest of the statement, up to ';' at top level; a path's conditional whose branches
+      // hold the ';' (\draw (0,0) \ifnum\n=1 -- (1,0); \else -- (2,0); \fi) is decided first
+      let end = statementEnd(s, j);
+      if (/^(?:draw|fill|filldraw|path|shade|shadedraw|clip)$/.test(cmd)) {
+        for (let guard = 0; guard < 50; guard++) {
+          const c = topConditional(s, j, end);
+          if (!c || conditionalEnd(s, c.at) <= end) break;
+          const from = c.at + c.cmd.length + 1;
+          const branch = c.cmd === 'ifthenelse' ? null : this.conditional(c.cmd, s, from);
+          if (!branch) break;
+          s = s.slice(0, c.at) + ' ' + branch.text + ' ' + s.slice(branch.end);
+          end = statementEnd(s, j);
+        }
+      }
       const stmt = s.slice(j, end);
       i = end + 1;
       try {
@@ -2144,10 +2156,11 @@
         if (!m) return null;
         const end = at + m[0].length;
         if (m[2] !== undefined) return { v: 'c' + m[2], end };
-        if (m[1] === 'empty') return { v: 'm0:', end };
+        if (m[1] === 'empty') return { v: JSON.stringify([0, null, '']), end };
         if (m[1] === 'relax') return { v: 'relax', end };
         const mac = this.macro(m[1]);
-        return mac ? { v: `m${mac[2] || 0}:${mac[1]}`, end } : null;
+        // (the parameter text counts too: \def\a#1x{#1} is not \def\b#1y{#1})
+        return mac ? { v: JSON.stringify([mac[2] || 0, mac[3] || null, mac[1]]), end } : null;
       };
       const a = token(k);
       const b = a && token(a.end);
@@ -2655,6 +2668,21 @@
       ws();
       return i === src.length && Number.isSafeInteger(v) ? v : null;
     } catch (err) { return null; }
+  }
+
+  /** The first conditional (\ifnum, …, \ifthenelse) outside braces in s[from, to): { at, cmd }, or null. */
+  function topConditional(s, from, to) {
+    let depth = 0;
+    for (let k = from; k < to; k++) {
+      const c = s[k];
+      if (c === '\\') {
+        const m = depth === 0 && /^\\(if(?:num|odd|dim|x|true|false)|ifthenelse)(?![A-Za-z])/.exec(s.slice(k));
+        if (m) return { at: k, cmd: m[1] };
+        k++;
+      } else if (c === '{') depth++;
+      else if (c === '}') depth--;
+    }
+    return null;
   }
 
   /** Just after the \fi that ends the conditional starting at i (an \if…), or -1. */
