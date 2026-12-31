@@ -1761,4 +1761,8 @@ test('a formula opened with $ and closed with \\), as LaTeX allows', () => {
   const own = render(String.raw`$T = \( n/2 \)^{2/3}$ and $O\(A\)$`, String.raw`\def\({\left(}\def\){\right)}`);
   clean(own);
   assert.deepEqual(Array.from(own.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), [String.raw`T = \( n/2 \)^{2/3}`, String.raw`O\(A\)`]);
+  // also one defined inside the formula itself
+  const inside = render(String.raw`$\def\){\right)}\left(x\)$ and $y$.`);
+  clean(inside);
+  assert.deepEqual(Array.from(inside.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), [String.raw`\def\){\right)}\left(x\)`, 'y']);
 });

@@ -10794,7 +10794,12 @@
           if (e) { i = e.end - 1; continue; }
         }
         // $ … \) : LaTeX's \) ends any inline formula, also one opened with $
-        if (parenCloses && token === '$' && src[i + 1] === ')' && depth === 0) return i;
+        // (unless the formula defines \) itself: $\def\){\right)}\left(x\)$ — the definition's
+        // target, and every \) after it, are the paper's command)
+        if (parenCloses && token === '$' && src[i + 1] === ')') {
+          if (/\\(?:[egx]?def|let|(?:re)?newcommand\*?|providecommand\*?|DeclareRobustCommand\*?)\s*\{?\s*$/.test(src.slice(Math.max(from, i - 40), i))) parenCloses = false;
+          else if (depth === 0) return i;
+        }
         if (src.startsWith('\\begin{', i)) environments++;
         else if (src.startsWith('\\end{', i)) environments--;
         i++;
