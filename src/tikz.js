@@ -2475,20 +2475,33 @@
   // --- paths --------------------------------------------------------------------
 
   /**
-   * Radii of circles, ellipses and arcs from evaluate()-style { v, unit }: a radius
-   * with a unit is absolute, a bare number is in units of the picture's x= / y= vectors.
+   * The axis vectors (cm, before tf) of a circle, ellipse or arc from its radii, each
+   * evaluate()-style { v, unit }: a radius with a unit is absolute along x or y, a bare
+   * number is in units of the picture's x= / y= vectors (whole vectors, as \pgfpointxy).
    */
-  function radiusX(r, st) { return r.unit ? r.v : (r.v * st.ux[0] || r.v); }
-  function radiusY(r, st) { return r.unit ? r.v : (r.v * st.uy[1] || r.v); }
+  function radiusAxes(rx, ry, st) {
+    return [rx.unit ? [rx.v, 0] : [rx.v * st.ux[0], rx.v * st.ux[1]], ry.unit ? [0, ry.v] : [ry.v * st.uy[0], ry.v * st.uy[1]]];
+  }
 
-  /** A cubic for an arc from angle a0 to a1 (degrees) on the ellipse (rx, ry) around c, under the linear part of tf. */
-  function arcSegs(tf, c, rx, ry, a0, a1) {
+  /** The point at angle a (degrees) on the ellipse with axis vectors ax, ay, relative to its centre. */
+  function ellipseAt(ax, ay, a) {
+    const cs = Math.cos(a * DEG); const sn = Math.sin(a * DEG);
+    return [ax[0] * cs + ay[0] * sn, ax[1] * cs + ay[1] * sn];
+  }
+
+  /**
+   * A cubic for an arc from angle a0 to a1 (degrees) on the ellipse with axis vectors
+   * ax, ay (a number r stands for [r, 0] or [0, r]) around c, under the linear part of tf.
+   */
+  function arcSegs(tf, c, ax, ay, a0, a1) {
+    if (typeof ax === 'number') ax = [ax, 0];
+    if (typeof ay === 'number') ay = [0, ay];
     const out = [];
     const n = Math.max(1, Math.ceil(Math.abs(a1 - a0) / 90));
     const step = (a1 - a0) / n;
     const k = (4 / 3) * Math.tan((step * DEG) / 4);
-    const P = (a) => { const v = linear(tf, [rx * Math.cos(a * DEG), ry * Math.sin(a * DEG)]); return [c[0] + v[0], c[1] + v[1]]; };
-    const D = (a) => linear(tf, [-rx * Math.sin(a * DEG), ry * Math.cos(a * DEG)]);
+    const P = (a) => { const v = linear(tf, ellipseAt(ax, ay, a)); return [c[0] + v[0], c[1] + v[1]]; };
+    const D = (a) => linear(tf, ellipseAt(ax, ay, a + 90));
     for (let s = 0; s < n; s++) {
       const t0 = a0 + s * step;
       const t1 = t0 + step;
@@ -2782,7 +2795,8 @@
         const o = readOpts();
         const c = xy(cur || [0, 0]);
         // A radius with a unit (2pt) is absolute and ignores x= and y=; a bare
-        // number is in coordinate units, so it is scaled by them (each axis by itself).
+        // number is in coordinate units, so it is scaled by them. (TikZ refuses a
+        // mix of the two in one ellipse; TeXglass draws each axis by its own rule.)
         const val = (v) => { const r = evaluate(v); return r.unit ? { v: r.v / (Math.hypot(st.tf[0], st.tf[1]) || 1), unit: true } : { v: r.v, unit: false }; };
         let rx = { v: 1, unit: false }; let ry = rx;
         i = skipWs(s, i);
@@ -2798,7 +2812,8 @@
           else if (k === 'x radius') rx = val(v);
           else if (k === 'y radius') ry = val(v);
         }
-        const seg = arcSegs(st.tf, c, radiusX(rx, st), radiusY(ry, st), 0, 360);
+        const [ax, ay] = radiusAxes(rx, ry, st);
+        const seg = arcSegs(st.tf, c, ax, ay, 0, 360);
         segs.push(['M', [seg[seg.length - 1][3][0], seg[seg.length - 1][3][1]]], ...seg, ['Z'], ['M', c]);
         continue;
       }
@@ -2828,11 +2843,11 @@
         }
         if (delta !== null) a1 = a0 + delta;
         // As for circles: unitless radii follow x= and y=, radii with units do not.
-        const rx = radiusX(rr0, st); const ry = radiusY(rr1, st);
+        const [ax, ay] = radiusAxes(rr0, rr1, st);
         const p0 = xy(cur || [0, 0]);
-        const off = linear(st.tf, [rx * Math.cos(a0 * DEG), ry * Math.sin(a0 * DEG)]);
+        const off = linear(st.tf, ellipseAt(ax, ay, a0));
         const c = [p0[0] - off[0], p0[1] - off[1]];
-        const segsA = arcSegs(st.tf, c, rx, ry, a0, a1);
+        const segsA = arcSegs(st.tf, c, ax, ay, a0, a1);
         for (const sg of segsA) addSeg(sg);
         cur = segsA[segsA.length - 1][3];
         ref = cur;

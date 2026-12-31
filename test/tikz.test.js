@@ -876,10 +876,27 @@ test('circle: a unitless radius scales with x= and y=', () => {
   near(h2, 3, 'y radius');
 });
 
-test('circle (2pt and 1): each axis follows its own rule', () => {
+test('TeXglass compatibility, not TikZ: circle (2pt and 1) draws each axis by its own rule', () => {
+  // native TikZ takes one radius for circle and refuses to mix dimensioned and unitless radii
   const [w, h] = pathBox(String.raw`\draw (0,0) circle (2pt and 1);`, '[x=11cm,y=3cm]');
   near(w, 4 * PT, 'dimensioned x radius');
   near(h, 6, 'unitless y radius');
+});
+
+test('arc and circle: unitless radii use the whole x= and y= vectors', () => {
+  const m = models(Tikz.tikzpicture(String.raw`[x={(1cm,1cm)},y={(0cm,2cm)}]\draw (0,0) arc (0:90:1) -- (-1cm,1cm);`, { math: (t) => t, text: (t) => t }), 'data-tikz')[0];
+  const segs = m.paths[0].segs;
+  const arcEnd = segs.filter((g) => g[0] === 'C').pop()[3];
+  near(arcEnd[0], -1, 'arc end x'); // y - x = (-1, 1), as in native TikZ
+  near(arcEnd[1], 1, 'arc end y');
+  const last = segs[segs.length - 1][1];
+  near(last[0], -1, 'line end x');
+  near(last[1], 1, 'line end y');
+  // a circle of radius 1 around the origin passes through x and y
+  const c = models(Tikz.tikzpicture(String.raw`[x={(1cm,1cm)},y={(0cm,2cm)}]\draw (0,0) circle (1);`, { math: (t) => t, text: (t) => t }), 'data-tikz')[0];
+  const pts = c.paths[0].segs.filter((g) => g[0] === 'C').map((g) => g[3]);
+  assert.ok(pts.some((p) => Math.abs(p[0] - 1) < 0.01 && Math.abs(p[1] - 1) < 0.01), 'through x');
+  assert.ok(pts.some((p) => Math.abs(p[0]) < 0.01 && Math.abs(p[1] - 2) < 0.01), 'through y');
 });
 
 test('arc: unitless radii follow x= and y=, radii with units do not', () => {
