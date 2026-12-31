@@ -5860,9 +5860,10 @@
             const at = i;
             const display = d === '$';
             const start = i + (display ? 2 : 1);
-            const end = findMathEnd(src, display ? '$$' : '$', start);
+            // (\) closes it too, unless the paper made \) a command of its own: \def\){\right)})
+            const end = findMathEnd(src, display ? '$$' : '$', start, !display && !this.macros[')']);
             let tex = src.slice(start, end);
-            i = end + (display ? 2 : 1);
+            i = end + (display || src.startsWith('\\)', end) ? 2 : 1);
             // a list starting inside $…$ (a stray $ before it): TeX ends the formula
             // there, so the rest of the paper keeps its $ in pairs
             const cut = display ? -1 : listInMath(tex);
@@ -10776,7 +10777,7 @@
     return -1;
   }
 
-  function findMathEnd(src, token, from) {
+  function findMathEnd(src, token, from, parenCloses = false) {
     let depth = 0;
     let environments = 0;
     for (let i = from; i < src.length; i++) {
@@ -10792,6 +10793,8 @@
           const e = findVerbatimAwareEnd(src, i + table[0].length, table[1]);
           if (e) { i = e.end - 1; continue; }
         }
+        // $ … \) : LaTeX's \) ends any inline formula, also one opened with $
+        if (parenCloses && token === '$' && src[i + 1] === ')' && depth === 0) return i;
         if (src.startsWith('\\begin{', i)) environments++;
         else if (src.startsWith('\\end{', i)) environments--;
         i++;

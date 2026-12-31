@@ -1749,3 +1749,16 @@ $\text{\textyogh}\wedge\textschwa$`, '\\usepackage{tipa}');
   assert.match(ipa, />ʒ</);
   assert.match(render(String.raw`\textepsilon`), /ε/);
 });
+
+test('a formula opened with $ and closed with \\), as LaTeX allows', () => {
+  const html = render(String.raw`\begin{itemize}\item {$\mathcal{C}_i \gets \left\{\xi : \xi < c\right\}\)} then $y$ and \(z\) and $\text{\(w\)}$.\end{itemize}`);
+  clean(html);
+  assert.equal((html.match(/class="math math-inline"/g) || []).length, 4);
+  assert.match(html.replace(/<span class="katex">[\s\S]*?<\/annotation><\/semantics><\/math><\/span>/g, ''), /then/);
+  // the formula ends at the \), which is not part of it
+  assert.equal(/data-tex="([^"]*)"/.exec(html)[1], String.raw`\mathcal{C}_i \gets \left\{\xi : \xi &lt; c\right\}`);
+  // a paper's own \) (\def\){\right)}) is a command inside the formula, not its end
+  const own = render(String.raw`$T = \( n/2 \)^{2/3}$ and $O\(A\)$`, String.raw`\def\({\left(}\def\){\right)}`);
+  clean(own);
+  assert.deepEqual(Array.from(own.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), [String.raw`T = \( n/2 \)^{2/3}`, String.raw`O\(A\)`]);
+});
