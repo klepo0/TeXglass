@@ -559,6 +559,8 @@ test('\\ifnum in \\foreach bodies: braced, unbraced, nested loops, \\pgfmathpars
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,2', '2,1', '3,2']]);
   r = picture(String.raw`\foreach \i in {1,2,3} \ifnum\i>1 \draw (\i,0) -- (\i,1); \fi`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,1', '3,1']]);
+  r = picture(String.raw`\foreach \i in {1,2} \ifthenelse{\i=1}{\draw (0,0) -- (1,1);}{\draw (0,0) -- (2,2);} \draw (0,0) -- (3,0);`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,1', '2,2', '3,0']]);
   r = picture(String.raw`\foreach \i in {1,2,3} { \foreach \j in {1,2,3} { \ifnum\i<\j \draw (\i,\j) -- (\j,\i); \fi } }`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,1', '3,1', '3,2']]);
   r = picture(String.raw`\foreach \i in {1,2,3} { \pgfmathparse{mod(\i,2)} \ifnum\pgfmathresult=1 \draw (0,0) -- (\i,0); \fi }`);

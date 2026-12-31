@@ -2605,6 +2605,10 @@
       // \foreach \i in {1,2,3} \ifnum\i>1 \draw …; \fi: the conditional is the body
       resume = conditionalEnd(whole, i);
       body = whole.slice(i, resume);
+    } else if (/^\\ifthenelse(?![A-Za-z])/.test(whole.slice(i)) && ifthenelseEnd(whole, i + 11) > 0) {
+      // \foreach \i in {1,2} \ifthenelse{…}{…}{…}: the body ends with its third argument
+      resume = ifthenelseEnd(whole, i + 11);
+      body = whole.slice(i, resume);
     } else {
       const e = statementEnd(whole, i);
       body = whole.slice(i, e + 1);
@@ -2706,6 +2710,17 @@
       else if (c === '}') depth--;
     }
     return null;
+  }
+
+  /** Just after the third argument of an \ifthenelse whose name ends at i, or -1. */
+  function ifthenelseEnd(s, i) {
+    let k = i;
+    for (let n = 0; n < 3; n++) {
+      k = skipWs(s, k);
+      if (s[k] !== '{') return -1;
+      k = matchGroup(s, k);
+    }
+    return k;
   }
 
   /** Just after the \fi that ends the conditional starting at i (an \if…), or -1. */
