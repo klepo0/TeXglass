@@ -565,6 +565,13 @@ test('\\ifnum in \\foreach bodies: braced, unbraced, nested loops, \\pgfmathpars
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '3,0']]);
   r = picture(String.raw`\foreach \i in {1,...,4} { \ifnum\numexpr\i-2\relax>0 \draw (0,0) -- (\i,0); \fi }`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['3,0', '4,0']]);
+  // \numexpr division rounds (halves away from zero), as e-TeX does
+  r = picture(String.raw`\ifnum\numexpr1/2\relax=1 \draw (0,0) -- (1,0); \else \draw (0,0) -- (2,0); \fi
+\ifnum\numexpr-3/2\relax=-2 \draw (0,0) -- (3,0); \fi \ifnum\numexpr7/3*3\relax=6 \draw (0,0) -- (4,0); \fi`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '3,0', '4,0']]);
+  // \dimexpr is not worked out here: the picture says so rather than guess
+  r = picture(String.raw`\ifdim\dimexpr 1pt/3\relax>0.3pt \draw (0,0) -- (1,0); \fi \draw (0,0) -- (2,0);`);
+  assert.equal(r.partial, true);
 });
 
 test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between path operations', () => {
@@ -576,6 +583,11 @@ test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between 
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '3,0']]);
   r = picture(String.raw`\foreach \i in {1,...,4} { \ifthenelse{\i>2 \AND \NOT \equal{\i}{4}}{\draw (0,0) -- (\i,0);}{\draw (0,0) -- (0,\i);} }`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['0,1', '0,2', '3,0', '0,4']]);
+  // \AND and \OR share one precedence, left to right: (1=1 \OR 1=0) \AND 1=0 is false
+  r = picture(String.raw`\ifthenelse{1=1 \OR 1=0 \AND 1=0}{\draw (0,0) -- (1,1);}{\draw (0,0) -- (2,2);}
+\ifthenelse{1=0 \AND 1=1 \OR 1=1}{\draw (0,0) -- (3,3);}{\draw (0,0) -- (4,4);}
+\ifthenelse{1=1 \OR \(1=0 \AND 1=0\)}{\draw (0,0) -- (5,5);}{\draw (0,0) -- (6,6);}`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,2', '3,3', '5,5']]);
   r = picture(String.raw`\draw (0,0) \foreach \i in {1,2,3} { \ifnum\i=2 -- (\i,1) \else -- (\i,0) \fi };`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0 2,1 3,0']]);
   // a test that can't be worked out still marks the picture
@@ -596,6 +608,14 @@ test('opacity, draw opacity, fill opacity and text opacity on paths, scopes and 
   const op = pic.paths.map((p) => [p.dop, p.fop]);
   assert.deepEqual(op, [[0.3, 0.3], [0.2, 0.5], [0, 0], [0.5, 0.5], [0.4, 0.4], [undefined, undefined]]);
   assert.deepEqual(pic.nodes.map((n) => [n.dop, n.fop, n.top]), [[undefined, 0.3, 0.9], [0.6, 0.6, 0.6]]);
+});
+
+test('fill opacity also fades a node\'s text unless text opacity is given', () => {
+  const { pic } = picture(String.raw`\node[fill=blue, fill opacity=0.2] at (0,0) {a};
+\node[fill=blue, fill opacity=0.2, text opacity=1] at (1,0) {b};
+\begin{scope}[fill opacity=0.5] \node at (2,0) {c}; \end{scope}
+\begin{scope}[text opacity=0.7] \node[fill opacity=0.2] at (3,0) {d}; \end{scope}`);
+  assert.deepEqual(pic.nodes.map((n) => [n.fop, n.top]), [[0.2, 0.2], [0.2, undefined], [0.5, 0.5], [0.2, 0.7]]);
 });
 
 test('pgfplots: axes, ticks, plots from coordinates, tables and expressions, legends', () => {

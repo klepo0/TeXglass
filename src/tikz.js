@@ -1419,12 +1419,13 @@
   function baseState() {
     return {
       tf: ID.slice(), ux: [1, 0], uy: [0, 1], draw: null, fill: null, col: null, lw: 0.4, dash: null, head: 'none', tail: 'none',
-      arrow: 'to', node: [], dop: 1, fop: 1, top: 1, text: null, every: { node: [], label: [] }, font: 1, round: 0,
+      arrow: 'to', node: [], dop: 1, fop: 1, top: null, text: null, every: { node: [], label: [] }, font: 1, round: 0,
     };
   }
 
+  // (fill opacity also fades the text of nodes, unless text opacity says otherwise)
   const OPACITY_KEYS = {
-    opacity: ['dop', 'fop', 'top'], 'draw opacity': ['dop'], 'fill opacity': ['fop'], 'text opacity': ['top'],
+    opacity: ['dop', 'fop'], 'draw opacity': ['dop'], 'fill opacity': ['fop'], 'text opacity': ['top'],
   };
   // the opacity keys that take no value, as TikZ defines them
   const OPACITY_NAMED = {
@@ -2120,13 +2121,13 @@
     };
     const operand = (at, dim) => {
       at = skipWs(s, at);
-      // \numexpr 2*\i+1\relax, \dimexpr \r pt + 1pt\relax
-      const ex = /^\\(?:numexpr|dimexpr)(?![A-Za-z])([\s\S]*?)(?:\\relax(?![A-Za-z])|(?=[<=>]|\\(?:else|fi)(?![A-Za-z])))/.exec(s.slice(at));
+      // \numexpr 2*\i+1\relax, worked out with TeX's integer arithmetic (\dimexpr is left to TeX)
+      const ex = !dim && /^\\numexpr(?![A-Za-z])([\s\S]*?)(?:\\relax(?![A-Za-z])|(?=[<=>]|\\(?:else|fi)(?![A-Za-z])))/.exec(s.slice(at));
       const m = ex || (dim
         ? /^(?:\\[A-Za-z]+|[+-]?\s*(?:\d+(?:\.\d*)?|\.\d+))(?:\s*(?:pt|cm|mm|in|bp|em|ex|pc|sp|dd)(?![A-Za-z]))?/.exec(s.slice(at))
         : /^(?:\\[A-Za-z]+|[+-]?\s*\d+(?:\.\d+)?|#\d)/.exec(s.slice(at)));
-      if (!m) return null;
-      const v = value(ex ? ex[1] : m[0], dim);
+      if (!m || /^\\dimexpr(?![A-Za-z])/.test(s.slice(at))) return null;
+      const v = ex ? numexpr(this.subst(ex[1])) : value(m[0], dim);
       if (v === null) return null;
       let end = at + m[0].length;
       if (s[end] === ' ') end++;
@@ -2234,8 +2235,13 @@
       return rel(num(m[1]), m[2], num(m[3]));
     };
     const rel = (a, r, b) => (r === '<' ? a < b : r === '>' ? a > b : Math.abs(a - b) < 1e-9);
-    const and = () => { let v = atom(); while (word('AND')) { const w = atom(); v = v && w; } return v; };
-    const or = () => { let v = and(); while (word('OR')) { const w = and(); v = v || w; } return v; };
+    // \AND and \OR have the same precedence and go left to right, as in ifthen
+    const or = () => {
+      let v = atom();
+      for (;;) {
+        if (word('AND')) { const w = atom(); v = v && w; } else if (word('OR')) { const w = atom(); v = v || w; } else return v;
+      }
+    };
     try {
       const v = or();
       ws();
@@ -2601,6 +2607,55 @@
     // after the body, which may hold statements that set skipTo themselves (\pgfmathsetmacro)
     this.skipTo = resume;
   };
+
+  /**
+   * The value of a \numexpr body (integers, + - * / and parentheses) with e-TeX's rules:
+   * division rounds to the nearest integer, halves away from zero. null for anything else.
+   */
+  function numexpr(text) {
+    const src = String(text);
+    let i = 0;
+    const ws = () => { while (i < src.length && /\s/.test(src[i])) i++; };
+    const fail = () => { throw new Error('numexpr'); };
+    const factor = () => {
+      ws();
+      if (src[i] === '-') { i++; return -factor(); }
+      if (src[i] === '+') { i++; return factor(); }
+      if (src[i] === '(') { i++; const v = sum(); ws(); if (src[i] !== ')') fail(); i++; return v; }
+      const m = /^\d+/.exec(src.slice(i));
+      if (!m) fail();
+      i += m[0].length;
+      return parseInt(m[0], 10);
+    };
+    const product = () => {
+      let v = factor();
+      for (;;) {
+        ws();
+        const op = src[i];
+        if (op !== '*' && op !== '/') return v;
+        i++;
+        const w = factor();
+        if (op === '*') v *= w;
+        else { if (!w) fail(); v = Math.sign(v) * Math.sign(w) * Math.floor(Math.abs(v) / Math.abs(w) + 0.5); }
+      }
+    };
+    const sum = () => {
+      let v = product();
+      for (;;) {
+        ws();
+        const op = src[i];
+        if (op !== '+' && op !== '-') return v;
+        i++;
+        const w = product();
+        v = op === '+' ? v + w : v - w;
+      }
+    };
+    try {
+      const v = sum();
+      ws();
+      return i === src.length && Number.isSafeInteger(v) ? v : null;
+    } catch (err) { return null; }
+  }
 
   /** Just after the \fi that ends the conditional starting at i (an \if…), or -1. */
   function conditionalEnd(s, i) {
@@ -3173,6 +3228,7 @@
       else if (k === 'name') name = v;
       else if (k === 'alias' && v) aliases.push(v.trim());
     }
+    if (nop.top === null) nop.top = nop.fop;
     for (const c in nop) if (nop[c] !== 1) n[c] = nop[c];
     // a size command around the whole text: {\tiny{$0$}} or {\small label}
     const sz = /^\s*\\(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)(?![A-Za-z])\s*/.exec(text);
