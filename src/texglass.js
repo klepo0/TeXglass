@@ -10781,6 +10781,7 @@
 
   function findMathEnd(src, token, from, parenCloses = false) {
     let depth = 0;
+    let parenAt = -1;
     let environments = 0;
     for (let i = from; i < src.length; i++) {
       const c = src[i];
@@ -10795,13 +10796,10 @@
           const e = findVerbatimAwareEnd(src, i + table[0].length, table[1]);
           if (e) { i = e.end - 1; continue; }
         }
-        // $ … \) : LaTeX's \) ends any inline formula, also one opened with $
-        // (unless the formula defines \) itself: $\def\){\right)}\left(x\)$ — the definition's
-        // target, and every \) after it, are the paper's command)
-        if (parenCloses && token === '$' && src[i + 1] === ')') {
-          if (/\\(?:[egx]?def|let|(?:re)?newcommand\*?|providecommand\*?|DeclareRobustCommand\*?)\s*\{?\s*$/.test(src.slice(Math.max(from, i - 40), i))) parenCloses = false;
-          else if (depth === 0) return i;
-        }
+        // $ … \) : LaTeX's \) ends any inline formula, also one opened with $; it is taken only
+        // when the formula has no $ of its own before its group or paragraph ends (below), so
+        // a \) the formula uses otherwise ($\iffalse\)\fi$, $\char`\)$, \let\x\)) is left as it was
+        if (parenAt < 0 && parenCloses && token === '$' && src[i + 1] === ')' && depth === 0) parenAt = i;
         if (src.startsWith('\\begin{', i)) environments++;
         else if (src.startsWith('\\end{', i)) environments--;
         i++;
@@ -10813,6 +10811,7 @@
       // Comment-only lines in a multiline array can leave blank lines.
       else if (c === '\n' && depth === 0 && environments === 0 && token === '$' && /^\n[ \t]*\n/.test(src.slice(i, i + 40))) break;
     }
+    if (parenAt >= 0) return parenAt;
     return findUnescaped(src, token, from);
   }
 

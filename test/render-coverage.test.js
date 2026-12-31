@@ -1761,8 +1761,21 @@ test('a formula opened with $ and closed with \\), as LaTeX allows', () => {
   const own = render(String.raw`$T = \( n/2 \)^{2/3}$ and $O\(A\)$`, String.raw`\def\({\left(}\def\){\right)}`);
   clean(own);
   assert.deepEqual(Array.from(own.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), [String.raw`T = \( n/2 \)^{2/3}`, String.raw`O\(A\)`]);
-  // also one defined inside the formula itself
-  const inside = render(String.raw`$\def\){\right)}\left(x\)$ and $y$.`);
-  clean(inside);
-  assert.deepEqual(Array.from(inside.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), [String.raw`\def\){\right)}\left(x\)`, 'y']);
+  // \) is taken only when the formula has no $ of its own before its group or paragraph
+  // ends, so a \) the formula uses otherwise stays inside it
+  for (const [body, first] of [
+    [String.raw`$\def\){\right)}\left(x\)$ and $y$.`, String.raw`\def\){\right)}\left(x\)`],
+    [String.raw`$\iffalse\)\fi x$ and $y$.`, String.raw`\iffalse\)\fi x`],
+    [String.raw`$\def\paren#1\){#1}\paren x\)$ and $y$.`, String.raw`\def\paren#1\){#1}\paren x\)`],
+  ]) {
+    const html = render(body);
+    clean(html);
+    assert.deepEqual(Array.from(html.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), [first, 'y'], body);
+  }
+  // in a paragraph of its own, $ … \) ends at the \)
+  const para = render(String.raw`Then $x^2\) holds.
+
+Next $y$.`);
+  clean(para);
+  assert.deepEqual(Array.from(para.matchAll(/data-tex="([^"]*)"/g), (m) => m[1]), ['x^2', 'y']);
 });
