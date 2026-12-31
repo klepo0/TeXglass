@@ -603,6 +603,9 @@ test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between 
   // an \ifthenelse branch holding the path's ';'
   r = picture(String.raw`\draw[red] (0,0) \ifthenelse{1=1}{--(1,0);}{--(2,0);} \draw[blue, opacity=0.2] (3,0)--(4,0);`);
   assert.deepEqual([r.partial, ends(r.pic), r.pic.paths.map((p) => p.dop)], [false, ['1,0', '4,0'], [undefined, 0.2]]);
+  // a path \foreach's tests use each pass's value, not a macro of the same name defined before
+  r = picture(String.raw`\def\i{0}\draw (0,0) \foreach \i in {1,2,3} \ifnum\i=2 -- (\i,1) \else -- (\i,0) \fi;`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0 2,1 3,0']]);
   // a test with no relation is rejected quickly
   const t0 = Date.now();
   r = picture(String.raw`\ifthenelse{1` + '\\unknown'.repeat(30) + String.raw`}{\draw (0,0) -- (1,0);}{} \draw (0,0) -- (2,0);`);
@@ -643,6 +646,18 @@ test('conditionals in a picture read text macros the document defined', () => {
   const [pic] = models(html, 'data-tikz');
   assert.doesNotMatch(html, /tikz-note/);
   assert.deepEqual(ends(pic), ['1,0', '4,0', '5,0']);
+});
+
+test('a document macro that copies itself leaves the test undecided instead of growing without end', () => {
+  const t0 = Date.now();
+  const { html } = plain(String.raw`\def\mode{\mode\mode}
+\begin{document}
+\begin{tikzpicture}
+\ifthenelse{\equal{\mode}{draft}}{\draw (0,0) -- (1,0);}{\draw (0,0) -- (2,0);} \draw (0,0) -- (3,0);
+\end{tikzpicture}
+\end{document}`);
+  assert.match(html, /tikz-note/);
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
 });
 
 test('labels fade with their scope and take their own opacity keys', () => {

@@ -1799,7 +1799,9 @@
       let end = statementEnd(s, j);
       if (/^(?:draw|fill|filldraw|path|shade|shadedraw|clip)$/.test(cmd)) {
         for (let guard = 0; guard < 50; guard++) {
-          const c = topConditional(s, j, end);
+          // (not past a \foreach: its body's tests wait for the loop's values)
+          const fe = s.slice(j, end).search(/\\foreach(?![A-Za-z])/);
+          const c = topConditional(s, j, fe >= 0 ? j + fe : end);
           if (!c) break;
           const from = c.at + c.cmd.length + 1;
           const branch = c.cmd === 'ifthenelse' ? this.ifthenelse(s, from) : this.conditional(c.cmd, s, from);
@@ -2246,6 +2248,8 @@
         return mac[1];
       });
       if (!changed) break;
+      // (a macro that copies itself grows the text without end: the test is left undecided)
+      if (t.length > 20000) return null;
     }
     return t;
   };
@@ -2253,6 +2257,7 @@
   /** The truth of an \ifthenelse test, or null. */
   TikzParser.prototype.ifthenTest = function (test) {
     const src = this.testText(test);
+    if (src === null) return null;
     let i = 0;
     const ws = () => { while (i < src.length && /\s/.test(src[i])) i++; };
     const word = (w) => { ws(); const m = new RegExp('^\\\\' + w + '(?![A-Za-z])').exec(src.slice(i)); if (m) i += m[0].length; return !!m; };
