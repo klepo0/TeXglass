@@ -10752,6 +10752,8 @@
     return src;
   }
 
+  // --- where a formula ends: findMathEnd, \verb, lists in a formula -----------
+
   /**
    * Where $…$ (or $$…$$) that starts at `from` ends: the first unescaped
    * token outside braces, so $x^{\text{$a$}}$ stays one formula. Unbalanced
