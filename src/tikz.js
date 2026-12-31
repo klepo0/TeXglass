@@ -1794,13 +1794,13 @@
         i = Math.max(this.skipTo, j);
         continue;
       }
-      // the rest of the statement, up to ';' at top level; a path's conditional whose branches
-      // hold the ';' (\draw (0,0) \ifnum\n=1 -- (1,0); \else -- (2,0); \fi) is decided first
+      // the rest of the statement, up to ';' at top level; a path's conditionals are decided first,
+      // one after another, since a branch may hold the ';' (\draw (0,0) \ifnum\n=1 -- (1,0); \else -- (2,0); \fi)
       let end = statementEnd(s, j);
       if (/^(?:draw|fill|filldraw|path|shade|shadedraw|clip)$/.test(cmd)) {
         for (let guard = 0; guard < 50; guard++) {
           const c = topConditional(s, j, end);
-          if (!c || conditionalEnd(s, c.at) <= end) break;
+          if (!c) break;
           const from = c.at + c.cmd.length + 1;
           const branch = c.cmd === 'ifthenelse' ? null : this.conditional(c.cmd, s, from);
           if (!branch) break;

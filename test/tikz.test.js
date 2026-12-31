@@ -593,6 +593,8 @@ test('\\ifdim, \\ifx, \\iftrue/\\iffalse, \\ifthenelse and conditionals between 
   // the path's ';' inside the branches
   r = picture(String.raw`\draw (0,0) \ifnum1=1 -- (1,0); \else -- (2,0); \fi \draw (0,0) \ifnum1=0 -- (3,0); \else -- (4,0); \fi`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,0', '4,0']]);
+  r = picture(String.raw`\draw (0,0) \ifnum1=1 --(1,1)\fi \ifnum1=2 --(2,0); \else --(3,0); \fi \draw (4,0)--(4,1);`);
+  assert.deepEqual([r.partial, ends(r.pic)], [false, ['1,1 3,0', '4,1']]);
   // \ifx compares the parameter text too
   r = picture(String.raw`\def\a#1x{#1}\def\b#1y{#1}\def\c#1x{#1} \ifx\a\b \draw (0,0) -- (1,0); \fi \ifx\a\c \draw (0,0) -- (2,0); \fi`);
   assert.deepEqual([r.partial, ends(r.pic)], [false, ['2,0']]);
