@@ -2474,14 +2474,34 @@
 
   // --- paths --------------------------------------------------------------------
 
-  /** A cubic for an arc from angle a0 to a1 (degrees) on the ellipse (rx, ry) around c, under the linear part of tf. */
-  function arcSegs(tf, c, rx, ry, a0, a1) {
+  /**
+   * The axis vectors (cm, before tf) of a circle, ellipse or arc from its radii, each
+   * evaluate()-style { v, unit }: a radius with a unit is absolute along x or y, a bare
+   * number is in units of the picture's x= / y= vectors (whole vectors, as \pgfpointxy).
+   */
+  function radiusAxes(rx, ry, st) {
+    return [rx.unit ? [rx.v, 0] : [rx.v * st.ux[0], rx.v * st.ux[1]], ry.unit ? [0, ry.v] : [ry.v * st.uy[0], ry.v * st.uy[1]]];
+  }
+
+  /** The point at angle a (degrees) on the ellipse with axis vectors ax, ay, relative to its centre. */
+  function ellipseAt(ax, ay, a) {
+    const cs = Math.cos(a * DEG); const sn = Math.sin(a * DEG);
+    return [ax[0] * cs + ay[0] * sn, ax[1] * cs + ay[1] * sn];
+  }
+
+  /**
+   * A cubic for an arc from angle a0 to a1 (degrees) on the ellipse with axis vectors
+   * ax, ay (a number r stands for [r, 0] or [0, r]) around c, under the linear part of tf.
+   */
+  function arcSegs(tf, c, ax, ay, a0, a1) {
+    if (typeof ax === 'number') ax = [ax, 0];
+    if (typeof ay === 'number') ay = [0, ay];
     const out = [];
     const n = Math.max(1, Math.ceil(Math.abs(a1 - a0) / 90));
     const step = (a1 - a0) / n;
     const k = (4 / 3) * Math.tan((step * DEG) / 4);
-    const P = (a) => { const v = linear(tf, [rx * Math.cos(a * DEG), ry * Math.sin(a * DEG)]); return [c[0] + v[0], c[1] + v[1]]; };
-    const D = (a) => linear(tf, [-rx * Math.sin(a * DEG), ry * Math.cos(a * DEG)]);
+    const P = (a) => { const v = linear(tf, ellipseAt(ax, ay, a)); return [c[0] + v[0], c[1] + v[1]]; };
+    const D = (a) => linear(tf, ellipseAt(ax, ay, a + 90));
     for (let s = 0; s < n; s++) {
       const t0 = a0 + s * step;
       const t1 = t0 + step;
@@ -2773,9 +2793,12 @@
       if ((m = /^(circle|ellipse)\b\s*/.exec(rest))) {
         i += m[0].length;
         const o = readOpts();
-        let rx = 1; let ry = 1;
         const c = xy(cur || [0, 0]);
-        const val = (v) => { const r = evaluate(v); return r.unit ? r.v / (Math.hypot(st.tf[0], st.tf[1]) || 1) : r.v; };
+        // A radius with a unit (2pt) is absolute and ignores x= and y=; a bare
+        // number is in coordinate units, so it is scaled by them. (TikZ refuses a
+        // mix of the two in one ellipse; TeXglass draws each axis by its own rule.)
+        const val = (v) => { const r = evaluate(v); return r.unit ? { v: r.v / (Math.hypot(st.tf[0], st.tf[1]) || 1), unit: true } : { v: r.v, unit: false }; };
+        let rx = { v: 1, unit: false }; let ry = rx;
         i = skipWs(s, i);
         if (s[i] === '(') {
           const e = matchGroup(s, i);
@@ -2789,14 +2812,16 @@
           else if (k === 'x radius') rx = val(v);
           else if (k === 'y radius') ry = val(v);
         }
-        const seg = arcSegs(st.tf, c, rx * st.ux[0] || rx, ry * st.uy[1] || ry, 0, 360);
+        const [ax, ay] = radiusAxes(rx, ry, st);
+        const seg = arcSegs(st.tf, c, ax, ay, 0, 360);
         segs.push(['M', [seg[seg.length - 1][3][0], seg[seg.length - 1][3][1]]], ...seg, ['Z'], ['M', c]);
         continue;
       }
       if ((m = /^arc\b\s*/.exec(rest))) {
         i += m[0].length;
         const o = readOpts();
-        let a0 = 0; let a1 = 90; let rx = 1; let ry = 1; let delta = null;
+        let a0 = 0; let a1 = 90; let delta = null;
+        let rr0 = { v: 1, unit: false }; let rr1 = rr0;
         const val = (v) => evaluate(v);
         i = skipWs(s, i);
         if (s[i] === '(') {
@@ -2804,7 +2829,7 @@
           const parts = splitTop(s.slice(i + 1, e - 1), ':');
           a0 = val(parts[0]).v; a1 = val(parts[1]).v;
           const rr = (parts[2] || '1').split(/\s+and\s+/);
-          rx = val(rr[0]).v; ry = rr[1] ? val(rr[1]).v : rx;
+          rr0 = val(rr[0]); rr1 = rr[1] ? val(rr[1]) : rr0;
           i = e;
         }
         for (const oo of o ? this.expand(o) : []) {
@@ -2812,15 +2837,17 @@
           if (k === 'start angle') a0 = val(v).v;
           else if (k === 'end angle') a1 = val(v).v;
           else if (k === 'delta angle') delta = val(v).v;
-          else if (k === 'radius') rx = ry = val(v).v;
-          else if (k === 'x radius') rx = val(v).v;
-          else if (k === 'y radius') ry = val(v).v;
+          else if (k === 'radius') rr0 = rr1 = val(v);
+          else if (k === 'x radius') rr0 = val(v);
+          else if (k === 'y radius') rr1 = val(v);
         }
         if (delta !== null) a1 = a0 + delta;
+        // As for circles: unitless radii follow x= and y=, radii with units do not.
+        const [ax, ay] = radiusAxes(rr0, rr1, st);
         const p0 = xy(cur || [0, 0]);
-        const off = linear(st.tf, [rx * Math.cos(a0 * DEG), ry * Math.sin(a0 * DEG)]);
+        const off = linear(st.tf, ellipseAt(ax, ay, a0));
         const c = [p0[0] - off[0], p0[1] - off[1]];
-        const segsA = arcSegs(st.tf, c, rx, ry, a0, a1);
+        const segsA = arcSegs(st.tf, c, ax, ay, a0, a1);
         for (const sg of segsA) addSeg(sg);
         cur = segsA[segsA.length - 1][3];
         ref = cur;
