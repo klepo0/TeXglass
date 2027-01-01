@@ -1750,6 +1750,38 @@ $\text{\textyogh}\wedge\textschwa$`, '\\usepackage{tipa}');
   assert.match(render(String.raw`\textepsilon`), /ε/);
 });
 
+test('upright Greek, \\shortstack, \\vline in a formula, siunitx bytes, marvosym euro and mn2e \\bmath', () => {
+  const html = render(String.raw`$\upalpha+\Upgamma+\chiup_K+\varepsilonup\in\varmathbb{N}$ and
+$a \mathrel{\shortstack{$>$\\[-2pt]$\sim$}} b$, \shortstack[l]{one\\two}, $f\vline_{x=0}$,
+\SI{4}{\giga\byte}, \SI{8}{\bit}, 20\,\EUR{} and $\@bsphack x\@esphack$`);
+  clean(html);
+  assert.match(html, /α/);
+  assert.match(html, /Γ/);
+  assert.match(html, /χ/);
+  assert.match(html, /<span>one<\/span><span>two<\/span>/);
+  // lowercase upright Greek is drawn upright, not in the italic of plain \alpha
+  const greek = render(String.raw`$\upalpha\alpha\chiup$`);
+  assert.match(greek, /<span class="mord textup">α<\/span>/);
+  assert.match(greek, /<span class="mord mathnormal"[^>]*>α<\/span>/);
+  assert.match(greek, /<span class="mord textup">χ<\/span>/);
+  // \shortstack keeps a row's [gap], also after \\*
+  const gaps = render(String.raw`\shortstack{one\\[1em]two} \shortstack{a\\*[-2pt]b} $\shortstack{c\\*[2pt]d}$`);
+  clean(gaps);
+  assert.match(gaps, /<span style="margin-bottom:1em">one<\/span><span>two<\/span>/);
+  assert.match(gaps, /<span style="margin-bottom:-2pt">a<\/span><span>b<\/span>/);
+  // a \\ inside a row's own environment or formula stays in that row
+  const nested = render(String.raw`\shortstack{$\begin{matrix}a\\b\end{matrix}$\\c} $\shortstack{$\begin{matrix}a\\b\end{matrix}$\\c}$`);
+  clean(nested);
+  assert.equal((nested.match(/<span>c<\/span>/g) || []).length, 1);
+  assert.doesNotMatch(gaps.replace(/data-tex="[^"]*"|<annotation[\s\S]*?<\/annotation>/g, ''), /\*\[/);
+  assert.match(html, /GB/);
+  assert.match(html, /€/);
+  // the paper's own upright Greek wins
+  assert.doesNotMatch(render(String.raw`\newcommand{\upalpha}{Q}$\upalpha$`), /α/);
+  // mn2e's bold maths
+  clean(renderDoc(String.raw`\documentclass{mn2e}\begin{document}$\bmath{e}_1$\end{document}`));
+});
+
 test('a formula opened with $ and closed with \\), as LaTeX allows', () => {
   const html = render(String.raw`\begin{itemize}\item {$\mathcal{C}_i \gets \left\{\xi : \xi < c\right\}\)} then $y$ and \(z\) and $\text{\(w\)}$.\end{itemize}`);
   clean(html);

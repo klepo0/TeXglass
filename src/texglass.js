@@ -1640,6 +1640,35 @@
   const optBracket = (ctx) => (peekText(ctx) === '[' ? (ctx.popToken(), tokText(ctx.consumeArg([']']).tokens)) : null);
   const group = (ctx) => tokText(ctx.consumeArgs(1)[0]);
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
+  /**
+   * A body's rows at its own level: [[row, gap], …], gap the [size] after its \\ or \\* ('' if none),
+   * null after the last. A \\ inside a group, an environment or a formula ($…$, \(…\), \[…\]) is that one's.
+   */
+  const splitRows = (body) => {
+    const rows = [];
+    let depth = 0, envs = 0, dollar = false, start = 0;
+    const math = [];
+    for (let i = 0; i < body.length; i++) {
+      const c = body[i];
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '$') dollar = !dollar;
+      else if (c === '\\' && /^\\begin(?![A-Za-z])/.test(body.slice(i, i + 7))) { envs++; i += 5; }
+      else if (c === '\\' && /^\\end(?![A-Za-z])/.test(body.slice(i, i + 5))) { envs--; i += 3; }
+      else if (c === '\\' && (body[i + 1] === '(' || body[i + 1] === '[')) { math.push(body[i + 1]); i++; }
+      else if (c === '\\' && (body[i + 1] === ')' || body[i + 1] === ']')) { math.pop(); i++; }
+      else if (c === '\\' && body[i + 1] === '\\' && depth === 0 && envs <= 0 && !dollar && !math.length) {
+        const star = /^\s*\*/.exec(body.slice(i + 2));
+        const after = i + 2 + (star ? star[0].length : 0);
+        const gap = /^\s*\[[^\]]*\]/.exec(body.slice(after));
+        rows.push([body.slice(start, i), gap ? gap[0].trim() : '']);
+        i = after - 1 + (gap ? gap[0].length : 0);
+        start = i + 1;
+      } else if (c === '\\') i++;
+    }
+    rows.push([body.slice(start), null]);
+    return rows;
+  };
   /** tensor's index list ^a_{bc}^d as its scripts, one each: ['^{a}', '_{bc}', '^{d}'] (text without scripts as it is). */
   const tensorIndices = (s) => {
     const out = [];
@@ -1863,6 +1892,7 @@
     ns: 'ns', ps: 'ps', fs: 'fs', Hz: 'Hz', kHz: 'kHz', MHz: 'MHz', GHz: 'GHz', mA: 'mA', kV: 'kV', mV: 'mV', mW: 'mW',
     kW: 'kW', MW: 'MW', GW: 'GW', K: 'K', mK: 'mK', g: 'g', kg: 'kg', mg: 'mg', mol: 'mol', mmol: 'mmol', L: 'L', mL: 'mL',
     s: 's', m: 'm', V: 'V', A: 'A', W: 'W', J: 'J', N: 'N', T: 'T', Pa: 'Pa', kPa: 'kPa', MPa: 'MPa', GPa: 'GPa',
+    byte: 'B', bit: 'bit', kibi: 'Ki', mebi: 'Mi', gibi: 'Gi', tebi: 'Ti',
   };
   const SI_POWER = new RegExp('\\\\(square|cubic)\\s*((?:\\\\(?:nano|micro|milli|centi|kilo|mega|giga|tera)\\s*)?\\\\[A-Za-z]+\\s*)', 'g');
   const siUnit = (units) => {
@@ -1926,6 +1956,8 @@
     textless: '<', textgreater: '>', textendash: '–', textemdash: '—', textdegree: '°', textmu: 'µ',
     textonehalf: '½', textonequarter: '¼', textthreequarters: '¾', texttimes: '×', textdiv: '÷', textpm: '±',
     textminus: '−', textcelsius: '℃', textohm: 'Ω', textlnot: '¬', textsterling: '£', texteuro: '€',
+    // marvosym's euro signs
+    EUR: '€', EURtm: '€', EURhv: '€', EURcr: '€', EURdig: '€',
   };
   const TEXT_GREEK = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota', 'kappa', 'lambda', 'mu',
     'nu', 'xi', 'omicron', 'pi', 'rho', 'sigma', 'tau', 'upsilon', 'phi', 'chi', 'psi', 'omega'];
@@ -1935,6 +1967,37 @@
     TEXT_SYMBOLS['text' + g[0].toUpperCase() + g.slice(1)] = lower.toUpperCase();
   });
   for (const [name, ch] of Object.entries(TEXT_SYMBOLS)) MATH_MACROS['\\' + name] = `\\text{${ch}}`;
+  // Upright Greek: upgreek's \upalpha, \Upgamma and txfonts/pxfonts' \alphaup, \varepsilonup
+  // (the paper's own definitions win, as for every default here)
+  TEXT_GREEK.forEach((g, k) => {
+    const lower = String.fromCharCode((k < 17 ? 0x3b1 : 0x3b2) + k);
+    MATH_MACROS['\\up' + g] = `\\mathord{\\textup{${lower}}}`;
+    MATH_MACROS['\\' + g + 'up'] = `\\mathord{\\textup{${lower}}}`;
+    MATH_MACROS['\\Up' + g] = `\\mathrm{${lower.toUpperCase()}}`;
+  });
+  for (const [g, ch] of Object.entries({ varepsilon: 'ε', vartheta: 'ϑ', varpi: 'ϖ', varrho: 'ϱ', varsigma: 'ς', varphi: 'φ' })) {
+    MATH_MACROS['\\up' + g] = `\\mathord{\\textup{${ch}}}`;
+    MATH_MACROS['\\' + g + 'up'] = `\\mathord{\\textup{${ch}}}`;
+  }
+  // (upright ε and φ: upgreek's \upepsilon and \upphi are ϵ and ϕ, as \epsilon and \phi are)
+  // Lowercase Greek goes through \textup: KaTeX's \mathrm has no lowercase Greek and falls back to italic.
+  MATH_MACROS['\\upepsilon'] = MATH_MACROS['\\epsilonup'] = '\\mathord{\\textup{ϵ}}';
+  MATH_MACROS['\\upphi'] = MATH_MACROS['\\phiup'] = '\\mathord{\\textup{ϕ}}';
+  Object.assign(MATH_MACROS, {
+    // txfonts' other blackboard letters, drawn as amssymb's
+    '\\varmathbb': '\\mathbb{#1}',
+    // LaTeX's \shortstack[pos]{row \\ row}: its rows (text) one above the other, centred
+    '\\shortstack': (ctx) => {
+      const col = { l: 'l', r: 'r' }[(optBracket(ctx) || '').trim()] || 'c';
+      const rows = splitRows(group(ctx)).map(([row, gap]) => `\\text{${row}}${gap === null ? '' : `\\\\${gap}`}`);
+      return inMath(ctx, `\\begin{array}{${col}}${rows.join('')}\\end{array}`);
+    },
+    // \vline in a formula (f\vline_{x=0}, an evaluation bar): a rule the height of a line
+    '\\vline': '\\mathord{\\rule[-3.5pt]{0.4pt}{12pt}}',
+    // LaTeX's space-keeping pair around \cite and \label internals: nothing to draw
+    '\\@bsphack': '',
+    '\\@esphack': '',
+  });
   Object.assign(MATH_MACROS, {
     '\\textsl': '\\textit{#1}',
     // plain TeX's \oalign{x\cr\hidewidth.\hidewidth}: drawn like \ooalign, one over the other
@@ -2370,6 +2433,8 @@
     // Springer's classes: upright e, d and i (\E^{x}, \D x, \I)
     svmult: SPRINGER, svmono: SPRINGER,
     // PASJ: the solar mass
+    // MNRAS's old class: \bmath{x}, bold maths
+    mn2e: { bmath: { nargs: 1, body: '\\boldsymbol{#1}' } },
     pasj00: { MO: { nargs: 0, body: 'M_\\odot' }, Mo: { nargs: 0, body: 'M_\\odot' } },
     pasj01: { MO: { nargs: 0, body: 'M_\\odot' }, Mo: { nargs: 0, body: 'M_\\odot' } },
     revtex: {
@@ -6698,6 +6763,21 @@
             : rel && f <= -0.3 && f >= -0.7 ? 'vertical-align:middle' : '';
           const html = this.flow(box.content, true);
           return res(style ? `<span style="display:inline-block;${style}">${html}</span>` : html, box.end);
+        }
+        // \shortstack[pos]{row \\ row} in running text: its rows one above the other, the last on the line
+        case 'shortstack': {
+          if (this.macros[name]) break;
+          const pos = readOpt(src, i);
+          const body = readArg(src, pos ? pos.end : i);
+          if (body.end === (pos ? pos.end : i)) break;
+          const align = { l: 'flex-start', r: 'flex-end' }[(pos ? pos.content : '').trim()] || 'center';
+          // a row's [gap] (\\[1em], \\*[-2pt]) is extra space below it, as in LaTeX
+          const rows = splitRows(body.content).map(([row, gap]) => {
+            const len = /^\[\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(pt|bp|em|ex|cm|mm|in)\s*\]$/.exec(gap || '');
+            const style = len ? ` style="margin-bottom:${parseFloat(len[1])}${len[2] === 'bp' ? 'pt' : len[2]}"` : '';
+            return `<span${style}>${this.flow(row, true)}</span>`;
+          }).join('');
+          return res(`<span style="display:inline-flex;flex-direction:column;align-items:${align};vertical-align:bottom">${rows}</span>`, body.end);
         }
         case 'SI': case 'si': case 'unit': case 'unitfrac': case 'num': case 'ang': case 'SIrange': case 'numrange': case 'qty': {
           if (this.macros[name] || (name === 'qty' && !this.siunitxQty)) break;

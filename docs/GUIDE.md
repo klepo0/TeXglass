@@ -2585,8 +2585,10 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   `\underbracket`, stmaryrd's `\bigboxplus`, svjour's `\bbbr`, …) are drawn too, and
   so are text symbols (`\textmu`, `\textonehalf`, textgreek's `\textgamma`),
   in running text and in formulas, and TIPA's phonetic symbols (`\textesh`,
-  `\textschwa`, `\textprimstress`) in papers that load `tipa`. Quantities from `siunitx` and `units` (`\SI{5}{\tesla}`,
-  `\si`, `\num`, `\ang`, `\unit[10]{Oe}`) work in formulas and in running
+  `\textschwa`, `\textprimstress`) in papers that load `tipa`. Upright Greek
+  (upgreek's `\upalpha`, txfonts' `\chiup`), `\shortstack`, `\vline` as an
+  evaluation bar in a formula, marvosym's `\EUR` and mn2e's `\bmath` work too. Quantities from `siunitx` and `units` (`\SI{5}{\tesla}`,
+  `\si`, `\num`, `\ang`, `\unit[10]{Oe}`, `\SI{2}{\giga\byte}`) work in formulas and in running
   text, colour mixes such as `\color{black!30}` and TikZ's
   `rgb,255:red,0;green,14;blue,204` (as quiver writes them) work in formulas,
   booktabs rules (`\toprule`, `\midrule`) and column specs such as
