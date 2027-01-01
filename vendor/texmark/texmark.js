@@ -150,8 +150,9 @@
 
   function findUnescaped(s, needle, from) {
     for (let j = from; j < s.length; j++) {
-      if (s[j] === '\\') { j++; continue; }
+      // Match first, so that needles starting with a backslash (\] and \)) are found.
       if (s.startsWith(needle, j)) return j;
+      if (s[j] === '\\') j++;
     }
     return -1;
   }
