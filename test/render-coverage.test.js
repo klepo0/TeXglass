@@ -1759,6 +1759,17 @@ $a \mathrel{\shortstack{$>$\\[-2pt]$\sim$}} b$, \shortstack[l]{one\\two}, $f\vli
   assert.match(html, /Γ/);
   assert.match(html, /χ/);
   assert.match(html, /<span>one<\/span><span>two<\/span>/);
+  // lowercase upright Greek is drawn upright, not in the italic of plain \alpha
+  const greek = render(String.raw`$\upalpha\alpha\chiup$`);
+  assert.match(greek, /<span class="mord textup">α<\/span>/);
+  assert.match(greek, /<span class="mord mathnormal"[^>]*>α<\/span>/);
+  assert.match(greek, /<span class="mord textup">χ<\/span>/);
+  // \shortstack keeps a row's [gap], also after \\*
+  const gaps = render(String.raw`\shortstack{one\\[1em]two} \shortstack{a\\*[-2pt]b} $\shortstack{c\\*[2pt]d}$`);
+  clean(gaps);
+  assert.match(gaps, /<span style="margin-bottom:1em">one<\/span><span>two<\/span>/);
+  assert.match(gaps, /<span style="margin-bottom:-2pt">a<\/span><span>b<\/span>/);
+  assert.doesNotMatch(gaps.replace(/data-tex="[^"]*"|<annotation[\s\S]*?<\/annotation>/g, ''), /\*\[/);
   assert.match(html, /GB/);
   assert.match(html, /€/);
   // the paper's own upright Greek wins

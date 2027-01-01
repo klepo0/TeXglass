@@ -1640,7 +1640,7 @@
   const optBracket = (ctx) => (peekText(ctx) === '[' ? (ctx.popToken(), tokText(ctx.consumeArg([']']).tokens)) : null);
   const group = (ctx) => tokText(ctx.consumeArgs(1)[0]);
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
-  /** A body's rows at its own level: [[row, gap], …], gap the [size] after its \\ ('' if none), null after the last. */
+  /** A body's rows at its own level: [[row, gap], …], gap the [size] after its \\ or \\* ('' if none), null after the last. */
   const splitRows = (body) => {
     const rows = [];
     let depth = 0, start = 0;
@@ -1649,9 +1649,11 @@
       if (c === '{') depth++;
       else if (c === '}') depth--;
       else if (c === '\\' && body[i + 1] === '\\' && depth === 0) {
-        const gap = /^\s*\[[^\]]*\]/.exec(body.slice(i + 2));
+        const star = /^\s*\*/.exec(body.slice(i + 2));
+        const after = i + 2 + (star ? star[0].length : 0);
+        const gap = /^\s*\[[^\]]*\]/.exec(body.slice(after));
         rows.push([body.slice(start, i), gap ? gap[0].trim() : '']);
-        i += 1 + (gap ? gap[0].length : 0);
+        i = after - 1 + (gap ? gap[0].length : 0);
         start = i + 1;
       } else if (c === '\\') i++;
     }
@@ -1960,17 +1962,18 @@
   // (the paper's own definitions win, as for every default here)
   TEXT_GREEK.forEach((g, k) => {
     const lower = String.fromCharCode((k < 17 ? 0x3b1 : 0x3b2) + k);
-    MATH_MACROS['\\up' + g] = `\\mathrm{${lower}}`;
-    MATH_MACROS['\\' + g + 'up'] = `\\mathrm{${lower}}`;
+    MATH_MACROS['\\up' + g] = `\\mathord{\\textup{${lower}}}`;
+    MATH_MACROS['\\' + g + 'up'] = `\\mathord{\\textup{${lower}}}`;
     MATH_MACROS['\\Up' + g] = `\\mathrm{${lower.toUpperCase()}}`;
   });
   for (const [g, ch] of Object.entries({ varepsilon: 'ε', vartheta: 'ϑ', varpi: 'ϖ', varrho: 'ϱ', varsigma: 'ς', varphi: 'φ' })) {
-    MATH_MACROS['\\up' + g] = `\\mathrm{${ch}}`;
-    MATH_MACROS['\\' + g + 'up'] = `\\mathrm{${ch}}`;
+    MATH_MACROS['\\up' + g] = `\\mathord{\\textup{${ch}}}`;
+    MATH_MACROS['\\' + g + 'up'] = `\\mathord{\\textup{${ch}}}`;
   }
   // (upright ε and φ: upgreek's \upepsilon and \upphi are ϵ and ϕ, as \epsilon and \phi are)
-  MATH_MACROS['\\upepsilon'] = MATH_MACROS['\\epsilonup'] = '\\mathrm{ϵ}';
-  MATH_MACROS['\\upphi'] = MATH_MACROS['\\phiup'] = '\\mathrm{ϕ}';
+  // Lowercase Greek goes through \textup: KaTeX's \mathrm has no lowercase Greek and falls back to italic.
+  MATH_MACROS['\\upepsilon'] = MATH_MACROS['\\epsilonup'] = '\\mathord{\\textup{ϵ}}';
+  MATH_MACROS['\\upphi'] = MATH_MACROS['\\phiup'] = '\\mathord{\\textup{ϕ}}';
   Object.assign(MATH_MACROS, {
     // txfonts' other blackboard letters, drawn as amssymb's
     '\\varmathbb': '\\mathbb{#1}',
@@ -6759,7 +6762,12 @@
           const body = readArg(src, pos ? pos.end : i);
           if (body.end === (pos ? pos.end : i)) break;
           const align = { l: 'flex-start', r: 'flex-end' }[(pos ? pos.content : '').trim()] || 'center';
-          const rows = splitRows(body.content).map(([row]) => `<span>${this.flow(row, true)}</span>`).join('');
+          // a row's [gap] (\\[1em], \\*[-2pt]) is extra space below it, as in LaTeX
+          const rows = splitRows(body.content).map(([row, gap]) => {
+            const len = /^\[\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(pt|bp|em|ex|cm|mm|in)\s*\]$/.exec(gap || '');
+            const style = len ? ` style="margin-bottom:${parseFloat(len[1])}${len[2] === 'bp' ? 'pt' : len[2]}"` : '';
+            return `<span${style}>${this.flow(row, true)}</span>`;
+          }).join('');
           return res(`<span style="display:inline-flex;flex-direction:column;align-items:${align};vertical-align:bottom">${rows}</span>`, body.end);
         }
         case 'SI': case 'si': case 'unit': case 'unitfrac': case 'num': case 'ang': case 'SIrange': case 'numrange': case 'qty': {
