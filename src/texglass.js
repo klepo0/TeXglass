@@ -1640,15 +1640,24 @@
   const optBracket = (ctx) => (peekText(ctx) === '[' ? (ctx.popToken(), tokText(ctx.consumeArg([']']).tokens)) : null);
   const group = (ctx) => tokText(ctx.consumeArgs(1)[0]);
   const optGroup = (ctx) => (peekText(ctx) === '{' ? group(ctx) : null);
-  /** A body's rows at its own level: [[row, gap], …], gap the [size] after its \\ or \\* ('' if none), null after the last. */
+  /**
+   * A body's rows at its own level: [[row, gap], …], gap the [size] after its \\ or \\* ('' if none),
+   * null after the last. A \\ inside a group, an environment or a formula ($…$, \(…\), \[…\]) is that one's.
+   */
   const splitRows = (body) => {
     const rows = [];
-    let depth = 0, start = 0;
+    let depth = 0, envs = 0, dollar = false, start = 0;
+    const math = [];
     for (let i = 0; i < body.length; i++) {
       const c = body[i];
       if (c === '{') depth++;
       else if (c === '}') depth--;
-      else if (c === '\\' && body[i + 1] === '\\' && depth === 0) {
+      else if (c === '$') dollar = !dollar;
+      else if (c === '\\' && /^\\begin(?![A-Za-z])/.test(body.slice(i, i + 7))) { envs++; i += 5; }
+      else if (c === '\\' && /^\\end(?![A-Za-z])/.test(body.slice(i, i + 5))) { envs--; i += 3; }
+      else if (c === '\\' && (body[i + 1] === '(' || body[i + 1] === '[')) { math.push(body[i + 1]); i++; }
+      else if (c === '\\' && (body[i + 1] === ')' || body[i + 1] === ']')) { math.pop(); i++; }
+      else if (c === '\\' && body[i + 1] === '\\' && depth === 0 && envs <= 0 && !dollar && !math.length) {
         const star = /^\s*\*/.exec(body.slice(i + 2));
         const after = i + 2 + (star ? star[0].length : 0);
         const gap = /^\s*\[[^\]]*\]/.exec(body.slice(after));

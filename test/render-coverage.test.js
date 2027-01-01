@@ -1769,6 +1769,10 @@ $a \mathrel{\shortstack{$>$\\[-2pt]$\sim$}} b$, \shortstack[l]{one\\two}, $f\vli
   clean(gaps);
   assert.match(gaps, /<span style="margin-bottom:1em">one<\/span><span>two<\/span>/);
   assert.match(gaps, /<span style="margin-bottom:-2pt">a<\/span><span>b<\/span>/);
+  // a \\ inside a row's own environment or formula stays in that row
+  const nested = render(String.raw`\shortstack{$\begin{matrix}a\\b\end{matrix}$\\c} $\shortstack{$\begin{matrix}a\\b\end{matrix}$\\c}$`);
+  clean(nested);
+  assert.equal((nested.match(/<span>c<\/span>/g) || []).length, 1);
   assert.doesNotMatch(gaps.replace(/data-tex="[^"]*"|<annotation[\s\S]*?<\/annotation>/g, ''), /\*\[/);
   assert.match(html, /GB/);
   assert.match(html, /€/);
