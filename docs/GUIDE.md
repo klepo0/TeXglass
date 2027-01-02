@@ -2587,7 +2587,8 @@ or a journal. In VS Code, `.tmd` files get the live preview too, and
   in running text and in formulas, and TIPA's phonetic symbols (`\textesh`,
   `\textschwa`, `\textprimstress`) in papers that load `tipa`. Upright Greek
   (upgreek's `\upalpha`, txfonts' `\chiup`), `\shortstack`, `\vline` as an
-  evaluation bar in a formula, marvosym's `\EUR` and mn2e's `\bmath` work too. Quantities from `siunitx` and `units` (`\SI{5}{\tesla}`,
+  evaluation bar in a formula, marvosym's `\EUR`, mn2e's `\bmath`, REVTeX's
+  `\openone` and amscd diagrams written as `\CD … \endCD` work too. Quantities from `siunitx` and `units` (`\SI{5}{\tesla}`,
   `\si`, `\num`, `\ang`, `\unit[10]{Oe}`, `\SI{2}{\giga\byte}`) work in formulas and in running
   text, colour mixes such as `\color{black!30}` and TikZ's
   `rgb,255:red,0;green,14;blue,204` (as quiver writes them) work in formulas,
