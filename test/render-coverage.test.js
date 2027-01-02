@@ -1793,7 +1793,8 @@ $F^\big_{Q}$ and $R^\big)$ and $x_{\big:}$\end{document}`);
   // …and so is a paper's \big that is another sized delimiter
   for (const pre of [String.raw`\let\big\Big`, String.raw`\newcommand{\big}[1]{\Big#1}`, String.raw`\def\big{\Big}`,
     String.raw`\newcommand{\myBig}[1]{\Big#1}\newcommand{\big}[1]{\myBig#1}`, String.raw`\newcommand{\big}[1]{\relax\Big#1}`,
-    String.raw`\newcommand{\myBig}{\Big}\def\big{\relax\myBig}`, String.raw`\def\big{\protect\Big}`]) {
+    String.raw`\newcommand{\myBig}{\Big}\def\big{\relax\myBig}`, String.raw`\def\big{\protect\Big}`,
+    String.raw`\def\big{\csname Big\endcsname}`]) {
     clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$x^\big( y$\end{document}`));
   }
   const cd = renderDoc(String.raw`\documentclass{article}\usepackage{amscd}\begin{document}

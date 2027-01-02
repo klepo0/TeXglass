@@ -4007,11 +4007,12 @@
 
   /**
    * Whether the paper's own \big (or \Big, …) is a word of its own (\def\big{{\operatorname{big}}}),
-   * not another sized delimiter, which still needs braces as a script. Conservatively a delimiter:
-   * one taking arguments (\newcommand{\big}[1]{\Big#1}), and one whose body, or any of the paper's
-   * own macros it uses, names a sized delimiter or \left, \right, \middle anywhere (\let\big\Big,
-   * \def\big{\protect\Big}).
+   * not another sized delimiter, which still needs braces as a script. Conservatively a word only
+   * when it takes no arguments and its body (and the paper's own macros it uses, in turn) holds
+   * nothing but text and font or word commands such as \operatorname, \mathrm, \text; anything
+   * else (\let\big\Big, \def\big{\protect\Big}, \csname Big\endcsname, a wrapper) keeps the braces.
    */
+  const WORD_COMMANDS = /^(?:operatorname|mathrm|mathit|mathbf|mathsf|mathtt|mathcal|mathfrak|mathbb|mathscr|text|textrm|textit|textbf|textsf|texttt|textup|textnormal|mbox|hbox|rm|it|bf|sf|tt|cal|mathop|mathord|mathrel|mathbin|scriptstyle|textstyle|scriptscriptstyle|displaystyle|[,;:!]|quad|qquad)$/;
   const ownWord = (own, name) => {
     const has = (n) => Object.prototype.hasOwnProperty.call(own, n) && own[n];
     if (!has(name)) return false;
@@ -4024,9 +4025,9 @@
       if (seen.size > 16) return false;
       const mac = own[n];
       if (mac.nargs || mac.xparse || mac.def) return false;
-      for (const [, used] of String(mac.body || '').matchAll(/\\([A-Za-z@]+)/g)) {
-        if (/^(?:[Bb]igg?[lrm]?|left|right|middle)$/.test(used)) return false;
-        if (has(used)) todo.push(used);
+      for (const [, used] of String(mac.body || '').matchAll(/\\([A-Za-z@]+|[^A-Za-z@])/g)) {
+        if (has(used) && used !== n) todo.push(used);
+        else if (!WORD_COMMANDS.test(used)) return false;
       }
     }
     return true;
