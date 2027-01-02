@@ -4004,6 +4004,12 @@
     return out + tex.slice(last);
   }
 
+  /**
+   * Whether the paper's own \big (or \Big, …) is a word of its own (\def\big{{\operatorname{big}}}),
+   * not another sized delimiter (\let\big\Big, \newcommand{\big}[1]{\Big#1}), which still needs braces as a script.
+   */
+  const ownWord = (own, name) => Object.prototype.hasOwnProperty.call(own, name)
+    && !/^\s*\\(?:[Bb]igg?[lrm]?|left|right|middle)(?![A-Za-z@])/.test(String(own[name] && own[name].body || ''));
   /** own: the paper's own macros (by name), which a rewrite here must leave alone. */
   function plainTexMath(tex, display, own = {}) {
     tex = mathColors(fencedSmallMatrices(tex));
@@ -4019,7 +4025,7 @@
     // (^\big( : plain TeX's \big is a braced box, so a script takes it whole; KaTeX wants the braces;
     // not when the paper has its own \big, as in \def\big{{\operatorname{big}}} … R^\big_{n})
     tex = tex.replace(/(?<!\\)([_^])\s*(\\([Bb]igg?[lrm]?)(?![A-Za-z@])\s*(?:\\[A-Za-z]+(?![A-Za-z@])|\\[^A-Za-z]|[^\s{}\\]))/g,
-      (m, script, big, name) => (Object.prototype.hasOwnProperty.call(own, name) ? m : `${script}{${big}}`));
+      (m, script, big, name) => (ownWord(own, name) ? m : `${script}{${big}}`));
     // \begin{centering} … \end{centering} around a diagram in a display: the display is centred anyway
     tex = tex.replace(/\\(?:begin|end)\s*\{(?:centering|center)\}/g, '');
     // mathtools' multlined (lines one under another; its position and width are dropped)
@@ -10220,7 +10226,7 @@
     }
     const has = (name) => new RegExp(String.raw`\\end${name}(?![A-Za-z@])`).test(s.text);
     // a command the paper defines itself (\def\CD, \newcommand{\endCD}), which keeps its own meaning
-    const own = (name) => new RegExp(String.raw`\\(?:define|redefine|[egx]?def|let|(?:re)?newcommand\*?|providecommand\*?|DeclareRobustCommand\*?|(?:New|Renew|Provide|Declare)DocumentCommand)\s*\{?\s*\\${name}(?![A-Za-z@])`).test(s.text);
+    const own = (name) => new RegExp(String.raw`\\(?:define|redefine|[egx]?def|let|(?:re)?newcommandx?\*?|providecommandx?\*?|DeclareRobustCommand\*?|DeclareMathOperator\*?|(?:New|Renew|Provide|Declare)(?:Expandable)?DocumentCommand)\s*\{?\s*\\${name}(?![A-Za-z@])`).test(s.text);
     // \name … \endname, innermost first, so nested ones are written out too
     const pairs = (name, fn) => {
       if (!has(name)) return;

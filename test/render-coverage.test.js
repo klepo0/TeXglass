@@ -1790,6 +1790,10 @@ $F^\big_{Q}$ and $R^\big)$ and $x_{\big:}$\end{document}`);
   assert.match(own, /data-tex="F\^\\big_\{Q\}"/);
   // LaTeX's \big still braced as before
   clean(render(String.raw`$x^\big( y$`));
+  // …and so is a paper's \big that is another sized delimiter
+  for (const pre of [String.raw`\let\big\Big`, String.raw`\newcommand{\big}[1]{\Big#1}`, String.raw`\def\big{\Big}`]) {
+    clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$x^\big( y$\end{document}`));
+  }
   const cd = renderDoc(String.raw`\documentclass{article}\usepackage{amscd}\begin{document}
 $$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and
 \begin{equation}\begin{minipage}{3cm}x\end{minipage}\ignorespacesafterend\end{equation}
@@ -1801,7 +1805,10 @@ $$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and
     const mine = renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$\CD x\endCD$\end{document}`);
     assert.match(mine, /data-tex="\\CD x\\endCD"/);
   }
-  clean(renderDoc(String.raw`\documentclass{article}\newcommand{\CD}{c}\newcommand{\endCD}{d}\begin{document}$\CD x\endCD$\end{document}`));
+  for (const pre of [String.raw`\newcommand{\CD}{c}\newcommand{\endCD}{d}`, String.raw`\newcommandx{\CD}{c}\newcommandx{\endCD}{d}`,
+    String.raw`\DeclareMathOperator{\CD}{c}\DeclareMathOperator{\endCD}{d}`]) {
+    clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$\CD x\endCD$\end{document}`));
+  }
   clean(renderDoc(String.raw`\documentclass{revtex4}\begin{document}$H = a\openone$\end{document}`));
   // a paper's own \openone wins
   assert.match(renderDoc(String.raw`\documentclass{revtex4-2}\newcommand{\openone}{I}\begin{document}$\openone$\end{document}`), />I</);
