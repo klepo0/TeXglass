@@ -1782,6 +1782,42 @@ $a \mathrel{\shortstack{$>$\\[-2pt]$\sim$}} b$, \shortstack[l]{one\\two}, $f\vli
   clean(renderDoc(String.raw`\documentclass{mn2e}\begin{document}$\bmath{e}_1$\end{document}`));
 });
 
+test("a paper's own \\big before a script, amscd's \\CD … \\endCD, \\ignorespacesafterend and REVTeX's \\openone", () => {
+  // the paper's \big is a word, not the sized delimiter: R^\big_{n} is R^{big}_{n}
+  const own = renderDoc(String.raw`\documentclass{article}\def\big{{\operatorname{big}}}\begin{document}
+$F^\big_{Q}$ and $R^\big)$ and $x_{\big:}$\end{document}`);
+  clean(own);
+  assert.match(own, /data-tex="F\^\\big_\{Q\}"/);
+  // LaTeX's \big still braced as before
+  clean(render(String.raw`$x^\big( y$`));
+  // …and so is a paper's \big that is another sized delimiter
+  for (const pre of [String.raw`\let\big\Big`, String.raw`\newcommand{\big}[1]{\Big#1}`, String.raw`\def\big{\Big}`,
+    String.raw`\newcommand{\myBig}[1]{\Big#1}\newcommand{\big}[1]{\myBig#1}`, String.raw`\newcommand{\big}[1]{\relax\Big#1}`,
+    String.raw`\newcommand{\myBig}{\Big}\def\big{\relax\myBig}`, String.raw`\def\big{\protect\Big}`,
+    String.raw`\def\big{\csname Big\endcsname}`, String.raw`\def\big{\mathord}`, String.raw`\let\big\operatorname`]) {
+    clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$x^\big( y$\end{document}`));
+  }
+  const cd = renderDoc(String.raw`\documentclass{article}\usepackage{amscd}\begin{document}
+$$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and $$\CD A @>>> \Gamma \endCD$$ and
+\begin{equation}\begin{minipage}{3cm}x\end{minipage}\ignorespacesafterend\end{equation}
+\end{document}`);
+  clean(cd);
+  assert.doesNotMatch(cd.replace(/data-tex="[^"]*"|<annotation[\s\S]*?<\/annotation>/g, ''), /endCD|ignorespaces/);
+  // a paper's own \CD and \endCD keep their meaning
+  for (const pre of [String.raw`\newcommand{\CD}{c}\newcommand{\endCD}{d}`, String.raw`\def\endCD{d}`, String.raw`\newcommand{\CD}{c}`]) {
+    const mine = renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$\CD x\endCD$\end{document}`);
+    assert.match(mine, /data-tex="\\CD x\\endCD"/);
+  }
+  for (const pre of [String.raw`\newcommand{\CD}{c}\newcommand{\endCD}{d}`, String.raw`\newcommandx{\CD}{c}\newcommandx{\endCD}{d}`,
+    String.raw`\DeclareMathOperator{\CD}{c}\DeclareMathOperator{\endCD}{d}`, String.raw`\NewCommandCopy\CD\alpha\NewCommandCopy\endCD\beta`,
+    String.raw`\chardef\CD=99\chardef\endCD=100`]) {
+    clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$\CD x\endCD$\end{document}`));
+  }
+  clean(renderDoc(String.raw`\documentclass{revtex4}\begin{document}$H = a\openone$, $P_\openone$, $\sqrt\openone$\end{document}`));
+  // a paper's own \openone wins
+  assert.match(renderDoc(String.raw`\documentclass{revtex4-2}\newcommand{\openone}{I}\begin{document}$\openone$\end{document}`), />I</);
+});
+
 test('a formula opened with $ and closed with \\), as LaTeX allows', () => {
   const html = render(String.raw`\begin{itemize}\item {$\mathcal{C}_i \gets \left\{\xi : \xi < c\right\}\)} then $y$ and \(z\) and $\text{\(w\)}$.\end{itemize}`);
   clean(html);

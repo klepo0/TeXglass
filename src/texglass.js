@@ -1996,6 +1996,8 @@
     '\\vline': '\\mathord{\\rule[-3.5pt]{0.4pt}{12pt}}',
     // LaTeX's space-keeping pair around \cite and \label internals: nothing to draw
     '\\@bsphack': '',
+    // LaTeX's \ignorespacesafterend at the end of an environment's code: nothing to draw
+    '\\ignorespacesafterend': '',
     '\\@esphack': '',
   });
   Object.assign(MATH_MACROS, {
@@ -2426,6 +2428,8 @@
   const PHYSICS_COMMANDS = ['abs', 'absolutevalue', 'norm', 'qty', 'pqty', 'bqty', 'vqty', 'Bqty', 'order', 'dd', 'dv', 'derivative',
     'pdv', 'partialderivative', 'ketbra', 'dyad', 'outerproduct', 'expval', 'ev', 'mel', 'matrixel', 'comm', 'commutator',
     'acomm', 'anticommutator', 'tr', 'Tr', 'rank', 'vb', 'vu', 'grad', 'curl', 'divergence', 'laplacian', 'cross', 'vdot', 'qq', 'qc', 'qcc', ...PHYSICS_QWORDS.map((w) => 'q' + w)];
+  // (braced, so it is one symbol as a script or an argument: P_\openone, \sqrt\openone)
+  const OPENONE = '{\\mathord{\\text{\\small 1}\\kern-3.3pt\\text{1}}}';
   const SPRINGER = { E: { nargs: 0, body: '\\mathrm{e}' }, D: { nargs: 0, body: '\\mathrm{d}' }, I: { nargs: 0, body: '\\mathrm{i}' } };
   const CLASS_MACROS = {
     gtart: { co: { nargs: 0, body: '\\colon\\thinspace' } },
@@ -2441,7 +2445,12 @@
       bbox: { nargs: 1, body: '\\boldsymbol{#1}' },
       case: { nargs: 2, body: '{\\textstyle\\frac{#1}{#2}}' },
       alt: { nargs: 0, body: '\\lesssim' },
+      openone: { nargs: 0, body: OPENONE },
     },
+    // REVTeX 4's identity operator, as its ltxmath draws it: a small 1 against a 1
+    revtex4: { openone: { nargs: 0, body: OPENONE } },
+    'revtex4-1': { openone: { nargs: 0, body: OPENONE } },
+    'revtex4-2': { openone: { nargs: 0, body: OPENONE } },
   };
   // the end-of-proof box of journal classes (gtart and others), for \tag*{\proofbox}
   MATH_MACROS['\\proofbox'] = mathIn('\\square');
@@ -3996,7 +4005,38 @@
     return out + tex.slice(last);
   }
 
-  function plainTexMath(tex, display) {
+  /**
+   * Whether the paper's own \big (or \Big, …) is a word of its own (\def\big{{\operatorname{big}}}),
+   * not another sized delimiter, which still needs braces as a script. Conservatively a word only
+   * when it takes no arguments and its body (and the paper's own macros it uses, in turn) holds
+   * nothing but text and font or word commands such as \operatorname, \mathrm, \text; anything
+   * else (\let\big\Big, \def\big{\protect\Big}, \csname Big\endcsname, a wrapper) keeps the braces.
+   */
+  // (and its body is one braced group, so it is self-contained: {\operatorname{big}})
+  const WORD_COMMANDS = /^(?:operatorname|mathrm|mathit|mathbf|mathsf|mathtt|mathcal|mathfrak|mathbb|mathscr|text|textrm|textit|textbf|textsf|texttt|textup|textnormal|mbox|hbox|rm|it|bf|sf|tt|cal|mathop|mathord|mathrel|mathbin|scriptstyle|textstyle|scriptscriptstyle|displaystyle|[,;:!]|quad|qquad)$/;
+  const ownWord = (own, name) => {
+    const has = (n) => Object.prototype.hasOwnProperty.call(own, n) && own[n];
+    if (!has(name)) return false;
+    const seen = new Set();
+    const todo = [name];
+    while (todo.length) {
+      const n = todo.pop();
+      if (seen.has(n)) continue;
+      seen.add(n);
+      if (seen.size > 16) return false;
+      const mac = own[n];
+      if (mac.nargs || mac.xparse || mac.def) return false;
+      const body = String(mac.body || '').trim();
+      if (n === name && !(body[0] === '{' && readGroup(body, 0).end === body.length)) return false;
+      for (const [, used] of body.matchAll(/\\([A-Za-z@]+|[^A-Za-z@])/g)) {
+        if (has(used) && used !== n) todo.push(used);
+        else if (!WORD_COMMANDS.test(used)) return false;
+      }
+    }
+    return true;
+  };
+  /** own: the paper's own macros (by name), which a rewrite here must leave alone. */
+  function plainTexMath(tex, display, own = {}) {
     tex = mathColors(fencedSmallMatrices(tex));
     // ytableau's environment, drawn by the \texglassYtableau macro (see katexMacros)
     tex = tex.replace(/\\begin\s*\{ytableau\}([\s\S]*?)\\end\s*\{ytableau\}/g, (_, body) => `\\texglassYtableau{${body}}`);
@@ -4007,8 +4047,10 @@
     }
     // \mathop\bigwedge: TeX takes the operator as the atom's content; KaTeX wants it braced
     tex = tex.replace(/(\\math(?:op|bin|rel|ord|open|close|punct|inner)(?![A-Za-z@]))\s*(\\(?:big(?:wedge|vee|cup|cap|oplus|otimes|odot|uplus|sqcup)|sum|prod|coprod|i{0,3}nt|oint|oiint|oiiint|intop|smallint)(?![A-Za-z@]))/g, '$1{$2}');
-    // (^\big( : plain TeX's \big is a braced box, so a script takes it whole; KaTeX wants the braces)
-    tex = tex.replace(/(?<!\\)([_^])\s*(\\[Bb]igg?[lrm]?(?![A-Za-z@])\s*(?:\\[A-Za-z]+(?![A-Za-z@])|\\[^A-Za-z]|[^\s{}\\]))/g, '$1{$2}');
+    // (^\big( : plain TeX's \big is a braced box, so a script takes it whole; KaTeX wants the braces;
+    // not when the paper has its own \big, as in \def\big{{\operatorname{big}}} … R^\big_{n})
+    tex = tex.replace(/(?<!\\)([_^])\s*(\\([Bb]igg?[lrm]?)(?![A-Za-z@])\s*(?:\\[A-Za-z]+(?![A-Za-z@])|\\[^A-Za-z]|[^\s{}\\]))/g,
+      (m, script, big, name) => (ownWord(own, name) ? m : `${script}{${big}}`));
     // \begin{centering} … \end{centering} around a diagram in a display: the display is centred anyway
     tex = tex.replace(/\\(?:begin|end)\s*\{(?:centering|center)\}/g, '');
     // mathtools' multlined (lines one under another; its position and width are dropped)
@@ -4640,7 +4682,7 @@
       // plain TeX's left-hand numbers (\leqalignno, one \leqno): KaTeX's leqno look
       const leftTags = display && (/\\leqalignno(?![A-Za-z@])/.test(tex)
         || (/\\leqno(?![A-Za-z@])/.test(tex) && tex.match(/\\l?eqno(?![A-Za-z@])/g).length === 1));
-      tex = plainTexMath(tex, display);
+      tex = plainTexMath(tex, display, this.macros);
       const refs = () => (missing ? Array.from(missing, (key) => `<span hidden data-math-ref-missing="${escapeHtml(key)}"></span>`).join('') : '');
       try {
         // the paper's own definitions (macros, paired delimiters, …) win over the probes
@@ -5433,7 +5475,7 @@
           // A \relax that opens the body (\newcommand{\Spinc}{\relax\ifmmode…}) does nothing in
           // TeX, which skips it before a superscript's or argument's math (V^\Spinc); KaTeX would
           // take it as the superscript, so it goes.
-          const body = plainTexMath(this.sizeDoubles(/\\begin/.test(mac.body) ? arraySpecs(this.mathEnvs(/\\begin\s*\{(?:tabular|minipage)\}/.test(mac.body) ? textEnvsInMath(mac.body) : mac.body)) : mac.body).replace(/\}\s+(?=\{)/g, '}'), false)
+          const body = plainTexMath(this.sizeDoubles(/\\begin/.test(mac.body) ? arraySpecs(this.mathEnvs(/\\begin\s*\{(?:tabular|minipage)\}/.test(mac.body) ? textEnvsInMath(mac.body) : mac.body)) : mac.body).replace(/\}\s+(?=\{)/g, '}'), false, this.macros)
             .replace(/^\s*\\relax(?![A-Za-z@])\s*/, '');
           if (body !== mac.body) mac = Object.assign({}, mac, { body });
           // A zero array stretch is used to pack figure tables tightly. TeX
@@ -10129,6 +10171,8 @@
     align: 'aligned', gather: 'gathered', alignat: 'alignedat', aligned: 'aligned', gathered: 'gathered', alignedat: 'alignedat',
     split: 'split', multline: 'gathered', cases: 'cases', matrix: 'matrix', pmatrix: 'pmatrix', bmatrix: 'bmatrix',
     vmatrix: 'vmatrix', Vmatrix: 'Vmatrix', smallmatrix: 'smallmatrix',
+    // amscd's diagram written as commands (\CD … \endCD), as LaTeX allows for any environment
+    CD: 'CD',
   };
   // \proclaim{Theorem 1} … \endproclaim and its friends in amsppt: the style of the statement
   const AMSTEX_STATEMENTS = { proclaim: 'plain', definition: 'definition', remark: 'remark', example: 'remark' };
@@ -10206,6 +10250,8 @@
       }
     }
     const has = (name) => new RegExp(String.raw`\\end${name}(?![A-Za-z@])`).test(s.text);
+    // a command the paper defines itself (\def\CD, \newcommand{\endCD}), which keeps its own meaning
+    const own = (name) => new RegExp(String.raw`\\(?:define|redefine|[egx]?def|let|(?:re)?newcommandx?\*?|providecommandx?\*?|DeclareRobustCommand\*?|DeclareMathOperator\*?|(?:New|Renew|Provide|Declare)(?:Expandable)?DocumentCommand|(?:New|Renew|Declare)CommandCopy|(?:New|Renew|Declare)EnvironmentCopy|LetLtxMacro|(?:math)?chardef|countdef|dimendef|skipdef|toksdef|font)\s*\{?\s*\\${name}(?![A-Za-z@])`).test(s.text);
     // \name … \endname, innermost first, so nested ones are written out too
     const pairs = (name, fn) => {
       if (!has(name)) return;
@@ -10314,7 +10360,6 @@
       // formula, with balanced braces)
       // (\( \) \[ \] end a formula too; a paper that defines these commands itself keeps its own)
       const part = String.raw`((?:[^{}\\$]|\\(?!(?:to|and)(?![A-Za-z@]))[A-Za-z@]+(?![A-Za-z@])|\\[^A-Za-z@()[\]]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?)`;
-      const own = (name) => new RegExp(String.raw`\\(?:define|redefine|[egx]?def|let|(?:re)?newcommand\*?|providecommand\*?|DeclareRobustCommand\*?|(?:New|Renew|Provide|Declare)DocumentCommand)\s*\{?\s*\\${name}(?![A-Za-z@])`).test(s.text);
       if (/\\(?:over|under)set(?![A-Za-z@])/.test(s.text) && !own('overset') && !own('underset')) {
         edit(new RegExp(String.raw`\\(overset|underset)(?![A-Za-z@])${part}\\to(?![A-Za-z@])`, 'g'), (m) => [`\\${m[1]}{`, trimmedSpan(m, 2), '}']);
       }
@@ -10337,7 +10382,11 @@
     if (has('aligned')) edit(/\\(top|bot)aligned(?![A-Za-z@])/g, () => '\\aligned');
     // the rest are inside a formula
     for (const [w, env] of Object.entries(AMSTEX_INNER)) {
+      // amscd's \CD … \endCD only while the paper has no \CD or \endCD of its own (defined or copied),
+      // and only a body with amscd's arrows (@>>>, @VVV, @=), so what it is is read from its content
+      if (w === 'CD' && (own('CD') || own('endCD'))) continue;
       pairs(w, (m) => {
+        if (w === 'CD' && !/@(?:[<>VA=|.])/.test(m[1])) return [m.indices[0]];
         if (env !== 'alignedat') return [`\\begin{${env}}`, m.indices[1], `\\end{${env}}`];
         const n = /^\s*\{?\s*(\d+)\s*\}?/.exec(m[1]);
         const [from, to] = m.indices[1];
