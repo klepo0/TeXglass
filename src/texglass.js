@@ -2428,7 +2428,8 @@
   const PHYSICS_COMMANDS = ['abs', 'absolutevalue', 'norm', 'qty', 'pqty', 'bqty', 'vqty', 'Bqty', 'order', 'dd', 'dv', 'derivative',
     'pdv', 'partialderivative', 'ketbra', 'dyad', 'outerproduct', 'expval', 'ev', 'mel', 'matrixel', 'comm', 'commutator',
     'acomm', 'anticommutator', 'tr', 'Tr', 'rank', 'vb', 'vu', 'grad', 'curl', 'divergence', 'laplacian', 'cross', 'vdot', 'qq', 'qc', 'qcc', ...PHYSICS_QWORDS.map((w) => 'q' + w)];
-  const OPENONE = '\\mathord{\\text{\\small 1}\\kern-3.3pt\\text{1}}';
+  // (braced, so it is one symbol as a script or an argument: P_\openone, \sqrt\openone)
+  const OPENONE = '{\\mathord{\\text{\\small 1}\\kern-3.3pt\\text{1}}}';
   const SPRINGER = { E: { nargs: 0, body: '\\mathrm{e}' }, D: { nargs: 0, body: '\\mathrm{d}' }, I: { nargs: 0, body: '\\mathrm{i}' } };
   const CLASS_MACROS = {
     gtart: { co: { nargs: 0, body: '\\colon\\thinspace' } },
@@ -4007,22 +4008,28 @@
   /**
    * Whether the paper's own \big (or \Big, …) is a word of its own (\def\big{{\operatorname{big}}}),
    * not another sized delimiter, which still needs braces as a script. Conservatively a delimiter:
-   * one taking arguments (\newcommand{\big}[1]{\Big#1}), and one whose body leads, past \relax and
-   * through the paper's own macros, to a sized delimiter or \left, \right, \middle (\let\big\Big).
+   * one taking arguments (\newcommand{\big}[1]{\Big#1}), and one whose body, or any of the paper's
+   * own macros it uses, names a sized delimiter or \left, \right, \middle anywhere (\let\big\Big,
+   * \def\big{\protect\Big}).
    */
   const ownWord = (own, name) => {
     const has = (n) => Object.prototype.hasOwnProperty.call(own, n) && own[n];
     if (!has(name)) return false;
-    let mac = own[name];
-    for (let step = 0; step < 8; step++) {
+    const seen = new Set();
+    const todo = [name];
+    while (todo.length) {
+      const n = todo.pop();
+      if (seen.has(n)) continue;
+      seen.add(n);
+      if (seen.size > 16) return false;
+      const mac = own[n];
       if (mac.nargs || mac.xparse || mac.def) return false;
-      const lead = /^(?:\s|\\relax(?![A-Za-z@]))*\\([A-Za-z@]+)/.exec(String(mac.body || ''));
-      if (!lead) return true;
-      if (/^(?:[Bb]igg?[lrm]?|left|right|middle)$/.test(lead[1])) return false;
-      if (!has(lead[1])) return true;
-      mac = own[lead[1]];
+      for (const [, used] of String(mac.body || '').matchAll(/\\([A-Za-z@]+)/g)) {
+        if (/^(?:[Bb]igg?[lrm]?|left|right|middle)$/.test(used)) return false;
+        if (has(used)) todo.push(used);
+      }
     }
-    return false;
+    return true;
   };
   /** own: the paper's own macros (by name), which a rewrite here must leave alone. */
   function plainTexMath(tex, display, own = {}) {

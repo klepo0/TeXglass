@@ -1793,7 +1793,7 @@ $F^\big_{Q}$ and $R^\big)$ and $x_{\big:}$\end{document}`);
   // …and so is a paper's \big that is another sized delimiter
   for (const pre of [String.raw`\let\big\Big`, String.raw`\newcommand{\big}[1]{\Big#1}`, String.raw`\def\big{\Big}`,
     String.raw`\newcommand{\myBig}[1]{\Big#1}\newcommand{\big}[1]{\myBig#1}`, String.raw`\newcommand{\big}[1]{\relax\Big#1}`,
-    String.raw`\newcommand{\myBig}{\Big}\def\big{\relax\myBig}`]) {
+    String.raw`\newcommand{\myBig}{\Big}\def\big{\relax\myBig}`, String.raw`\def\big{\protect\Big}`]) {
     clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$x^\big( y$\end{document}`));
   }
   const cd = renderDoc(String.raw`\documentclass{article}\usepackage{amscd}\begin{document}
@@ -1811,7 +1811,7 @@ $$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and
     String.raw`\DeclareMathOperator{\CD}{c}\DeclareMathOperator{\endCD}{d}`]) {
     clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$\CD x\endCD$\end{document}`));
   }
-  clean(renderDoc(String.raw`\documentclass{revtex4}\begin{document}$H = a\openone$\end{document}`));
+  clean(renderDoc(String.raw`\documentclass{revtex4}\begin{document}$H = a\openone$, $P_\openone$, $\sqrt\openone$\end{document}`));
   // a paper's own \openone wins
   assert.match(renderDoc(String.raw`\documentclass{revtex4-2}\newcommand{\openone}{I}\begin{document}$\openone$\end{document}`), />I</);
 });
