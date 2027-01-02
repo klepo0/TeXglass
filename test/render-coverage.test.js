@@ -1794,7 +1794,7 @@ $F^\big_{Q}$ and $R^\big)$ and $x_{\big:}$\end{document}`);
   for (const pre of [String.raw`\let\big\Big`, String.raw`\newcommand{\big}[1]{\Big#1}`, String.raw`\def\big{\Big}`,
     String.raw`\newcommand{\myBig}[1]{\Big#1}\newcommand{\big}[1]{\myBig#1}`, String.raw`\newcommand{\big}[1]{\relax\Big#1}`,
     String.raw`\newcommand{\myBig}{\Big}\def\big{\relax\myBig}`, String.raw`\def\big{\protect\Big}`,
-    String.raw`\def\big{\csname Big\endcsname}`]) {
+    String.raw`\def\big{\csname Big\endcsname}`, String.raw`\def\big{\mathord}`, String.raw`\let\big\operatorname`]) {
     clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$x^\big( y$\end{document}`));
   }
   const cd = renderDoc(String.raw`\documentclass{article}\usepackage{amscd}\begin{document}
@@ -1809,7 +1809,7 @@ $$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and
     assert.match(mine, /data-tex="\\CD x\\endCD"/);
   }
   for (const pre of [String.raw`\newcommand{\CD}{c}\newcommand{\endCD}{d}`, String.raw`\newcommandx{\CD}{c}\newcommandx{\endCD}{d}`,
-    String.raw`\DeclareMathOperator{\CD}{c}\DeclareMathOperator{\endCD}{d}`]) {
+    String.raw`\DeclareMathOperator{\CD}{c}\DeclareMathOperator{\endCD}{d}`, String.raw`\NewCommandCopy\CD\alpha\NewCommandCopy\endCD\beta`]) {
     clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$\CD x\endCD$\end{document}`));
   }
   clean(renderDoc(String.raw`\documentclass{revtex4}\begin{document}$H = a\openone$, $P_\openone$, $\sqrt\openone$\end{document}`));

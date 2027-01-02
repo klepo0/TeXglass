@@ -4012,6 +4012,7 @@
    * nothing but text and font or word commands such as \operatorname, \mathrm, \text; anything
    * else (\let\big\Big, \def\big{\protect\Big}, \csname Big\endcsname, a wrapper) keeps the braces.
    */
+  // (and its body is one braced group, so it is self-contained: {\operatorname{big}})
   const WORD_COMMANDS = /^(?:operatorname|mathrm|mathit|mathbf|mathsf|mathtt|mathcal|mathfrak|mathbb|mathscr|text|textrm|textit|textbf|textsf|texttt|textup|textnormal|mbox|hbox|rm|it|bf|sf|tt|cal|mathop|mathord|mathrel|mathbin|scriptstyle|textstyle|scriptscriptstyle|displaystyle|[,;:!]|quad|qquad)$/;
   const ownWord = (own, name) => {
     const has = (n) => Object.prototype.hasOwnProperty.call(own, n) && own[n];
@@ -4025,7 +4026,9 @@
       if (seen.size > 16) return false;
       const mac = own[n];
       if (mac.nargs || mac.xparse || mac.def) return false;
-      for (const [, used] of String(mac.body || '').matchAll(/\\([A-Za-z@]+|[^A-Za-z@])/g)) {
+      const body = String(mac.body || '').trim();
+      if (n === name && !(body[0] === '{' && readGroup(body, 0).end === body.length)) return false;
+      for (const [, used] of body.matchAll(/\\([A-Za-z@]+|[^A-Za-z@])/g)) {
         if (has(used) && used !== n) todo.push(used);
         else if (!WORD_COMMANDS.test(used)) return false;
       }
@@ -10379,8 +10382,9 @@
     if (has('aligned')) edit(/\\(top|bot)aligned(?![A-Za-z@])/g, () => '\\aligned');
     // the rest are inside a formula
     for (const [w, env] of Object.entries(AMSTEX_INNER)) {
-      // amscd's \CD … \endCD only while the paper has no \CD or \endCD of its own
-      if (w === 'CD' && (own('CD') || own('endCD'))) continue;
+      // amscd's \CD … \endCD only while the paper has no \CD or \endCD of its own: conservatively,
+      // none right after a command that could define or copy it (\newcommand{\CD}, \NewCommandCopy\CD\x)
+      if (w === 'CD' && (own('CD') || own('endCD') || /\\[A-Za-z@]+\*?\s*\{?\s*\\(?:end)?CD(?![A-Za-z@])/.test(s.text))) continue;
       pairs(w, (m) => {
         if (env !== 'alignedat') return [`\\begin{${env}}`, m.indices[1], `\\end{${env}}`];
         const n = /^\s*\{?\s*(\d+)\s*\}?/.exec(m[1]);
