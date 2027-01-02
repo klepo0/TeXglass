@@ -4006,10 +4006,24 @@
 
   /**
    * Whether the paper's own \big (or \Big, …) is a word of its own (\def\big{{\operatorname{big}}}),
-   * not another sized delimiter (\let\big\Big, \newcommand{\big}[1]{\Big#1}), which still needs braces as a script.
+   * not another sized delimiter, which still needs braces as a script. Conservatively a delimiter:
+   * one taking arguments (\newcommand{\big}[1]{\Big#1}), and one whose body leads, past \relax and
+   * through the paper's own macros, to a sized delimiter or \left, \right, \middle (\let\big\Big).
    */
-  const ownWord = (own, name) => Object.prototype.hasOwnProperty.call(own, name)
-    && !/^\s*\\(?:[Bb]igg?[lrm]?|left|right|middle)(?![A-Za-z@])/.test(String(own[name] && own[name].body || ''));
+  const ownWord = (own, name) => {
+    const has = (n) => Object.prototype.hasOwnProperty.call(own, n) && own[n];
+    if (!has(name)) return false;
+    let mac = own[name];
+    for (let step = 0; step < 8; step++) {
+      if (mac.nargs || mac.xparse || mac.def) return false;
+      const lead = /^(?:\s|\\relax(?![A-Za-z@]))*\\([A-Za-z@]+)/.exec(String(mac.body || ''));
+      if (!lead) return true;
+      if (/^(?:[Bb]igg?[lrm]?|left|right|middle)$/.test(lead[1])) return false;
+      if (!has(lead[1])) return true;
+      mac = own[lead[1]];
+    }
+    return false;
+  };
   /** own: the paper's own macros (by name), which a rewrite here must leave alone. */
   function plainTexMath(tex, display, own = {}) {
     tex = mathColors(fencedSmallMatrices(tex));
