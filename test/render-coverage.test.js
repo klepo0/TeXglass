@@ -1809,7 +1809,8 @@ $$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and $$\CD A @>>> \Gamma \endC
     assert.match(mine, /data-tex="\\CD x\\endCD"/);
   }
   for (const pre of [String.raw`\newcommand{\CD}{c}\newcommand{\endCD}{d}`, String.raw`\newcommandx{\CD}{c}\newcommandx{\endCD}{d}`,
-    String.raw`\DeclareMathOperator{\CD}{c}\DeclareMathOperator{\endCD}{d}`, String.raw`\NewCommandCopy\CD\alpha\NewCommandCopy\endCD\beta`]) {
+    String.raw`\DeclareMathOperator{\CD}{c}\DeclareMathOperator{\endCD}{d}`, String.raw`\NewCommandCopy\CD\alpha\NewCommandCopy\endCD\beta`,
+    String.raw`\chardef\CD=99\chardef\endCD=100`]) {
     clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$\CD x\endCD$\end{document}`));
   }
   clean(renderDoc(String.raw`\documentclass{revtex4}\begin{document}$H = a\openone$, $P_\openone$, $\sqrt\openone$\end{document}`));
