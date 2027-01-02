@@ -1796,6 +1796,12 @@ $$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and
 \end{document}`);
   clean(cd);
   assert.doesNotMatch(cd.replace(/data-tex="[^"]*"|<annotation[\s\S]*?<\/annotation>/g, ''), /endCD|ignorespaces/);
+  // a paper's own \CD and \endCD keep their meaning
+  for (const pre of [String.raw`\newcommand{\CD}{c}\newcommand{\endCD}{d}`, String.raw`\def\endCD{d}`, String.raw`\newcommand{\CD}{c}`]) {
+    const mine = renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$\CD x\endCD$\end{document}`);
+    assert.match(mine, /data-tex="\\CD x\\endCD"/);
+  }
+  clean(renderDoc(String.raw`\documentclass{article}\newcommand{\CD}{c}\newcommand{\endCD}{d}\begin{document}$\CD x\endCD$\end{document}`));
   clean(renderDoc(String.raw`\documentclass{revtex4}\begin{document}$H = a\openone$\end{document}`));
   // a paper's own \openone wins
   assert.match(renderDoc(String.raw`\documentclass{revtex4-2}\newcommand{\openone}{I}\begin{document}$\openone$\end{document}`), />I</);

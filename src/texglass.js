@@ -10219,6 +10219,8 @@
       }
     }
     const has = (name) => new RegExp(String.raw`\\end${name}(?![A-Za-z@])`).test(s.text);
+    // a command the paper defines itself (\def\CD, \newcommand{\endCD}), which keeps its own meaning
+    const own = (name) => new RegExp(String.raw`\\(?:define|redefine|[egx]?def|let|(?:re)?newcommand\*?|providecommand\*?|DeclareRobustCommand\*?|(?:New|Renew|Provide|Declare)DocumentCommand)\s*\{?\s*\\${name}(?![A-Za-z@])`).test(s.text);
     // \name … \endname, innermost first, so nested ones are written out too
     const pairs = (name, fn) => {
       if (!has(name)) return;
@@ -10327,7 +10329,6 @@
       // formula, with balanced braces)
       // (\( \) \[ \] end a formula too; a paper that defines these commands itself keeps its own)
       const part = String.raw`((?:[^{}\\$]|\\(?!(?:to|and)(?![A-Za-z@]))[A-Za-z@]+(?![A-Za-z@])|\\[^A-Za-z@()[\]]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?)`;
-      const own = (name) => new RegExp(String.raw`\\(?:define|redefine|[egx]?def|let|(?:re)?newcommand\*?|providecommand\*?|DeclareRobustCommand\*?|(?:New|Renew|Provide|Declare)DocumentCommand)\s*\{?\s*\\${name}(?![A-Za-z@])`).test(s.text);
       if (/\\(?:over|under)set(?![A-Za-z@])/.test(s.text) && !own('overset') && !own('underset')) {
         edit(new RegExp(String.raw`\\(overset|underset)(?![A-Za-z@])${part}\\to(?![A-Za-z@])`, 'g'), (m) => [`\\${m[1]}{`, trimmedSpan(m, 2), '}']);
       }
@@ -10350,6 +10351,8 @@
     if (has('aligned')) edit(/\\(top|bot)aligned(?![A-Za-z@])/g, () => '\\aligned');
     // the rest are inside a formula
     for (const [w, env] of Object.entries(AMSTEX_INNER)) {
+      // amscd's \CD … \endCD only while the paper has no \CD or \endCD of its own
+      if (w === 'CD' && (own('CD') || own('endCD'))) continue;
       pairs(w, (m) => {
         if (env !== 'alignedat') return [`\\begin{${env}}`, m.indices[1], `\\end{${env}}`];
         const n = /^\s*\{?\s*(\d+)\s*\}?/.exec(m[1]);
