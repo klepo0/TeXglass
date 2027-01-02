@@ -1798,7 +1798,7 @@ $F^\big_{Q}$ and $R^\big)$ and $x_{\big:}$\end{document}`);
     clean(renderDoc(String.raw`\documentclass{article}${pre}\begin{document}$x^\big( y$\end{document}`));
   }
   const cd = renderDoc(String.raw`\documentclass{article}\usepackage{amscd}\begin{document}
-$$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and
+$$\CD A @>f>> B \\ @VVV @VVgV \\ C @>>> D \endCD$$ and $$\CD A @>>> \Gamma \endCD$$ and
 \begin{equation}\begin{minipage}{3cm}x\end{minipage}\ignorespacesafterend\end{equation}
 \end{document}`);
   clean(cd);
